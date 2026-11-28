@@ -7,10 +7,26 @@ namespace HarmonyLib;
 
 internal static class AccessTools
 {
+    private const BindingFlags DeclaredMembers = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance |
+        BindingFlags.Static | BindingFlags.DeclaredOnly;
+
+    internal static Type? TypeByName(string name) => typeof(AccessTools).Assembly.GetType(name);
+
+    internal static List<MethodInfo> GetDeclaredMethods(Type? type) => new(type?.GetMethods(DeclaredMembers) ?? Array.Empty<MethodInfo>());
+
+    internal static ConstructorInfo? Constructor(Type? type) => type?.GetConstructor(DeclaredMembers, null, Type.EmptyTypes, null);
+
+    internal static FieldInfo? Field(string target)
+    {
+        var parts = target.Split(':');
+        return TypeByName(parts[0])?.GetField(parts[1], DeclaredMembers);
+    }
+
     internal static MethodInfo? DeclaredMethod(string name, Type[] arguments) => throw new NotSupportedException();
     internal static MethodInfo? PropertySetter(Type type, string name) => throw new NotSupportedException();
-    internal static MethodInfo? Method(Type type, string name) => type.GetMethod(name,
-        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static);
+    internal static MethodInfo Method(Type type, string name) => type.GetMethod(name,
+        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static)
+        ?? throw new MissingMethodException(type.FullName, name);
 
     internal static MethodInfo? Method(Type type, string name, Type[] parameters) => type.GetMethod(name,
         BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static, null, parameters, null);
@@ -19,7 +35,7 @@ internal static class AccessTools
         BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static);
 }
 
-internal sealed class CodeInstruction
+public sealed class CodeInstruction
 {
     internal OpCode opcode;
     internal object? operand;
@@ -31,6 +47,8 @@ internal sealed class CodeInstruction
         this.opcode = opcode;
         this.operand = operand;
     }
+
+    internal bool Calls(MethodInfo method) => (opcode == OpCodes.Call || opcode == OpCodes.Callvirt) && Equals(operand, method);
 
     internal CodeInstruction(CodeInstruction instruction) : this(instruction.opcode, instruction.operand)
     {

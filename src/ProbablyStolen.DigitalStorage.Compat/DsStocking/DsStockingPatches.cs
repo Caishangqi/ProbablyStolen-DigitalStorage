@@ -19,26 +19,33 @@ public static class DsStockingPatches
     private static readonly MethodInfo Replacement = AccessTools.Method(typeof(DsStockingBridge), nameof(DsStockingBridge.TryAcceptAll));
     private static readonly Dictionary<MethodBase, int> Rewritten = new();
     private static Candidate? _candidate;
+    private static MethodInfo? _collect;
     private static MethodInfo? _containerKept;
 
     internal static Func<bool> OfferStacks { get; set; } = () => true;
 
-    /// <summary>Resolves DS Stocking Helper's candidate type; returns the reason when it does not match.</summary>
-    internal static string? Resolve()
+    /// <summary>Resolves the candidate type and scan together so the transpiler matches the checked call.</summary>
+    internal static string? Resolve(IReadOnlyList<MethodInfo> sources)
     {
         var create = DsStockingTargets.FoundConstructor();
         var item = DsStockingTargets.FoundItem();
         var holder = DsStockingTargets.FoundHolder();
         var where = DsStockingTargets.FoundWhere();
-        if (create == null || item == null || holder == null || where == null || item.FieldType != typeof(GameItem) ||
-            holder.FieldType != typeof(GameItem) || where.FieldType != typeof(string))
+        if (create?.DeclaringType is not { IsClass: true, IsAbstract: false } foundType ||
+            !IsCandidateField(item, foundType, typeof(GameItem)) || !IsCandidateField(holder, foundType, typeof(GameItem)) ||
+            !IsCandidateField(where, foundType, typeof(string)))
         {
             return "the stocking candidate type changed";
         }
 
-        _candidate = new Candidate(create, item, holder, where);
-        // Optional: without it, every drive and cell counts as not kept.
-        _containerKept = DsStockingTargets.ContainerKept();
+        var collect = DsStockingTargets.Collect(sources, foundType);
+        if (collect == null) return "the candidate scan is missing, incompatible or ambiguous";
+        var containerKept = DsStockingTargets.ContainerKept();
+        if (containerKept == null) return "the container keep rule is missing, incompatible or ambiguous";
+        _candidate = new Candidate(create, item!, holder!, where!);
+        _collect = collect;
+        _containerKept = containerKept;
+        Rewritten.Clear();
         return null;
     }
 
@@ -58,7 +65,7 @@ public static class DsStockingPatches
     /// </summary>
     public static IEnumerable<CodeInstruction> AddNetworkGoodsToScan(IEnumerable<CodeInstruction> instructions, MethodBase original)
     {
-        var collect = DsStockingTargets.Collect();
+        var collect = _collect;
         var count = 0;
         foreach (var instruction in instructions)
         {
@@ -96,6 +103,7 @@ public static class DsStockingPatches
                 if (present.Contains(root) || !IsOffered(root) || IsKept(holder) ||
                     IsKept(root.parentInventory?.GetParentItem())) continue;
                 list.Add(shape.Create(root, holder));
+                DsStockingBridge.RecordAppendedRoot(root);
             }
         }
         catch (Exception error)
@@ -104,10 +112,18 @@ public static class DsStockingPatches
         }
     }
 
-    /// <summary>Returns a root taken this run to its network instead of to its old slot on a cell page.</summary>
-    public static bool PutBackPrefix(GameItem it, ref bool __result)
+    /// <summary>Ignores the drive bay's machine slot classification for roots appended to this run's list.</summary>
+    public static bool MachineWorkingReasonPrefix(GameItem __0, ref string? __result)
     {
-        if (!DsStockingBridge.TryPutBack(it, out var returned)) return true;
+        if (!DsStockingBridge.WasAppendedThisRun(__0)) return true;
+        __result = null;
+        return false;
+    }
+
+    /// <summary>Returns a root taken this run to its network instead of to its old slot on a cell page.</summary>
+    public static bool PutBackPrefix(GameItem __0, ref bool __result)
+    {
+        if (!DsStockingBridge.TryPutBack(__0, out var returned)) return true;
         __result = returned;
         return false;
     }
@@ -133,6 +149,9 @@ public static class DsStockingPatches
     /// <summary>Gets how many calls a transpiler rewrote or followed in a method; 0 when it never ran.</summary>
     internal static int RewrittenIn(MethodBase method) => Rewritten.TryGetValue(method, out var count) ? count : 0;
 
+    private static bool IsCandidateField(FieldInfo? field, Type owner, Type fieldType) =>
+        field is { IsStatic: false, IsInitOnly: false } && field.DeclaringType == owner && field.FieldType == fieldType;
+
     private static bool IsOutsideStore()
     {
         try
@@ -152,14 +171,18 @@ public static class DsStockingPatches
 
     private static bool IsKept(GameItem? container)
     {
-        if (container == null || _containerKept == null) return false;
+        if (container == null) return false;
+        var keep = _containerKept;
+        if (keep == null) return true;
         try
         {
-            return _containerKept.Invoke(null, new object[] { container }) is true;
+            return keep.Invoke(null, new object[] { container }) is true;
         }
-        catch
+        catch (Exception error)
         {
-            return false;
+            DsStockingBridge.Log?.Warning("ds_stocking_keep_check_failed",
+                $"DS Stocking Helper could not check a container's keep rule ({error.GetType().Name}).");
+            return true;
         }
     }
 
@@ -172,6 +195,9 @@ public static class DsStockingPatches
         AccessTools.Method(typeof(DsStockingPatches), nameof(AddNetworkGoodsToScan));
 
     internal static MethodInfo AddNetworkGoodsMethod => AccessTools.Method(typeof(DsStockingPatches), nameof(AddNetworkGoods));
+
+    internal static MethodInfo MachineWorkingReasonPrefixMethod =>
+        AccessTools.Method(typeof(DsStockingPatches), nameof(MachineWorkingReasonPrefix));
 
     internal static MethodInfo PutBackPrefixMethod => AccessTools.Method(typeof(DsStockingPatches), nameof(PutBackPrefix));
 

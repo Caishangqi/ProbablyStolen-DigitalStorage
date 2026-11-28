@@ -115,9 +115,13 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Networking\IGridHelper.cs" Link="Api\IGridHelper.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Networking\Storage\IStorageService.cs" Link="Api\IStorageService.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Storage\IStorage.cs" Link="Api\IStorage.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Storage\IWholeRootExtraction.cs" Link="Api\IWholeRootExtraction.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Storage\StorageResult.cs" Link="Api\StorageResult.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\CustomerStocking\StockingBridge.cs" Link="Compat\StockingBridge.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\DsStocking\DsStockingBridge.cs" Link="Compat\DsStockingBridge.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\DsStocking\DsStockingPatches.cs" Link="Compat\DsStockingPatches.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\DsStocking\DsStockingPlugin.cs" Link="Compat\DsStockingPlugin.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\DsStocking\DsStockingTargets.cs" Link="Compat\DsStockingTargets.cs" />
   </ItemGroup>
 
   <ItemGroup>

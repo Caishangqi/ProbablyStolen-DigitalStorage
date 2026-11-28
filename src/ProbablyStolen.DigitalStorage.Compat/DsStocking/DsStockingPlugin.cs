@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Linq;
+using HarmonyLib;
 using ProbablyStolen.DigitalStorage.Api;
 using ProbablyStolen.DigitalStorage.Api.Integration;
 
@@ -10,7 +12,7 @@ namespace ProbablyStolen.DigitalStorage.Compat.DsStocking;
 /// run, and every unit leaves or returns through the public storage API.
 /// </summary>
 [IntegrationPlugin]
-public sealed class DsStockingPlugin : IntegrationPlugin
+public sealed class DsStockingPlugin : IntegrationPlugin, IIntegrationVersionPolicy
 {
     private IIntegrationOption<bool>? _stacks;
 
@@ -39,25 +41,62 @@ public sealed class DsStockingPlugin : IntegrationPlugin
         DsStockingPatches.OfferStacks = () => _stacks?.Value ?? true;
     }
 
+    // The shared switch follows the player across versions. The patch targets determine compatibility.
+    bool IIntegrationVersionPolicy.SupportsVersion(string version) => true;
+
     /// <inheritdoc />
     public override void Register(IIntegrationRegistration registration)
     {
-        var run = DsStockingTargets.Run();
-        var putUp = DsStockingTargets.PutUp();
-        var sendBack = DsStockingTargets.SendBack();
-        if (DsStockingTargets.Collect() == null) registration.Fail("the candidate scan was not found");
-        if (DsStockingPatches.Resolve() is { } reason) registration.Fail(reason);
+        if (!VerifiedVersions.Contains(registration.DetectedModVersion))
+            registration.Log.Warning("ds_stocking_version_unverified", "This version of DS Stocking Helper is awaiting in-game verification.");
+
+        var stocker = DsStockingTargets.StockerMethods();
+        var sources = DsStockingTargets.SourcesMethods();
+        var notify = DsStockingTargets.RunAndNotify(stocker);
+        var run = DsStockingTargets.Run(stocker);
+        var putUp = DsStockingTargets.PutUp(stocker);
+        var sendBack = DsStockingTargets.SendBack(stocker);
+        var putBack = DsStockingTargets.PutBack(stocker);
+        if (notify == null || run == null || putUp == null || sendBack == null || putBack == null)
+        {
+            registration.Fail("a stocking method is missing, incompatible or ambiguous");
+            return;
+        }
+
+        if (!DsStockingTargets.CallsExpectedOverload(PatchProcessor.ReadMethodBody(notify), run) ||
+            !DsStockingTargets.CallsExpectedOverload(PatchProcessor.ReadMethodBody(run), putUp) ||
+            !DsStockingTargets.CallsExpectedOverload(PatchProcessor.ReadMethodBody(putUp), sendBack) ||
+            !DsStockingTargets.CallsExpectedOverload(PatchProcessor.ReadMethodBody(sendBack), putBack))
+        {
+            registration.Fail("the stocking calls do not match the resolved methods");
+            return;
+        }
+
+        if (!DsStockingTargets.TryMachineWorkingReason(sources, out var machineWorkingReason))
+        {
+            registration.Fail("the machine working slot check is incompatible or ambiguous");
+            return;
+        }
+
+        if (DsStockingPatches.Resolve(sources) is { } reason)
+        {
+            registration.Fail(reason);
+            return;
+        }
+
         registration.Patch(run, prefix: DsStockingPatches.RunPrefixMethod, finalizer: DsStockingPatches.RunFinalizerMethod,
             transpiler: DsStockingPatches.AddNetworkGoodsToScanMethod);
         registration.Patch(putUp, transpiler: DsStockingPatches.RedirectTransfersMethod);
         registration.Patch(sendBack, transpiler: DsStockingPatches.RedirectTransfersMethod);
-        registration.Patch(DsStockingTargets.PutBack(), prefix: DsStockingPatches.PutBackPrefixMethod);
+        registration.Patch(putBack, prefix: DsStockingPatches.PutBackPrefixMethod);
+        if (machineWorkingReason != null)
+            registration.Patch(machineWorkingReason, prefix: DsStockingPatches.MachineWorkingReasonPrefixMethod);
         // Network goods without a rewritten transfer would move natively off cell pages.
-        registration.Verify(() => run != null && DsStockingPatches.RewrittenIn(run) != 1
+        registration.Verify(() => DsStockingPatches.RewrittenIn(run) != 1
             ? "the stocking scan call was not found exactly once" : null);
-        registration.Verify(() => putUp != null && DsStockingPatches.RewrittenIn(putUp) == 0
+        registration.Verify(() => DsStockingPatches.RewrittenIn(putUp) == 0
             ? "the stocking transfer call was not found" : null);
-        registration.Verify(() => sendBack != null && DsStockingPatches.RewrittenIn(sendBack) == 0
+        registration.Verify(() => DsStockingPatches.RewrittenIn(sendBack) == 0
             ? "the budget rollback transfer call was not found" : null);
         DsStockingBridge.Attach(registration.Runtime, registration.Log);
     }

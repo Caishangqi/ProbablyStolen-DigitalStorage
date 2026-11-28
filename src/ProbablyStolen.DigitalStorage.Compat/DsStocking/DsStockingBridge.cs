@@ -1,12 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using ProbablyStolen.DigitalStorage.Api;
 using ProbablyStolen.DigitalStorage.Api.Config;
+using ProbablyStolen.DigitalStorage.Api.Integration;
 using ProbablyStolen.DigitalStorage.Api.Networking;
 using ProbablyStolen.DigitalStorage.Api.Networking.Security;
 using ProbablyStolen.DigitalStorage.Api.Storage;
-using UnityEngine;
-using ProbablyStolen.DigitalStorage.Api.Integration;
 
 namespace ProbablyStolen.DigitalStorage.Compat.DsStocking;
 
@@ -16,8 +16,8 @@ namespace ProbablyStolen.DigitalStorage.Compat.DsStocking;
 /// when the run ends. DS Stocking Helper's own scan never opens the hidden cell pages, so the run's candidates get the
 /// stored roots of online networks in the store (<see cref="StoredGoods"/>). Its moves are redirected here during a run:
 /// <list type="bullet">
-/// <item>a stored root goes to the counter whole through <see cref="IStorage.ExtractRoot"/>, even when one unit was
-/// asked for, because the API never splits a stack;</item>
+/// <item>a stored root goes to the counter whole through <see cref="IWholeRootExtraction"/>, even when one unit was
+/// asked for, so a short acceptance cannot split off a unit with different state;</item>
 /// <item>a root taken this run that is sent back goes home whole through <see cref="IStorage.Insert"/>.</item>
 /// </list>
 /// Every other call goes to <see cref="GraphUtils.TryAcceptAll"/> unchanged.
@@ -26,6 +26,7 @@ namespace ProbablyStolen.DigitalStorage.Compat.DsStocking;
 public static class DsStockingBridge
 {
     private static readonly IActionSource Source = ActionSource.OfMod(DsStockingTargets.ModId);
+    private static readonly HashSet<GameItem> AppendedRoots = new(new RootReferenceComparer());
 
     // Roots taken this run and their network, and the pages they left: a send-back never moves anything natively onto
     // a cell page.
@@ -70,6 +71,7 @@ public static class DsStockingBridge
     internal static void EndRun()
     {
         _running = false;
+        AppendedRoots.Clear();
         Taken.Clear();
         SourcePages.Clear();
         var scope = _scope;
@@ -83,6 +85,13 @@ public static class DsStockingBridge
             Log?.Warning("ds_stocking_run_unclean", $"DS Stocking Helper run did not end cleanly ({error.GetType().Name}).");
         }
     }
+
+    internal static void RecordAppendedRoot(GameItem root)
+    {
+        if (_running) AppendedRoots.Add(root);
+    }
+
+    internal static bool WasAppendedThisRun(GameItem root) => _running && AppendedRoots.Contains(root);
 
     /// <summary>
     /// Lists the stored roots of the online networks that have a machine in <paramref name="store"/>, each with the
@@ -148,6 +157,7 @@ public static class DsStockingBridge
 
             if (runtime.Grids.TryGetNodeOfStored(item, out var node) && node != null)
                 return Math.Max(0, requested - Extract(node, item, currentNode));
+            if (WasAppendedThisRun(item)) return requested;
             // Part of a merged counter stack sent back to the page its root left: it stays on the counter.
             if (currentNode is GameInventory page && SourcePages.Contains(page)) return requested;
         }
@@ -185,21 +195,19 @@ public static class DsStockingBridge
     {
         // The counter is a grid inventory; anything else is not a stocking target this bridge knows.
         if (target is not GameGridInventory destination) return 0;
+        if (node.Grid.GetStorageService().GetInventory() is not IWholeRootExtraction storage) return 0;
         var page = item.parentInventory;
         var units = item.unitCount;
-        var result = node.Grid.GetStorageService().GetInventory()
-            .ExtractRoot(item, units, destination, Actionable.Modulate, Source);
-        if (result.Units > 0)
+        var result = storage.ExtractWholeRoot(item, destination, Actionable.Modulate, Source);
+        if (result.Status == StorageStatus.Done && result.Units == units)
         {
             Taken[item] = node;
             if (page != null) SourcePages.Add(page);
-        }
-        else if (result.Status is StorageStatus.Unavailable or StorageStatus.Rejected)
-        {
-            Log?.Info("ds_stocking_take_refused", $"DS Stocking Helper could not take {item.identifier} ({result.Status}).");
+            return units;
         }
 
-        return (int)Math.Min(result.Units, int.MaxValue);
+        Log?.Info("ds_stocking_take_refused", $"DS Stocking Helper could not take {item.identifier} ({result.Status}).");
+        return 0;
     }
 
     private static int Return(IGridNode home, GameItem item)
@@ -215,6 +223,13 @@ public static class DsStockingBridge
         // The root stays on the counter, still owned by the player; DS Stocking Helper reports it as put up.
         Log?.Info("ds_stocking_return_refused", $"DS Stocking Helper could not return {item.identifier} to the network ({result.Status}).");
         return 0;
+    }
+
+    private sealed class RootReferenceComparer : IEqualityComparer<GameItem>
+    {
+        public bool Equals(GameItem? left, GameItem? right) => ReferenceEquals(left, right);
+
+        public int GetHashCode(GameItem item) => RuntimeHelpers.GetHashCode(item);
     }
 
     private static GameItem? HolderOf(GameItem root)

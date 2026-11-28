@@ -1,15 +1,18 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Api;
 using ProbablyStolen.DigitalStorage.Api.Config;
+using ProbablyStolen.DigitalStorage.Api.Integration;
 using ProbablyStolen.DigitalStorage.Api.Networking;
 using ProbablyStolen.DigitalStorage.Api.Networking.Security;
 using ProbablyStolen.DigitalStorage.Api.Networking.Storage;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Api.Storage;
 using ProbablyStolen.DigitalStorage.Compat.DsStocking;
+using ProbablyStolen.DigitalStorage.Platform.Integration;
 
 namespace ProbablyStolen.DigitalStorage.IntegrationTests;
 
@@ -44,7 +47,11 @@ public sealed class DsStockingBridgeTests
     }
 
     [TearDown]
-    public void TearDown() => DsStockingBridge.Attach(null);
+    public void TearDown()
+    {
+        DsStockingBridge.Attach(null);
+        EmporiumEntry.Instance = null;
+    }
 
     private GameItem Stored(string id, int units)
     {
@@ -55,6 +62,26 @@ public sealed class DsStockingBridgeTests
     }
 
     private long Units => _network.Stored.Sum(item => item.unitCount) + _counter.childItems.Sum(item => item.unitCount);
+
+    [TestCase("0.4.9", true)]
+    [TestCase("0.4.10", false)]
+    [TestCase("0.6.4", true)]
+    [TestCase("1.0.0", true)]
+    [TestCase("2.0.0", true)]
+    [TestCase("0.6.4-preview", true)]
+    [TestCase("", true)]
+    public void AnyVersion_UsesTheMemberProbeAndWarnsOnlyWhenUnverified(string version, bool warn)
+    {
+        var plugin = new DsStockingPlugin();
+        var registration = new IntegrationRegistration(version, _runtime, plugin.PluginUid, _log);
+
+        Assert.That(((IIntegrationVersionPolicy)plugin).SupportsVersion(version), Is.True);
+        plugin.Register(registration);
+
+        Assert.That(_log.Lines.Any(line => line.StartsWith("ds_stocking_version_unverified ", StringComparison.Ordinal)), Is.EqualTo(warn));
+        Assert.That(registration.Failure, Is.EqualTo("a stocking method is missing, incompatible or ambiguous"));
+        Assert.That(registration.Patches, Is.Empty);
+    }
 
     [Test]
     public void OutsideARun_EveryCallStaysNative_AndNoGoodsAreOffered()
@@ -114,6 +141,74 @@ public sealed class DsStockingBridgeTests
     }
 
     [Test]
+    public void MachineWorkingReason_OnlySkipsExactRootsSuccessfullyAppendedDuringTheRun()
+    {
+        var apple = new EqualByIdentifierItem("item.apple");
+        _page.Place(apple);
+        _network.Stored.Add(apple);
+        var pear = Stored("item.pear", 1);
+        var plum = Stored("item.plum", 1);
+        var candidates = new AddOnceList { new global::DsStocking.Found { Item = pear } };
+        candidates.ExistingCount = candidates.Count;
+        EmporiumEntry.Instance = new EmporiumEntry(_store);
+        Assert.That(DsStockingPatches.Resolve(DsStockingTargets.SourcesMethods()), Is.Null);
+        DsStockingPatches.RunPrefix();
+
+        DsStockingPatches.AddNetworkGoods(candidates);
+
+        Assert.That(candidates, Has.Count.EqualTo(2));
+        Assert.That(((global::DsStocking.Found)candidates[1]!).Item, Is.SameAs(apple));
+        Assert.That(RunsMachineCheck(apple), Is.False);
+        Assert.That(RunsMachineCheck(new EqualByIdentifierItem(apple.identifier)), Is.True);
+        Assert.That(RunsMachineCheck(pear), Is.True, "A candidate supplied by the upstream scan keeps the check.");
+        Assert.That(RunsMachineCheck(plum), Is.True, "The candidate list rejected this root.");
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void MachineWorkingReason_FinalizerClearsAppendedRootsEvenWhenTheRunThrows(bool throws)
+    {
+        var item = Stored("item.pear", 1);
+        EmporiumEntry.Instance = new EmporiumEntry(_store);
+        Assert.That(DsStockingPatches.Resolve(DsStockingTargets.SourcesMethods()), Is.Null);
+        DsStockingPatches.RunPrefix();
+        DsStockingPatches.AddNetworkGoods(new ArrayList());
+        Assert.That(RunsMachineCheck(item), Is.False);
+        var error = throws ? new InvalidOperationException() : null;
+
+        Assert.That(DsStockingPatches.RunFinalizer(error), Is.SameAs(error));
+
+        Assert.That(RunsMachineCheck(item), Is.True);
+        DsStockingPatches.RunPrefix();
+        Assert.That(RunsMachineCheck(item), Is.True);
+    }
+
+    private static bool RunsMachineCheck(GameItem item)
+    {
+        string? result = "untouched";
+        var runOriginal = DsStockingPatches.MachineWorkingReasonPrefix(item, ref result);
+        Assert.That(result, Is.EqualTo(runOriginal ? "untouched" : null));
+        return runOriginal;
+    }
+
+    private sealed class AddOnceList : ArrayList
+    {
+        internal int ExistingCount { get; set; }
+
+        public override int Add(object? value) => Count <= ExistingCount
+            ? base.Add(value) : throw new InvalidOperationException("candidate append failed");
+    }
+
+    private sealed class EqualByIdentifierItem : GameItem
+    {
+        internal EqualByIdentifierItem(string id) : base(id) { }
+
+        public override bool Equals(object? other) => other is EqualByIdentifierItem item && identifier == item.identifier;
+
+        public override int GetHashCode() => StringComparer.Ordinal.GetHashCode(identifier);
+    }
+
+    [Test]
     public void AnUnreadableNetwork_OffersNothing_AndIsLogged()
     {
         Stored("item.apple", 1);
@@ -125,6 +220,60 @@ public sealed class DsStockingBridgeTests
 
         Assert.That(goods, Is.Empty);
         Assert.That(_log.Lines, Has.Some.Contains("Unavailable"));
+    }
+
+    [TestCase("kept")]
+    [TestCase("keep_rule_error")]
+    public void ProtectedOrUnreadableContainer_DoesNotOfferItsRoots(string containerId)
+    {
+        var cell = new GameItem(containerId);
+        var page = new GameGridInventory { Owner = cell };
+        var blocked = new GameItem("item.apple");
+        page.Place(blocked);
+        _network.Stored.Add(blocked);
+        var allowed = Stored("item.pear", 1);
+        var candidates = new List<global::DsStocking.Found>();
+        EmporiumEntry.Instance = new EmporiumEntry(_store);
+        Assert.That(DsStockingPatches.Resolve(DsStockingTargets.SourcesMethods()), Is.Null);
+        DsStockingPatches.RunPrefix();
+
+        DsStockingPatches.AddNetworkGoods(candidates);
+
+        Assert.That(candidates.Select(candidate => candidate.Item), Is.EqualTo(new[] { allowed }));
+        Assert.That(RunsMachineCheck(blocked), Is.True);
+    }
+
+    [Test]
+    public void ShortCounterAcceptance_LeavesTheWholeStackInStorage()
+    {
+        var item = Stored("item.pear", 5);
+        _network.CounterCapacity = 1;
+        DsStockingBridge.BeginRun();
+
+        var remaining = DsStockingBridge.TryAcceptAll(_counter, item, 1);
+
+        Assert.That(remaining, Is.EqualTo(1));
+        Assert.That(GraphUtils.NativeTransfers, Is.Empty);
+        Assert.That(_network.Calls, Is.Empty);
+        Assert.That(item.parentInventory, Is.SameAs(_page));
+        Assert.That(_counter.childItems, Is.Empty);
+        Assert.That(Units, Is.EqualTo(5));
+        Assert.That(DsStockingBridge.TryPutBack(item, out _), Is.False);
+    }
+
+    [Test]
+    public void AnAppendedRootThatLosesItsNetwork_DoesNotMoveNatively()
+    {
+        var item = Stored("item.pear", 5);
+        DsStockingBridge.BeginRun();
+        DsStockingBridge.RecordAppendedRoot(item);
+        _network.Stored.Remove(item);
+
+        var remaining = DsStockingBridge.TryAcceptAll(_counter, item, 1);
+
+        Assert.That(remaining, Is.EqualTo(1));
+        Assert.That(GraphUtils.NativeTransfers, Is.Empty);
+        Assert.That(item.parentInventory, Is.SameAs(_page));
     }
 
     [Test]
@@ -320,7 +469,7 @@ public sealed class DsStockingBridgeTests
         Assert.That(DsStockingBridge.StoredGoods(_store, stacks: true), Is.Empty);
     }
 
-    private sealed class FakeNetwork : IStorage, IStorageService, IGrid, IGridNode
+    private sealed class FakeNetwork : IStorage, IWholeRootExtraction, IStorageService, IGrid, IGridNode
     {
         internal FakeNetwork(GameItem owner) => Owner = owner;
 
@@ -335,6 +484,8 @@ public sealed class DsStockingBridgeTests
         internal bool Throw { get; set; }
 
         internal bool RefuseInsert { get; set; }
+
+        internal int CounterCapacity { get; set; } = int.MaxValue;
 
         internal StorageStatus ListStatus { get; set; } = StorageStatus.Done;
 
@@ -368,14 +519,17 @@ public sealed class DsStockingBridgeTests
             IActionSource source) => throw new NotSupportedException("The bridge only moves chosen roots.");
 
         public StorageResult ExtractRoot(GameItem root, int units, GameGridInventory destination, Actionable mode,
+            IActionSource source) => throw new NotSupportedException("The bridge requires whole-root acceptance.");
+
+        public StorageResult ExtractWholeRoot(GameItem root, GameGridInventory destination, Actionable mode,
             IActionSource source)
         {
             Assert.That(mode, Is.EqualTo(Actionable.Modulate));
-            Assert.That(units, Is.EqualTo(root.unitCount), "The API never splits a stack.");
             if (Throw) throw new InvalidOperationException("boom");
             if (Offline) return StorageResult.None(StorageStatus.Unavailable);
             if (!Stored.Contains(root)) return StorageResult.None(StorageStatus.NotStored);
-            Calls.Add($"extract {root.identifier} x{units}");
+            if (CounterCapacity < root.unitCount) return StorageResult.None(StorageStatus.Rejected);
+            Calls.Add($"extract {root.identifier} x{root.unitCount}");
             Stored.Remove(root);
             destination.Place(root);
             return new StorageResult(root.unitCount, StorageStatus.Done);

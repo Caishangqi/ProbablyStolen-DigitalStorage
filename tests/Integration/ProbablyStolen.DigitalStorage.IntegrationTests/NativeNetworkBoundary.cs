@@ -140,7 +140,7 @@ public class GameItem
     internal string spritePath = string.Empty;
     internal string longDescription = string.Empty;
     internal IReadOnlyList<string> itemTypes = Array.Empty<string>();
-    internal string GetDisplayName(bool preferCustomName) => identifier;
+    internal string GetDisplayName(bool preferCustomName = true) => identifier;
     internal void Destroy() => throw new InvalidOperationException("unexpected item destruction");
     internal void ModifyTag(string key, Action<TagState> change, bool skipValidate = false)
     {
@@ -309,6 +309,8 @@ internal sealed class GameSlotInventory : GameInventory
 internal static class GeneralHelper
 {
     internal static bool IsItemOwned(GameItem item) => item.Owned;
+    internal static bool IsItemEffectivelyOwned(GameItem item) => item.Owned;
+    internal static bool IsDisplayOnly(GameItem item) => false;
     internal static bool MayOwnershipAcceptItem(GameItem item, GameInventory inventory) => item.Owned;
 }
 

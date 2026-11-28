@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using ProbablyStolen.DigitalStorage.Api;
 using ProbablyStolen.DigitalStorage.Api.Integration;
 
@@ -7,7 +8,7 @@ namespace ProbablyStolen.DigitalStorage.Compat.ClientDemandHighlight;
 
 /// <summary>Highlights stored items using the current customer's native demand rules.</summary>
 [IntegrationPlugin]
-public sealed class ClientDemandHighlightPlugin : IntegrationPlugin
+public sealed class ClientDemandHighlightPlugin : IntegrationPlugin, IIntegrationVersionPolicy
 {
     private const string ModId = "hollow.clientdemandhighlight";
     private IIntegrationOption<bool>? _normal;
@@ -28,6 +29,9 @@ public sealed class ClientDemandHighlightPlugin : IntegrationPlugin
     /// <inheritdoc />
     public override string SettingTooltipKey => "integration_client_demand_tooltip";
 
+    // Eligibility keeps one switch across versions. The native method probe decides whether patches can register.
+    bool IIntegrationVersionPolicy.SupportsVersion(string version) => true;
+
     /// <inheritdoc />
     public override void RegisterSettings(IIntegrationConfig config)
     {
@@ -41,6 +45,9 @@ public sealed class ClientDemandHighlightPlugin : IntegrationPlugin
     {
         if (registration is not ITerminalDecorationRegistration decorations)
             throw new InvalidOperationException("The terminal decoration API is unavailable.");
+        if (!VerifiedVersions.Contains(registration.DetectedModVersion))
+            registration.Log.Warning("client_demand_version_unverified", "This version of Client Demand Highlight is awaiting in-game verification.");
+
         ClientDemandPatches.Register(registration);
         decorations.AddSlotDecoration("demand", "client_demand_border", Evaluate);
         _decorations = decorations;

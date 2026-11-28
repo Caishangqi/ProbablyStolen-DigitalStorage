@@ -17,7 +17,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Api;
 /// Terminals only reread when told: a performed call that moved units reports it through the contents-changed callback,
 /// as terminal operations refresh their own window.
 /// </summary>
-internal sealed class NetworkStorageFacade : IStorage
+internal sealed class NetworkStorageFacade : IStorage, IWholeRootExtraction
 {
     private readonly StorageService _storage;
     private readonly GameItem _machine;
@@ -118,7 +118,14 @@ internal sealed class NetworkStorageFacade : IStorage
     }
 
     /// <inheritdoc />
-    public StorageResult ExtractRoot(GameItem root, int units, GameGridInventory destination, Actionable mode, IActionSource source)
+    public StorageResult ExtractRoot(GameItem root, int units, GameGridInventory destination, Actionable mode, IActionSource source) =>
+        ExtractRootCore(root, units, destination, mode, source, wholeRootOnly: false);
+
+    StorageResult IWholeRootExtraction.ExtractWholeRoot(GameItem root, GameGridInventory destination, Actionable mode,
+        IActionSource source) => ExtractRootCore(root, root?.unitCount ?? 0, destination, mode, source, wholeRootOnly: true);
+
+    private StorageResult ExtractRootCore(GameItem root, int units, GameGridInventory destination,
+        Actionable mode, IActionSource source, bool wholeRootOnly)
     {
         if (root == null) throw new ArgumentNullException(nameof(root));
         if (destination == null) throw new ArgumentNullException(nameof(destination));
@@ -138,7 +145,7 @@ internal sealed class NetworkStorageFacade : IStorage
         if (inventory == null || page < 0 || page >= inventory.View.Pages.Count ||
             inventory.View.Pages[page].IsProtected) return StorageResult.None(StorageStatus.NotStored);
 
-        var sink = new InventoryRootSink(destination);
+        var sink = new InventoryRootSink(destination, wholeRootOnly: wholeRootOnly);
         long moved;
         var rootWasMissing = false;
         var settled = false;
