@@ -1,76 +1,69 @@
 [h1]Digital Storage[/h1]
 
-Put storage cells in drives and use a terminal to find, store, and retrieve items across the network.
+Store items on cells in drives, then search, deposit, and retrieve them through a network terminal.
 
-The network draws on [url=https://github.com/AppliedEnergistics/Applied-Energistics-2]Applied Energistics 2[/url] and follows Probably Stolen's item, machine, and inventory rules.
+Digital Storage takes design cues from [url=https://github.com/AppliedEnergistics/Applied-Energistics-2]Applied Energistics 2[/url] and follows Probably Stolen's inventory rules.
 
 [h2]Getting started with Wild[/h2]
-In Wild's Digital Storage tab, unlock Digital Storage Basics for a controller with a battery, a drive, a terminal, and an empty 1k cell. The Data Scientist visits on the retired farmer's day to sell gear and buy standalone components at a discount (up to 800 per visit).
+Unlock Digital Storage Basics on Wild's Digital Storage card for a powered controller, drive, terminal, and storage cell. The Data Scientist and retired farmer visit on the same day; the scientist sells equipment and buys loose components at a discount.
 
-Advanced Data Management grants a Cell Workbench, an Equal Distribution Module, a Stack Display Module, and a Type Limit Module. The Data Scientist rotates advanced stock weekly. Dr. Jackson stocks modules and components. The component cap rises from 4k to 64k with Advanced and to 256k with Expert.
+Advanced Data Management provides a Cell Workbench and starter modules for item grouping, type limits, and distribution. The Data Scientist rotates stock; Dr. Jackson stocks components and modules. Higher upgrades unlock higher-tier components.
 
-Expert Data Management grants an IO Port. Dr. Jackson and the Data Scientist then try to stock one IO Port and one 256k component each per visit.
+Expert Data Management grants an IO Port. Both merchants then try to stock IO Ports and components.
+
+Logistics Basics on Wild's Logistics card grants an Input Bus and a Slot Expansion Module. The Data Scientist tries to stock both on future visits.
 
 [h2]Machines and setup[/h2]
 [list]
 [*]Controller: one per network. Put a battery in its power slot.
-[*]Drive: holds 14 storage cells.
+[*]Drive: holds storage cells.
 [*]Terminal: searches, sorts, stores, and retrieves network items.
-[*]Cell Workbench: a standalone, unpowered 3x3 machine for configuring partitions and cell modules.
+[*]Cell Workbench: configures partitions and cell modules. It needs no power or network connection.
+[*]Input Bus: links shop inventories and moves items into the network.
 [/list]
 
-Put a component in an Item Cell Housing to assemble a cell of the same tier. Load it into a drive and connect the drive and terminal to a powered controller. The workbench takes usable, assembled cells you own in a valid format. These cells stay outside the network.
+Put a component in an Item Cell Housing to assemble a cell of the same tier. Load it into a drive and connect the drive and terminal to a powered controller. The workbench takes usable, assembled cells you own in a valid format. Cells in the workbench stay outside the network.
+
+[h2]Input Bus[/h2]
+Place the Input Bus beside a connected network machine and double-click it to open its panel. Slot Expansion Modules add connection slots. Double-click a slot to configure it, then drag its target button onto a shop, back room, showcase, or an open container grid.
+
+Each slot has its own whitelist or blacklist, item rules, global rules, and keep amount. An empty list moves every item that meets the storage rules. Clear a link from the overview. Hover a linked slot to see its target path and highlight the target or its nearest visible container.
+
+The bus runs when placed, when items enter a target, after configuration is saved, and during the nightly cycle. If the network is offline, lacks power, or cannot accept an item, that item stays in its original grid and the panel reports moved and stuck counts.
+
+The front counter and grids inside Digital Storage network machines cannot be linked. The Input Bus moves items into the network; it does not move them back out.
 
 [h2]IO Port[/h2]
-Connect the 3x3 IO Port to a powered network. Load up to six cells on the left, choose a transfer direction, and pick when to eject (empty, full, or work complete). Press Start and collect processed cells on the right. Transfers use network power and follow the destination's partition and capacity limits. Remove cells and modules before destroying the port.
+Connect the IO Port to a powered network and load cells on the left. Choose a transfer direction and when to eject: empty, full, or work complete. Collect processed cells on the right. Transfers use network power and follow the destination's partition and capacity limits. Remove cells and modules before destroying the port.
 
-[h2]Capacity and storage cells[/h2]
-Components and cells come in five tiers:
-[list]
-[*]1k: 1,024 bytes, 256 types
-[*]4k: 4,096 bytes, 1,024 types
-[*]16k: 16,384 bytes, 4,096 types
-[*]64k: 65,536 bytes, 16,384 types
-[*]256k: 262,144 bytes, 65,536 types
-[/list]
-Type overhead uses half the capacity at the type limit. Type Limit Modules spread it across more types. Existing cells need no save migration.
+[h2]Storage cells[/h2]
+Components and cells come in five tiers. Cell capacity accounts for both item area and item type overhead. Type Limit Modules change how much capacity item types use.
 
-Items use one byte per eight squares of combined bounding area, rounded up. Ten identical 2x2 items in an unmodified 1k cell use 7 bytes (5 for items and 2 for type overhead).
-
-Cells group items by size on locked pages and remove empty pages. Items over 12 squares in either dimension do not fit.
-
-Hover over a cell to see capacity, partition, and modules. Before removing its component, empty the cell and remove its modules and rules. The housing returns to one empty page and keeps its partition mode and expansion level.
+Items use their combined bounding area, rounded up. Cells place items on locked pages by size and recycle empty pages. Hover to see cell capacity, partitions, and modules. Empty the cell and remove modules and rules before taking out its component.
 
 [h2]Cell modules[/h2]
-Install or remove 2x2 cell modules in the workbench's Modules panel. They fit only in cells.
-[list]
-[*]Type Limit Module rolls: Common +80 to 160 types and +5 to 10%; Rare +160 to 320 and +10 to 20%; Epic +320 to 640 and +20 to 30%. Add flat bonuses to the tier's base limit, apply the sum of the percentages, and round down. Install as many as the bay fits. Existing modules keep their rolls and get the higher flat bonus.
-[*]One Equal Distribution Module per cell caps each type's area at half the cell's byte capacity converted to grid squares, divided by the partition rule limit and rounded up.
-[/list]
-Take items out first if removing a Type Limit Module would put the cell over its type or byte limit.
+Install or remove cell modules in the workbench's Modules panel. Equal Distribution Modules divide space among item types according to the partition rule limit. Type Limit Modules raise the number of types a cell can accept. If removing a Type Limit Module would put a cell over its limit, take items out first.
 
-Native Module Bay Expansion Kits work on 16k and 64k cells (one level) and 256k cells (up to two). Each level adds 100 to item value. A component must support its housing's expansion level.
+Native expansion kits work with supported cell tiers. A component must support its housing's expansion level.
 
 [h2]Partition rules[/h2]
-At the workbench, open Configure Partition and drag an item onto the grid to make a rule. You keep the item.
+At the workbench, open Configure Partition and drag an item onto the grid to make a rule. The sample item stays where it is.
 
-New cells use a whitelist to accept matches. Switch to a blacklist to reject matches. An empty list accepts everything in either mode.
+New cells use a whitelist to accept matches. Switch to a blacklist to reject matches. An empty list accepts every item in either mode.
 
-Double-click a rule to edit item, type, legality, stolen status, heat, or visible features. An item matches if it meets all conditions in any one rule. Edits affect future deposits only.
+Double-click a rule to edit its item, type, legality, stolen status, heat, or visible features. An item matches when all conditions in any one rule match. Edits affect future deposits only.
 [list]
-[*]Move or swap rules by dragging. Order does not affect matching or priority.
-[*]Copy, rename, or delete rules. You can undo deletion or clearing.
-[*]All tiers start with 128 rule slots. Reuse the type limit formula with one tenth of each flat bonus and the same percentages. Lower limits keep existing rules but block new ones until there's room.
+[*]Drag rules to move or swap them. Order does not affect matching or deposit priority.
+[*]Copy or delete rules.
+[*]Lowering the rule limit keeps existing rules but blocks new ones until there is room.
 [*]Valid edits save automatically. Invalid input shows Not saved.
 [*]Back closes the menu, returns to the overview, or closes the editor. Removing the cell or closing the workbench also closes the editor.
 [/list]
 
 [h2]Networks and priority[/h2]
-Machines connect along shared edges in the same inventory grid. If the network is offline, restore power. If controllers conflict, split them into separate networks.
+Machines connect along shared edges in the same inventory grid. Restore power to bring an offline network back online. Split networks with conflicting controllers. Adjust each machine's nightly power use in mod settings.
 
-Nightly power defaults to 3 for a controller, 2 per drive, 1 per terminal, and 0 per IO Port before transfer fees. Change these in mod settings.
-
-Deposits start with higher-priority drives and withdrawals with lower-priority ones. At equal priority, matching whitelist rules give cells first chance at deposits.
+Deposits start with higher-priority drives; withdrawals start with lower-priority drives. At equal priority, cells whose whitelist matches an item get first chance to store it.
 
 [h2]Finding items[/h2]
 Search part of a name or description, or use a prefix:
@@ -80,31 +73,34 @@ Search part of a name or description, or use a prefix:
 [*][b]$[/b] descriptions and lore.
 [*][b]&[/b] item IDs; enable identifier search in settings first.
 [/list]
+
 Spaces require all terms, [b]|[/b] matches either group, and [b]-[/b] excludes a term. Double quotes keep phrases together. No matches turn the search box red. Change search scope and colors in settings.
 
-Pinyin works with prefixes, full spelling, initials, or mixed Chinese and English input: [b]cailiao[/b], [b]cl[/b], and [b]cai料[/b] find 材料. Settings include nine layouts and fuzzy pinyin. Auto enables it only in Chinese; use On or Off to override.
+Pinyin search accepts full spelling, initials, prefixes, and mixed Chinese-English input: [b]cailiao[/b], [b]cl[/b], [b]cai料[/b]. Configure keyboard layouts and fuzzy pinyin. Auto enables it only in Chinese.
 
 [h2]Terminal controls[/h2]
 [list]
-[*]Sort or resize with the toolbar. Scroll to browse. Tooltips work while searching.
+[*]Sort or resize with the toolbar. Scroll to browse; hover for tooltips.
 [*]Left-click takes one item, right-click takes half the slot (rounded up), and Shift-click takes all. A stack counts as one item.
-[*]Dragging one slot starts with one item. Hold Shift at the start to take all. During the drag, scroll to adjust by one or right-click to halve the amount (rounded up).
+[*]Dragging starts with one item. Hold Shift at the start to take all. During a drag, scroll to adjust by one or right-click to halve the amount (rounded up).
 [*]Drop items onto the grid or a displayed item to store them. Unstored items stay in place.
 [*]Capacity, type limits, size, partitions, or an offline network can prevent insertion.
 [/list]
-Terminals and drives have native module panels. Native module properties leave storage capacity, transfer rate, and power usage unchanged.
 
 [h2]Stack Display Module[/h2]
-Install it in the terminal's module bay. Box-select two or more slots with the same item ID and use Actions on the right to add their configurable differences as Ignore entries. Hover over a selected slot to see what keeps the groups apart.
+Install it in the terminal's module bay. Box-select two or more slots with the same item ID, then use Actions on the right to add configurable differences as Ignore rules. Hover over a selected slot to see what keeps the groups apart.
 
-Open Stack display rules on the left to search and toggle rules by item. Choose Match or Ignore for each attribute and click Apply. Each terminal has its own rules for grouping items on screen.
+Open Stack Display Rules on the left to search for items or toggle rules. Set each attribute to Match or Ignore, then click Apply. Each terminal saves its own rules; they change display grouping only.
 
-[h2] Module Compatibility [/h2]
+[h2]Mod Compatibility[/h2]
 [url=steamcommunity.com/workshop/filedetails/discussion/3836902912/573806979786739121/] Compatibility notes and list [/url]
+
+[h2]Future updates[/h2]
+[url=steamcommunity.com/workshop/filedetails/discussion/3836902912/573807613531289887/] Roadmap and content list [/url]
 
 [h2]Issues and feedback[/h2]
 [list]
-[*] QQ group:[b] 1058183851 [/b]
-[*] Discord: [url=discord.com/users/627314822609895455] link [/url]
-[*] browse [url=steamcommunity.com/sharedfiles/filedetails/discussions/3836902912] discussion page [/url]and create new discussion
+[*]QQ group: [b]1058183851[/b]
+[*]Discord: [url=discord.com/users/627314822609895455]link[/url]
+[*]Visit the [url=steamcommunity.com/sharedfiles/filedetails/discussions/3836902912]Workshop discussions[/url].
 [/list]
