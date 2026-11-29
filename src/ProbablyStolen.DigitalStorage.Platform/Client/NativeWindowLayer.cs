@@ -70,6 +70,19 @@ internal static class NativeWindowLayer
 
     internal static bool IsFocused(CustomUIWindow window) => WindowBackBridge.IsFocused(window);
 
+    /// <summary>
+    /// Gets whether a press this frame lands on the window itself. Native windows act on the press that brings them to
+    /// the front; the focus stamp is updated by a component whose Update may run after the press is read.
+    /// </summary>
+    internal static bool IsPressedOnTop(CustomUIWindow window)
+    {
+        if (window?.root == null || EventSystem.current == null ||
+            !(Input.GetMouseButtonDown(0) || Input.GetMouseButtonDown(1) || Input.GetMouseButtonDown(2))) return false;
+        var hits = new List<RaycastResult>();
+        EventSystem.current.RaycastAll(new PointerEventData(EventSystem.current) { position = Input.mousePosition }, hits);
+        return hits.Count > 0 && hits[0].gameObject != null && hits[0].gameObject.transform.IsChildOf(window.root.transform);
+    }
+
     internal static void Detach(CustomUIWindow? window)
     {
         if (window?.root != null)

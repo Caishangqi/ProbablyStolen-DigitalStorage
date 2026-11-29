@@ -21,6 +21,7 @@ internal sealed class SampleDropHandler : EmptyActionHandler
     private ItemMouseDragHandler? _quarantinedDrag;
     private Action<GameItem>? _sample;
     private Func<Vector2, bool>? _isSampleTarget;
+    private Action<string>? _report;
 
     public override List<KeyCode> keyListeners => new List<KeyCode> { ItemMouseDragHandler.current?.key ?? KeyCode.Mouse0 };
 
@@ -30,9 +31,11 @@ internal sealed class SampleDropHandler : EmptyActionHandler
     /// <param name="sample">Receives the released item.</param>
     /// <param name="isSampleTarget">Checks that the release landed on the rule grid.</param>
     /// <param name="ownsWheel">Whether the window uses the wheel while the pointer is over its grid.</param>
+    /// <param name="report">Receives why a release over the sample area took no sample.</param>
     internal void Initialize(CustomUIWindow window, TreeNodeRender shield, Action<GameItem> sample,
-        Func<Vector2, bool> isSampleTarget, Func<bool>? ownsWheel = null)
+        Func<Vector2, bool> isSampleTarget, Func<bool>? ownsWheel = null, Action<string>? report = null)
     {
+        _report = report;
         _window = window;
         _shield = shield;
         _sample = sample;
@@ -103,16 +106,26 @@ internal sealed class SampleDropHandler : EmptyActionHandler
     {
         var drag = ItemMouseDragHandler.current;
         if (drag == null) return;
-        if (!keysReleased.Contains(drag.key) || !drag.IsDraggingItem || !IsPointerOverWindow()) return;
-        _consumedRelease = true;
+        if (!keysReleased.Contains(drag.key) || !drag.IsDraggingItem) return;
         var item = drag.GetCurrentItem() as GameItem;
+        GameObject? blocker = null;
+        if (_window == null || _shield == null || !IsPointerOverWindow(_window, _shield, out blocker))
+        {
+            if (_report != null && _window != null && _window.IsVisible && _isSampleTarget?.Invoke(Input.mousePosition) == true)
+                _report($"Release of {item?.identifier ?? "an item"} over the sample area was taken by {Describe(blocker)}.");
+            return;
+        }
+
+        _consumedRelease = true;
         try
         {
             if (item != null && _isSampleTarget?.Invoke(Input.mousePosition) == true) _sample?.Invoke(item);
         }
-        catch
+        catch (Exception error)
         {
             // A failed sample read leaves the draft unchanged; the item is still released below without placing it.
+            _report?.Invoke($"Sampling {item?.identifier ?? "an item"} failed ({error.GetType().Name}: {error.Message}) " +
+                $"at {FirstFrame(error)}.");
         }
 
         var cancelled = false;
@@ -139,14 +152,16 @@ internal sealed class SampleDropHandler : EmptyActionHandler
         _quarantinedDrag = drag;
     }
 
-    private bool IsPointerOverWindow() => _window != null && _shield != null && IsPointerOverWindow(_window, _shield);
-
     /// <summary>
     /// Gets whether the topmost hit under the pointer, past a dragged item's own ghost, belongs to the window or its
     /// shield. Another window lying over it, such as a focused native window, wins the hit.
     /// </summary>
-    internal static bool IsPointerOverWindow(CustomUIWindow window, TreeNodeRender shield)
+    internal static bool IsPointerOverWindow(CustomUIWindow window, TreeNodeRender shield) =>
+        IsPointerOverWindow(window, shield, out _);
+
+    private static bool IsPointerOverWindow(CustomUIWindow window, TreeNodeRender shield, out GameObject? blocker)
     {
+        blocker = null;
         var eventSystem = EventSystem.current;
         if (window == null || shield == null || !window.IsVisible || eventSystem == null) return false;
         var dragItem = ItemMouseDragHandler.current?.GetCurrentItem() as GameItemElement;
@@ -157,11 +172,30 @@ internal sealed class SampleDropHandler : EmptyActionHandler
             if (dragItem != null ? hit.gameObject.transform.IsChildOf(dragItem.fakeMiddle.rectTransform)
                     : hit.gameObject.GetComponentInParent<GameItemElement>() != null) continue;
             var transform = hit.gameObject.transform;
-            return ReferenceEquals(hit.gameObject, shield.gameObject) ||
-                transform.IsChildOf(shield.transform) || transform.IsChildOf(window.root.transform);
+            if (ReferenceEquals(hit.gameObject, shield.gameObject) || transform.IsChildOf(shield.transform) ||
+                transform.IsChildOf(window.root.transform)) return true;
+            blocker = hit.gameObject;
+            return false;
         }
 
         return false;
+    }
+
+    // Names the hit and a few parents, enough to tell which window or overlay lay on top.
+    private static string Describe(GameObject? hit)
+    {
+        if (hit == null) return "nothing under the pointer";
+        var parts = new List<string>();
+        for (var current = hit.transform; current != null && parts.Count < 5; current = current.parent) parts.Add(current.name);
+        return string.Join(" < ", parts);
+    }
+
+    private static string FirstFrame(Exception error)
+    {
+        var trace = error.StackTrace;
+        if (string.IsNullOrEmpty(trace)) return "an unknown frame";
+        var end = trace.IndexOf('\n');
+        return (end < 0 ? trace : trace.Substring(0, end)).Trim();
     }
 
     private void OnDisable()

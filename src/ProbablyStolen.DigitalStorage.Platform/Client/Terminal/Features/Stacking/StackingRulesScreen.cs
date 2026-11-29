@@ -149,20 +149,8 @@ internal sealed class StackingRulesScreen : SubScreen
             if (builder.Last.image != null) builder.Last.image.color = StackingPageText.Tint(config.Marker);
         }
 
-        foreach (var preset in StackingMarker.Presets)
-        {
-            var color = preset;
-            builder.AddPointerButton(string.Empty, () => Edit(() => _editor.SetMarkerColor(color.Format())));
-            RuleCardWidgets.SetSize(builder.Last, RuleCardWidgets.ControlHeight, RuleCardWidgets.ControlHeight);
-            if (builder.Last.image != null)
-            {
-                builder.Last.image.sprite = null;
-                builder.Last.image.color = StackingPageText.Tint(color);
-            }
-
-            TerminalTooltipPresenter.SetButtonText(builder.Last, color.Format());
-        }
-
+        ColorSwatches.AddPresets(builder, config.Marker.Rgb, RuleCardWidgets.ControlHeight, StackingPageText.Tint,
+            color => Edit(() => _editor.SetMarkerColor(color.Format())));
         builder.End();
     }
 

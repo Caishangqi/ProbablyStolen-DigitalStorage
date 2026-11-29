@@ -1,0 +1,49 @@
+using System;
+
+namespace ProbablyStolen.DigitalStorage.Platform.Content;
+
+/// <summary>
+/// Creates slot modules: 2 × 2 modules that add slots to this mod's devices. Each slot expansion module raises a
+/// device that accepts it by one stage of its own slot layout; the Import Bus uses it for connection slots.
+/// </summary>
+internal sealed class BusModuleFactory
+{
+    /// <summary>
+    /// The module type of slot modules, accepted by every device with a slot layout. Saved modules carry this value,
+    /// so it must not change.
+    /// </summary>
+    internal const string ModuleType = "digital_storage.bus_module";
+
+    /// <summary>The slot expansion module item id.</summary>
+    internal const string SlotExpansionId = "digital_storage.module_slot_expansion";
+
+    internal const string SlotExpansionSprite = "module_slot_expansion";
+    internal const string SlotExpansionNameKey = "module_slot_expansion_name";
+    internal const string SlotExpansionDescriptionKey = "module_slot_expansion_desc";
+    internal const int Width = 2;
+    internal const int Height = 2;
+    private readonly ItemAppearance _appearance;
+
+    internal BusModuleFactory(ItemAppearance appearance) =>
+        _appearance = appearance ?? throw new ArgumentNullException(nameof(appearance));
+
+    /// <summary>Creates a slot expansion module.</summary>
+    internal GameItem CreateSlotExpansion()
+    {
+        _appearance.EnsureReady(SlotExpansionSprite);
+        var item = ItemDirectory.CreateEmptyItem(SlotExpansionId);
+        try
+        {
+            _appearance.Apply(item, SlotExpansionSprite, Width, Height);
+            ModuleHelper.InitModuleItem(item, ModuleType, isShipModule: false);
+            item.mayStackItemFunc = (_, _) => false;
+            item.maxSlotAmountItemFunc = (_, _, _) => 1;
+            return item;
+        }
+        catch
+        {
+            item.Destroy();
+            throw;
+        }
+    }
+}

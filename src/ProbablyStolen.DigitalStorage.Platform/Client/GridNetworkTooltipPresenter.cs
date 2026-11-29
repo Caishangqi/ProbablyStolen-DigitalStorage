@@ -42,15 +42,13 @@ internal sealed class GridNetworkTooltipPresenter : INativeTooltipContributor
         var status = GridNetworkStatusPresenter.Resolve(grid.GetPathingService().GetControllerState(),
             _power.IsPowered(snapshot, grid));
         if (!context.IsActive) return;
-        context.Builder.AddLine(_text.Get("network_tooltip_state", _text.Get(GetStatusKey(status))),
-            ignoreEmpty: true, RenderHandler.ColorPalette.LightBlue);
+        context.Builder.Status(_text.Get("network_tooltip_state", _text.Get(GetStatusKey(status))));
 
         var node = snapshot.FindNode(item);
-        if (node.Kind is GridNodeKind.Drive or GridNodeKind.Terminal)
+        if (node.Kind is GridNodeKind.Drive or GridNodeKind.Terminal or GridNodeKind.ImportBus)
         {
             if (!context.IsActive) return;
-            context.Builder.AddLine(_text.Get("network_tooltip_device_power", node.PowerUsage),
-                ignoreEmpty: true, RenderHandler.ColorPalette.LightCyan);
+            context.Builder.Detail(_text.Get("network_tooltip_device_power", node.PowerUsage));
         }
 
         foreach (var detail in _details)
@@ -71,8 +69,7 @@ internal sealed class GridNetworkTooltipPresenter : INativeTooltipContributor
     private static void AddOpenHint(RichTextBuilder builder, GameItem item)
     {
         if (item.IsTag("CONTAINER_TAG") || item.IsTag("CONTAINER_TOOLTIP_TAG")) return;
-        builder.AddLine(" " + LocHelper.GetLocalizedMechanic("mech_container_tooltip"),
-            ignoreEmpty: true, RenderHandler.ColorPalette.LightBlue);
+        builder.Hint(LocHelper.GetLocalizedMechanic("mech_container_tooltip"));
     }
 
     private static string GetStatusKey(GridNetworkDisplayStatus status) => status switch

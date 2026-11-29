@@ -25,6 +25,8 @@ internal static class GamePatchGroups
         NetworkPowerTooltipPatch.Group(),
         TypeLimitModuleTooltipPatch.Group(),
         WorkbenchModuleHighlightPatch.Group(),
+        HighlightTintPatch.Group(),
+        ImportBusNightWindowPatch.Group(),
         LocaleSelectionPatch.Group(),
         ModConfigWindowPatch.Group()
     };

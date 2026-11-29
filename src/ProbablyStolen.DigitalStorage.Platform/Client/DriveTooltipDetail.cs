@@ -16,7 +16,6 @@ internal sealed class DriveTooltipDetail : INetworkTooltipDetail
         if (!context.IsActive) return;
         var node = context.Snapshot.FindNode(context.Item);
         if (!context.IsActive || node.Kind != GridNodeKind.Drive) return;
-        context.Builder.AddLine(_text.Get("network_tooltip_drive_slots", node.OccupiedDriveSlots, node.DriveSlotCapacity),
-            ignoreEmpty: true, RenderHandler.ColorPalette.LightBlue);
+        context.Builder.Detail(_text.Get("network_tooltip_drive_slots", node.OccupiedDriveSlots, node.DriveSlotCapacity));
     }
 }

@@ -178,6 +178,7 @@ public sealed class ModuleBayContentBootstrapTests
         ("digital_storage.storage_drive", "vanilla_standard", "native_standard", 2),
         ("digital_storage.storage_network_controller", "vanilla_standard", "native_standard", 2),
         ("digital_storage.io_port", "vanilla_standard", "native_standard", 2),
+        ("digital_storage.import_bus", "terminal", "native_standard", 10),
         ("digital_storage.item_storage_cell_1k", "vanilla_standard", "cell", 0),
         ("digital_storage.item_storage_cell_4k", "vanilla_standard", "cell", 0),
         ("digital_storage.item_storage_cell_16k", "vanilla_standard", "cell", 1),
@@ -242,7 +243,7 @@ public sealed class ModuleBayContentBootstrapTests
         service.Bootstrap(true);
         Assert.That(service.IsUnavailable, Is.False);
         Assert.That(service.ModuleBays.Entries, Has.Count.EqualTo(2));
-        Assert.That(service.ModuleBayBindings.Entries, Has.Count.EqualTo(10));
+        Assert.That(service.ModuleBayBindings.Entries, Has.Count.EqualTo(11));
         Assert.That(service.GetRegistry<IModuleBayProvider>(DigitalStorageRegistries.ModuleBayProvider.EntryId).Entries, Has.Count.EqualTo(2));
     }
 

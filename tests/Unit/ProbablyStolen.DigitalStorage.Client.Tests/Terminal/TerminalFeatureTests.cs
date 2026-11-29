@@ -42,7 +42,8 @@ public sealed class TerminalFeatureTests
     public void PartitionFeature_RegistersModeSizeDisplaySettingsAndItsOwnClearButton()
     {
         var registry = PartitionTerminalFeature.CreateRegistry(new MemoryConfig(), _log.Add, _ => "partition-view",
-            _ => PartitionMode.Whitelist, _ => { }, _ => { }, _ => new TestScreen(DisplaySettingsFeature.ScreenId));
+            _ => PartitionMode.Whitelist, _ => { }, _ => { }, _ => new TestScreen(DisplaySettingsFeature.ScreenId),
+            new FakeSlotActions());
         var bar = new TerminalDocks(registry, new UniversalTerminalHandler(registry, new MemoryStore(), _log.Add), _log.Add).Find(DockSide.Left)!;
 
         Assert.That(registry.Terminals.Select(item => item.TerminalName), Is.EqualTo(new[] { "partition" }));
@@ -54,7 +55,8 @@ public sealed class TerminalFeatureTests
         Assert.That(registry.Buttons.Select(item => item.Scope), Is.EqualTo(new[]
         {
             ActionScope.AllViews, ActionScope.AllViews, ActionScope.AllViews, ActionScope.Screen(DisplaySettingsFeature.ScreenId),
-            ActionScope.View(PartitionTerminalFeature.TerminalName)
+            ActionScope.View(PartitionTerminalFeature.TerminalName), ActionScope.View(PartitionTerminalFeature.TerminalName),
+            ActionScope.View(PartitionTerminalFeature.TerminalName), ActionScope.View(PartitionTerminalFeature.TerminalName)
         }));
         Assert.That(_bar.GetButtons(Context()).Select(item => item.Id), Does.Not.Contain(PartitionTerminalFeature.ClearActionName));
     }
@@ -72,7 +74,7 @@ public sealed class TerminalFeatureTests
                 modes[window] = modes[window] == Common.Domain.Storage.Partition.PartitionMode.Whitelist
                     ? Common.Domain.Storage.Partition.PartitionMode.Blacklist
                     : Common.Domain.Storage.Partition.PartitionMode.Whitelist;
-            }, _ => { }, _ => new TestScreen(DisplaySettingsFeature.ScreenId));
+            }, _ => { }, _ => new TestScreen(DisplaySettingsFeature.ScreenId), new FakeSlotActions());
         registry.Freeze();
         var firstWindow = new object();
         var secondWindow = new object();
@@ -123,7 +125,7 @@ public sealed class TerminalFeatureTests
             context => drafts[(object)context.Window].Mode,
             context => drafts[(object)context.Window].ToggleMode(),
             context => drafts[(object)context.Window].Clear(),
-            _ => new TestScreen(DisplaySettingsFeature.ScreenId));
+            _ => new TestScreen(DisplaySettingsFeature.ScreenId), new FakeSlotActions());
         var bar = new TerminalDocks(registry, new UniversalTerminalHandler(registry, new MemoryStore(), _log.Add), _log.Add).Find(DockSide.Left)!;
         var context = new TerminalContext(Array.Empty<string>(), false, "partition", new RecordingCommands(), firstWindow);
 
@@ -267,5 +269,34 @@ public sealed class TerminalFeatureTests
         Assert.That(storage.TerminalName, Is.EqualTo(TerminalRegistry.StorageTerminalName));
         Assert.That(storage.IsAvailable(Context()), Is.True);
         Assert.That(storage.CreateView(Window), Is.EqualTo("storage-view:" + Window.GetHashCode()));
+    }
+
+    [TestCase(0, new string[0])]
+    [TestCase(1, new[] { "partition_slot.configure", "partition_slot.delete", "partition_slot.copy" })]
+    [TestCase(3, new[] { "partition_slot.delete" })]
+    public void PartitionRightDock_FollowsTheSelectionCount(int selected, string[] expected)
+    {
+        var actions = new FakeSlotActions { Count = selected };
+        var registry = PartitionTerminalFeature.CreateRegistry(new MemoryConfig(), _log.Add, _ => "partition-view",
+            _ => PartitionMode.Whitelist, _ => { }, _ => { }, _ => new TestScreen(DisplaySettingsFeature.ScreenId), actions);
+        var right = new TerminalDocks(registry, new UniversalTerminalHandler(registry, new MemoryStore(), _log.Add), _log.Add).Find(DockSide.Right)!;
+        var context = Context("partition");
+
+        Assert.That(right.GetButtons(context).Select(item => item.Id), Is.EqualTo(expected));
+        if (selected == 3)
+            Assert.That(right.GetButtons(context).Single().Appearance.TooltipKey, Is.EqualTo("slot_quick_delete_many_tip"));
+        foreach (var id in expected) right.Press(context, id, false);
+        Assert.That(actions.Pressed, Is.EqualTo(expected.Select(id => id.Substring(id.IndexOf('.') + 1))));
+    }
+
+    private sealed class FakeSlotActions : ISlotDockActions
+    {
+        public int Count { get; set; }
+        public List<string> Pressed { get; } = new();
+        public int SelectedCount(TerminalContext context) => Count;
+        public void Configure(TerminalContext context) => Pressed.Add("configure");
+        public void Delete(TerminalContext context) => Pressed.Add("delete");
+        public void Duplicate(TerminalContext context) => Pressed.Add("copy");
+        public void ClearLink(TerminalContext context) => Pressed.Add("clear_link");
     }
 }

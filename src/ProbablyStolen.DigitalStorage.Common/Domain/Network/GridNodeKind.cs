@@ -13,6 +13,9 @@ public enum GridNodeKind
     Terminal,
 
     /// <summary>An IO Port attached to the network.</summary>
-    IoPort
+    IoPort,
+
+    /// <summary>An import bus that moves items from linked shop grids into the network.</summary>
+    ImportBus
 }
 

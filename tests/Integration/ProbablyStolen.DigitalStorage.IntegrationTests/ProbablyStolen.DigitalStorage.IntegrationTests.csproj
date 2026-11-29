@@ -38,6 +38,7 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellPages.Usage.cs" Link="Storage\CellPages.Usage.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellUpgradeInventory.cs" Link="Storage\CellUpgradeInventory.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\GridNetworkTooltipPresenter.cs" Link="Client\GridNetworkTooltipPresenter.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\LoreStyle.cs" Link="Client\LoreStyle.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\ControllerTooltipDetail.cs" Link="Client\ControllerTooltipDetail.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\DriveTooltipDetail.cs" Link="Client\DriveTooltipDetail.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Composition\TooltipComposition.cs" Link="Composition\TooltipComposition.cs" />
@@ -55,6 +56,7 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Composition\PinyinLifecycleCoordinator.cs" Link="Composition\PinyinLifecycleCoordinator.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Composition\PinyinDropdownDisplay.cs" Link="Composition\PinyinDropdownDisplay.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Content\IoPortItem.Identity.cs" Link="Content\IoPortItem.Identity.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Content\ImportBusItem.Identity.cs" Link="Content\ImportBusItem.Identity.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\NativeNetworkScanner.cs" Link="NativeNetwork\NativeNetworkScanner.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\IoPortCoordinator.cs" Link="NativeNetwork\IoPortCoordinator.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\IIoPortTuning.cs" Link="NativeNetwork\IIoPortTuning.cs" />

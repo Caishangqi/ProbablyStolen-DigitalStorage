@@ -321,9 +321,16 @@ partition_mode_button,模式: {0}
 partition_empty_list_note,空列表接受所有物品。
 partition_clear,清除当前元件的全部分区规则
 partition_hint_title,操作
-partition_hint_left,左键: 配置
-partition_hint_right,右键: 清除
+partition_hint_left,左键: 选中
+partition_hint_right,右键: 删除
 partition_hint_middle,中键: 复制
+slot_hint_double,双击: 配置
+slot_quick_configure_tip,配置选中的槽
+slot_quick_delete_tip,删除选中的槽
+slot_quick_delete_many_tip,删除全部选中的槽
+slot_quick_copy_tip,复制到最近的空槽
+slot_quick_unlink_tip,清除容器连接，保留规则与外观
+slot_quick_unlink_many_tip,清除全部选中槽的容器连接
 partition_warning_nevermatches,这些条件永远不会匹配。
 partition_warning_covered,另一条规则已经覆盖了这条规则的匹配范围。
 partition_duplicate_found,已有相同的规则。
@@ -557,3 +564,68 @@ stacking_rule_overrides_global,覆盖全局规则（全局：{0}；物品：{1}�
 stacking_rule_same_as_global,与全局规则相同
 stacking_item_overrides,覆盖了 {0} 个属性的全局规则
 stacking_global_overridden_by,有 {0} 个物品规则覆盖了此项
+import_bus_name,输入总线
+import_bus_desc,把连接的店内格区中的物品搬进存储网络。双击打开连接槽面板，装入槽位拓展模块可增加连接槽。销毁机器前请先取出所有模块。
+module_slot_expansion_name,槽位拓展模块
+module_slot_expansion_desc,为本模组的设备增加槽位。装进支持它的设备的模块槽，每装一个升一阶；输入总线用它增加连接槽。
+network_power_import_bus_name,输入总线耗电
+network_power_import_bus_desc,每晚结算时，每台接入网络的输入总线消耗的游戏功率单位。默认: 2。
+network_card_digital_logistics,物流管理
+network_digital_logistics_starter_title,物流入门
+network_digital_logistics_starter_desc,"立即获得一台输入总线和一个槽位拓展模块。之后数据科学家每次上架时，都会尝试各进一件。"
+bus_add_global_tip,添加全局规则，对本槽的所有物品生效
+bus_color_invalid,颜色格式应为 #RGB 或 #RRGGBB
+bus_color_tip,槽的颜色，用于槽标记和目标高亮
+bus_copy_no_space,没有空槽，无法复制
+bus_global_delete_tip,删除这条全局规则
+bus_global_edit_tip,编辑这条全局规则
+bus_global_rules,本槽全局规则
+bus_hint_clear_link,Shift + 右键: 清除连接
+bus_hint_delete,右键: 删除配置
+bus_icon_tip,拖入物品设为图标、右键: 恢复默认
+bus_info_no_run,尚未搬运
+bus_info_slots,配置: {0}/{1} 槽
+bus_keep_invalid,保留量应为 0 到 20 的整数
+bus_keep_tip,保留量：每种物品在目标中至少留下几件 (0-{0})，不会拆开一堆物品
+bus_list_blacklist,黑名单：搬运名单以外的物品
+bus_list_full,名单已满
+bus_list_whitelist,白名单：只搬运名单中的物品
+bus_mode_blacklist,黑名单
+bus_mode_button,名单模式: {0}
+bus_mode_whitelist,白名单
+bus_moves_everything,将搬运全部物品
+bus_name_placeholder,槽名称
+bus_name_tip,槽名称：显示在提示框中
+bus_path_back,后室
+bus_path_grid,{0} 第 {1} 格区
+bus_path_main,店铺
+bus_path_showcase,展示柜
+bus_path_unknown,未知位置
+bus_refuse_front_counter,前柜台每晚清空，不能连接
+bus_refuse_network_machine,不能连接存储网络机器内部的格区
+bus_refuse_no_grid,松手处没有格区
+bus_refuse_not_grid,这里不能连接
+bus_refuse_not_owned,不是你的物品
+bus_refuse_outside_shop,只能连接店内的格区
+bus_refuse_store_grid,只能连接店铺、后室或展示柜
+bus_run_failed,搬运出错，物品留在原处
+bus_save_failed,配置未保存
+bus_slot_blacklist,黑名单: {0} 条物品规则, {1} 条全局规则, 保留 {2}
+bus_slot_empty,空槽
+bus_slot_last_path,最后位置: {0}
+bus_slot_last_run,最近搬运: 搬入 {0} 件, 卡住 {1} 件
+bus_slot_name,{0}
+bus_slot_needs_modules,需要 {0} 个槽位拓展模块
+bus_slot_path,目标: {0}
+bus_slot_unnamed,连接槽 {0}
+bus_slot_whitelist,白名单: {0} 条物品规则, {1} 条全局规则, 保留 {2}
+bus_state_connected,已连接
+bus_state_lost,目标失效
+bus_state_out_of_stage,超出当前阶数
+bus_state_unlinked,未连接
+bus_status_config_unreadable,配置不可读：总线停止工作，面板只读
+bus_target_tip,按住拖到格区上连接、右键: 清除连接
+bus_info_state,状态: {0}
+bus_info_history,历史:
+bus_info_moved,搬入 {0} 件
+bus_info_stuck,卡住 {0} 件

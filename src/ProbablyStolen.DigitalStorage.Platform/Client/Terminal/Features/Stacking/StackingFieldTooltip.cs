@@ -37,9 +37,9 @@ internal sealed class StackingFieldTooltip : IDropdownOptionHover
         {
             var (title, description, absence) = _details[optionIndex];
             // A zero-width space keeps the native builder from copying a markup-only slice into every text layer.
-            var content = new RichTextBuilder().AddLine("<b>" + title + "</b>\u200b");
-            if (!string.IsNullOrEmpty(description)) content.AddLine(description);
-            if (absence != null) content.AddLine(absence);
+            var content = new RichTextBuilder().Title(title + "\u200b");
+            if (!string.IsNullOrEmpty(description)) content.Detail(description);
+            if (absence != null) content.Section(absence);
             if (_tooltip is NativeTooltipService.TooltipGroup group)
                 group.SetSource(optionIndex.ToString(CultureInfo.InvariantCulture));
             _panel!.SetRichText(content);

@@ -85,8 +85,7 @@ public sealed class StackingInfoTooltip : IEntryTooltipContributor, ISelectionTo
     /// Gets the panel after the storage view's hint panel: the game's tooltip text colors, set apart by a purple
     /// border.
     /// </summary>
-    public static TooltipPanelDefinition Panel { get; } = new(PanelId, 10, TooltipPanelDefinition.Hint.TitleRgb,
-        TooltipPanelDefinition.Hint.LabelRgb, TooltipPanelDefinition.Hint.BodyRgb, 0xC3A6FF, expandToContent: true);
+    public static TooltipPanelDefinition Panel { get; } = new(PanelId, 10, 0xC3A6FF, expandToContent: true);
 
     /// <inheritdoc />
     public string Id => ContributorId;

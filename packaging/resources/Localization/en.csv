@@ -321,9 +321,16 @@ partition_mode_button,Mode: {0}
 partition_empty_list_note,An empty list accepts every item.
 partition_clear,Clear all partition rules on this cell
 partition_hint_title,Controls
-partition_hint_left,Left click: configure
-partition_hint_right,Right click: clear
+partition_hint_left,Left click: select
+partition_hint_right,Right click: delete
 partition_hint_middle,Middle click: copy
+slot_hint_double,Double click: configure
+slot_quick_configure_tip,Configure the selected slot
+slot_quick_delete_tip,Delete the selected slot
+slot_quick_delete_many_tip,Delete all selected slots
+slot_quick_copy_tip,Copy to the nearest empty slot
+slot_quick_unlink_tip,Clear the container link and keep rules and looks
+slot_quick_unlink_many_tip,Clear the container links of all selected slots
 partition_warning_nevermatches,These conditions never match.
 partition_warning_covered,Another rule already matches everything this rule matches.
 partition_duplicate_found,This rule already exists.
@@ -557,3 +564,68 @@ stacking_rule_overrides_global,Overrides global rule (global: {0}; item: {1})
 stacking_rule_same_as_global,Same as the global rule
 stacking_item_overrides,Overrides global rules for {0} attributes
 stacking_global_overridden_by,{0} item rules override this rule
+import_bus_name,Import Bus
+import_bus_desc,Moves items from linked shop grids into the storage network. Double-click to open its connection slots; slot expansion modules add more. Remove all modules before destroying the machine.
+module_slot_expansion_name,Slot Expansion Module
+module_slot_expansion_desc,Adds slots to a Digital Storage device. Install it in the module bay of a device that supports it; each one adds a stage. The Import Bus uses it for connection slots.
+network_power_import_bus_name,Import Bus power draw
+network_power_import_bus_desc,Game power units used by each connected Import Bus each night. Default: 2.
+network_card_digital_logistics,Logistics
+network_digital_logistics_starter_title,Logistics Basics
+network_digital_logistics_starter_desc,"Get an Import Bus and a Slot Expansion Module. From then on, the data scientist tries to stock one of each on every visit."
+bus_add_global_tip,Add a global rule that applies to every item in this slot
+bus_color_invalid,Use #RGB or #RRGGBB for the color
+bus_color_tip,Slot color, used for the slot mark and the target highlight
+bus_copy_no_space,No empty slot to copy to
+bus_global_delete_tip,Delete this global rule
+bus_global_edit_tip,Edit this global rule
+bus_global_rules,Global rules of this slot
+bus_hint_clear_link,Shift + right click: clear link
+bus_hint_delete,Right click: delete configuration
+bus_icon_tip,Drop an item to use it as the icon; right click: reset
+bus_info_no_run,Nothing moved yet
+bus_info_slots,Configured: {0}/{1} slots
+bus_keep_invalid,Keep must be a whole number from 0 to 20
+bus_keep_tip,Keep: how many of each item stay in the target (0-{0}); stacks are never split
+bus_list_blacklist,Blacklist: moves items not listed
+bus_list_full,The list is full
+bus_list_whitelist,Whitelist: moves only listed items
+bus_mode_blacklist,Blacklist
+bus_mode_button,List mode: {0}
+bus_mode_whitelist,Whitelist
+bus_moves_everything,Will move every item
+bus_name_placeholder,Slot name
+bus_name_tip,Slot name: shown in the tooltip
+bus_path_back,Back room
+bus_path_grid,{0} grid {1}
+bus_path_main,Shop
+bus_path_showcase,Showcase
+bus_path_unknown,Unknown place
+bus_refuse_front_counter,The front counter is emptied every night and cannot be linked
+bus_refuse_network_machine,Grids inside storage network machines cannot be linked
+bus_refuse_no_grid,There is no grid under the pointer
+bus_refuse_not_grid,This place cannot be linked
+bus_refuse_not_owned,Not your item
+bus_refuse_outside_shop,Only grids in the shop can be linked
+bus_refuse_store_grid,Only the shop, back room or showcase can be linked
+bus_run_failed,The run failed and the items stayed where they were
+bus_save_failed,The configuration was not saved
+bus_slot_blacklist,Blacklist: {0} item rules, {1} global rules, keep {2}
+bus_slot_empty,Empty slot
+bus_slot_last_path,Last place: {0}
+bus_slot_last_run,Last run: {0} moved, {1} stuck
+bus_slot_name,{0}
+bus_slot_needs_modules,Needs {0} slot expansion modules
+bus_slot_path,Target: {0}
+bus_slot_unnamed,Slot {0}
+bus_slot_whitelist,Whitelist: {0} item rules, {1} global rules, keep {2}
+bus_state_connected,Connected
+bus_state_lost,Target lost
+bus_state_out_of_stage,Beyond the current stage
+bus_state_unlinked,Not linked
+bus_status_config_unreadable,Configuration unreadable: the bus is idle and the panel is read-only
+bus_target_tip,Hold and drag onto a grid to link; right click: clear link
+bus_info_state,State: {0}
+bus_info_history,History:
+bus_info_moved,{0} moved
+bus_info_stuck,{0} stuck

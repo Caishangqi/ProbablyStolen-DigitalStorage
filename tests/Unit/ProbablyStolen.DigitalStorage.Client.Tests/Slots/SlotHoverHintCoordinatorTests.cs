@@ -1,21 +1,21 @@
 using System.Collections.Generic;
 using NUnit.Framework;
-using ProbablyStolen.DigitalStorage.Client.Workbench;
+using ProbablyStolen.DigitalStorage.Client.Interaction.Slots;
 
-namespace ProbablyStolen.DigitalStorage.Client.Tests.Workbench;
+namespace ProbablyStolen.DigitalStorage.Client.Tests.Slots;
 
 [TestFixture]
-public sealed class PartitionHoverHintCoordinatorTests
+public sealed class SlotHoverHintCoordinatorTests
 {
     private HintView _view = null!;
-    private PartitionHoverHintCoordinator _hints = null!;
+    private SlotHoverHintCoordinator _hints = null!;
 
     [SetUp]
     public void SetUp()
     {
         _view = new HintView();
         _view.Bound[3] = "rule-a: configure, copy, clear";
-        _hints = new PartitionHoverHintCoordinator(_view.Show, _view.Hide);
+        _hints = new SlotHoverHintCoordinator(_view.Show, _view.Hide);
     }
 
     [Test]

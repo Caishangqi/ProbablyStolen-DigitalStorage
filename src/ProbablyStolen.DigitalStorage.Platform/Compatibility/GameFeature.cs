@@ -61,5 +61,11 @@ public enum GameFeature
     LocaleRefresh,
 
     /// <summary>Localizes the settings window and its integration switches.</summary>
-    ModConfigWindow
+    ModConfigWindow,
+
+    /// <summary>Tints native grid highlights with an import bus slot color.</summary>
+    HighlightTint,
+
+    /// <summary>Runs import buses at the end of the night after the native item callbacks.</summary>
+    ImportBusNight
 }

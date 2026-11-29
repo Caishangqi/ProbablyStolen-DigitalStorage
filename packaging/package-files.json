@@ -1041,6 +1041,90 @@
         "openCenters": false,
         "sheetCellSize": null
       }
+    },
+    {
+      "path": "Textures/button_copy.png",
+      "image": {
+        "source": [16, 16],
+        "runtime": [16, 16],
+        "interface": true,
+        "visible": true,
+        "sheetCells": 0,
+        "openCenters": false,
+        "sheetCellSize": null
+      }
+    },
+    {
+      "path": "Textures/button_bus_target.png",
+      "image": {
+        "source": [16, 16],
+        "runtime": [16, 16],
+        "interface": true,
+        "visible": true,
+        "sheetCells": 0,
+        "openCenters": false,
+        "sheetCellSize": null
+      }
+    },
+    {
+      "path": "Textures/button_bus_unlink.png",
+      "image": {
+        "source": [16, 16],
+        "runtime": [16, 16],
+        "interface": true,
+        "visible": true,
+        "sheetCells": 0,
+        "openCenters": false,
+        "sheetCellSize": null
+      }
+    },
+    {
+      "path": "Textures/button_bus_keep.png",
+      "image": {
+        "source": [16, 16],
+        "runtime": [16, 16],
+        "interface": true,
+        "visible": true,
+        "sheetCells": 0,
+        "openCenters": false,
+        "sheetCellSize": null
+      }
+    },
+    {
+      "path": "Textures/Items/import_bus.png",
+      "image": {
+        "source": [32, 32],
+        "runtime": [32, 32],
+        "interface": false,
+        "visible": false,
+        "sheetCells": 0,
+        "openCenters": false,
+        "sheetCellSize": null
+      }
+    },
+    {
+      "path": "Textures/Items/module_slot_expansion.png",
+      "image": {
+        "source": [32, 32],
+        "runtime": [32, 32],
+        "interface": false,
+        "visible": false,
+        "sheetCells": 0,
+        "openCenters": false,
+        "sheetCellSize": null
+      }
+    },
+    {
+      "path": "Textures/Items/network_digital_logistics.png",
+      "image": {
+        "source": [108, 36],
+        "runtime": [108, 36],
+        "interface": false,
+        "visible": true,
+        "sheetCells": 3,
+        "openCenters": false,
+        "sheetCellSize": [36, 36]
+      }
     }
   ]
 }

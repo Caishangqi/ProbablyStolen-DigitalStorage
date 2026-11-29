@@ -49,6 +49,8 @@ internal sealed class StorageGoods
             StorageGood.StackDisplayModule => DirectoryMaster.Item(StackingModule.ModuleId),
             StorageGood.TypeLimitModule => CreateTypeLimit(offer.Quality),
             StorageGood.IoPort => DirectoryMaster.Item(IoPortItem.ItemId),
+            StorageGood.ImportBus => DirectoryMaster.Item(ImportBusItem.ItemId),
+            StorageGood.SlotExpansionModule => DirectoryMaster.Item(BusModuleFactory.SlotExpansionId),
             _ => throw new ArgumentOutOfRangeException(nameof(offer), offer.Good, "Unknown storage good.")
         };
     }

@@ -1,9 +1,9 @@
 using System;
 
-namespace ProbablyStolen.DigitalStorage.Client.Workbench;
+namespace ProbablyStolen.DigitalStorage.Client.Interaction.Slots;
 
-/// <summary>Restores bound rule hints after a redraw or drag without requiring another pointer-enter event.</summary>
-public sealed class PartitionHoverHintCoordinator
+/// <summary>Restores bound slot hints after a redraw or drag without requiring another pointer-enter event.</summary>
+public sealed class SlotHoverHintCoordinator
 {
     private readonly Action<int> _show;
     private readonly Action _hide;
@@ -11,13 +11,13 @@ public sealed class PartitionHoverHintCoordinator
     private string? _text;
 
     /// <summary>Creates a coordinator whose callbacks show a slot's bound hint and hide only this grid's hints.</summary>
-    public PartitionHoverHintCoordinator(Action<int> show, Action hide)
+    public SlotHoverHintCoordinator(Action<int> show, Action hide)
     {
         _show = show ?? throw new ArgumentNullException(nameof(show));
         _hide = hide ?? throw new ArgumentNullException(nameof(hide));
     }
 
-    /// <summary>Shows the current bound text once per hover or content change, while the overview can receive input.</summary>
+    /// <summary>Shows the current bound text once per hover or content change, while the grid can receive input.</summary>
     public void Refresh(int slot, string? text, bool canShow)
     {
         if (!canShow || slot < 0 || string.IsNullOrEmpty(text))

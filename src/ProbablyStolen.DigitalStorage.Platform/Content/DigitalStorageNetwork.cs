@@ -28,14 +28,16 @@ internal sealed class DigitalStorageNetwork : IDisposable
     private readonly ModText _text;
     private readonly StorageGoods _goods;
     private readonly CategoryLog _log;
+    private readonly DigitalLogisticsNetwork _logistics;
     private bool _enabled;
 
-    internal DigitalStorageNetwork(string modId, ModText text, StorageGoods goods, CategoryLog log)
+    internal DigitalStorageNetwork(string modId, ModText text, StorageGoods goods, CategoryLog log, DigitalLogisticsNetwork logistics)
     {
         _modId = modId ?? throw new ArgumentNullException(nameof(modId));
         _text = text ?? throw new ArgumentNullException(nameof(text));
         _goods = goods ?? throw new ArgumentNullException(nameof(goods));
         _log = log ?? throw new ArgumentNullException(nameof(log));
+        _logistics = logistics ?? throw new ArgumentNullException(nameof(logistics));
     }
 
     internal static bool IsStarterUnlocked() => ModHelper.IsNetworkUpgradeUnlocked(StarterId);
@@ -84,6 +86,7 @@ internal sealed class DigitalStorageNetwork : IDisposable
             SyncCost(StarterId, StarterCost);
             SyncCost(AdvancedId, AdvancedCost);
             SyncCost(ExpertId, ExpertCost);
+            SyncCost(DigitalLogisticsNetwork.StarterId, DigitalLogisticsNetwork.StarterCost);
         }
         catch (Exception error)
         {
@@ -99,7 +102,10 @@ internal sealed class DigitalStorageNetwork : IDisposable
         upgrade.cost = cost;
     }
 
-    /// <summary>Registers all three upgrades; repeated registration replaces their definitions.</summary>
+    /// <summary>
+    /// Registers the three storage upgrades and then the logistics card, so the logistics card sits to the right of the
+    /// storage card; repeated registration replaces their definitions.
+    /// </summary>
     private void Register()
     {
         if (!PlayerStore.HasInstance) return;
@@ -108,20 +114,21 @@ internal sealed class DigitalStorageNetwork : IDisposable
             ModHelper.AddNetworkUpgrade(_modId, StarterId, StarterCost, Card,
                 () => _text.Get("network_digital_storage_starter_title"),
                 () => _text.Get("network_digital_storage_starter_desc"),
-                GrantStarter, tab: Tab, iconKey: NetworkSprites.IconKey(_modId, 1),
+                GrantStarter, tab: Tab, iconKey: NetworkSprites.IconKey(_modId, NetworkSprites.DigitalSheet, 1),
                 subtitleLabel: () => _text.Get("network_card_digital_storage"));
             ModHelper.AddNetworkUpgrade(_modId, AdvancedId, AdvancedCost, Card,
                 () => _text.Get("network_digital_storage_advanced_title"),
                 () => _text.Get("network_digital_storage_advanced_desc"),
-                GrantAdvanced, tab: Tab, iconKey: NetworkSprites.IconKey(_modId, 2),
+                GrantAdvanced, tab: Tab, iconKey: NetworkSprites.IconKey(_modId, NetworkSprites.DigitalSheet, 2),
                 prerequisites: new[] { StarterId },
                 subtitleLabel: () => _text.Get("network_card_digital_storage"));
             ModHelper.AddNetworkUpgrade(_modId, ExpertId, ExpertCost, Card,
                 () => _text.Get("network_digital_storage_expert_title"),
                 () => _text.Get("network_digital_storage_expert_desc"),
-                GrantExpert, tab: Tab, iconKey: NetworkSprites.IconKey(_modId, 3),
+                GrantExpert, tab: Tab, iconKey: NetworkSprites.IconKey(_modId, NetworkSprites.DigitalSheet, 3),
                 prerequisites: new[] { AdvancedId },
                 subtitleLabel: () => _text.Get("network_card_digital_storage"));
+            _logistics.Register(Tab, StarterId);
         }
         catch (Exception error)
         {

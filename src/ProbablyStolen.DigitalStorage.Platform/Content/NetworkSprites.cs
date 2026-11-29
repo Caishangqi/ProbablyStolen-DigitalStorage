@@ -6,28 +6,34 @@ using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 namespace ProbablyStolen.DigitalStorage.Platform.Content;
 
 /// <summary>
-/// Supplies the icons of the Wild network digital storage upgrades.
+/// Supplies the icons of one Wild network card's upgrades, cut from a 108 × 36 sheet of three 36 × 36 cells.
 /// </summary>
 internal sealed class NetworkSprites : IDisposable
 {
-    internal const string SheetKey = "network_digital";
+    /// <summary>The sheet of the storage network card.</summary>
+    internal const string DigitalSheet = "network_digital";
+
+    /// <summary>The sheet of the logistics card.</summary>
+    internal const string LogisticsSheet = "network_digital_logistics";
     private const int IconSize = 36;
     // The first two upgrade tiers use the left and middle cells; the right cell is the third tier.
     private const int IconCount = 3;
+    private readonly string _sheet;
     private readonly CategoryLog _log;
     private readonly List<string> _iconKeys = new();
     private readonly List<Sprite> _icons = new();
     private LoadedMod? _mod;
 
-    internal NetworkSprites(CategoryLog log)
+    internal NetworkSprites(string sheet, CategoryLog log)
     {
+        _sheet = string.IsNullOrEmpty(sheet) ? throw new ArgumentException("A sheet is required.", nameof(sheet)) : sheet;
         _log = log ?? throw new ArgumentNullException(nameof(log));
     }
 
-    /// <summary>Gets the sprite key of upgrade <paramref name="tier"/> (1-based) as <c>AddNetworkUpgrade</c> takes it.</summary>
-    internal static string IconKey(string modId, int tier) => modId + ":" + IconSpriteName(tier);
+    /// <summary>Gets the sprite key of upgrade <paramref name="tier"/> (1-based) of a sheet as <c>AddNetworkUpgrade</c> takes it.</summary>
+    internal static string IconKey(string modId, string sheet, int tier) => modId + ":" + IconSpriteName(sheet, tier);
 
-    private static string IconSpriteName(int tier) => SheetKey + "_" + tier;
+    private static string IconSpriteName(string sheet, int tier) => sheet + "_" + tier;
 
     /// <summary>
     /// Cuts the upgrade icons out of the shared sheet into this mod's sprites. The sheet texture stays shared, so
@@ -37,10 +43,10 @@ internal sealed class NetworkSprites : IDisposable
     {
         ReleaseIcons();
         _mod = mod ?? throw new ArgumentNullException(nameof(mod));
-        if (!mod.Sprites.TryGetValue(SheetKey, out var sheet) || sheet == null ||
+        if (!mod.Sprites.TryGetValue(_sheet, out var sheet) || sheet == null ||
             sheet.texture.width != IconSize * 3 || sheet.texture.height != IconSize)
         {
-            _log.Error("network_icons_missing", $"the network icon sheet {SheetKey} is missing or not 108x36.");
+            _log.Error("network_icons_missing", $"the network icon sheet {_sheet} is missing or not 108x36.");
             return;
         }
 
@@ -48,7 +54,7 @@ internal sealed class NetworkSprites : IDisposable
         {
             var icon = Sprite.Create(sheet.texture, new Rect((tier - 1) * IconSize, 0, IconSize, IconSize),
                 new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
-            var key = IconSpriteName(tier);
+            var key = IconSpriteName(_sheet, tier);
             mod.Sprites[key] = icon;
             _iconKeys.Add(key);
             _icons.Add(icon);

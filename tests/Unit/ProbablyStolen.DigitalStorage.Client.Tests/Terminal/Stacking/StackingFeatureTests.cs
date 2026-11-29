@@ -180,7 +180,6 @@ public sealed class StackingFeatureTests
 
         Assert.That(panel.Definition.Id, Is.EqualTo(StackingInfoTooltip.PanelId));
         Assert.That(panel.Definition.BorderRgb, Is.EqualTo(0xC3A6FF), "Set apart by its border.");
-        Assert.That(panel.Definition.TitleRgb, Is.EqualTo(TooltipPanelDefinition.Hint.TitleRgb), "Text keeps the game colors.");
         Assert.That(panel.Lines.Select(line => (line.Role, line.TextKey)), Is.EqualTo(new[]
         {
             (TooltipRole.Title, StackingInfoTooltip.TitleKey), (TooltipRole.Label, StackingInfoTooltip.KindsKey),

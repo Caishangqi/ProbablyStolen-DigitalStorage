@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
+using ProbablyStolen.DigitalStorage.Client.Interaction.Slots;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 
 namespace ProbablyStolen.DigitalStorage.Client.Workbench;
@@ -35,45 +36,15 @@ public readonly struct DraftAddResult
     public int Slot { get; }
 }
 
-/// <summary>Slot arithmetic of the rule grid.</summary>
-public static class RuleGridOps
-{
-    /// <summary>
-    /// Gets the free slot nearest to <paramref name="origin"/> by grid distance (rows plus columns), the smaller slot
-    /// on a tie, or -1 when every slot below <paramref name="capacity"/> is taken.
-    /// </summary>
-    public static int NearestFree(int origin, ISet<int> occupied, int capacity, int columns)
-    {
-        if (occupied == null) throw new ArgumentNullException(nameof(occupied));
-        if (columns < 1) throw new ArgumentOutOfRangeException(nameof(columns), columns, "A grid has at least one column.");
-        var best = -1;
-        var bestDistance = int.MaxValue;
-        for (var slot = 0; slot < capacity; slot++)
-        {
-            if (occupied.Contains(slot)) continue;
-            var distance = Math.Abs(slot / columns - origin / columns) + Math.Abs(slot % columns - origin % columns);
-            if (distance < bestDistance)
-            {
-                best = slot;
-                bestDistance = distance;
-            }
-        }
-
-        return best;
-    }
-}
-
 /// <summary>
-/// A partition draft with positioned rules and an undo stack for removals. Every change raises <see cref="Changed"/>
-/// for immediate saving. Slots only order the icons and never affect matching.
+/// A partition draft with positioned rules. Every change raises <see cref="Changed"/> for immediate saving. Slots only
+/// order the icons and never affect matching.
 /// </summary>
 public sealed class PartitionDraft
 {
     private readonly Func<string> _newId;
     private readonly int _columns;
     private readonly Dictionary<int, PartitionRule> _rules = new();
-    private readonly Stack<IReadOnlyList<PartitionRule>> _undo = new();
-    private string _baselineText = string.Empty;
 
     /// <summary>Opens a draft of a stored configuration.</summary>
     /// <param name="baseline">The configuration in force.</param>
@@ -110,12 +81,6 @@ public sealed class PartitionDraft
 
     /// <summary>Gets the number of slots the grid shows: the limit, or more when kept rules sit beyond it.</summary>
     public int Capacity => Math.Max(RuleLimit, _rules.Count == 0 ? 0 : _rules.Keys.Max() + 1);
-
-    /// <summary>Gets whether the partition differs from the last saved configuration, as after a failed save.</summary>
-    public bool IsDirty => Mode != Baseline.Mode || PartitionRuleCodec.Encode(Rules) != _baselineText;
-
-    /// <summary>Gets whether a removal can be undone.</summary>
-    public bool CanUndo => _undo.Count > 0;
 
     /// <summary>Gets the rule at a slot, or null.</summary>
     public PartitionRule? At(int slot) => _rules.TryGetValue(slot, out var rule) ? rule : null;
@@ -179,16 +144,6 @@ public sealed class PartitionDraft
         return true;
     }
 
-    /// <summary>Renames a rule; an empty name clears it.</summary>
-    public bool Rename(int slot, string? name)
-    {
-        var rule = At(slot);
-        if (rule == null) return false;
-        _rules[slot] = string.IsNullOrWhiteSpace(name) ? rule.With(clearName: true) : rule.With(name: name!.Trim());
-        Notify();
-        return true;
-    }
-
     /// <summary>Replaces a rule with its edited copy from the detail page, keeping its slot.</summary>
     public void Replace(PartitionRule edited)
     {
@@ -199,60 +154,38 @@ public sealed class PartitionDraft
         Notify();
     }
 
-    /// <summary>Removes a rule; the removal can be undone.</summary>
+    /// <summary>Removes a rule.</summary>
     public bool Remove(int slot)
     {
-        var rule = At(slot);
-        if (rule == null) return false;
-        _rules.Remove(slot);
-        _undo.Push(new[] { rule });
+        if (!_rules.Remove(slot)) return false;
         Notify();
         return true;
     }
 
-    /// <summary>Removes every rule; the removal can be undone as one step.</summary>
+    /// <summary>Removes the rules at several slots as one change, so the cell is saved once.</summary>
+    public bool RemoveMany(IEnumerable<int> slots)
+    {
+        if (slots == null) throw new ArgumentNullException(nameof(slots));
+        var removed = false;
+        foreach (var slot in slots.Distinct()) removed |= _rules.Remove(slot);
+        if (!removed) return false;
+        Notify();
+        return true;
+    }
+
+    /// <summary>Removes every rule.</summary>
     public void Clear()
     {
         if (_rules.Count == 0) return;
-        _undo.Push(_rules.Values.ToList());
         _rules.Clear();
         Notify();
-    }
-
-    /// <summary>
-    /// Restores the last removal at its former slots; a slot taken since then sends that rule to the nearest free one.
-    /// Undo restores what was removed even beyond a lowered limit, since those rules existed before.
-    /// </summary>
-    public bool Undo()
-    {
-        if (_undo.Count == 0) return false;
-        foreach (var rule in _undo.Pop())
-        {
-            var slot = _rules.ContainsKey(rule.Slot)
-                ? RuleGridOps.NearestFree(rule.Slot, new HashSet<int>(_rules.Keys), Capacity + 1, _columns)
-                : rule.Slot;
-            _rules[slot] = rule.With(slot: slot);
-        }
-
-        Notify();
-        return true;
     }
 
     /// <summary>Gets the draft as a configuration at the baseline revision.</summary>
     public PartitionConfig ToConfig() => new(Mode, Rules, Baseline.Revision);
 
-    /// <summary>
-    /// Keeps the partition but takes the stored revision as its base, after a save whose outcome could not be confirmed
-    /// left a newer revision; the next save then succeeds instead of reporting a conflict.
-    /// </summary>
-    public void AdoptRevision(int revision) => Baseline = Baseline.With(revision: revision);
-
-    /// <summary>Records a saved configuration as the baseline; the rules and the undo stack stay as they are.</summary>
-    public void MarkSaved(PartitionConfig saved)
-    {
-        Baseline = saved ?? throw new ArgumentNullException(nameof(saved));
-        _baselineText = PartitionRuleCodec.Encode(saved.Rules);
-    }
+    /// <summary>Records a saved configuration as the baseline; the rules stay as they are.</summary>
+    public void MarkSaved(PartitionConfig saved) => Baseline = saved ?? throw new ArgumentNullException(nameof(saved));
 
     /// <summary>Replaces the partition with a stored configuration, as when the cell changed elsewhere or a save failed.</summary>
     public void Rebase(PartitionConfig applied)
@@ -261,8 +194,6 @@ public sealed class PartitionDraft
         Mode = applied.Mode;
         _rules.Clear();
         foreach (var rule in applied.Rules) _rules[rule.Slot] = rule;
-        _baselineText = PartitionRuleCodec.Encode(Rules);
-        _undo.Clear();
     }
 
     /// <summary>
@@ -274,7 +205,7 @@ public sealed class PartitionDraft
         if (!CanAdd) return -1;
         return origin >= 0 && origin < Capacity && !_rules.ContainsKey(origin)
             ? origin
-            : RuleGridOps.NearestFree(Math.Max(0, origin), new HashSet<int>(_rules.Keys), Capacity, _columns);
+            : SlotGridOps.NearestFree(Math.Max(0, origin), new HashSet<int>(_rules.Keys), Capacity, _columns);
     }
 
     private DraftAddResult Insert(int origin, Func<int, PartitionRule> create)

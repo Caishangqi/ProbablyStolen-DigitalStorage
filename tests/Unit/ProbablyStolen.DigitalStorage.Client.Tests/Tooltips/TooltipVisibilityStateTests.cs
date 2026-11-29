@@ -1,6 +1,6 @@
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Client.Tooltips;
-using ProbablyStolen.DigitalStorage.Client.Workbench;
+using ProbablyStolen.DigitalStorage.Client.Interaction.Slots;
 
 namespace ProbablyStolen.DigitalStorage.Client.Tests.Tooltips;
 
@@ -14,7 +14,7 @@ public sealed class TooltipVisibilityStateTests
     {
         var visibility = new TooltipVisibilityState();
         var visible = false;
-        var coordinator = new PartitionHoverHintCoordinator(_ => visibility.Show(), () => { visibility.Hide(); visible = false; });
+        var coordinator = new SlotHoverHintCoordinator(_ => visibility.Show(), () => { visibility.Hide(); visible = false; });
         void Follow() { if (visibility.CanFollow) visible = true; }
 
         coordinator.Refresh(3, "rule", true);
@@ -33,7 +33,7 @@ public sealed class TooltipVisibilityStateTests
     public void ExplicitHideAndGridRefresh_FollowStaysHiddenUntilTheCoordinatorRestoresContent()
     {
         var visibility = new TooltipVisibilityState();
-        var coordinator = new PartitionHoverHintCoordinator(_ => visibility.Show(), visibility.Hide);
+        var coordinator = new SlotHoverHintCoordinator(_ => visibility.Show(), visibility.Hide);
         coordinator.Refresh(3, "rule", true);
         coordinator.Hide();
         for (var frame = 0; frame < 10; frame++)

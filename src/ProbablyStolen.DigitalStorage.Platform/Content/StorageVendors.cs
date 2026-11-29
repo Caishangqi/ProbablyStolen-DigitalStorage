@@ -153,6 +153,8 @@ internal sealed class StorageVendors : IDisposable
                 DigitalStorageNetwork.IsAdvancedUnlocked()).ToList();
             if (DigitalStorageNetwork.IsExpertUnlocked())
                 offers.AddRange(DigitalStorageOffers.ExpertStock());
+            if (DigitalLogisticsNetwork.IsStarterUnlocked())
+                offers.AddRange(DigitalStorageOffers.LogisticsStock());
             Offer("the data scientist", offers);
         }
         catch (Exception error)

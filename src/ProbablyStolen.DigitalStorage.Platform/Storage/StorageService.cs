@@ -64,6 +64,12 @@ internal sealed class StorageService
     private static readonly ConditionalWeakTable<GameItem, ItemKey> FallbackKeys = new();
     private static readonly Dictionary<ItemKey, FallbackReason> FallbackReasons = new();
     private readonly HashSet<(string, FallbackReason)> _reportedFallbacks = new();
+
+    /// <summary>
+    /// Raised after an extraction moved items out of the network, freeing room that refused stores may now use.
+    /// Handlers must not store or extract during the call.
+    /// </summary>
+    internal event Action? Extracted;
     private readonly HashSet<ItemKey> _anomalyChecked = new();
     private readonly HashSet<(string, string, string)> _reportedAnomalies = new();
     private static long _nextFallback;
@@ -492,6 +498,7 @@ internal sealed class StorageService
         }
 
         var moved = destination.Accepted;
+        if (moved > 0) Extracted?.Invoke();
         if (failed)
             return TerminalExtractionResult.Create(TerminalExtractionStatus.Failed, pieces, moved, UnavailableKey);
         if (moved == 0)
@@ -606,6 +613,7 @@ internal sealed class StorageService
             TerminalExtractionStatus.TargetRejected => "terminal_storage_target_rejected",
             _ => UnavailableKey
         };
+        if (moved > 0) Extracted?.Invoke();
         return TerminalExtractionResult.Create(status, requested, moved, message);
     }
 

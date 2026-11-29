@@ -65,7 +65,11 @@ class ContentContractTests(unittest.TestCase):
         self.assertIn("ExpertCost = 1398", network)
         self.assertIn("GrantExpert", network)
         self.assertIn("prerequisites: new[] { AdvancedId }", network)
-        self.assertIn("NetworkSprites.IconKey(_modId, 3)", network)
+        self.assertIn("NetworkSprites.IconKey(_modId, NetworkSprites.DigitalSheet, 3)", network)
+        logistics = (self.platform / "Content/DigitalLogisticsNetwork.cs").read_text(encoding="utf-8")
+        self.assertIn('StarterId = "digital_storage.DIGITAL_LOGISTICS_STARTER"', logistics)
+        self.assertIn("StarterCost = 898", logistics)
+        self.assertIn("NetworkSprites.IconKey(_modId, NetworkSprites.LogisticsSheet, 1)", logistics)
         sprites = (self.platform / "Content/NetworkSprites.cs").read_text(encoding="utf-8")
         self.assertIn("private const int IconCount = 3", sprites)
         terms = (REPOSITORY / "src/ProbablyStolen.DigitalStorage.Common/Domain/Commerce/DigitalStorageBuybackTerms.cs").read_text(encoding="utf-8")
@@ -87,6 +91,13 @@ class ContentContractTests(unittest.TestCase):
         self.assertEqual(sheet["sheetCellSize"], [36, 36])
         self.assertEqual(sheet["sheetCells"], 3)
         check_image(REPOSITORY / "packaging/resources", "network_digital")
+
+    def test_logistics_sheet_has_three_visible_cells(self):
+        sheet = load_layouts()["images"]["network_digital_logistics"]
+        self.assertEqual(sheet["source"], [108, 36])
+        self.assertEqual(sheet["sheetCellSize"], [36, 36])
+        self.assertEqual(sheet["sheetCells"], 3)
+        check_image(REPOSITORY / "packaging/resources", "network_digital_logistics")
 
     def test_io_port_images_are_declared_with_item_and_button_dimensions(self):
         images = load_layouts()["images"]

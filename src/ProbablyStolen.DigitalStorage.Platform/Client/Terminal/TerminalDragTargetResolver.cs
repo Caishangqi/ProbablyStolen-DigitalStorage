@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Client.Interaction.Drag;
+using ProbablyStolen.DigitalStorage.Platform.Client.Drag;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -36,90 +37,80 @@ internal sealed class TerminalDragTargetResolver
         state = TerminalDragTargetState.Rejected;
         try
         {
-            if (!pointer.IsValid || !_window.IsVisible || !_isCurrentSession() || EventSystem.current == null)
-                return false;
-            var hits = new List<RaycastResult>();
-            EventSystem.current.RaycastAll(new PointerEventData(EventSystem.current)
+            if (!pointer.IsValid || !_window.IsVisible || !_isCurrentSession()) return false;
+            switch (PointerElementResolver.Resolve(pointer, _window.root.transform, _ghost, _band, out var element))
             {
-                position = new Vector2(pointer.X, pointer.Y)
-            }, hits);
-            foreach (var hit in hits)
-            {
-                if (hit.gameObject == null) return false;
-                var transform = hit.gameObject.transform;
-                if (Within(transform, _ghost) || Within(transform, _band)) continue;
-                if (Within(transform, _window.root.transform)) return false;
-                var render = hit.gameObject.GetComponent<TreeNodeRender>();
-                if (render == null) return false;
+                case PointerElementHit.None:
+                    state = TerminalDragTargetState.None;
+                    return false;
+                case PointerElementHit.Blocked:
+                    return false;
+            }
 
-                var element = render.FindParentElement();
-                switch (ClassifyHit(element))
+            switch (ClassifyHit(element))
+            {
+                case TerminalDropHitKind.Item:
+                    var item = (GameItemElement)element!;
+                    if (item.IsDestroyed() || !TryCreateItemTarget(item, _diagnostics, out target)) return false;
+                    state = TerminalDragTargetState.Pending;
+                    return true;
+                case TerminalDropHitKind.Unsupported:
+                    return false;
+            }
+
+            // Match RenderHandler.RaycastFindParentElement<GameInventory>: the nearest semantic element
+            // decides the route. Do not let an owning GameItem shadow a directly hit functional slot.
+            GameInventory? candidate = element as GameInventory;
+            var directInventory = candidate != null;
+            GameItemElement? hoveredItem = null;
+            if (candidate == null && element is PixelWindow window)
+            {
+                if (window.parentItems != null && window.parentItems.Count > 0)
                 {
-                    case TerminalDropHitKind.Item:
-                        var item = (GameItemElement)element!;
-                        if (item.IsDestroyed() || !TryCreateItemTarget(item, _diagnostics, out target)) return false;
-                        state = TerminalDragTargetState.Pending;
-                        return true;
-                    case TerminalDropHitKind.Unsupported:
-                        return false;
+                    if (!TryFindUniqueContentOwner(window, out var owner) ||
+                        !TryCreateItemTarget(owner, _diagnostics, out target)) return false;
+                    state = TerminalDragTargetState.Pending;
+                    return true;
                 }
 
-                // Match RenderHandler.RaycastFindParentElement<GameInventory>: the nearest semantic element
-                // decides the route. Do not let an owning GameItem shadow a directly hit functional slot.
-                GameInventory? candidate = element as GameInventory;
-                var directInventory = candidate != null;
-                GameItemElement? hoveredItem = null;
-                if (candidate == null && element is PixelWindow window)
-                {
-                    if (window.parentItems != null && window.parentItems.Count > 0)
-                    {
-                        if (!TryFindUniqueContentOwner(window, out var owner) ||
-                            !TryCreateItemTarget(owner, _diagnostics, out target)) return false;
-                        state = TerminalDragTargetState.Pending;
-                        return true;
-                    }
+                candidate = ResolveContainerInventory(window);
+            }
+            if (candidate == null) return false;
 
-                    candidate = ResolveContainerInventory(window);
-                }
-                if (candidate == null) return false;
-
-                var eligible = InventoryDropTarget.IsUsable(candidate, hoveredItem);
-                var validGeometry = true;
-                GridDropAnchor? anchor = null;
-                Vector2? worldPointer = null;
-                if (directInventory && candidate is GameGridInventory gridInventory)
+            var eligible = InventoryDropTarget.IsUsable(candidate, hoveredItem);
+            var validGeometry = true;
+            GridDropAnchor? anchor = null;
+            Vector2? worldPointer = null;
+            if (directInventory && candidate is GameGridInventory gridInventory)
+            {
+                var rect = gridInventory.rectTransform;
+                var canvas = rect.GetComponentInParent<Canvas>();
+                var camera = canvas == null || canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+                if (RectTransformUtility.ScreenPointToWorldPointInRectangle(rect,
+                        new Vector2(pointer.X, pointer.Y), camera, out var world) &&
+                    new PointerPoint(world.x, world.y).IsValid)
                 {
-                    var rect = gridInventory.rectTransform;
-                    var canvas = rect.GetComponentInParent<Canvas>();
-                    var camera = canvas == null || canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
-                    if (RectTransformUtility.ScreenPointToWorldPointInRectangle(rect,
-                            new Vector2(pointer.X, pointer.Y), camera, out var world) &&
-                        new PointerPoint(world.x, world.y).IsValid)
+                    var local = rect.InverseTransformPoint(world);
+                    if (GridDropAnchor.TryFromLocal(new PointerPoint(local.x, -local.y), UISettings.current.gridSize,
+                            gridInventory.inventoryShape.width, gridInventory.inventoryShape.height, out var cell))
                     {
-                        var local = rect.InverseTransformPoint(world);
-                        if (GridDropAnchor.TryFromLocal(new PointerPoint(local.x, -local.y), UISettings.current.gridSize,
-                                gridInventory.inventoryShape.width, gridInventory.inventoryShape.height, out var cell))
-                        {
-                            anchor = cell;
-                            worldPointer = world;
-                            validGeometry = !gridInventory.inventoryShape.Intersects(cell.X, cell.Y);
-                        }
-                        else
-                        {
-                            validGeometry = false;
-                        }
+                        anchor = cell;
+                        worldPointer = world;
+                        validGeometry = !gridInventory.inventoryShape.Intersects(cell.X, cell.Y);
                     }
                     else
                     {
                         validGeometry = false;
                     }
                 }
-                target = new InventoryDropTarget(candidate, anchor, worldPointer, _diagnostics, hoveredItem, validGeometry);
-                state = eligible ? TerminalDragTargetState.Pending : TerminalDragTargetState.Rejected;
-                return state == TerminalDragTargetState.Pending;
+                else
+                {
+                    validGeometry = false;
+                }
             }
-            state = TerminalDragTargetState.None;
-            return false;
+            target = new InventoryDropTarget(candidate, anchor, worldPointer, _diagnostics, hoveredItem, validGeometry);
+            state = eligible ? TerminalDragTargetState.Pending : TerminalDragTargetState.Rejected;
+            return state == TerminalDragTargetState.Pending;
         }
         catch
         {
@@ -189,9 +180,6 @@ internal sealed class TerminalDragTargetResolver
 
         return inventories;
     }
-
-    private static bool Within(Transform child, Transform? root) =>
-        root != null && (child == root || child.IsChildOf(root));
 
     internal static GameInventory? ResolveContainerInventory(GraphNodeStorage? root)
     {

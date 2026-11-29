@@ -24,7 +24,13 @@ public enum StorageGood
     TypeLimitModule,
 
     /// <summary>An IO Port for item transfers between cells and a network.</summary>
-    IoPort
+    IoPort,
+
+    /// <summary>An import bus that moves items from shop grids into a network.</summary>
+    ImportBus,
+
+    /// <summary>A slot expansion module that adds connection slots to a bus.</summary>
+    SlotExpansionModule
 }
 
 /// <summary>One good offered for sale.</summary>
@@ -58,6 +64,12 @@ public sealed class StorageOffer
     /// <summary>Gets an IO Port offer.</summary>
     public static StorageOffer IoPort { get; } = new(StorageGood.IoPort, null, ModuleQuality.Common);
 
+    /// <summary>Gets an import bus offer.</summary>
+    public static StorageOffer ImportBus { get; } = new(StorageGood.ImportBus, null, ModuleQuality.Common);
+
+    /// <summary>Gets a slot expansion module offer.</summary>
+    public static StorageOffer SlotExpansion { get; } = new(StorageGood.SlotExpansionModule, null, ModuleQuality.Common);
+
     /// <summary>Creates a component offer.</summary>
     public static StorageOffer Component(StorageCellTier tier) =>
         new(StorageGood.Component, tier ?? throw new ArgumentNullException(nameof(tier)), ModuleQuality.Common);
@@ -71,6 +83,8 @@ public sealed class StorageOffer
         StorageGood.Component => "Component " + Tier!.Name,
         StorageGood.TypeLimitModule => "TypeLimit " + Quality,
         StorageGood.IoPort => "IO Port",
+        StorageGood.ImportBus => "Import Bus",
+        StorageGood.SlotExpansionModule => "Slot Expansion",
         _ => Good.ToString()
     };
 }
@@ -124,6 +138,9 @@ public static class DigitalStorageOffers
     /// <summary>Gets the additional component and IO Port offered after the third upgrade.</summary>
     public static IReadOnlyList<StorageOffer> ExpertStock() =>
         new[] { StorageOffer.Component(Tier("256k")), StorageOffer.IoPort };
+
+    /// <summary>Gets the bus and slot expansion module offered after the logistics upgrade.</summary>
+    public static IReadOnlyList<StorageOffer> LogisticsStock() => new[] { StorageOffer.ImportBus, StorageOffer.SlotExpansion };
 
     /// <summary>
     /// Gets the module and the component Dr. Jackson tries to stock on every visit once the second digital storage

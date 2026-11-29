@@ -81,6 +81,8 @@ internal sealed partial class PartitionWindow
         _dropHighlight = null;
         _ghost?.Dispose();
         _ghost = null;
+        _band?.Dispose();
+        _band = null;
         _status = null;
         _count = null;
     }
@@ -98,7 +100,7 @@ internal sealed partial class PartitionWindow
         EndRuleDrag();
         _messageKey = null;
         _draft.Clear();
-        _selected = -1;
+        _selection.Clear();
         _scrollRow = 0;
         Render();
     }
@@ -109,6 +111,7 @@ internal sealed partial class PartitionWindow
         var root = new CustomUIBuilder(CustomUIManager.Instance, window, container);
         root.BeginColumn(spacing: 0f);
         _body = root.CurrentContainer;
+        _ruleTooltip.Bind(_body.gameObject);
         root.End();
         root.BeginRow(Gap);
         var textStep = TerminalWindowMetrics.TextStep(SlotMetrics);
@@ -127,11 +130,18 @@ internal sealed partial class PartitionWindow
         window.root.AddComponent<FrameHandler>().Initialize(Tick);
         _ghost?.Dispose();
         _ghost = new DragGhostView(window.Rect, _pictures, SlotMetrics);
+        _band?.Dispose();
+        _band = new TerminalSelectionBandView(window.Rect);
         if (_opened.Repaired) Message("partition_repaired", _opened.DroppedRules);
         Render();
     }
 
-    internal void SuspendOverview() => EndRuleDrag();
+    // A selection belongs to the shown overview; another page or a closed window starts without one.
+    internal void SuspendOverview()
+    {
+        EndRuleDrag();
+        _selection.Clear();
+    }
 
     internal void RestoreOverview() => Render();
 
@@ -141,14 +151,6 @@ internal sealed partial class PartitionWindow
     {
         _scrollRow = state.ScrollRow;
         Render();
-    }
-
-    internal void OpenRuleScreen(int slot)
-    {
-        if (_draft.At(slot) == null || !_session.IsActive) return;
-        OpenDetail(slot);
-        _ruleScreen = new PartitionRuleScreen(this);
-        PushScreen(_ruleScreen);
     }
 
     internal void ReturnFromRuleScreen()
@@ -161,15 +163,13 @@ internal sealed partial class PartitionWindow
 
     internal void RefreshDetailScreen()
     {
-        var offset = _detailScroll != null && _detailScroll.content != null && _detailScroll.viewport != null
-            ? Mathf.Max(0f, _detailScroll.content.rect.height - _detailScroll.viewport.rect.height) *
-                (1f - _detailScroll.verticalNormalizedPosition) : 0f;
+        var offset = _rulePanel.ScrollOffset;
         if (_ruleScreen == null || !RefreshScreenContent(_ruleScreen))
         {
             Render();
             return;
         }
-        RestoreDetailScroll(offset);
+        _rulePanel.RestoreScroll(offset);
     }
 
     internal void RefreshActiveDetail()
@@ -180,7 +180,7 @@ internal sealed partial class PartitionWindow
 
     internal bool HandleOverviewBack()
     {
-        var cancelledPress = _pointerBack.HasActivePress;
+        var cancelledPress = _pointerBack.HasActiveGesture;
         if (cancelledPress)
         {
             _pointerBack.Cancel();
@@ -194,6 +194,33 @@ internal sealed partial class PartitionWindow
         }
 
         return cancelledPress;
+    }
+
+    /// <inheritdoc />
+    public int SelectedCount(TerminalContext context) =>
+        _session.IsActive && _detail == null && !InSubScreen ? _selection.Count : 0;
+
+    /// <inheritdoc />
+    public void Configure(TerminalContext context)
+    {
+        if (_session.IsActive && _selection.Single >= 0) OpenDetail(_selection.Single);
+    }
+
+    /// <inheritdoc />
+    public void Delete(TerminalContext context)
+    {
+        if (_session.IsActive && _detail == null) DeleteSlots(_selection.Selected);
+    }
+
+    /// <inheritdoc />
+    public void Duplicate(TerminalContext context)
+    {
+        if (_session.IsActive && _detail == null && _selection.Single >= 0) DuplicateSlot(_selection.Single);
+    }
+
+    /// <inheritdoc />
+    public void ClearLink(TerminalContext context)
+    {
     }
 
     internal bool HandleRuleScreenBack()
@@ -210,7 +237,9 @@ internal sealed partial class PartitionWindow
 
     internal bool BuildRuleScreen(CustomUIBuilder builder)
     {
-        BuildDetail(builder);
+        if (_detail == null) return false;
+        _rulePanel.Build(builder, _detail, _detailSample, _draft.At(_detailSlot)?.DisplayKey,
+            Picture(_draft.At(_detailSlot)?.DisplayKey), BodyWidth);
         return true;
     }
 
@@ -291,5 +320,23 @@ internal sealed class PartitionRuleScreen : SubScreen, ITerminalBackHandler
     {
         if (!_owner.IsHostClosing) _owner.ReturnFromRuleScreen();
         base.Dispose();
+    }
+}
+
+/// <summary>Sends dock presses to the partition window that owns the evaluated context.</summary>
+internal sealed class PartitionSlotActions : ISlotDockActions
+{
+    internal static PartitionSlotActions Instance { get; } = new();
+
+    public int SelectedCount(TerminalContext context) => ((ISlotDockActions)context.Window).SelectedCount(context);
+
+    public void Configure(TerminalContext context) => ((ISlotDockActions)context.Window).Configure(context);
+
+    public void Delete(TerminalContext context) => ((ISlotDockActions)context.Window).Delete(context);
+
+    public void Duplicate(TerminalContext context) => ((ISlotDockActions)context.Window).Duplicate(context);
+
+    public void ClearLink(TerminalContext context)
+    {
     }
 }

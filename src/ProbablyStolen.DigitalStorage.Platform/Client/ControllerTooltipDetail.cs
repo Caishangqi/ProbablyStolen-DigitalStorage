@@ -19,7 +19,6 @@ internal sealed class ControllerTooltipDetail : INetworkTooltipDetail
     public void Append(NativeTooltipContext context, Grid grid)
     {
         if (!context.IsActive || context.Snapshot.FindNode(context.Item).Kind != GridNodeKind.Controller) return;
-        context.Builder.AddLine(_text.Get("network_tooltip_total_power", grid.TotalPowerUsage),
-            ignoreEmpty: true, RenderHandler.ColorPalette.LightCyan);
+        context.Builder.Detail(_text.Get("network_tooltip_total_power", grid.TotalPowerUsage));
     }
 }

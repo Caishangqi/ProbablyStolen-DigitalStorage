@@ -15,6 +15,12 @@ internal static class ItemPrices
     /// <summary>The IO Port.</summary>
     internal const long IoPort = 1600;
 
+    /// <summary>The import bus, between the controller and the IO Port.</summary>
+    internal const long ImportBus = 600;
+
+    /// <summary>The slot expansion module, above the other modules because every bus can use it.</summary>
+    internal const long SlotExpansionModule = 250;
+
     /// <summary>The terminal.</summary>
     internal const long Terminal = 250;
 

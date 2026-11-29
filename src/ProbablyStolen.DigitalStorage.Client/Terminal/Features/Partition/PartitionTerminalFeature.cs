@@ -8,7 +8,8 @@ using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 namespace ProbablyStolen.DigitalStorage.Client.Terminal.Features.Partition;
 
 /// <summary>
-/// Registers the partition view, its mode and clear actions, its global view size setting and the display settings page.
+/// Registers the partition view, its mode and clear actions, its global view size setting, the display settings page and
+/// the right dock buttons for the selected rules.
 /// </summary>
 public static class PartitionTerminalFeature
 {
@@ -20,6 +21,9 @@ public static class PartitionTerminalFeature
 
     /// <summary>The action that clears every rule on the current cell.</summary>
     public const string ClearActionName = "partition_clear";
+
+    /// <summary>The id prefix of the right dock buttons for the selected rules.</summary>
+    public const string SlotActionPrefix = "partition_slot";
 
     /// <summary>The independent partition window size setting key.</summary>
     public const string SizeSettingName = "partition_view_size";
@@ -37,20 +41,21 @@ public static class PartitionTerminalFeature
     /// <summary>Creates an isolated, frozen registry for a partition window.</summary>
     public static TerminalRegistry CreateRegistry(IConfigManager config, Action<string> diagnostic,
         Func<object, object> createView, Func<TerminalContext, PartitionMode> readMode,
-        Action<TerminalContext> toggleMode, Action<TerminalContext> clear, Func<object, ITerminalScreen> createSettings)
+        Action<TerminalContext> toggleMode, Action<TerminalContext> clear, Func<object, ITerminalScreen> createSettings,
+        ISlotDockActions slotActions)
     {
         if (config == null) throw new ArgumentNullException(nameof(config));
         if (diagnostic == null) throw new ArgumentNullException(nameof(diagnostic));
         var registry = new TerminalRegistry(config, diagnostic, TerminalName);
-        Register(registry, createView, readMode, toggleMode, clear, createSettings);
+        Register(registry, createView, readMode, toggleMode, clear, createSettings, slotActions);
         registry.Freeze();
         return registry;
     }
 
-    /// <summary>Registers the partition view, mode, size, display settings, and view-scoped clear button.</summary>
+    /// <summary>Registers the partition view, mode, size, display settings, view-scoped clear button and rule buttons.</summary>
     public static void Register(TerminalRegistry registry, Func<object, object> createView,
         Func<TerminalContext, PartitionMode> readMode, Action<TerminalContext> toggleMode,
-        Action<TerminalContext> clear, Func<object, ITerminalScreen> createSettings)
+        Action<TerminalContext> clear, Func<object, ITerminalScreen> createSettings, ISlotDockActions slotActions)
     {
         if (registry == null) throw new ArgumentNullException(nameof(registry));
         if (createView == null) throw new ArgumentNullException(nameof(createView));
@@ -58,8 +63,10 @@ public static class PartitionTerminalFeature
         if (toggleMode == null) throw new ArgumentNullException(nameof(toggleMode));
         if (clear == null) throw new ArgumentNullException(nameof(clear));
         if (createSettings == null) throw new ArgumentNullException(nameof(createSettings));
+        if (slotActions == null) throw new ArgumentNullException(nameof(slotActions));
 
         registry.AddDock(DockSide.Left, StorageTerminal.StorageTerminalFeature.LeftDockTitleKey);
+        registry.AddDock(DockSide.Right, StorageTerminal.StorageTerminalFeature.RightDockTitleKey);
         registry.AddTerminal(new TerminalDefinition(TerminalName, 0, "partition_title", _ => true, createView));
         registry.AddAction(new TerminalAction(ModeActionName, 0, DockSide.Left, ActionPlacement.Rail, ActionScope.AllViews, _ => true,
             context => new ButtonAppearance(readMode(context) == PartitionMode.Blacklist
@@ -70,5 +77,7 @@ public static class PartitionTerminalFeature
         DisplaySettingsFeature.Register(registry, 2, createSettings);
         registry.AddAction(new TerminalAction(ClearActionName, 3, DockSide.Left, ActionPlacement.Rail, ActionScope.View(TerminalName), _ => true,
             _ => new ButtonAppearance("button_clear", "partition_clear"), clear));
+        // Middle click and the copy button act only on one rule; several selected rules can only be deleted.
+        SlotDockActions.Register(registry, SlotActionPrefix, ActionScope.View(TerminalName), slotActions, offersClearLink: false);
     }
 }

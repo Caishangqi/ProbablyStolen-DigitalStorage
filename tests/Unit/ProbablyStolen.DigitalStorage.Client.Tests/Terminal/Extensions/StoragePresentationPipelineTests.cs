@@ -103,7 +103,7 @@ public sealed class StoragePresentationPipelineTests
     public void Tooltip_GroupsLinesByPanelOrderAndSkipsFailuresAndUnknownPanels()
     {
         var log = new List<string>();
-        var info = new TooltipPanelDefinition("info", 10, 1, 2, 3);
+        var info = new TooltipPanelDefinition("info", 10);
         var pipeline = new StoragePresentationPipeline(Array.Empty<IStorageEntryProjector>(), Array.Empty<ISlotDecorator>(),
             new IEntryTooltipContributor[]
             {
@@ -126,7 +126,7 @@ public sealed class StoragePresentationPipelineTests
     {
         var pipeline = new StoragePresentationPipeline(Array.Empty<IStorageEntryProjector>(), Array.Empty<ISlotDecorator>(),
             new IEntryTooltipContributor[] { new FakeContributor("a", 0, "info", "line") },
-            new[] { new TooltipPanelDefinition("info", 10, 1, 2, 3), new TooltipPanelDefinition("quiet", 20, 1, 2, 3) }, _ => { });
+            new[] { new TooltipPanelDefinition("info", 10), new TooltipPanelDefinition("quiet", 20) }, _ => { });
 
         Assert.That(pipeline.Tooltip(DisplayEntry.Single(Apple), Context()).Select(panel => panel.Definition.Id),
             Is.EqualTo(new[] { "info" }));
@@ -134,16 +134,11 @@ public sealed class StoragePresentationPipelineTests
     }
 
     [Test]
-    public void PanelDefinition_PicksColorsByRole()
+    public void PanelDefinition_KeepsAnOptionalBorder()
     {
-        var panel = new TooltipPanelDefinition("p", 0, 0x111111, 0x222222, 0x333333);
-        Assert.That(panel.ColorOf(TooltipRole.Title), Is.EqualTo(0x111111));
-        Assert.That(panel.ColorOf(TooltipRole.Label), Is.EqualTo(0x222222));
-        Assert.That(panel.ColorOf(TooltipRole.Body), Is.EqualTo(0x333333));
-        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _ = new TooltipPanelDefinition("p", 0, 0x1000000, 0, 0)));
-        Assert.That(panel.BorderRgb, Is.Null);
-        Assert.That(new TooltipPanelDefinition("q", 0, 1, 2, 3, 0xC3A6FF).BorderRgb, Is.EqualTo(0xC3A6FF));
-        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _ = new TooltipPanelDefinition("p", 0, 0, 0, 0, -1)));
+        Assert.That(new TooltipPanelDefinition("p", 0).BorderRgb, Is.Null);
+        Assert.That(new TooltipPanelDefinition("q", 0, 0xC3A6FF).BorderRgb, Is.EqualTo(0xC3A6FF));
+        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _ = new TooltipPanelDefinition("p", 0, -1)));
         Assert.That(TooltipPanelDefinition.Hint.BorderRgb, Is.Null);
     }
 
@@ -175,13 +170,13 @@ public sealed class StoragePresentationPipelineTests
         Assert.That(registry.AddSlotDecorator(new FakeDecorator("x", 0, null)), Is.False);
         Assert.That(registry.AddTooltipContributor(new FakeContributor("y", 0, "info", "line")), Is.True);
         Assert.That(log.Single(), Does.Contain("id=x"));
-        Assert.That(registry.AddTooltipPanel(new TooltipPanelDefinition("info", 10, 1, 2, 3)), Is.True);
-        Assert.That(registry.AddTooltipPanel(new TooltipPanelDefinition(TooltipPanelDefinition.HintId, 5, 1, 2, 3)), Is.False);
+        Assert.That(registry.AddTooltipPanel(new TooltipPanelDefinition("info", 10)), Is.True);
+        Assert.That(registry.AddTooltipPanel(new TooltipPanelDefinition(TooltipPanelDefinition.HintId, 5)), Is.False);
         Assert.That(registry.TooltipPanels.Select(panel => panel.Id), Is.EqualTo(new[] { TooltipPanelDefinition.HintId, "info" }));
         registry.Freeze();
         Assert.Throws<InvalidOperationException>((Action)(() => registry.AddSlotDecorator(new FakeDecorator("z", 0, null))));
         Assert.Throws<InvalidOperationException>((Action)(() =>
-            registry.AddTooltipPanel(new TooltipPanelDefinition("late", 0, 1, 2, 3))));
+            registry.AddTooltipPanel(new TooltipPanelDefinition("late", 0))));
         Assert.That(registry.CreateStoragePipeline(_ => { }).ActiveProjector(Context()), Is.Not.Null);
     }
 

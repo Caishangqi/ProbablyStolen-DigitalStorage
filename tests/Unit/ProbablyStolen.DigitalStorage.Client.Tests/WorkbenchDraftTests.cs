@@ -24,15 +24,6 @@ public sealed class WorkbenchDraftTests
     }
 
     [Test]
-    public void NearestFree_UsesGridDistanceAndTheSmallerSlotOnATie()
-    {
-        // 4 columns; slot 5 is row 1 column 1. Slots 1 and 4 and 6 are all one step away; 1 is the smallest.
-        Assert.That(RuleGridOps.NearestFree(5, new HashSet<int> { 5 }, 16, 4), Is.EqualTo(1));
-        Assert.That(RuleGridOps.NearestFree(5, new HashSet<int> { 1, 4, 5 }, 16, 4), Is.EqualTo(6));
-        Assert.That(RuleGridOps.NearestFree(0, new HashSet<int> { 0, 1 }, 2, 4), Is.EqualTo(-1));
-    }
-
-    [Test]
     public void AddSample_LocatesAnIdenticalDefaultRuleInsteadOfAddingOne()
     {
         var draft = Draft();
@@ -75,16 +66,15 @@ public sealed class WorkbenchDraftTests
         Assert.That(changes, Is.EqualTo(3), "Setting the current mode again changes nothing.");
         draft.Duplicate(2);
         draft.Remove(2);
-        draft.Undo();
         draft.Clear();
         draft.Clear();
-        Assert.That(changes, Is.EqualTo(7), "Duplicate, remove, undo and one clear each change the partition.");
+        Assert.That(changes, Is.EqualTo(6), "Duplicate, remove and one clear each change the partition.");
         draft.SetRuleLimit(3);
-        Assert.That(changes, Is.EqualTo(7), "The limit is not part of the stored partition.");
+        Assert.That(changes, Is.EqualTo(6), "The limit is not part of the stored partition.");
     }
 
     [Test]
-    public void MarkSaved_KeepsTheRulesAndTheUndoStack()
+    public void MarkSaved_KeepsTheRules()
     {
         var draft = Draft();
         draft.AddSample(Apple, 0);
@@ -93,9 +83,7 @@ public sealed class WorkbenchDraftTests
 
         draft.MarkSaved(draft.ToConfig().With(revision: 4));
 
-        Assert.That(draft.IsDirty, Is.False);
         Assert.That(draft.Baseline.Revision, Is.EqualTo(4));
-        Assert.That(draft.CanUndo, Is.True, "Saving after every change must not drop the undo stack.");
         Assert.That(draft.Rules.Count, Is.EqualTo(1));
     }
 
@@ -129,24 +117,9 @@ public sealed class WorkbenchDraftTests
 
         draft.SetRuleLimit(CellTypeLimit.Calculate(tier, UpgradeInventory.Empty).PartitionRuleLimit);
 
-        Assert.That((draft.RuleLimit, draft.Capacity, draft.CanAdd, draft.IsDirty), Is.EqualTo((128, 142, false, false)));
+        Assert.That((draft.RuleLimit, draft.Capacity, draft.CanAdd), Is.EqualTo((128, 142, false)));
         Assert.That(draft.Rules.Select(rule => rule.RuleId), Is.EqualTo(baseline.Rules.Select(rule => rule.RuleId)));
         Assert.That(draft.At(141)!.IsDefaultFor("item.type_141"), Is.True);
-    }
-
-    [Test]
-    public void AdoptRevision_KeepsTheDraftAndOnlyMovesTheBaseRevision()
-    {
-        var draft = Draft();
-        draft.AddSample(Apple, 0);
-        draft.ToggleMode();
-
-        draft.AdoptRevision(7);
-
-        Assert.That(draft.Baseline.Revision, Is.EqualTo(7));
-        Assert.That(draft.ToConfig().Rules.Count, Is.EqualTo(1), "The unapplied rules stay in the draft.");
-        Assert.That(draft.Mode, Is.EqualTo(PartitionMode.Blacklist));
-        Assert.That(draft.IsDirty, Is.True, "Only the revision moved; the draft still differs from what is stored.");
     }
 
     [Test]
@@ -178,7 +151,7 @@ public sealed class WorkbenchDraftTests
     }
 
     [Test]
-    public void Duplicate_RenameRemoveClearAndUndo()
+    public void Duplicate_RemoveAndClear()
     {
         var draft = Draft();
         draft.AddSample(Apple, 0);
@@ -186,22 +159,12 @@ public sealed class WorkbenchDraftTests
         Assert.That(copy.Status, Is.EqualTo(DraftAddStatus.Added));
         Assert.That(draft.At(copy.Slot)!.RuleId, Is.Not.EqualTo(draft.At(0)!.RuleId));
 
-        Assert.That(draft.Rename(0, "  fruit  "), Is.True);
-        Assert.That(draft.At(0)!.Name, Is.EqualTo("fruit"));
-        draft.Rename(0, " ");
-        Assert.That(draft.At(0)!.Name, Is.Null);
-
-        draft.Remove(0);
+        Assert.That(draft.Remove(0), Is.True);
         Assert.That(draft.At(0), Is.Null);
-        draft.AddSample(Plum, 0);
-        Assert.That(draft.Undo(), Is.True);
-        Assert.That(draft.Rules.Count, Is.EqualTo(3), "The removed rule returns beside the rule now in its slot.");
+        Assert.That(draft.Remove(0), Is.False, "An empty slot has nothing to remove.");
 
         draft.Clear();
         Assert.That(draft.Rules, Is.Empty);
-        draft.Undo();
-        Assert.That(draft.Rules.Count, Is.EqualTo(3));
-        Assert.That(draft.CanUndo, Is.False);
     }
 
     [Test]
@@ -216,31 +179,22 @@ public sealed class WorkbenchDraftTests
         Assert.That(draft.CanAdd, Is.False);
         Assert.That(draft.AddSample(new ItemKey("item.kiwi"), 1).Status, Is.EqualTo(DraftAddStatus.Full));
         Assert.That(draft.Duplicate(0).Status, Is.EqualTo(DraftAddStatus.Full));
-        Assert.That(draft.Rename(3, "edited"), Is.True, "Kept rules may still be edited.");
         draft.Remove(0);
         draft.Remove(3);
         Assert.That(draft.CanAdd, Is.True);
     }
 
     [Test]
-    public void Dirty_TracksChangesAgainstTheBaselineAndRebaseAcceptsApplied()
+    public void Rebase_TakesTheAppliedConfiguration()
     {
         var draft = Draft();
-        Assert.That(draft.IsDirty, Is.False);
-        Assert.That(draft.Mode, Is.EqualTo(PartitionMode.Whitelist));
         draft.ToggleMode();
         Assert.That(draft.Mode, Is.EqualTo(PartitionMode.Blacklist));
-        Assert.That(draft.IsDirty, Is.True);
-        draft.ToggleMode();
-        Assert.That(draft.Mode, Is.EqualTo(PartitionMode.Whitelist));
-        Assert.That(draft.IsDirty, Is.False);
         draft.AddSample(Apple, 0);
-        Assert.That(draft.IsDirty, Is.True);
 
-        var applied = draft.ToConfig().With(revision: 1);
-        draft.Rebase(applied);
-        Assert.That(draft.IsDirty, Is.False);
-        Assert.That(draft.ToConfig().Revision, Is.EqualTo(1));
+        draft.Rebase(new PartitionConfig(PartitionMode.Whitelist, Array.Empty<PartitionRule>(), 1));
+
+        Assert.That((draft.Mode, draft.Rules.Count, draft.ToConfig().Revision), Is.EqualTo((PartitionMode.Whitelist, 0, 1)));
     }
 
     [Test]
@@ -389,30 +343,18 @@ public sealed class WorkbenchDraftTests
     }
 
     [Test]
-    public void Gestures_SeparateClicksDoubleClicksAndDragsAndReportEachReleaseOnce()
+    public void RemoveMany_RemovesSelectedRulesAsOneChange()
     {
-        var arbiter = new GridGestureArbiter(0.3);
+        var draft = Draft();
+        draft.AddSample(new ItemKey("item.apple"), 0);
+        draft.AddSample(new ItemKey("item.pear"), 1);
+        draft.AddSample(new ItemKey("item.plum"), 2);
+        var changes = 0;
+        draft.Changed += () => changes++;
 
-        arbiter.Press(2);
-        Assert.That(arbiter.Release(2, 1.0), Is.EqualTo(GridGesture.Click));
-        Assert.That(arbiter.Release(2, 1.0), Is.EqualTo(GridGesture.None), "A release is reported once.");
-        arbiter.Press(2);
-        Assert.That(arbiter.Release(2, 1.2), Is.EqualTo(GridGesture.DoubleClick));
-
-        arbiter.Press(2);
-        arbiter.Move(5);
-        Assert.That(arbiter.IsDragging, Is.True);
-        Assert.That(arbiter.Release(5, 1.3), Is.EqualTo(GridGesture.Drop));
-        arbiter.Press(5);
-        Assert.That(arbiter.Release(5, 1.35), Is.EqualTo(GridGesture.Click), "A drag never counts toward a double-click.");
-
-        arbiter.Press(1);
-        arbiter.Move(3);
-        arbiter.Cancel();
-        Assert.That(arbiter.Release(3, 2.0), Is.EqualTo(GridGesture.None));
-        arbiter.Press(4);
-        Assert.That(arbiter.Release(4, 3.0), Is.EqualTo(GridGesture.Click));
-        arbiter.Press(4);
-        Assert.That(arbiter.Release(4, 3.5), Is.EqualTo(GridGesture.Click), "Too slow for a double-click.");
+        Assert.That(draft.RemoveMany(new[] { 0, 2, 2, 5 }), Is.True);
+        Assert.That(draft.Rules.Select(rule => rule.Slot), Is.EqualTo(new[] { 1 }));
+        Assert.That(changes, Is.EqualTo(1));
+        Assert.That(draft.RemoveMany(new[] { 7 }), Is.False);
     }
 }

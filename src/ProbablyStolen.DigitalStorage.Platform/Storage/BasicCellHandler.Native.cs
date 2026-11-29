@@ -4,6 +4,7 @@ using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Common.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
+using ProbablyStolen.DigitalStorage.Platform.Client;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 
@@ -98,6 +99,6 @@ internal sealed partial class BasicCellHandler
     {
         var text = _text.Get(key, arguments);
         if (isActive?.Invoke() != false)
-            builder.AddLine(text, ignoreEmpty: true, RenderHandler.ColorPalette.LightBlue);
+            builder.Detail(text);
     }
 }

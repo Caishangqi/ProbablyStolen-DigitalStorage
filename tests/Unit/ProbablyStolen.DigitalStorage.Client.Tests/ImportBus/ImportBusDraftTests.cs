@@ -1,0 +1,173 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using ProbablyStolen.DigitalStorage.Api.Stacks;
+using ProbablyStolen.DigitalStorage.Client.Machines.ImportBus;
+using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
+
+namespace ProbablyStolen.DigitalStorage.Client.Tests.ImportBus;
+
+[TestFixture]
+public sealed class ImportBusDraftTests
+{
+    // A row of four slots: 0 1 2 3 at x = 0..3.
+    private static readonly IReadOnlyList<(int Ordinal, int X, int Y)> Row = new[] { (0, 0, 0), (1, 1, 0), (2, 2, 0), (3, 3, 0) };
+
+    private static ImportBusDraft Draft(ImportBusConfig? config = null, bool readOnly = false)
+    {
+        var next = 0;
+        return new ImportBusDraft(config ?? ImportBusConfig.Empty, readOnly, () => Row, () => $"id{next++}");
+    }
+
+    private static ImportBusSlotConfig Linked(int ordinal) =>
+        ImportBusSlotConfig.New(ordinal).With(target: BusTargetKey.Item(9, 0), lastPath: "shelf", name: "slot" + ordinal);
+
+    private static PartitionRule Global() =>
+        new("g", 0, null, null, new[] { new PartitionCondition(PartitionFieldRegistry.Stolen, PartitionOperator.Is) });
+
+    [Test]
+    public void EmptySlot_BecomesConfiguredWithItsFirstChange()
+    {
+        var draft = Draft();
+        var changes = 0;
+        draft.Changed += () => changes++;
+
+        draft.Open(2);
+        Assert.That(draft.Config.Count, Is.Zero, "opening alone stores nothing");
+        Assert.That(draft.SetName("Fruit"), Is.True);
+
+        Assert.That(draft.At(2)!.Name, Is.EqualTo("Fruit"));
+        Assert.That(changes, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void Duplicate_CopiesToTheNearestEmptySlotWithoutTheLink()
+    {
+        var draft = Draft(ImportBusConfig.Of(new[] { Linked(1), ImportBusSlotConfig.New(2) }));
+
+        var copy = draft.Duplicate(1);
+
+        Assert.That(copy, Is.EqualTo(0));
+        Assert.That(draft.At(0)!.Target, Is.Null);
+        Assert.That(draft.At(0)!.LastPath, Is.Null);
+        Assert.That(draft.At(0)!.Name, Is.EqualTo("slot1"));
+        Assert.That(draft.At(1)!.Target, Is.Not.Null, "the source keeps its link");
+    }
+
+    [Test]
+    public void Duplicate_WithoutAnEmptySlot_ChangesNothing()
+    {
+        var draft = Draft(ImportBusConfig.Of(Row.Select(slot => ImportBusSlotConfig.New(slot.Ordinal))));
+        var changes = 0;
+        draft.Changed += () => changes++;
+
+        Assert.That(draft.Duplicate(1), Is.EqualTo(-1));
+        Assert.That(changes, Is.Zero);
+    }
+
+    [Test]
+    public void Move_SwapsWholeConfigurations()
+    {
+        var draft = Draft(ImportBusConfig.Of(new[] { Linked(0), ImportBusSlotConfig.New(3).With(name: "other") }));
+
+        Assert.That(draft.Move(0, 3), Is.True);
+
+        Assert.That(draft.At(3)!.Name, Is.EqualTo("slot0"));
+        Assert.That(draft.At(3)!.Target, Is.EqualTo(BusTargetKey.Item(9, 0)));
+        Assert.That(draft.At(0)!.Name, Is.EqualTo("other"));
+        Assert.That(draft.Move(1, 2), Is.False, "an empty source has nothing to move");
+    }
+
+    [Test]
+    public void BatchDeleteAndClearLinks_ActOnEverySelectedSlot()
+    {
+        var draft = Draft(ImportBusConfig.Of(new[] { Linked(0), Linked(1), Linked(2) }));
+        var changes = 0;
+        draft.Changed += () => changes++;
+
+        Assert.That(draft.ClearLinks(new[] { 0, 1 }), Is.True);
+        Assert.That(draft.Config.Slots.Select(slot => slot.Target != null), Is.EqualTo(new[] { false, false, true }));
+        Assert.That(draft.At(0)!.Name, Is.EqualTo("slot0"), "clearing a link keeps the looks");
+        Assert.That(draft.Delete(new[] { 1, 2 }), Is.True);
+        Assert.That(draft.Config.Slots.Select(slot => slot.Ordinal), Is.EqualTo(new[] { 0 }));
+        Assert.That(changes, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void SlotSettings_AreStoredOnTheOpenSlot()
+    {
+        var draft = Draft();
+        draft.Open(1);
+
+        draft.SetTarget(BusTargetKey.Store(StoreGrid.Back), "back room");
+        draft.SetColor(new BusSlotColor(1, 2, 3));
+        draft.SetIcon("apple");
+        draft.ToggleMode();
+        Assert.That(draft.SetKeep(21), Is.False);
+        draft.SetKeep(5);
+
+        var slot = draft.At(1)!;
+        Assert.That((slot.Target, slot.LastPath, slot.Color, slot.IconId, slot.Mode, slot.Keep),
+            Is.EqualTo(((BusTargetKey?)BusTargetKey.Store(StoreGrid.Back), "back room", new BusSlotColor(1, 2, 3), "apple",
+                PartitionMode.Blacklist, 5)));
+        draft.SetIcon(null);
+        draft.ClearTarget();
+        Assert.That((draft.At(1)!.IconId, draft.At(1)!.Target), Is.EqualTo(((string?)null, (BusTargetKey?)null)));
+    }
+
+    [Test]
+    public void ItemList_EditsReachTheSlot()
+    {
+        var draft = Draft();
+        draft.Open(0);
+
+        draft.List!.AddSample(new ItemKey("apple"), 4);
+        draft.List.AddSample(new ItemKey("pear"), 4);
+
+        // The second drop lands on the nearest free slot, the smaller one on a tie.
+        Assert.That(draft.At(0)!.ItemRules.Select(rule => rule.Slot), Is.EqualTo(new[] { 3, 4 }));
+        draft.List.Remove(4);
+        Assert.That(draft.At(0)!.ItemRules.Select(rule => rule.Slot), Is.EqualTo(new[] { 3 }));
+    }
+
+    [Test]
+    public void GlobalRules_AreAddedReplacedAndRemovedInOrder()
+    {
+        var draft = Draft();
+        draft.Open(0);
+        var incomplete = new PartitionRule("x", 0, null, null, Array.Empty<PartitionCondition>());
+
+        Assert.That(draft.AddGlobal(incomplete), Is.False);
+        Assert.That(draft.AddGlobal(Global()), Is.True);
+        Assert.That(draft.AddGlobal(Global().With(ruleId: "h")), Is.True);
+        Assert.That(draft.ReplaceGlobal(Global().With(name: "named")), Is.True);
+        Assert.That(draft.At(0)!.GlobalRules.Select(rule => (rule.RuleId, rule.Slot, rule.Name)),
+            Is.EqualTo(new[] { ("g", 0, "named"), ("h", 1, (string?)null) }));
+        Assert.That(draft.RemoveGlobal("g"), Is.True);
+        Assert.That(draft.At(0)!.GlobalRules.Select(rule => (rule.RuleId, rule.Slot)), Is.EqualTo(new[] { ("h", 0) }));
+    }
+
+    [Test]
+    public void ReadOnlyDraft_RefusesEveryWrite()
+    {
+        var stored = ImportBusConfig.Of(new[] { Linked(0) });
+        var draft = Draft(stored, readOnly: true);
+        var changes = 0;
+        draft.Changed += () => changes++;
+        draft.Open(0);
+
+        Assert.That(draft.SetName("x"), Is.False);
+        Assert.That(draft.Delete(new[] { 0 }), Is.False);
+        Assert.That(draft.ClearLinks(new[] { 0 }), Is.False);
+        Assert.That(draft.Duplicate(0), Is.EqualTo(-1));
+        Assert.That(draft.Move(0, 1), Is.False);
+        Assert.That(draft.AddGlobal(Global()), Is.False);
+        draft.List!.AddSample(new ItemKey("apple"), 0);
+
+        Assert.That(draft.List.Rules, Is.Empty, "the list drops changes the bus cannot store");
+        Assert.That(ImportBusConfigCodec.SameAs(draft.Config, stored), Is.True);
+        Assert.That(changes, Is.Zero);
+    }
+}

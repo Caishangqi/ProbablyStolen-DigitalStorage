@@ -1,0 +1,61 @@
+using System;
+using System.Collections.Generic;
+using ProbablyStolen.DigitalStorage.Api.Stacks;
+using ProbablyStolen.DigitalStorage.Client.Interaction.Drag;
+
+namespace ProbablyStolen.DigitalStorage.Platform.Client.Drag;
+
+/// <summary>
+/// A mod page that takes item samples dragged out of a terminal. A sample only names an item; nothing is extracted
+/// from storage, so dropping on a sink never moves items.
+/// </summary>
+internal interface ITerminalSampleSink
+{
+    /// <summary>Gets whether the sink takes samples at a screen point right now.</summary>
+    bool Accepts(PointerPoint point);
+
+    /// <summary>Shows where the dragged samples would land.</summary>
+    void Hover(PointerPoint point, IReadOnlyList<ItemKey> samples);
+
+    /// <summary>Removes the landing preview.</summary>
+    void ClearHover();
+
+    /// <summary>Takes the dragged samples at a screen point.</summary>
+    void Drop(PointerPoint point, IReadOnlyList<ItemKey> samples);
+}
+
+/// <summary>The open sample sinks; the terminal asks them before it looks for a native drop target.</summary>
+internal static class TerminalSampleSinks
+{
+    private static readonly List<ITerminalSampleSink> Sinks = new();
+
+    /// <summary>Registers a sink until the returned handle is disposed.</summary>
+    internal static IDisposable Register(ITerminalSampleSink sink)
+    {
+        if (sink == null) throw new ArgumentNullException(nameof(sink));
+        Sinks.Add(sink);
+        return new Registration(sink);
+    }
+
+    /// <summary>Finds the sink that takes samples at a point, the most recently opened first.</summary>
+    internal static ITerminalSampleSink? Find(PointerPoint point)
+    {
+        for (var index = Sinks.Count - 1; index >= 0; index--)
+            if (Sinks[index].Accepts(point)) return Sinks[index];
+        return null;
+    }
+
+    private sealed class Registration : IDisposable
+    {
+        private ITerminalSampleSink? _sink;
+        internal Registration(ITerminalSampleSink sink) => _sink = sink;
+
+        public void Dispose()
+        {
+            if (_sink == null) return;
+            _sink.ClearHover();
+            Sinks.Remove(_sink);
+            _sink = null;
+        }
+    }
+}

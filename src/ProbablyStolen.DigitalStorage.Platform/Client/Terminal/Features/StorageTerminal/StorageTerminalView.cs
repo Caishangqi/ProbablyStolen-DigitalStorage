@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using ProbablyStolen.DigitalStorage.Platform.Client.Highlight;
 using ProbablyStolen.DigitalStorage.Api.Client.Tooltips;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Interaction.Drag;
@@ -73,10 +74,11 @@ internal sealed class StorageTerminalView : ITerminalView
     private TerminalDropInputHandler? _dropInput;
     private TerminalDragController? _dragController;
     private TerminalDragTargetResolver? _dragTargetResolver;
-    private readonly TerminalTargetHoverView _targetHover = new();
+    private readonly NativeHighlightView _targetHover = new();
     private DragGhostView? _dragGhost;
     private TerminalDragBatch? _previewBatch;
     private InventoryDropTarget? _previewTarget;
+    private ITerminalSampleSink? _sampleSink;
     private GridDropAnchor? _previewAnchor;
     private bool? _previewAdmission;
     private float _previewCheckedAt;
@@ -413,6 +415,14 @@ internal sealed class StorageTerminalView : ITerminalView
                 controller.Wheel(gesture.WheelSteps, gesture.Position);
                 return controller.OwnsGesture;
             case PointerGesturePhase.Release when gesture.Button == GestureButton.Primary:
+                if (controller.Phase is TerminalDragPhase.DraggingSingle or TerminalDragPhase.DraggingSelection &&
+                    TerminalSampleSinks.Find(gesture.Position) is { } sink)
+                {
+                    var samples = DraggedSamples();
+                    CancelDrag();
+                    if (samples.Count > 0) sink.Drop(gesture.Position, samples);
+                    return true;
+                }
                 return controller.Release(gesture.Position);
             case PointerGesturePhase.Cancel:
                 controller.Cancel();
@@ -470,6 +480,18 @@ internal sealed class StorageTerminalView : ITerminalView
     private bool ResolveDragTarget(PointerPoint point, out InventoryDropTarget? target,
         out TerminalDragTargetState state)
     {
+        // A mod page that takes samples, such as a bus item list, comes before native targets: it only reads keys.
+        var sink = TerminalSampleSinks.Find(point);
+        if (!ReferenceEquals(sink, _sampleSink)) _sampleSink?.ClearHover();
+        _sampleSink = sink;
+        if (sink != null)
+        {
+            sink.Hover(point, DraggedSamples());
+            target = null;
+            state = TerminalDragTargetState.None;
+            return false;
+        }
+
         if (_dragTargetResolver != null) return _dragTargetResolver.TryResolveCandidate(point, out target, out state);
         target = null;
         state = TerminalDragTargetState.Rejected;
@@ -640,8 +662,20 @@ internal sealed class StorageTerminalView : ITerminalView
             EventCamera(), amount, 0.8f);
     }
 
+    private IReadOnlyList<ItemKey> DraggedSamples()
+    {
+        var batch = _dragController?.CreatePreviewBatch();
+        if (batch == null) return Array.Empty<ItemKey>();
+        var keys = new List<ItemKey>();
+        foreach (var step in batch.Steps)
+            if (!keys.Contains(step.Key)) keys.Add(step.Key);
+        return keys;
+    }
+
     private void HideDragGhost()
     {
+        _sampleSink?.ClearHover();
+        _sampleSink = null;
         _multiGhostPrepared = false;
         _potentialTargetsPrepared = false;
         _potentialTargetHighlight.Hide();
@@ -785,7 +819,7 @@ internal sealed class StorageTerminalView : ITerminalView
     }
 
     private bool IsDragSessionCurrent() => !_suspended && Application.isFocused && _host.IsCurrentSession() &&
-        Window.IsVisible && NativeWindowLayer.IsFocused(Window);
+        Window.IsVisible && (NativeWindowLayer.IsFocused(Window) || NativeWindowLayer.IsPressedOnTop(Window));
 
     private bool IsDragPointCurrent(PointerPoint point) => IsDragSessionCurrent() &&
         RectTransformUtility.RectangleContainsScreenPoint(Window.Rect, new Vector2(point.X, point.Y), EventCamera());
@@ -1270,28 +1304,32 @@ internal sealed class StorageTerminalView : ITerminalView
         var builder = new RichTextBuilder(60);
         if (added != null) AddLines(builder, added).AddLine(string.Empty);
         var text = _services.Text;
-        var hint = _host.Pipeline.HintPanel;
         return builder
-            .AddLine(text.Get("terminal_hint_title"), ignoreEmpty: true, Palette(hint.TitleRgb))
-            .AddLine(text.Get("terminal_hint_left"), ignoreEmpty: true, Palette(hint.LabelRgb))
-            .AddLine(text.Get("terminal_hint_right"), ignoreEmpty: true, Palette(hint.LabelRgb))
-            .AddLine(text.Get("terminal_hint_shift"), ignoreEmpty: true, Palette(hint.LabelRgb))
-            .AddLine(text.Get("terminal_hint_drag"), ignoreEmpty: true, Palette(hint.LabelRgb))
-            .AddLine(text.Get("terminal_hint_drag_amount"), ignoreEmpty: true, Palette(hint.LabelRgb));
+            .Section(text.Get("terminal_hint_title"))
+            .Hint(text.Get("terminal_hint_left"))
+            .Hint(text.Get("terminal_hint_right"))
+            .Hint(text.Get("terminal_hint_shift"))
+            .Hint(text.Get("terminal_hint_drag"))
+            .Hint(text.Get("terminal_hint_drag_amount"));
     }
 
     private RichTextBuilder AddLines(RichTextBuilder builder, TooltipPanel panel)
     {
         foreach (var line in panel.Lines)
-            builder.AddLine(Localize(line.TextKey, line.Args), ignoreEmpty: true, Palette(panel.Definition.ColorOf(line.Role)));
+        {
+            var value = Localize(line.TextKey, line.Args);
+            _ = line.Role switch
+            {
+                TooltipRole.Title => builder.Title(value),
+                TooltipRole.Label => builder.Section(value),
+                _ => builder.Detail(value)
+            };
+        }
         return builder;
     }
 
     private string Localize(string key, IReadOnlyList<object> args) =>
         _services.Text.Get(key, args.Select(arg => arg is LocalizedText inner ? Localize(inner.TextKey, inner.Args) : arg).ToArray());
-
-    // The game's palette values are 0xRRGGBB colors, and its rich text accepts any such value.
-    private static RenderHandler.ColorPalette Palette(int rgb) => (RenderHandler.ColorPalette)rgb;
 
     private sealed class PanelText
     {

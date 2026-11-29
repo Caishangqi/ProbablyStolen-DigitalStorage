@@ -32,6 +32,6 @@ internal static class ModuleChangeTooltipPresenter
             available, restoring: false, usage.StoredTypes, usage.AreaUnits);
         var check = CellUpgradeCallbacks.CanRemove(state, index);
         if (check.IsAllowed) return;
-        builder.AddLine(RefusalText(check, text), ignoreEmpty: true, RenderHandler.ColorPalette.LightRed);
+        builder.Warning(RefusalText(check, text));
     }
 }

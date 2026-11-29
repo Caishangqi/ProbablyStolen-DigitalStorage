@@ -59,6 +59,12 @@ public sealed class DigitalStorageOffersTests
         Assert.That(Names(DigitalStorageOffers.ExpertStock()), Is.EqualTo(new[] { "Component 256k", "IO Port" }));
     }
 
+    [Test]
+    public void LogisticsStock_OffersOneBusAndOneSlotExpansionModule()
+    {
+        Assert.That(Names(DigitalStorageOffers.LogisticsStock()), Is.EqualTo(new[] { "Import Bus", "Slot Expansion" }));
+    }
+
     [TestCase(5, "EqualDistributionModule", "Component 16k")]
     [TestCase(12, "StackDisplayModule", "Component 64k")]
     [TestCase(19, "TypeLimit Common", "Component 16k")]

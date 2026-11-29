@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Interaction.Drag;
+using ProbablyStolen.DigitalStorage.Client.Interaction.Slots;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Partition;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
@@ -14,6 +15,7 @@ using ProbablyStolen.DigitalStorage.Common.Application.Storage;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 using ProbablyStolen.DigitalStorage.Platform.Client.Drag;
+using ProbablyStolen.DigitalStorage.Platform.Client.Rules;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.DisplaySettings;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
@@ -30,7 +32,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Client;
 /// Edits the workbench cell's partition. Overview changes save immediately; detail edits save when valid.
 /// The rule limit follows module changes while the editor is open.
 /// </summary>
-internal sealed partial class PartitionWindow : TerminalWindowHost
+internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockActions, IRuleDetailHost
 {
     private new const string WindowId = "digital_storage_partition";
     private const int Columns = TerminalWindowMetrics.Columns;
@@ -49,11 +51,14 @@ internal sealed partial class PartitionWindow : TerminalWindowHost
     private readonly ItemPictureCapture _pictures;
     private readonly Dictionary<ItemKey, ItemPicture> _pictureCache = new();
     private readonly Dictionary<ItemKey, GameItem> _dropped = new();
-    private readonly GridGestureArbiter _gestures = new();
-    private readonly PartitionPointerArbiter _pointer = new();
-    private readonly PartitionPointerBackCoordinator _pointerBack;
-    private readonly PartitionHoverHintCoordinator _hoverHint;
-    private readonly PartitionRuleTooltip _ruleTooltip = new();
+    private readonly SlotGestureArbiter _pointer = new();
+    private readonly SlotSelection _selection = new();
+    private readonly SlotPointerBackCoordinator _pointerBack;
+    private readonly SlotHoverHintCoordinator _hoverHint;
+    private readonly SlotLoreTooltip _ruleTooltip = new("partition_rule");
+    private readonly RuleText _ruleText;
+    private readonly RuleDetailPanel _rulePanel;
+    private PopupDropdown? _dropdown;
     private readonly Dictionary<int, RichText> _ruleHints = new();
     private readonly Dictionary<int, RichTextBuilder> _ruleHintBuilders = new();
     private CustomUIWindow? _window;
@@ -65,6 +70,8 @@ internal sealed partial class PartitionWindow : TerminalWindowHost
     private Image? _dropHighlight;
     private TerminalDropHighlight _dropState = TerminalDropHighlight.Hidden;
     private DragGhostView? _ghost;
+    private TerminalSelectionBandView? _band;
+    private PointerPoint _marqueeOrigin;
     private RuleDraft? _detail;
     private ItemAttributeSet? _detailSample;
     private int _scrollRow;
@@ -72,11 +79,9 @@ internal sealed partial class PartitionWindow : TerminalWindowHost
     private int _rows = TerminalWindowMetrics.Rows;
     private PixelWindow? _workbenchWindow;
     private readonly GameItem? _workbench;
-    private int _selected = -1;
     private int _target = -1;
-    private int _dragSource = -1;
+    private int _detailSlot = -1;
     private int _generation;
-    private bool _showSample;
     private string? _messageKey;
     private object[] _messageArgs = Array.Empty<object>();
 
@@ -103,8 +108,11 @@ internal sealed partial class PartitionWindow : TerminalWindowHost
             () => Guid.NewGuid().ToString("N"));
         _pictures = new ItemPictureCapture(new PictureSourceChain<GameItem>(
             key => _dropped.TryGetValue(key, out var item) ? item : null, FindInCell), _log, "partition");
-        _pointerBack = new PartitionPointerBackCoordinator(_gestures, _pointer);
-        _hoverHint = new PartitionHoverHintCoordinator(ShowRuleHint, HideRuleHint);
+        _pointerBack = new SlotPointerBackCoordinator(_pointer, _selection);
+        _hoverHint = new SlotHoverHintCoordinator(ShowRuleHint, HideRuleHint);
+        _ruleText = new RuleText(text);
+        // The partition rule page has no docked back button, so the header keeps its own.
+        _rulePanel = new RuleDetailPanel(_ruleText, icons, _pictures, this, drawsBack: true);
         _draft.Changed += Save;
         _workbench = cell.parentInventory?.GetParentItem();
         _workbenchWindow = _workbench?.contentWindow;
@@ -126,7 +134,7 @@ internal sealed partial class PartitionWindow : TerminalWindowHost
             context => ((PartitionWindow)context.Window).DraftMode,
             context => ((PartitionWindow)context.Window).ToggleMode(),
             context => ((PartitionWindow)context.Window).ClearPartitions(),
-            owner => new DisplaySettingsScreen((PartitionWindow)owner));
+            owner => new DisplaySettingsScreen((PartitionWindow)owner), PartitionSlotActions.Instance);
         var window = new PartitionWindow(registry, text, cell, view, search, log, icons, slotMetrics);
         _current = window;
         window.Open();
@@ -197,6 +205,11 @@ internal sealed partial class PartitionWindow : TerminalWindowHost
         _pointer.Cancel();
         try { RenderBody(); }
         finally { _rendering = false; }
+        // A redraw can follow a delete, a failed save or a change from elsewhere; a selected slot that lost its rule
+        // must not stay selected.
+        _selection.Retain(slot => _draft.At(slot) != null);
+        ApplyTones();
+        RefreshButtons();
     }
 
     private void RenderBody()
@@ -204,8 +217,7 @@ internal sealed partial class PartitionWindow : TerminalWindowHost
         if (_window == null || _body == null) return;
         // The list belongs to a control that the redraw replaces; so do the picture and the summary box.
         _dropdown?.Close();
-        _detailLayers.Clear();
-        _summaryBox = null;
+        _rulePanel.Reset();
         EndRuleDrag();
         CustomUIBuilder.ClearContainer(_body);
         _grid = null;
@@ -320,16 +332,14 @@ internal sealed partial class PartitionWindow : TerminalWindowHost
             {
                 var picture = Picture(rule.DisplayKey);
                 _grid.SetEntry(index, picture, showPicture: picture != null, interactable: true, badgeText: null);
-                var tip = new RichTextBuilder(40)
-                    .AddLine(rule.Name ?? Summary(rule), ignoreEmpty: true, RenderHandler.ColorPalette.White, bold: true);
+                var tip = new RichTextBuilder(40).Title(rule.Name ?? _ruleText.Summary(rule));
                 foreach (var warning in warnings[rule.RuleId])
-                    tip.AddLine(_text.Get("partition_warning_" + warning.Kind.ToString().ToLowerInvariant()),
-                        ignoreEmpty: true, RenderHandler.ColorPalette.Red);
-                tip.AddLine(_text.Get("partition_hint_title"), ignoreEmpty: true, RenderHandler.ColorPalette.Gray)
-                    .AddLine(" " + _text.Get("partition_hint_left"), ignoreEmpty: true, RenderHandler.ColorPalette.LightBlue);
-                if (_draft.CanAdd)
-                    tip.AddLine(" " + _text.Get("partition_hint_middle"), ignoreEmpty: true, RenderHandler.ColorPalette.LightBlue);
-                tip.AddLine(" " + _text.Get("partition_hint_right"), ignoreEmpty: true, RenderHandler.ColorPalette.LightBlue);
+                    tip.Warning(_text.Get("partition_warning_" + warning.Kind.ToString().ToLowerInvariant()));
+                tip.Section(_text.Get("partition_hint_title"))
+                    .Hint(_text.Get("partition_hint_left"))
+                    .Hint(_text.Get("slot_hint_double"))
+                    .Hint(_text.Get("partition_hint_right"));
+                if (_draft.CanAdd) tip.Hint(_text.Get("partition_hint_middle"));
                 _ruleHintBuilders[index] = tip;
                 _ruleHints[index] = tip.Build();
             }
@@ -343,13 +353,13 @@ internal sealed partial class PartitionWindow : TerminalWindowHost
     private void ApplyTones()
     {
         if (_grid == null) return;
-        var dragging = _gestures.IsDragging && _dragSource >= 0;
+        var source = _pointer.IsDragging ? _pointer.SourceSlot : -1;
         for (var index = 0; index < Visible; index++)
         {
             var slot = SlotOf(index);
-            _grid.SetTone(index, dragging && slot == _dragSource ? SlotTone.Source
+            _grid.SetTone(index, slot == source ? SlotTone.Source
                 : slot == _target ? SlotTone.Target
-                : slot == _selected ? SlotTone.Selected
+                : _selection.Contains(slot) ? SlotTone.Selected
                 : SlotTone.Normal);
         }
     }
@@ -436,101 +446,152 @@ internal sealed partial class PartitionWindow : TerminalWindowHost
     {
         var down = new[] { Input.GetMouseButtonDown(0), Input.GetMouseButtonDown(1), Input.GetMouseButtonDown(2) };
         var downCount = down.Count(value => value);
-        if (downCount > 1 || (_pointer.IsPressed &&
-            (Input.GetMouseButton(0) && _pointer.Button != PartitionPointerButton.Left ||
-             Input.GetMouseButton(1) && _pointer.Button != PartitionPointerButton.Right ||
-             Input.GetMouseButton(2) && _pointer.Button != PartitionPointerButton.Middle)))
+        if (downCount > 1 || (_pointer.IsPressed && ConflictingButtons(_pointer.Button)) ||
+            (_selection.IsMarqueeActive && (Input.GetMouseButton(1) || Input.GetMouseButton(2))))
         {
-            _pointer.Cancel();
             EndRuleDrag();
             return;
         }
 
         if (downCount == 1)
         {
-            var buttonIndex = Array.FindIndex(down, value => value);
-            var button = buttonIndex switch
-            {
-                0 => PartitionPointerButton.Left,
-                1 => PartitionPointerButton.Right,
-                _ => PartitionPointerButton.Middle
-            };
+            var button = (SlotPointerButton)Array.FindIndex(down, value => value);
             var rule = slot < 0 ? null : _draft.At(slot);
-            var accepted = _pointer.Press(button, slot, rule?.RuleId, _generation, IsTopmost(),
-                _session.IsActive, false, false);
-            if (accepted && button == PartitionPointerButton.Left)
+            // A left press on an empty slot or between slots starts a marquee; presses on rules become gestures.
+            if (button == SlotPointerButton.Left && rule == null)
             {
-                _gestures.Press(slot);
-                _dragSource = slot;
+                _pointer.Cancel();
+                _marqueeOrigin = new PointerPoint(mouse.x, mouse.y);
+                _selection.BeginMarquee(_marqueeOrigin, _generation);
+                ApplyTones();
+                RefreshButtons();
             }
+            else _pointer.Press(button, slot, rule?.RuleId, _generation, Gate(button));
+        }
+
+        if (_selection.IsMarqueeActive)
+        {
+            TrackMarquee(mouse, camera);
+            return;
         }
 
         if (!_pointer.IsPressed) return;
-        var pointerButtonIndex = (int)_pointer.Button;
-        var held = Input.GetMouseButton(pointerButtonIndex);
-        if (_pointer.Button == PartitionPointerButton.Left && held)
+        var pointerButton = _pointer.Button;
+        var held = Input.GetMouseButton((int)pointerButton);
+        if (pointerButton == SlotPointerButton.Left && held)
         {
-            _pointer.Move(slot);
-            if (slot >= 0) _gestures.Move(slot);
-            if (_pointer.IsDragging && _dragSource >= 0)
+            // Several selected rules are not dragged together; a drag only moves a single rule.
+            if (!_selection.IsMultiple || !_selection.Contains(_pointer.SourceSlot)) _pointer.Move(slot);
+            if (_pointer.IsDragging)
             {
                 ShowGhost(mouse, camera);
-                SetTarget(slot >= 0 && slot < _draft.Capacity && slot != _dragSource ? slot : -1, force: true);
+                SetTarget(slot >= 0 && slot < _draft.Capacity && slot != _pointer.SourceSlot ? slot : -1, force: true);
             }
             return;
         }
 
-        if (!Input.GetMouseButtonUp(pointerButtonIndex)) return;
+        if (!Input.GetMouseButtonUp((int)pointerButton)) return;
         var source = _pointer.SourceSlot;
-        var pointerButton = _pointer.Button;
-        var pointerDragging = _pointer.IsDragging;
-        var dragIdentity = pointerButton == PartitionPointerButton.Left && pointerDragging;
-        var currentSlot = dragIdentity ? source : slot;
+        var currentSlot = _pointer.IsDragging ? source : slot;
         var currentRule = currentSlot < 0 ? null : _draft.At(currentSlot);
-        var gesture = _pointer.Release(pointerButton, slot, currentRule?.RuleId, _generation,
-            IsTopmost(), _session.IsActive,
-            ItemMouseDragHandler.current?.IsDraggingItem == true || ItemMultiSelectHandler.current?.IsGroupDragging == true,
-            Input.GetMouseButton(0) && pointerButton != PartitionPointerButton.Left ||
-            Input.GetMouseButton(1) && pointerButton != PartitionPointerButton.Right ||
-            Input.GetMouseButton(2) && pointerButton != PartitionPointerButton.Middle);
-        var legacy = pointerButton == PartitionPointerButton.Left ? _gestures.Release(slot, Time.unscaledTime) : GridGesture.None;
+        var shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+        var gesture = _pointer.Release(pointerButton, slot, currentRule?.RuleId, _generation, Gate(pointerButton), shift,
+            Time.unscaledTime);
         EndRuleDrag();
+        if (currentRule == null) return;
         switch (gesture)
         {
-            case PartitionPointerGesture.Configure when !dragIdentity && currentRule != null:
+            case SlotGesture.Select:
+                _selection.Select(slot);
+                ApplyTones();
+                RefreshButtons();
+                break;
+            case SlotGesture.Configure:
                 OpenDetail(slot);
                 break;
-            case PartitionPointerGesture.Delete when currentRule != null:
-                _messageKey = null;
-                if (_draft.Remove(slot))
-                {
-                    _selected = -1;
-                    Render();
-                }
+            case SlotGesture.Delete:
+                DeleteSlots(_selection.IsMultiple && _selection.Contains(slot) ? _selection.Selected : new[] { slot });
                 break;
-            case PartitionPointerGesture.Duplicate when currentRule != null:
-                _messageKey = null;
-                AddResult(_draft.Duplicate(slot));
-                Render();
+            case SlotGesture.Duplicate when !_selection.IsMultiple:
+                DuplicateSlot(slot);
                 break;
-            case PartitionPointerGesture.Move when legacy == GridGesture.Drop && source >= 0 && slot >= 0 &&
-                                                   slot < _draft.Capacity && source != slot:
+            case SlotGesture.Move when slot >= 0 && slot < _draft.Capacity && source != slot:
                 _messageKey = null;
                 if (_draft.Move(source, slot))
                 {
-                    _selected = -1;
+                    _selection.Clear();
                     FillGrid();
                     RefreshStatus();
+                    RefreshButtons();
                 }
                 break;
         }
+    }
+
+    private static bool ConflictingButtons(SlotPointerButton pressed) =>
+        Input.GetMouseButton(0) && pressed != SlotPointerButton.Left ||
+        Input.GetMouseButton(1) && pressed != SlotPointerButton.Right ||
+        Input.GetMouseButton(2) && pressed != SlotPointerButton.Middle;
+
+    private SlotInputGate Gate(SlotPointerButton pressed) => new(IsTopmost(), _session.IsActive,
+        ItemMouseDragHandler.current?.IsDraggingItem == true || ItemMultiSelectHandler.current?.IsGroupDragging == true,
+        ConflictingButtons(pressed));
+
+    private void TrackMarquee(Vector2 mouse, Camera? camera)
+    {
+        var current = new PointerPoint(mouse.x, mouse.y);
+        if (Input.GetMouseButton(0))
+        {
+            _selection.UpdateMarquee(current, MarqueeCandidates(camera), _generation);
+            if (_selection.IsMarqueeActive && PointerRectangle.TryCreate(_marqueeOrigin, current, out var area))
+                _band?.Show(area, camera);
+            else _band?.Hide();
+            ApplyTones();
+            return;
+        }
+
+        _selection.CompleteMarquee(_generation);
+        _band?.Hide();
+        ApplyTones();
+        RefreshButtons();
+    }
+
+    // Only rules can be selected, so a marquee over gaps selects nothing.
+    private IReadOnlyList<DragSelectionCandidate<int>> MarqueeCandidates(Camera? camera)
+    {
+        var candidates = new List<DragSelectionCandidate<int>>();
+        if (_grid == null) return candidates;
+        for (var index = 0; index < Visible; index++)
+        {
+            var slot = SlotOf(index);
+            if (_draft.At(slot) == null || !_grid.TryGetScreenBounds(index, camera, out var bounds) || !bounds.HasArea) continue;
+            candidates.Add(new DragSelectionCandidate<int>(slot, bounds, slot));
+        }
+
+        return candidates;
+    }
+
+    private void DeleteSlots(IReadOnlyList<int> slots)
+    {
+        _messageKey = null;
+        if (!_draft.RemoveMany(slots)) return;
+        _selection.Clear();
+        Render();
+    }
+
+    private void DuplicateSlot(int slot)
+    {
+        if (_draft.At(slot) == null) return;
+        _messageKey = null;
+        AddResult(_draft.Duplicate(slot));
+        Render();
     }
 
     private void RefreshRuleHint(bool overWindow)
     {
         var canShow = overWindow && CustomUIManager.Instance != null && _window != null && _window.IsVisible &&
             _session.IsActive && _detail == null && !InSubScreen && _body != null && _body.gameObject.activeInHierarchy &&
-            _grid != null && !_pointer.IsPressed && !_gestures.IsDragging &&
+            _grid != null && !_pointer.IsPressed && !_selection.IsMarqueeActive &&
             !Input.GetMouseButton(0) && !Input.GetMouseButton(1) && !Input.GetMouseButton(2) &&
             ItemMouseDragHandler.current?.IsDraggingItem != true && ItemMultiSelectHandler.current?.IsGroupDragging != true;
         var index = canShow ? _grid!.IndexAt(Input.mousePosition, CameraOf(_window!), Visible) : -1;
@@ -558,8 +619,8 @@ internal sealed partial class PartitionWindow : TerminalWindowHost
     private void EndRuleDrag()
     {
         _pointer.Cancel();
-        if (_gestures.PressSlot >= 0) _gestures.Cancel();
-        _dragSource = -1;
+        if (_selection.CancelMarquee()) RefreshButtons();
+        _band?.Hide();
         _ghost?.Hide();
         SetTarget(-1);
         _hoverHint.Hide();
@@ -589,7 +650,7 @@ internal sealed partial class PartitionWindow : TerminalWindowHost
 
     private void ShowGhost(Vector2 mouse, Camera? camera)
     {
-        _ghost?.Show(Picture(_draft.At(_dragSource)?.DisplayKey), new PointerPoint(mouse.x, mouse.y), camera, null, 0.8f);
+        _ghost?.Show(Picture(_draft.At(_pointer.SourceSlot)?.DisplayKey), new PointerPoint(mouse.x, mouse.y), camera, null, 0.8f);
     }
 
     private static Camera? CameraOf(CustomUIWindow window)
@@ -598,18 +659,11 @@ internal sealed partial class PartitionWindow : TerminalWindowHost
         return canvas == null || canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
     }
 
-    private void Edit(Action change, bool needsSelection = false)
-    {
-        if (!_session.IsActive || (needsSelection && _draft.At(_selected) == null)) return;
-        _messageKey = null;
-        change();
-        Render();
-    }
-
     private void AddResult(DraftAddResult result)
     {
         // Nothing is selected after an add, so the next click selects instead of acting on the new rule.
-        _selected = -1;
+        _selection.Clear();
+        RefreshButtons();
         switch (result.Status)
         {
             case DraftAddStatus.Added:
@@ -721,10 +775,10 @@ internal sealed partial class PartitionWindow : TerminalWindowHost
     {
         var rule = _draft.At(slot);
         if (rule == null) return;
-        _selected = slot;
+        _detailSlot = slot;
         _detailSample = rule.DisplayKey == null ? null : CanonicalAttributeSource.Instance.Read(rule.DisplayKey);
         _detail = new RuleDraft(rule, _detailSample);
-        _showSample = false;
+        _rulePanel.ShowSample = false;
         _messageKey = null;
         _ruleScreen = new PartitionRuleScreen(this);
         PushScreen(_ruleScreen);
@@ -749,65 +803,6 @@ internal sealed partial class PartitionWindow : TerminalWindowHost
         _draft.Replace(edited);
         if (_detail != null) RefreshActiveDetail();
     }
-
-    private string FieldName(PartitionField field) => field.Id.StartsWith(PartitionFieldRegistry.FeaturePrefix, StringComparison.Ordinal)
-        ? _text.Get(field.NameKey, field.Id.Substring(PartitionFieldRegistry.FeaturePrefix.Length))
-        : _text.Get(field.NameKey);
-
-    private string SampleText(PartitionField field)
-    {
-        var value = _detailSample?.Get(field.Id);
-        if (value == null || !value.IsKnown) return string.Empty;
-        return field.Kind switch
-        {
-            PartitionFieldKind.Bool => _text.Get(value.Flag ? "partition_op_yes" : "partition_op_no"),
-            PartitionFieldKind.Number => value.Number.ToString(CultureInfo.InvariantCulture),
-            PartitionFieldKind.TypeSet => string.Join(", ", value.Texts.Select(TypeName)),
-            PartitionFieldKind.Enum => EnumText(field, value.Text ?? string.Empty),
-            _ => value.Text ?? string.Empty
-        };
-    }
-
-    private string EnumText(PartitionField field, string value) => _text.Get("partition_value_" + field.Id + "_" + value);
-
-    /// <summary>
-    /// Gets a type's name as the game shows it (TypeHelper.GetTypeDisplayName reads <c>type_&lt;type&gt;</c> from the
-    /// Mechanic table); a type without a translation, such as another mod's, shows its identifier.
-    /// </summary>
-    private static string TypeName(string type)
-    {
-        try
-        {
-            return LocHelper.GetLocalizedMechanicOrDefault("type_" + type.ToLowerInvariant(), type);
-        }
-        catch
-        {
-            return type;
-        }
-    }
-
-    /// <summary>
-    /// Gets the selectable item types: the game's full type list (TypeHelper.ALL_TYPES_LIST), the sample's types and
-    /// the current value, ordered by displayed name. Types are free strings on items with no registry, so a type
-    /// outside these sources stays reachable only through a sample that has it.
-    /// </summary>
-    private List<string> TypeChoices(string? current)
-    {
-        var types = new HashSet<string>(TypeHelper.ALL_TYPES_LIST, StringComparer.Ordinal);
-        var sample = _detailSample?.Get(PartitionFieldRegistry.Type);
-        if (sample != null && sample.IsKnown)
-            foreach (var type in sample.Texts) types.Add(type);
-        if (!string.IsNullOrEmpty(current)) types.Add(current!);
-        return types.OrderBy(TypeName, StringComparer.CurrentCultureIgnoreCase).ThenBy(type => type, StringComparer.Ordinal).ToList();
-    }
-
-    private string Summary(PartitionRule rule) => RuleSummary.Describe(rule, (key, args) => _text.Get(key, args),
-        (field, value) => field.Kind switch
-        {
-            PartitionFieldKind.Enum => EnumText(field, value.Text ?? string.Empty),
-            PartitionFieldKind.TypeSet when value.Text != null => TypeName(value.Text),
-            _ => value.ToString()
-        });
 
     private ItemPicture? Picture(ItemKey? key)
     {
@@ -842,20 +837,25 @@ internal sealed partial class PartitionWindow : TerminalWindowHost
         return null;
     }
 
-    private static string NumberText(PartitionValue? value) =>
-        value == null ? string.Empty : value.Number.ToString(CultureInfo.InvariantCulture);
+    RuleDraft? IRuleDetailHost.Detail => _detail;
 
-    private static PartitionValue? ParseNumber(string? text) =>
-        long.TryParse(text?.Trim(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var number)
-            ? PartitionValue.Of(number)
-            : null;
+    bool IRuleDetailHost.IsActive => _session.IsActive;
 
-    private static int IndexOf<T>(IReadOnlyList<T> list, T value)
-    {
-        for (var index = 0; index < list.Count; index++)
-            if (EqualityComparer<T>.Default.Equals(list[index], value)) return index;
-        return -1;
-    }
+    bool IRuleDetailHost.IsRendering => _rendering;
+
+    CustomUIWindow? IRuleDetailHost.Window => _window;
+
+    PopupDropdown? IRuleDetailHost.Dropdown => _dropdown;
+
+    void IRuleDetailHost.Back() => Back();
+
+    void IRuleDetailHost.Save() => SaveDetail();
+
+    void IRuleDetailHost.Refresh() => RefreshActiveDetail();
+
+    void IRuleDetailHost.Rerender() => Render();
+
+    void IRuleDetailHost.FitHeight() => FitHeight();
 
     private sealed class FrameHandler : MonoBehaviour
     {

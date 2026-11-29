@@ -13,11 +13,12 @@ internal sealed class RichTextBuilder
         Lines.Add(value);
         OnAdd?.Invoke(value);
     }
-    internal void AddLine(string value, bool ignoreEmpty, object color)
+    internal RichTextBuilder AddLine(string value, bool ignoreEmpty, object color, bool bold = false)
     {
         if (value == ThrowOn) throw new InvalidOperationException("injected tooltip output failure");
         Lines.Add(value);
         OnAdd?.Invoke(value);
+        return this;
     }
 }
 
@@ -39,6 +40,9 @@ internal static class RenderHandler
         internal static readonly object LightCyan = new();
         internal static readonly object LightBlue = new();
         internal static readonly object LightRed = new();
+        internal static readonly object White = new();
+        internal static readonly object Red = new();
+        internal static readonly object Gray = new();
     }
 }
 

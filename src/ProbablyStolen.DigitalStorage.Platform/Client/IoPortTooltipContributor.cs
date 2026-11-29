@@ -31,15 +31,10 @@ internal sealed class IoPortTooltipContributor : INativeTooltipContributor
     public void Append(NativeTooltipContext context)
     {
         if (context.Item.identifier != IoPortItem.ItemId || !context.IsActive) return;
-        Add(context, _text.Get("io_tooltip_rate", Math.Max(1, _tuning.RootsPerSecond)));
-        Add(context, _text.Get("io_tooltip_fee", Math.Max(1, _tuning.RootsPerFee)));
+        if (context.IsActive) context.Builder.Detail(_text.Get("io_tooltip_rate", Math.Max(1, _tuning.RootsPerSecond)));
+        if (context.IsActive) context.Builder.Detail(_text.Get("io_tooltip_fee", Math.Max(1, _tuning.RootsPerFee)));
         var state = IoPortPanelState.From(_readDisplay(context.Item));
-        if (state.DirectionTextKey != null)
-            Add(context, _text.Get("io_tooltip_state", _text.Get(state.DirectionTextKey), _text.Get(state.StatusTextKey)));
-    }
-
-    private static void Add(NativeTooltipContext context, string line)
-    {
-        if (context.IsActive) context.Builder.AddLine(line, ignoreEmpty: true, RenderHandler.ColorPalette.LightBlue);
+        if (state.DirectionTextKey != null && context.IsActive)
+            context.Builder.Status(_text.Get("io_tooltip_state", _text.Get(state.DirectionTextKey), _text.Get(state.StatusTextKey)));
     }
 }
