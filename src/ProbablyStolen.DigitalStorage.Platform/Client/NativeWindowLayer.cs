@@ -141,12 +141,8 @@ internal static class NativeWindowLayer
         if (target != null && target.GetComponent<WindowDragBlocker>() == null) target.AddComponent<WindowDragBlocker>();
     }
 
-    internal static void RestrictTerminalDrag(CustomUIWindow window, TreeNodeRender shield, Func<Vector2, bool> isMoveArea)
-    {
-        shield.gameObject.AddComponent<TerminalShieldFilter>().IsMoveArea = isMoveArea;
-        BlockWindowDrag(shield.gameObject);
-        window.root.AddComponent<TerminalDragBlocks>().Initialize(window, shield);
-    }
+    internal static void RestrictTerminalDrag(CustomUIWindow window, TreeNodeRender shield, Func<Vector2, bool> isMoveArea) =>
+        window.root.AddComponent<TerminalDragBlocks>().Initialize(window, shield, isMoveArea);
 
     /// <summary>Accepts presses in the content's vertical span, including the side margins inside the window.</summary>
     internal static bool AllowsTerminalContentGesture(CustomUIWindow window, RectTransform content, Vector2 point,
@@ -161,32 +157,31 @@ internal static class NativeWindowLayer
     internal static bool AllowsTerminalGesture(CustomUIWindow window, Vector2 point)
     {
         if (EventSystem.current == null) return false;
-        var filter = window.root.GetComponentInChildren<TerminalShieldFilter>(true);
-        if (filter?.IsMoveArea?.Invoke(point) == true) return false;
+        var blocks = window.root.GetComponent<TerminalDragBlocks>();
+        if (blocks != null && blocks.IsMoveArea(point)) return false;
         var hits = new List<RaycastResult>();
         EventSystem.current.RaycastAll(new PointerEventData(EventSystem.current) { position = point }, hits);
         return hits.Count > 0 && hits[0].gameObject != null &&
             hits[0].gameObject.transform.IsChildOf(window.root.transform);
     }
 
-    private sealed class TerminalShieldFilter : MonoBehaviour, ICanvasRaycastFilter
-    {
-        internal Func<Vector2, bool>? IsMoveArea;
-        public bool IsRaycastLocationValid(Vector2 point, Camera camera) =>
-            ItemMouseDragHandler.current?.IsDraggingItem == true ||
-            ItemMultiSelectHandler.current?.IsGroupDragging == true || IsMoveArea?.Invoke(point) != true;
-    }
-
     private sealed class TerminalDragBlocks : MonoBehaviour
     {
         private CustomUIWindow? _window;
         private TreeNodeRender? _shield;
+        private Func<Vector2, bool>? _isMoveArea;
+        private ShieldWindowDrag? _shieldDrag;
 
-        internal void Initialize(CustomUIWindow window, TreeNodeRender shield)
+        internal void Initialize(CustomUIWindow window, TreeNodeRender shield, Func<Vector2, bool> isMoveArea)
         {
             _window = window;
             _shield = shield;
+            _isMoveArea = isMoveArea;
+            _shieldDrag = shield.gameObject.AddComponent<ShieldWindowDrag>();
+            _shieldDrag.Initialize(window.root.GetComponent<UIDragHandler>(), IsMoveArea);
         }
+
+        internal bool IsMoveArea(Vector2 point) => _isMoveArea?.Invoke(point) == true;
 
         private void LateUpdate() => Rebind();
 
@@ -215,10 +210,66 @@ internal static class NativeWindowLayer
         internal void Release()
         {
             enabled = false;
+            if (_shieldDrag != null) _shieldDrag.Release();
+            _shieldDrag = null;
+            _isMoveArea = null;
             _window = null;
             _shield = null;
         }
+    }
 
+    // The native shield must stay hittable over the frame. When it receives a frame drag, it owns the Unity events
+    // and forwards them to the same handler that moves the window from its title bar.
+    private sealed class ShieldWindowDrag : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
+    {
+        private UIDragHandler? _drag;
+        private Func<Vector2, bool>? _isMoveArea;
+        private int? _pointerId;
+
+        internal void Initialize(UIDragHandler? drag, Func<Vector2, bool> isMoveArea)
+        {
+            _drag = drag;
+            _isMoveArea = isMoveArea;
+        }
+
+        public void OnBeginDrag(PointerEventData eventData)
+        {
+            if (eventData.button != PointerEventData.InputButton.Left || _pointerId.HasValue ||
+                _drag == null || !_drag.isActiveAndEnabled || !_drag.CanDrag() ||
+                ItemMouseDragHandler.current?.IsDraggingItem == true ||
+                ItemMultiSelectHandler.current?.IsGroupDragging == true ||
+                _isMoveArea?.Invoke(eventData.pressPosition) != true) return;
+
+            _drag.OnBeginDrag(eventData);
+            _pointerId = eventData.pointerId;
+        }
+
+        public void OnDrag(PointerEventData eventData)
+        {
+            if (_pointerId == eventData.pointerId && _drag != null && _drag.isActiveAndEnabled)
+                _drag.OnDrag(eventData);
+        }
+
+        public void OnEndDrag(PointerEventData eventData)
+        {
+            if (_pointerId != eventData.pointerId) return;
+            _pointerId = null;
+            if (_drag != null && _drag.isActiveAndEnabled) _drag.OnEndDrag(eventData);
+        }
+
+        private void OnApplicationFocus(bool hasFocus)
+        {
+            if (!hasFocus) _pointerId = null;
+        }
+
+        private void OnDisable() => _pointerId = null;
+
+        internal void Release()
+        {
+            enabled = false;
+            _drag = null;
+            _isMoveArea = null;
+        }
     }
 
     /// <summary>
