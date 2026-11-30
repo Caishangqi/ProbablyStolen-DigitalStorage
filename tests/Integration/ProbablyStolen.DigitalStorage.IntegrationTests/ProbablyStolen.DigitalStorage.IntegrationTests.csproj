@@ -73,6 +73,10 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\NativeItemMove.cs" Link="Storage\NativeItemMove.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellRootPort.cs" Link="Storage\CellRootPort.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StorageService.cs" Link="Storage\StorageService.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\DetachedOverflowRoot.cs" Link="Storage\DetachedOverflowRoot.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\ImportBusOverflowRouter.cs" Link="Logistics\ImportBusOverflowRouter.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Content\ImportBusNativeState.cs" Link="Content\ImportBusNativeState.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\ImportBusConfigCache.cs" Link="Logistics\ImportBusConfigCache.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Content\IoPortNativeState.cs" Link="Content\IoPortNativeState.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellInventoryCache.cs" Link="Storage\CellInventoryCache.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\NativeGridSnapshot.cs" Link="NativeNetwork\NativeGridSnapshot.cs" />

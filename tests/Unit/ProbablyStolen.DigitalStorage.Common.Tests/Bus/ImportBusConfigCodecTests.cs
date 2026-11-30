@@ -68,36 +68,13 @@ public sealed class ImportBusConfigCodecTests
                     sessionSlot.Target == BusTargetKey.SessionInventory("0123456789abcdef", 9), Is.True);
     }
 
-    [TestCase(1)]
-    [TestCase(2)]
-    public void LegacyConfig_DropsOnlyIcons(int schema)
+    [TestCase("v1")]
+    [TestCase("v2")]
+    public void TryDecode_LegacyHeaderWithCurrentBody_RejectsLegacyFormat(string header)
     {
-        var expected = ImportBusConfigCodec.Encode(ImportBusConfig.Of(new[]
-        {
-            FullSlot(2, BusTargetKey.Store(StoreGrid.Main)),
-            FullSlot(5, BusTargetKey.Item(88, 1)),
-            FullSlot(7, schema == 1 ? BusTargetKey.Store(StoreGrid.Showcase) : BusTargetKey.NamedInventory("mod.grid")),
-        }));
-        var lines = expected.Split('\n');
-        lines[0] = $"v{schema}";
-        for (var index = 1; index < lines.Length; index++)
-            lines = Replace(lines, index, 6, B64("old-icon")).Split('\n');
+        var current = ImportBusConfigCodec.Encode(ImportBusConfig.Of(new[] { FullSlot(0) }));
 
-        Assert.That(ImportBusConfigCodec.TryProjectLegacy(schema, string.Join("\n", lines), out var projected, out var failure),
-            Is.True, failure.ToString());
-        Assert.That(ImportBusConfigCodec.Encode(projected), Is.EqualTo(expected));
-    }
-
-    [TestCase("fixture:-101:0")]
-    [TestCase("store:hidden")]
-    [TestCase("item:-2:0")]
-    [TestCase("item:2:-1")]
-    public void LegacyV1_RejectsUnsupportedTargets(string key)
-    {
-        var lines = ImportBusConfigCodec.Encode(ImportBusConfig.Of(new[] { FullSlot(0) })).Split('\n');
-        lines[0] = "v1";
-        Assert.That(ImportBusConfigCodec.TryProjectLegacy(1, Replace(lines, 1, 1, key), out _, out var failure), Is.False);
-        Assert.That(failure, Is.EqualTo(ImportBusConfigFailure.MalformedLine));
+        Assert.That(Fail(header + current.Substring(2)), Is.EqualTo(ImportBusConfigFailure.UnknownVersion));
     }
 
     [Test]

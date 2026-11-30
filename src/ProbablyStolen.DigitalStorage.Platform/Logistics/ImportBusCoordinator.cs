@@ -31,7 +31,7 @@ internal sealed class ImportBusCoordinator : IDisposable
     private readonly IDisposable _networkEvents;
     private readonly long _budgetTicks;
     private readonly BusTargetSubscriptions _subscriptions;
-    private readonly ImportBusConfigCache _configs;
+    private readonly ImportBusConfigCache _configs = new();
     private bool _postLoadPending;
     private readonly HashSet<GameItem> _buses = new();
     private readonly Queue<(GameItem Bus, int Slot)> _dirty = new();
@@ -54,8 +54,6 @@ internal sealed class ImportBusCoordinator : IDisposable
         if (!layouts.TryGet(ImportBusLayout.Id, out var layout)) throw new ArgumentException("The import bus layout is missing.", nameof(layouts));
         _layout = layout;
         _transfers = transfers ?? throw new ArgumentNullException(nameof(transfers));
-        _configs = new ImportBusConfigCache(() =>
-            _transfers.Warning("import_bus_upgrade_failed", "Import bus upgrade was not saved."));
         _runner = new ImportBusSlotRunner(power, resolver, events, transfers);
         _budgetTicks = (long)((frameBudget ?? TimeSpan.FromMilliseconds(1)).TotalSeconds * Stopwatch.Frequency);
         _subscriptions = new BusTargetSubscriptions(MarkDirty);
@@ -129,6 +127,8 @@ internal sealed class ImportBusCoordinator : IDisposable
     internal void QueuePostLoad() => _postLoadPending = true;
 
     internal ImportBusReadResult ReadConfig(GameItem bus) => _configs.Read(bus);
+
+    internal ImportBusReadResult ReadConfig(GameItem bus, out ImportBusTags tags) => _configs.Read(bus, out tags);
 
     /// <summary>Rotates the anonymous-slot session token when starting a new game.</summary>
     internal void ResetSession() => _resolver.ResetSession();
@@ -251,6 +251,84 @@ internal sealed class ImportBusCoordinator : IDisposable
         }
     }
 
+    internal OverflowOutcome RouteOverflow(GameInventory? source, GameItem? item)
+    {
+        if (_disposed || _running || SaveManager.IsDecoding || source == null || item == null ||
+            MapUIManager.Instance != null && MapUIManager.Instance.IsOutside ||
+            item.parentInventory != null || !DetachedOverflowRoot.IsLive(item) || _buses.Count == 0)
+            return OverflowOutcome.PendingFallback;
+
+        _running = true;
+        DetachedOverflowRoot? root = null;
+        try
+        {
+            root = new DetachedOverflowRoot(item, DetachedOverflowRoot.ReadIdentity);
+            var outcome = ImportBusOverflowRouter.Route(_buses.Where(IsPlaced), bus => bus.GetUniqueID(),
+                bus => _configs.Read(bus).Config.Slots.Select(slot => slot.Ordinal),
+                (bus, ordinal) => OfferOverflow(source, root, bus, ordinal));
+            if (outcome == OverflowOutcome.PendingFallback) outcome = root.Observe();
+            ReportOverflow(root, outcome);
+            return outcome;
+        }
+        catch (Exception error)
+        {
+            if (root == null)
+            {
+                _transfers.Warning("bus_overflow_failed", $"Could not read the overflow remainder ({error.GetType().Name}).");
+                return OverflowOutcome.PendingFallback;
+            }
+            root.Record(error);
+            var outcome = root.Observe();
+            ReportOverflow(root, outcome);
+            return outcome;
+        }
+        finally
+        {
+            _running = false;
+        }
+    }
+
+    private OverflowOutcome OfferOverflow(GameInventory source, DetachedOverflowRoot root, GameItem bus, int ordinal)
+    {
+        var outcome = root.Observe();
+        if (outcome != OverflowOutcome.PendingFallback) return outcome;
+        try
+        {
+            if (ordinal >= _layout.StageFor(ImportBusItem.ModuleCount(bus)).SlotCount) return OverflowOutcome.PendingFallback;
+            var read = _configs.Read(bus);
+            if (read.State != ImportBusConfigState.Readable || !read.Config.TryGet(ordinal, out var slot) ||
+                !ImportBusOverflowRouter.LinksSource(slot, source, key => _resolver.TryResolve(key, out var target, out _) ? target : null))
+                return OverflowOutcome.PendingFallback;
+
+            // MayRemove always refuses a detached root. Inventory removal checks belong to the placed-root path.
+            if (BusItemExtractionGuard.DetachedRefusal(root.Item) != null || root.Identify() is not { } itemKey ||
+                !_configs.Filter(bus, slot).Admits(itemKey)) return OverflowOutcome.PendingFallback;
+            if (!IsUnlocked(bus, ordinal) || !_configs.Read(bus).Config.TryGet(ordinal, out var current) || !ReferenceEquals(slot, current))
+                return OverflowOutcome.PendingFallback;
+            return _runner.StoreOverflow(bus, root);
+        }
+        catch (Exception error)
+        {
+            root.Record(error);
+            return root.Observe();
+        }
+    }
+
+    private bool IsUnlocked(GameItem bus, int ordinal) =>
+        IsPlaced(bus) && ordinal < _layout.StageFor(ImportBusItem.ModuleCount(bus)).SlotCount;
+
+    private bool IsPlaced(GameItem bus) => _buses.Contains(bus) && !IsGone(bus) &&
+        bus.parentInventory is GameGridInventory parent && parent.childItems.Any(candidate => ReferenceEquals(candidate, bus)) &&
+        GeneralHelper.IsItemOwned(bus);
+
+    private void ReportOverflow(DetachedOverflowRoot root, OverflowOutcome outcome)
+    {
+        if (outcome == OverflowOutcome.StoppedUnsafe)
+            _transfers.Error("bus_overflow_unsafe", "Import bus overflow changed the remainder or its ownership. Native fallback was stopped.");
+        if (root.Error is { } error)
+            _transfers.Warning("bus_overflow_failed", $"Import bus overflow ended with {outcome} ({error.GetType().Name}).");
+    }
+
     /// <summary>Gets the latest target state of each slot that ran since loading.</summary>
     internal IReadOnlyDictionary<int, BusTargetStatus> Targets(GameItem bus) =>
         _targets.TryGetValue(bus, out var targets) ? new Dictionary<int, BusTargetStatus>(targets) : new Dictionary<int, BusTargetStatus>();
@@ -260,9 +338,9 @@ internal sealed class ImportBusCoordinator : IDisposable
         _results.TryGetValue(bus, out var results) ? new Dictionary<int, ImportBusRunResult>(results) : new Dictionary<int, ImportBusRunResult>();
 
     /// <summary>Saves a configuration and runs its slots; refused when the stored tags cannot be read.</summary>
-    internal bool Save(GameItem bus, ImportBusConfig config)
+    internal bool Save(GameItem bus, ImportBusTags expected, ImportBusConfig config)
     {
-        if (!_configs.TryWrite(bus, config)) return false;
+        if (!ImportBusNativeState.TryWrite(bus, expected, config)) return false;
         // Slots that lost their link stop watching their old grid now; linked ones are watched again when they run.
         foreach (var slot in Enumerable.Range(0, _layout.Stages[_layout.MaxStage].SlotCount))
             if (!config.TryGet(slot, out var stored) || stored.Target == null)
@@ -419,6 +497,15 @@ public static class ImportBusHooks
         if (_coordinator != null) throw new InvalidOperationException("An import bus coordinator is already attached.");
         _coordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
         return new Registration(coordinator);
+    }
+
+    /// <summary>Lets linked buses take a remainder after the original hopper route ran.</summary>
+    public static bool AfterNativeOverflow(GameInventory grid, GameItem item, bool ranNative, bool nativeReentry, bool nativeHandled)
+    {
+        if (!ImportBusOverflowRouter.CanOffer(ranNative, nativeReentry, nativeHandled) || _coordinator == null)
+            return nativeHandled;
+        // The native boolean also stops fallback when another attempt would be unsafe.
+        return ImportBusOverflowRouter.StopsFallback(_coordinator.RouteOverflow(grid, item));
     }
 
     /// <summary>Called after the night's last native hopper window.</summary>

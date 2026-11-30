@@ -64,19 +64,7 @@ public static class ImportBusConfigCodec
     }
 
     /// <summary>Decodes the active format.</summary>
-    public static bool TryDecode(string? text, out ImportBusConfig config, out ImportBusConfigFailure failure) =>
-        Decode(text, Version, out config, out failure);
-
-    // Legacy records enter only through the native upgrade path.
-    internal static bool TryProjectLegacy(int schema, string? text, out ImportBusConfig config, out ImportBusConfigFailure failure)
-    {
-        if (schema is 1 or 2) return Decode(text, schema == 1 ? "v1" : "v2", out config, out failure);
-        config = ImportBusConfig.Empty;
-        failure = ImportBusConfigFailure.UnknownSchema;
-        return false;
-    }
-
-    private static bool Decode(string? text, string expectedHeader, out ImportBusConfig config, out ImportBusConfigFailure failure)
+    public static bool TryDecode(string? text, out ImportBusConfig config, out ImportBusConfigFailure failure)
     {
         config = ImportBusConfig.Empty;
         if (text == null)
@@ -86,7 +74,7 @@ public static class ImportBusConfigCodec
         }
 
         var lines = text.Split('\n');
-        if (lines[0] != expectedHeader)
+        if (lines[0] != Version)
         {
             failure = ImportBusConfigFailure.UnknownVersion;
             return false;
@@ -96,7 +84,7 @@ public static class ImportBusConfigCodec
         var seen = new HashSet<int>();
         for (var index = 1; index < lines.Length; index++)
         {
-            failure = DecodeLine(lines[index], expectedHeader, out var slot);
+            failure = DecodeLine(lines[index], out var slot);
             if (failure != ImportBusConfigFailure.None) return false;
             if (!seen.Add(slot!.Ordinal))
             {
@@ -116,7 +104,7 @@ public static class ImportBusConfigCodec
     public static bool SameAs(ImportBusConfig left, ImportBusConfig right) =>
         string.Equals(Encode(left), Encode(right), StringComparison.Ordinal);
 
-    private static ImportBusConfigFailure DecodeLine(string line, string version, out ImportBusSlotConfig? slot)
+    private static ImportBusConfigFailure DecodeLine(string line, out ImportBusSlotConfig? slot)
     {
         slot = null;
         var fields = line.Split('\t');
@@ -127,8 +115,7 @@ public static class ImportBusConfigCodec
             BusTargetKey? target = null;
             if (fields[1] != Absent)
             {
-                if (!BusTargetKey.TryParse(fields[1], out var key) ||
-                    version == "v1" && key.Kind != BusTargetKind.Item && fields[1] is not ("store:main" or "store:back" or "store:showcase"))
+                if (!BusTargetKey.TryParse(fields[1], out var key))
                     return ImportBusConfigFailure.MalformedLine;
                 target = key;
             }
@@ -152,15 +139,14 @@ public static class ImportBusConfigCodec
             if (!BusSlotColor.TryParseHex(fields[5], out var color)) return ImportBusConfigFailure.MalformedLine;
             var name = DecodeOptional(fields[7]);
             var field = fields[6];
-            var appearance = version == Version && field != Absent ? BusSlotAppearance.Decode(field) : null;
-            if (version != Version && DecodeOptional(field) is { Length: 0 }) return ImportBusConfigFailure.ValueOutOfRange;
+            var appearance = field != Absent ? BusSlotAppearance.Decode(field) : null;
             if (!PartitionRuleCodec.TryDecode(DecodeText(fields[8]), out var itemRules) ||
                 !PartitionRuleCodec.TryDecode(DecodeText(fields[9]), out var globalRules))
                 return ImportBusConfigFailure.InvalidRules;
             if (itemRules.Count > ImportBusSlotConfig.ItemRuleCapacity) return ImportBusConfigFailure.ValueOutOfRange;
 
             slot = new ImportBusSlotConfig(ordinal, target, path, mode, keep, color, appearance, name, itemRules, globalRules,
-                version == Version && field != Absent && appearance == null ? field : null);
+                field != Absent && appearance == null ? field : null);
             return ImportBusConfigFailure.None;
         }
         catch (Exception error) when (error is FormatException or DecoderFallbackException)

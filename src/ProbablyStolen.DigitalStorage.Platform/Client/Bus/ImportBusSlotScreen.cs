@@ -24,7 +24,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Client.Bus;
 
 /// <summary>
 /// The connection page of one slot: icon, target button, color, name and keep amount, the slot's global rules, and
-/// the 9 × 2 item list that uses the same slot gestures as the partition panel. Every change saves at once through
+/// the 9 by 2 item list that uses the same slot gestures as the partition panel. Every change saves at once through
 /// the bus draft.
 /// </summary>
 internal sealed class ImportBusSlotScreen : SubScreen, ITerminalBackHandler, ITerminalSampleSink
@@ -51,6 +51,7 @@ internal sealed class ImportBusSlotScreen : SubScreen, ITerminalBackHandler, ITe
     private ItemSlotGrid? _icon;
     private CustomUIElement? _targetButton;
     private CustomUIElement? _message;
+    private bool _showingConfigNotice;
     private SampleDropHandler? _drops;
     private FrameHandler? _frame;
     private int _generation;
@@ -127,8 +128,12 @@ internal sealed class ImportBusSlotScreen : SubScreen, ITerminalBackHandler, ITe
         builder.AddLabel(string.Empty, "bus_slot_message");
         _message = builder.Last;
         if (_message.text != null) _message.text.enableWordWrapping = true;
-        if (ImportBusPanelState.MovesEverything(slot)) ShowMessage("bus_moves_everything");
-        else if (Draft.IsReadOnly) ShowMessage("bus_status_config_unreadable");
+        if (_owner.ConfigNotice is { } notice)
+        {
+            ShowMessage(notice);
+            _showingConfigNotice = true;
+        }
+        else if (ImportBusPanelState.MovesEverything(slot)) ShowMessage("bus_moves_everything");
 
         _drops = Window.CustomWindow.root.GetComponent<SampleDropHandler>() ?? Window.CustomWindow.root.AddComponent<SampleDropHandler>();
         _drops.Initialize(Window.CustomWindow, _owner.InputShield, OnSample, SampleTargetAt,
@@ -384,8 +389,17 @@ internal sealed class ImportBusSlotScreen : SubScreen, ITerminalBackHandler, ITe
         Window.RefreshButtons();
     }
 
+    internal void RefreshConfigNotice()
+    {
+        if (!_showingConfigNotice || _owner.ConfigNotice != null) return;
+        _showingConfigNotice = false;
+        if (_message?.text != null)
+            _message.text.text = ImportBusPanelState.MovesEverything(Slot) ? _owner.Text.Get("bus_moves_everything") : string.Empty;
+    }
+
     internal void ShowMessage(string key)
     {
+        _showingConfigNotice = false;
         if (_message?.text != null) _message.text.text = _owner.Text.Get(key);
     }
 

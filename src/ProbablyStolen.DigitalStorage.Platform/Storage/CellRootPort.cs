@@ -76,6 +76,13 @@ internal sealed class CellRootPort : ICellPagesPort
         var target = pages[page];
         var (x, y) = StripLayout.SlotOrigin(layout.Pages[page], slot);
         var shape = new GridShapeBuilder(item.modifiedShape).SetPosition(x, y).Build();
+        if (root.Origin is DetachedOverflowRoot overflow)
+        {
+            var step = overflow.Place(_cell, target, shape);
+            if (step.IsMoved) StoredRootKeys.Remember(item, root.Key);
+            return step;
+        }
+
         // The native check also applies item state rules; a refusal leaves the item untouched.
         var placementMark = TransferProfile.Mark();
         var placeable = target.CheckShapePlacement(item, shape, new List<GameItem>());

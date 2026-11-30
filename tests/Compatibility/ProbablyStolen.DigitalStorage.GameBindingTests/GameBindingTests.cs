@@ -41,6 +41,20 @@ internal sealed class GameBindingTests
     }
 
     [Test]
+    public void ImportBusOverflow_UsesExactNativeMethodAndReentryGuard()
+    {
+        var group = GamePatchGroups.Create().Single(candidate => candidate.Feature == GameFeature.ImportBusOverflow);
+        var method = typeof(HopperHelper).GetMethod("TryRouteOverflow", BindingFlags.Static | BindingFlags.Public,
+            binder: null, new[] { typeof(GameInventory), typeof(GameItem) }, modifiers: null);
+        var guard = typeof(HopperHelper).GetField("transferring", BindingFlags.Static | BindingFlags.NonPublic);
+
+        Assert.That(group.Tier, Is.EqualTo(GamePatchTier.Enhancement));
+        Assert.That(method?.ReturnType, Is.EqualTo(typeof(bool)));
+        Assert.That(guard?.FieldType, Is.EqualTo(typeof(bool)));
+        Assert.That(guard?.IsPrivate, Is.True);
+    }
+
+    [Test]
     public void TheBandFollowsOneNativeRule() => Assert.That(BorrowedPanelInput.Scope, Is.Not.EqualTo(BandScope.None));
 
     [Test]

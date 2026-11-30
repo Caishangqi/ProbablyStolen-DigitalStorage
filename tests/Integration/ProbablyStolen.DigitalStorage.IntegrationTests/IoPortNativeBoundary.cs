@@ -92,7 +92,20 @@ internal static class HypertechBatteryHelper
     internal static bool IsHypertechBattery(GameItem source) => false;
 }
 
-internal sealed record GridShape(int minX, int minY, int globalWidth = 1, int globalHeight = 2);
+internal sealed record GridShape(int minX, int minY, int globalWidth = 1, int globalHeight = 2,
+    bool flipped = false, int orientation = 0, byte cell = 1)
+{
+    internal int width => globalWidth;
+    internal int height => globalHeight;
+    internal GridShape Copy() => this with { };
+    internal byte GetOutsideBounds() => 0;
+    internal byte GetLocal(int x, int y) => cell;
+}
+
+internal static class GridShapeCopy
+{
+    internal static GridShape Clone(this GridShape shape) => shape.Copy();
+}
 
 internal sealed class GridShapeBuilder
 {

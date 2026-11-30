@@ -132,7 +132,7 @@ public class GameItem
     internal GameSlotInventory? BatterySlot = null;
     internal Action? AfterPowerDraw = null;
     internal Action<GameItem, GameInventory>? onOneSecondItemFunc = null;
-    internal Action<GameItem, GameInventory, object?>? onSlotAddItemFunc;
+    internal Action<GameItem, GameInventory, object?>? onSlotAddItemFunc = (_, _, _) => { };
     internal Action<GameItem, GameInventory, object?>? onSlotRemoveItemFunc;
     internal string name = string.Empty;
     internal string identifierName = string.Empty;
@@ -216,6 +216,7 @@ public class GameInventory : GraphNodeStorage
     internal Action<GameItem, GameInventory, object?>? onSlotRemoveItemEndFunc;
     internal Action<GameItem, GameInventory, object?>? onSlotAddItemFunc = null;
     internal Action<GameItem>? AfterExpel = null;
+    internal Action<GameItem>? BeforeAccept = null;
     internal Action<GameItem>? AfterAccept = null;
     internal bool IsRemoveLocked() => false;
     internal bool IsInsertLocked() => false;
@@ -238,9 +239,14 @@ public class GameInventory : GraphNodeStorage
 
     internal void UncheckedAccept(GameItem item)
     {
-        if (item.parentInventory != null || this is GameSlotInventory { childItem: not null })
+        if (item.parentInventory != null || childItems.Contains(item) || this is GameSlotInventory { childItem: not null })
             throw new InvalidOperationException("test inventory requires a detached item and a free slot");
-        Place(item);
+        BeforeAccept?.Invoke(item);
+        onSlotAddItemFunc?.Invoke(item, this, null);
+        childItems.Add(item);
+        if (item.parentInventory == null) item.parentInventory = this;
+        if (this is GameSlotInventory slot && slot.childItem == null) slot.childItem = item;
+        item.onSlotAddItemFunc?.Invoke(item, this, null);
         AfterAccept?.Invoke(item);
     }
 

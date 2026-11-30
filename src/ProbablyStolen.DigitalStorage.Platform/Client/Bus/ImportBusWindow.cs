@@ -37,6 +37,8 @@ internal sealed class ImportBusWindow : TerminalWindowHost, IImportBusTerminalPl
     private readonly CategoryLog _log;
     private GameItem? _bus;
     private ImportBusDraft? _draft;
+    private ImportBusTags _draftTags;
+    private ImportBusConfigState _draftState;
     private bool _subscribed;
 
     private ImportBusWindow(TerminalRegistry registry, ModText text, ITerminalViewSettings settings, ButtonIcons icons,
@@ -84,6 +86,13 @@ internal sealed class ImportBusWindow : TerminalWindowHost, IImportBusTerminalPl
     /// <see cref="OnHostOpened"/> runs, so the draft cannot wait for that callback.
     /// </summary>
     internal ImportBusDraft Draft => _draft ??= CreateDraft();
+
+    internal string? ConfigNotice => _draftState switch
+    {
+        ImportBusConfigState.LegacyReset => "bus_status_reconfigure_legacy",
+        ImportBusConfigState.Unreadable => "bus_status_config_unreadable",
+        _ => null
+    };
 
     internal ImportBusOverviewView? Overview { get; set; }
 
@@ -156,7 +165,8 @@ internal sealed class ImportBusWindow : TerminalWindowHost, IImportBusTerminalPl
 
     private ImportBusDraft CreateDraft()
     {
-        var read = _coordinator.ReadConfig(Bus);
+        var read = _coordinator.ReadConfig(Bus, out _draftTags);
+        _draftState = read.State;
         var draft = new ImportBusDraft(read.Config, !read.Usable, CurrentSlots, () => Guid.NewGuid().ToString("N"));
         draft.Changed += Save;
         if (!read.Usable)
@@ -195,16 +205,29 @@ internal sealed class ImportBusWindow : TerminalWindowHost, IImportBusTerminalPl
     private void Save()
     {
         if (_draft == null || _bus == null) return;
-        if (_coordinator.Save(_bus, _draft.Config))
+        if (_coordinator.Save(_bus, _draftTags, _draft.Config))
         {
+            _draftState = _coordinator.ReadConfig(_bus, out _draftTags).State;
             Overview?.Refresh();
+            SlotScreen?.RefreshConfigNotice();
             return;
         }
 
         // The stored tags changed or cannot be written; show what is stored instead of a copy that was not saved.
         _log.Warning("import_bus_save_failed", "Import bus configuration was not saved.");
-        _draft.Rebase(_coordinator.ReadConfig(_bus).Config);
+        var read = _coordinator.ReadConfig(_bus, out _draftTags);
+        _draftState = read.State;
+        if (_draft.IsReadOnly == read.Usable)
+        {
+            var ordinal = _draft.EditingOrdinal;
+            _draft.Changed -= Save;
+            _draft = CreateDraft();
+            if (ordinal >= 0) _draft.Open(ordinal);
+        }
+        else _draft.Rebase(read.Config);
+        Overview?.Refresh();
         Overview?.ShowMessage("bus_save_failed");
+        SlotScreen?.ShowMessage("bus_save_failed");
         SlotScreen?.Redraw();
     }
 

@@ -633,6 +633,7 @@ bus_state_lost,Target lost
 bus_state_out_of_stage,Beyond the current stage
 bus_state_unlinked,Not linked
 bus_status_config_unreadable,Configuration unreadable: the bus is idle and the panel is read-only
+bus_status_reconfigure_legacy,Older Import Bus settings are not used. Configure the slots again to save new settings.
 bus_target_tip,Hold and drag onto a grid to link; right click: clear link
 bus_info_state,State: {0}
 bus_info_history,History:

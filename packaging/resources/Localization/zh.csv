@@ -633,6 +633,7 @@ bus_state_lost,目标失效
 bus_state_out_of_stage,超出当前阶数
 bus_state_unlinked,未连接
 bus_status_config_unreadable,配置不可读：总线停止工作，面板只读
+bus_status_reconfigure_legacy,旧版输入总线设置不再使用。请重新配置连接槽以保存新设置。
 bus_target_tip,按住拖到格区上连接、右键: 清除连接
 bus_info_state,状态: {0}
 bus_info_history,历史:

@@ -70,5 +70,8 @@ public enum GameFeature
     ImportBusNight,
 
     /// <summary>Tracks newly decoded item trees and constructed inventories for import bus target recovery.</summary>
-    BusTargetDiscovery
+    BusTargetDiscovery,
+
+    /// <summary>Offers native overflow remainders to linked import bus slots.</summary>
+    ImportBusOverflow
 }

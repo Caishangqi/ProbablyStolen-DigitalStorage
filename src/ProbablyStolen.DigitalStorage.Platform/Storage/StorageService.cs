@@ -425,6 +425,32 @@ internal sealed class StorageService
             firstRejection == null ? "terminal_storage_inserted" : "terminal_storage_inserted_partial");
     }
 
+    /// <summary>Offers a native overflow remainder to the live network without migrating any cells.</summary>
+    internal OverflowOutcome StoreOverflow(GameItem bus, DetachedOverflowRoot root)
+    {
+        if (root.Observe() != OverflowOutcome.PendingFallback) return OverflowOutcome.StoppedUnsafe;
+        if (!IsRestoreApplied() || root.Key == null || StoreAdmission.Refusal(root.Item) != null)
+            return root.Observe();
+
+        var mounted = Mount(bus);
+        if (!mounted.Network.Online) return root.Observe();
+        try
+        {
+            mounted.Storage.Insert(root, Actionable.Modulate, Player);
+        }
+        catch (Exception error)
+        {
+            root.Record(error);
+            _viewsStale = true;
+        }
+
+        var outcome = root.Observe();
+        if (root.Error != null || outcome == OverflowOutcome.StoppedUnsafe) _viewsStale = true;
+        try { Settle(mounted); }
+        catch (Exception error) { root.Record(error); }
+        return outcome;
+    }
+
     /// <summary>
     /// Gets, for each item, why it could not be stored right now as a text key, or null; nothing moves. Each item is
     /// checked alone against the current contents. The network is mounted once for the whole list, and not at all

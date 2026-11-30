@@ -258,7 +258,7 @@ internal sealed class ImportBusOverviewView : ITerminalView, ITerminalBackHandle
         _hint.Hide();
         if (_info?.text != null) _info.text.text = string.Join("\n", _state.Info.Select(line => PanelTextRenderer.Text(_owner.Text, line)));
         if (_messageKey == null && _message?.text != null)
-            _message.text.text = _state.Readable ? string.Empty : _owner.Text.Get("bus_status_config_unreadable");
+            _message.text.text = _owner.ConfigNotice is { } notice ? _owner.Text.Get(notice) : string.Empty;
         ApplyTones();
     }
 

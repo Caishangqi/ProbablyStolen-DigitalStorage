@@ -3,23 +3,20 @@ using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Content;
 
-internal enum ImportBusConfigState { Unconfigured, Readable, Unreadable }
+internal enum ImportBusConfigState { Unconfigured, LegacyReset, Readable, Unreadable }
 
 internal readonly struct ImportBusReadResult
 {
-    internal ImportBusReadResult(ImportBusConfigState state, ImportBusConfig config, ImportBusConfigFailure failure = ImportBusConfigFailure.None,
-        bool needsUpgrade = false)
+    internal ImportBusReadResult(ImportBusConfigState state, ImportBusConfig config, ImportBusConfigFailure failure = ImportBusConfigFailure.None)
     {
         State = state;
         Config = config;
         Failure = failure;
-        NeedsUpgrade = needsUpgrade;
     }
 
     internal ImportBusConfigState State { get; }
     internal ImportBusConfig Config { get; }
     internal ImportBusConfigFailure Failure { get; }
-    internal bool NeedsUpgrade { get; }
     internal bool Usable => State != ImportBusConfigState.Unreadable;
 }
 
@@ -63,18 +60,19 @@ internal static class ImportBusNativeState
     {
         if (!tags.HasData && !tags.HasSchema) return new ImportBusReadResult(ImportBusConfigState.Unconfigured, ImportBusConfig.Empty);
         if (!tags.HasData || !tags.DataEnabled || tags.Data == null) return Unreadable(ImportBusConfigFailure.MissingTag);
-        if (tags.Data is "v1" or "v2" || tags.Data.StartsWith("v1\n", StringComparison.Ordinal) ||
-            tags.Data.StartsWith("v2\n", StringComparison.Ordinal)) return ProjectLegacy(tags);
+        var legacyVersion = tags.Data == "v1" || tags.Data.StartsWith("v1\n", StringComparison.Ordinal) ? 1 :
+            tags.Data == "v2" || tags.Data.StartsWith("v2\n", StringComparison.Ordinal) ? 2 : 0;
+        if (legacyVersion != 0)
+        {
+            if (!tags.HasSchema || !tags.SchemaEnabled || tags.Schema == null) return Unreadable(ImportBusConfigFailure.MissingTag);
+            if (tags.Schema is not (1 or 2)) return Unreadable(ImportBusConfigFailure.UnknownSchema);
+            if (tags.Schema != legacyVersion) return Unreadable(ImportBusConfigFailure.UnknownVersion);
+            return new ImportBusReadResult(ImportBusConfigState.LegacyReset, ImportBusConfig.Empty);
+        }
+
+        // The previous v3 writer left any existing schema tag untouched.
         return ImportBusConfigCodec.TryDecode(tags.Data, out var config, out var failure)
             ? new ImportBusReadResult(ImportBusConfigState.Readable, config)
-            : Unreadable(failure);
-    }
-
-    private static ImportBusReadResult ProjectLegacy(ImportBusTags tags)
-    {
-        if (!tags.SchemaEnabled || tags.Schema is not { } version) return Unreadable(ImportBusConfigFailure.MissingTag);
-        return ImportBusConfigCodec.TryProjectLegacy(version, tags.Data, out var config, out var failure)
-            ? new ImportBusReadResult(ImportBusConfigState.Readable, config, needsUpgrade: true)
             : Unreadable(failure);
     }
 
@@ -90,7 +88,7 @@ internal static class ImportBusNativeState
 
     internal static bool TryWrite(GameItem bus, ImportBusTags expected, ImportBusConfig config)
     {
-        if (SaveManager.IsDecoding) return false;
+        if (SaveManager.IsDecoding || !Decode(expected).Usable) return false;
         try
         {
             var text = EncodeVerified(config);
@@ -102,7 +100,6 @@ internal static class ImportBusNativeState
         }
         catch (Exception)
         {
-            // The caller retains the validated projection only as long as the same raw record remains present.
             return false;
         }
     }

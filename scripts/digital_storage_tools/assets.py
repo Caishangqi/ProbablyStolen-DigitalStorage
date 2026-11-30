@@ -680,6 +680,7 @@ def check_content(project: Path, output: Path) -> None:
         "bus_state_out_of_stage",
         "bus_state_unlinked",
         "bus_status_config_unreadable",
+        "bus_status_reconfigure_legacy",
         "bus_target_tip",
     ))
     # Import bus keys (end)

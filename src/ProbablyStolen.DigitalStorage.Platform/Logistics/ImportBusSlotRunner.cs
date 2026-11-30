@@ -72,6 +72,18 @@ internal sealed class ImportBusSlotRunner
         }
     }
 
+    internal OverflowOutcome StoreOverflow(GameItem bus, DetachedOverflowRoot root)
+    {
+        var outcome = _power.Storage.StoreOverflow(bus, root);
+        if (outcome == OverflowOutcome.Stored)
+        {
+            try { ContentsChanged(); }
+            catch (Exception error) { root.Record(error); }
+            return root.Observe();
+        }
+        return outcome;
+    }
+
     private static string? Refusal(GameItem root) => BusItemExtractionGuard.Refusal(root);
 
     private void ContentsChanged()

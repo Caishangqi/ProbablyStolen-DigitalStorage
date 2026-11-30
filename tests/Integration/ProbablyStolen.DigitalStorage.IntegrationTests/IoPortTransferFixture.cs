@@ -127,6 +127,8 @@ internal sealed class IoPortTransferFixture : IDisposable
 
     internal TerminalInsertionResult Store(GameItem terminal, GameItem item) => _storage.Store(terminal, new[] { item }, operation: null);
 
+    internal OverflowOutcome StoreOverflow(DetachedOverflowRoot root) => _storage.StoreOverflow(Machine, root);
+
     internal IoPortCoordinator Coordinator => _coordinator;
 
     /// <summary>Runs one game second in a new frame and returns what the window would show.</summary>
