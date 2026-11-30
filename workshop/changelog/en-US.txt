@@ -1,8 +1,10 @@
-0.8.0
+0.8.1
 
-The new Import Bus moves items from shop grids into the digital storage network using rules you set.
+The Import Bus can now link to more inventory slots and collect overflow from linked outputs.
 
-- Unlock Logistics Basics in Wild's network to get an Import Bus and a Slot Expansion Module. After that, the Data Scientist tries to stock one of each on every visit.
-- Double-click the Import Bus to configure connection slots for the shop, back room, or showcase. Each slot supports a whitelist or blacklist, item and global rules, and a quantity to keep at the target.
-- Slot Expansion Modules add connection slots. The bus shows how many items moved or got stuck. If a run fails, items that did not move stay where they were.
-- Multi-select slots in partition and Import Bus settings to configure, delete, copy, or unlink them. Unlinking a slot keeps its rules and appearance.
+- Link to more base-game slots and inventories from other mods. Links to standalone slots without an identifier last only for the current game session.
+- If a linked output has no room for an item, native hoppers get the first chance to take it. An Import Bus slot can send the remaining stack to a powered network if it passes the filter. The keep amount applies only to items already in the linked inventory.
+- Slot icons made from items can now keep the original layered appearance.
+- Fixed accidental rule selection when dragging the partition window.
+- Fixed DS Stocking Helper treating eligible items in digital storage as machine supplies and skipping them during one-click stocking.
+- Reconfigure links and rules on Import Buses with v1 or v2 settings. The first edit replaces the old settings. Existing v3 settings and slot icons carry forward.
