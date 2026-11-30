@@ -19,27 +19,22 @@ internal sealed class SampleDropHandler : EmptyActionHandler
     private Func<bool>? _ownsWheel;
     private InputActionManager? _manager;
     private ItemMouseDragHandler? _quarantinedDrag;
-    private Action<GameItem>? _sample;
-    private Func<Vector2, bool>? _isSampleTarget;
+    private Action<GameItem, Vector2, Func<bool>>? _sample;
+    private Func<Vector2, SampleDropTarget?>? _targetAt;
+    private int _binding;
     private Action<string>? _report;
 
     public override List<KeyCode> keyListeners => new List<KeyCode> { ItemMouseDragHandler.current?.key ?? KeyCode.Mouse0 };
 
-    /// <summary>Binds the handler; <paramref name="sample"/> receives the dragged item while it is still held.</summary>
-    /// <param name="window">The window that takes samples.</param>
-    /// <param name="shield">The window's native input shield.</param>
-    /// <param name="sample">Receives the released item.</param>
-    /// <param name="isSampleTarget">Checks that the release landed on the rule grid.</param>
-    /// <param name="ownsWheel">Whether the window uses the wheel while the pointer is over its grid.</param>
-    /// <param name="report">Receives why a release over the sample area took no sample.</param>
-    internal void Initialize(CustomUIWindow window, TreeNodeRender shield, Action<GameItem> sample,
-        Func<Vector2, bool> isSampleTarget, Func<bool>? ownsWheel = null, Action<string>? report = null)
+    internal void Initialize(CustomUIWindow window, TreeNodeRender shield, Action<GameItem, Vector2, Func<bool>> sample,
+        Func<Vector2, SampleDropTarget?> targetAt, Func<bool>? ownsWheel = null, Action<string>? report = null)
     {
+        _binding++;
         _report = report;
         _window = window;
         _shield = shield;
         _sample = sample;
-        _isSampleTarget = isSampleTarget;
+        _targetAt = targetAt;
         _ownsWheel = ownsWheel;
     }
 
@@ -107,32 +102,56 @@ internal sealed class SampleDropHandler : EmptyActionHandler
         var drag = ItemMouseDragHandler.current;
         if (drag == null) return;
         if (!keysReleased.Contains(drag.key) || !drag.IsDraggingItem) return;
-        var item = drag.GetCurrentItem() as GameItem;
+        var point = (Vector2)Input.mousePosition;
+        var item = drag.GetCurrentItem();
+        var window = _window;
+        var shield = _shield;
         GameObject? blocker = null;
-        if (_window == null || _shield == null || !IsPointerOverWindow(_window, _shield, out blocker))
+        if (window == null || shield == null || !IsPointerOverWindow(window, shield, point, out blocker))
         {
-            if (_report != null && _window != null && _window.IsVisible && _isSampleTarget?.Invoke(Input.mousePosition) == true)
-                _report($"Release of {item?.identifier ?? "an item"} over the sample area was taken by {Describe(blocker)}.");
+            if (_report != null && window != null && window.IsVisible && _targetAt?.Invoke(point) != null)
+                _report($"Release over the sample area was taken by {Describe(blocker)}.");
             return;
         }
 
         _consumedRelease = true;
+        var binding = _binding;
+        var sample = _sample;
+        var targetAt = _targetAt;
+        var report = _report;
+        var source = item?.parentInventory;
+        var count = item?.unitCount ?? 0;
+        var position = PositionOf(item);
+        SampleDropTarget? target = null;
+        try { target = targetAt?.Invoke(point); }
+        catch (Exception error) { report?.Invoke($"Sample target unavailable ({error.GetType().Name})."); }
+
+        bool CancelPlacement()
+        {
+            try { return NativeTerminalDragAccess.CancelWithoutPlacement(drag); }
+            catch { return false; }
+        }
+
+        bool SourceStillValid() => item != null && source != null && count > 0 && position != null &&
+            ReferenceEquals(item.parentInventory, source) && (item is not GameItemElement element || !element.IsDestroyed()) &&
+            item.unitCount == count && PositionOf(item) == position && source.childItems.Contains(item);
+
+        bool TargetStillValid() => target is { } original && _binding == binding && isActiveAndEnabled &&
+            IsPointerOverWindow(window, shield, point, out _) && original.Matches(targetAt?.Invoke(point));
+
         try
         {
-            if (item != null && _isSampleTarget?.Invoke(Input.mousePosition) == true) _sample?.Invoke(item);
+            if (!SampleDropTarget.CompleteRelease(CancelPlacement, SourceStillValid, TargetStillValid,
+                    stillValid => sample?.Invoke(item!, point, stillValid))) Quarantine(drag);
         }
         catch (Exception error)
         {
-            // A failed sample read leaves the draft unchanged; the item is still released below without placing it.
-            _report?.Invoke($"Sampling {item?.identifier ?? "an item"} failed ({error.GetType().Name}: {error.Message}) " +
-                $"at {FirstFrame(error)}.");
+            report?.Invoke($"Sampling failed ({error.GetType().Name}: {error.Message}) at {FirstFrame(error)}.");
         }
-
-        var cancelled = false;
-        try { cancelled = NativeTerminalDragAccess.CancelWithoutPlacement(drag); }
-        catch { /* Treated as unconfirmed below. */ }
-        if (!cancelled) Quarantine(drag);
     }
+
+    private static (int X, int Y, int Rotation, bool Flip)? PositionOf(GameItem? item) =>
+        item?.modifiedShape is { } shape ? (shape.minX, shape.minY, shape.orientation, shape.flipped) : null;
 
     protected override bool OnEventUpdate()
     {
@@ -157,16 +176,19 @@ internal sealed class SampleDropHandler : EmptyActionHandler
     /// shield. Another window lying over it, such as a focused native window, wins the hit.
     /// </summary>
     internal static bool IsPointerOverWindow(CustomUIWindow window, TreeNodeRender shield) =>
-        IsPointerOverWindow(window, shield, out _);
+        IsPointerOverWindow(window, shield, Input.mousePosition, out _);
 
-    private static bool IsPointerOverWindow(CustomUIWindow window, TreeNodeRender shield, out GameObject? blocker)
+    internal static bool IsPointerOverWindow(CustomUIWindow window, TreeNodeRender shield, Vector2 point) =>
+        IsPointerOverWindow(window, shield, point, out _);
+
+    private static bool IsPointerOverWindow(CustomUIWindow window, TreeNodeRender shield, Vector2 point, out GameObject? blocker)
     {
         blocker = null;
         var eventSystem = EventSystem.current;
         if (window == null || shield == null || !window.IsVisible || eventSystem == null) return false;
         var dragItem = ItemMouseDragHandler.current?.GetCurrentItem() as GameItemElement;
         var hits = new List<RaycastResult>();
-        eventSystem.RaycastAll(new PointerEventData(eventSystem) { position = Input.mousePosition }, hits);
+        eventSystem.RaycastAll(new PointerEventData(eventSystem) { position = point }, hits);
         foreach (var hit in hits)
         {
             if (dragItem != null ? hit.gameObject.transform.IsChildOf(dragItem.fakeMiddle.rectTransform)
@@ -200,6 +222,7 @@ internal sealed class SampleDropHandler : EmptyActionHandler
 
     private void OnDisable()
     {
+        _binding++;
         _manager?.actionHandlers.Remove(this);
     }
 

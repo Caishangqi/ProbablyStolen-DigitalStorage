@@ -86,16 +86,6 @@ public sealed class BusTargetKeyTests
     }
 
     [Test]
-    public void LegacyV1Parser_AcceptsOnlyLegacyKeys()
-    {
-        Assert.That(BusTargetKey.TryParseLegacyV1("store:main", out _), Is.True);
-        Assert.That(BusTargetKey.TryParseLegacyV1("item:12:0", out _), Is.True);
-        Assert.That(BusTargetKey.TryParseLegacyV1("store:hidden", out _), Is.False);
-        Assert.That(BusTargetKey.TryParseLegacyV1("fixture:-101:0", out _), Is.False);
-        Assert.That(BusTargetKey.TryParseLegacyV1("session:0123456789abcdef:1", out _), Is.False);
-    }
-
-    [Test]
     public void Factories_RejectOutOfRangeInputs()
     {
         Assert.Throws<ArgumentOutOfRangeException>(new Action(() => BusTargetKey.Item(0, 0)));

@@ -2,128 +2,104 @@ using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 using ProbablyStolen.DigitalStorage.Platform.Content;
+using ProbablyStolen.DigitalStorage.Platform.Logistics;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Tests;
 
 [TestFixture]
 public sealed class ImportBusNativeStateTests
 {
-    private static string Text(ImportBusConfig config) => ImportBusConfigCodec.Encode(config);
-
     [Test]
     public void NoTags_IsAnUnconfiguredUsableBus()
     {
-        var result = ImportBusNativeState.Decode(false, null, false, null);
+        var result = ImportBusNativeState.Decode(default);
 
         Assert.That(result.State, Is.EqualTo(ImportBusConfigState.Unconfigured));
         Assert.That(result.Usable, Is.True);
         Assert.That(result.Config.Count, Is.Zero);
     }
 
-    [Test]
-    public void CurrentSchemaAndValidData_AreReadable()
+    [TestCase(false, false, null)]
+    [TestCase(true, false, 1)]
+    [TestCase(true, true, 99)]
+    public void ActiveFormat_IgnoresLegacySchema(bool present, bool enabled, int? schema)
     {
-        var config = ImportBusConfig.Of(new[] { ImportBusSlotConfig.New(3).With(target: BusTargetKey.Store(StoreGrid.Main), lastPath: "main") });
+        var config = ImportBusConfig.Of(new[] { ImportBusSlotConfig.New(3).With(target: BusTargetKey.Store(StoreGrid.Main)) });
+        var text = ImportBusNativeState.EncodeVerified(config);
 
-        var result = ImportBusNativeState.Decode(true, ImportBusNativeState.SchemaVersion, true, Text(config));
+        var result = ImportBusNativeState.Decode(new ImportBusTags(present, enabled, schema, true, true, text));
 
         Assert.That(result.State, Is.EqualTo(ImportBusConfigState.Readable));
+        Assert.That(result.NeedsUpgrade, Is.False);
         Assert.That(ImportBusConfigCodec.SameAs(result.Config, config), Is.True);
     }
 
-    [Test]
-    public void LegacySchema1_ClearsTargetAndLastPathWhileKeepingRulesReadable()
+    [TestCase(1)]
+    [TestCase(2)]
+    public void LegacyFormat_ProjectsSettingsAndMakesCanonicalUpgradeIdempotent(int schema)
     {
-        var v2 = Text(ImportBusConfig.Of(new[]
+        var config = ImportBusConfig.Of(new[]
         {
-            ImportBusSlotConfig.New(3).With(
-                target: BusTargetKey.Item(42, 0),
-                lastPath: "仓库",
-                mode: PartitionMode.Blacklist,
-                keep: 5,
-                name: "矿石")
-        }));
-        var v1 = "v1" + v2.Substring(2);
+            ImportBusSlotConfig.New(3).With(target: BusTargetKey.Item(42, 2), lastPath: "room", mode: PartitionMode.Blacklist,
+                keep: 5, name: "test")
+        });
+        var current = ImportBusConfigCodec.Encode(config);
+        var legacy = $"v{schema}" + current.Substring(2).Replace("\t4FA3E0\t-\t", "\t4FA3E0\tYXBwbGU=\t");
+        var projected = ImportBusNativeState.Decode(new ImportBusTags(true, true, schema, true, true, legacy));
 
-        var result = ImportBusNativeState.Decode(true, 1, true, v1);
-
-        Assert.That(result.State, Is.EqualTo(ImportBusConfigState.Readable));
-        Assert.That(result.Config.TryGet(3, out var slot), Is.True);
-        Assert.That((slot.Target, slot.LastPath), Is.EqualTo(((BusTargetKey?)null, (string?)null)));
-        Assert.That((slot.Mode, slot.Keep, slot.Name), Is.EqualTo((PartitionMode.Blacklist, 5, "矿石")));
+        Assert.That(projected.Usable && projected.NeedsUpgrade, Is.True);
+        var upgraded = ImportBusNativeState.EncodeVerified(projected.Config);
+        Assert.That(upgraded, Is.EqualTo(current));
+        var after = ImportBusNativeState.Decode(new ImportBusTags(true, true, schema, true, true, upgraded));
+        Assert.That(after.NeedsUpgrade, Is.False);
+        Assert.That(ImportBusNativeState.EncodeVerified(after.Config), Is.EqualTo(current));
     }
 
     [Test]
-    public void DisabledTag_IsUnreadableWhateverTheValues()
+    public void LegacyProjection_StaysUsableWhileAttemptsAreDeferredAndAfterRetryLimit()
     {
-        var result = ImportBusNativeState.Decode(new ImportBusTags(true, true, null, true, null));
+        var tags = new ImportBusTags(true, true, 2, true, true, "v2");
+        var entry = new ImportBusConfigCache.Entry(tags, ImportBusNativeState.Decode(tags));
 
-        Assert.That((result.State, result.Failure), Is.EqualTo((ImportBusConfigState.Unreadable, ImportBusConfigFailure.MissingTag)));
+        Assert.That(entry.TryBeginUpgrade(isDecoding: true), Is.False);
+        Assert.That(entry.TryBeginUpgrade(isDecoding: false), Is.True);
+        Assert.That(entry.IsFirstUpgradeAttempt, Is.True);
+        Assert.That(entry.TryBeginUpgrade(isDecoding: false), Is.True);
+        Assert.That(entry.IsFirstUpgradeAttempt, Is.False);
+        Assert.That(entry.TryBeginUpgrade(isDecoding: false), Is.False);
+        Assert.That(entry.Read.Usable && entry.Read.NeedsUpgrade, Is.True);
+        Assert.That(entry.Tags, Is.EqualTo(tags));
     }
 
     [Test]
-    public void Tags_DecodeLikeTheirValues()
+    public void Tags_CompareExactRawValues()
     {
-        var text = Text(ImportBusConfig.Of(new[] { ImportBusSlotConfig.New(1) }));
+        var tags = new ImportBusTags(true, true, 2, true, true, "v2");
 
-        var result = ImportBusNativeState.Decode(new ImportBusTags(false, true, ImportBusNativeState.SchemaVersion, true, text));
-
-        Assert.That(result.State, Is.EqualTo(ImportBusConfigState.Readable));
-        Assert.That(ImportBusNativeState.Decode(default(ImportBusTags)).State, Is.EqualTo(ImportBusConfigState.Unconfigured));
+        Assert.That(tags.Equals(new ImportBusTags(true, true, 2, true, true, new string(new[] { 'v', '2' }))), Is.True);
+        Assert.That(tags.Equals(new ImportBusTags(true, true, 2, true, true, "v2 ")), Is.False);
+        Assert.That(tags.Equals(new ImportBusTags(true, true, 1, true, true, "v2")), Is.False);
+        Assert.That(tags.Equals(new ImportBusTags(true, false, 2, true, true, "v2")), Is.False);
+        Assert.That(tags.Equals(new ImportBusTags(true, true, 2, true, false, "v2")), Is.False);
     }
 
-    [Test]
-    public void Tags_AreEqualOnlyWhenEveryRawValueMatches()
+    [TestCase(false, false, null, true, true, "v2", ImportBusConfigFailure.MissingTag)]
+    [TestCase(true, true, 2, false, false, null, ImportBusConfigFailure.MissingTag)]
+    [TestCase(true, false, 2, true, true, "v2", ImportBusConfigFailure.MissingTag)]
+    [TestCase(true, true, 2, true, false, "v3", ImportBusConfigFailure.MissingTag)]
+    [TestCase(true, true, 7, true, true, "v2", ImportBusConfigFailure.UnknownSchema)]
+    [TestCase(true, true, 2, true, true, "v1", ImportBusConfigFailure.UnknownVersion)]
+    [TestCase(false, false, null, true, true, "v9", ImportBusConfigFailure.UnknownVersion)]
+    [TestCase(false, false, null, true, true, "v3\n0\t-\t-\tW\t99\tFFFFFF\t-\t-\t\t", ImportBusConfigFailure.ValueOutOfRange)]
+    public void BrokenCoreRecord_CannotBeEditedOrRun(bool hasSchema, bool schemaEnabled, int? schema, bool hasData,
+        bool dataEnabled, string? text, ImportBusConfigFailure failure)
     {
-        var text = Text(ImportBusConfig.Of(new[] { ImportBusSlotConfig.New(1) }));
-        var same = new ImportBusTags(false, true, 2, true, new string(text.ToCharArray()));
-        var tags = new ImportBusTags(false, true, 2, true, text);
-
-        Assert.That(tags.Equals(same), Is.True, "Equal text in a different string object is the same configuration.");
-        Assert.That(tags.Equals(new ImportBusTags(false, true, 2, true, text + " ")), Is.False);
-        Assert.That(tags.Equals(new ImportBusTags(false, true, 1, true, text)), Is.False);
-        Assert.That(tags.Equals(new ImportBusTags(true, true, 2, true, text)), Is.False);
-    }
-
-    [TestCase(3, "v2", ImportBusConfigFailure.UnknownSchema)]
-    [TestCase(0, "v1", ImportBusConfigFailure.UnknownSchema)]
-    [TestCase(2, "v1", ImportBusConfigFailure.UnknownVersion)]
-    [TestCase(1, "v2", ImportBusConfigFailure.UnknownVersion)]
-    public void UnknownOrMismatchedSchema_IsUnreadable(int schema, string header, ImportBusConfigFailure failure)
-    {
-        var result = ImportBusNativeState.Decode(true, schema, true, header);
-
-        Assert.That((result.State, result.Failure, result.Usable), Is.EqualTo((ImportBusConfigState.Unreadable, failure, false)));
-    }
-
-    [Test]
-    public void OnlyOneTag_IsUnreadable()
-    {
-        Assert.That(ImportBusNativeState.Decode(true, ImportBusNativeState.SchemaVersion, false, null).Failure,
-            Is.EqualTo(ImportBusConfigFailure.MissingTag));
-        Assert.That(ImportBusNativeState.Decode(false, null, true, "v2").Failure,
-            Is.EqualTo(ImportBusConfigFailure.MissingTag));
-    }
-
-    [TestCase(1, "v1\n0\t-\t-\tW\t99\tFFFFFF\t-\t-\t\t")]
-    [TestCase(2, "v2\n0\t-\t-\tW\t99\tFFFFFF\t-\t-\t\t")]
-    public void DamagedData_IsUnreadableAndKeepsNoPartialConfig(int schema, string text)
-    {
-        var result = ImportBusNativeState.Decode(true, schema, true, text);
+        var result = ImportBusNativeState.Decode(new ImportBusTags(hasSchema, schemaEnabled, schema, hasData, dataEnabled, text));
 
         Assert.That(result.State, Is.EqualTo(ImportBusConfigState.Unreadable));
+        Assert.That(result.Failure, Is.EqualTo(failure));
+        Assert.That(result.Usable, Is.False);
+        Assert.That(result.NeedsUpgrade, Is.False);
         Assert.That(result.Config.Count, Is.Zero);
-    }
-
-    [Test]
-    public void EncodeVerified_ReturnsTextThatDecodesBack()
-    {
-        var config = ImportBusConfig.Of(new[] { ImportBusSlotConfig.New(0).With(name: "名称") });
-
-        var text = ImportBusNativeState.EncodeVerified(config);
-
-        Assert.That(text, Is.Not.Null);
-        Assert.That(ImportBusNativeState.Decode(true, ImportBusNativeState.SchemaVersion, true, text).State,
-            Is.EqualTo(ImportBusConfigState.Readable));
     }
 }

@@ -20,8 +20,16 @@ internal interface ITerminalSampleSink
     /// <summary>Removes the landing preview.</summary>
     void ClearHover();
 
-    /// <summary>Takes the dragged samples at a screen point.</summary>
-    void Drop(PointerPoint point, IReadOnlyList<ItemKey> samples);
+    /// <summary>Captures the destination and payload before cancellation clears the drag.</summary>
+    Action? PrepareCommit(PointerPoint point, IReadOnlyList<TerminalRuleSample> samples, ItemPicture? representative);
+}
+
+internal readonly struct TerminalRuleSample
+{
+    internal TerminalRuleSample(ItemKey key, ItemPicture? picture) => (Key, Picture) = (key, picture);
+
+    internal ItemKey Key { get; }
+    internal ItemPicture? Picture { get; }
 }
 
 /// <summary>The open sample sinks; the terminal asks them before it looks for a native drop target.</summary>

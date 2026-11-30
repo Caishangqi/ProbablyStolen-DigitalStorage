@@ -31,7 +31,8 @@ internal sealed class ImportBusCoordinator : IDisposable
     private readonly IDisposable _networkEvents;
     private readonly long _budgetTicks;
     private readonly BusTargetSubscriptions _subscriptions;
-    private readonly ImportBusConfigCache _configs = new();
+    private readonly ImportBusConfigCache _configs;
+    private bool _postLoadPending;
     private readonly HashSet<GameItem> _buses = new();
     private readonly Queue<(GameItem Bus, int Slot)> _dirty = new();
     private readonly HashSet<(GameItem Bus, int Slot)> _dirtySet = new();
@@ -53,6 +54,8 @@ internal sealed class ImportBusCoordinator : IDisposable
         if (!layouts.TryGet(ImportBusLayout.Id, out var layout)) throw new ArgumentException("The import bus layout is missing.", nameof(layouts));
         _layout = layout;
         _transfers = transfers ?? throw new ArgumentNullException(nameof(transfers));
+        _configs = new ImportBusConfigCache(() =>
+            _transfers.Warning("import_bus_upgrade_failed", "Import bus upgrade was not saved."));
         _runner = new ImportBusSlotRunner(power, resolver, events, transfers);
         _budgetTicks = (long)((frameBudget ?? TimeSpan.FromMilliseconds(1)).TotalSeconds * Stopwatch.Frequency);
         _subscriptions = new BusTargetSubscriptions(MarkDirty);
@@ -119,8 +122,13 @@ internal sealed class ImportBusCoordinator : IDisposable
         _targets.Clear();
         _losses.Clear();
         _recheckLost = false;
+        _postLoadPending = false;
         _resolver.ResetSession();
     }
+
+    internal void QueuePostLoad() => _postLoadPending = true;
+
+    internal ImportBusReadResult ReadConfig(GameItem bus) => _configs.Read(bus);
 
     /// <summary>Rotates the anonymous-slot session token when starting a new game.</summary>
     internal void ResetSession() => _resolver.ResetSession();
@@ -174,6 +182,12 @@ internal sealed class ImportBusCoordinator : IDisposable
     internal void OnFrame()
     {
         if (SaveManager.IsDecoding) return;
+        if (_postLoadPending)
+        {
+            _postLoadPending = false;
+            foreach (var bus in _buses.ToArray())
+                if (!IsGone(bus)) MarkAll(bus);
+        }
         if (MapUIManager.Instance != null && MapUIManager.Instance.IsOutside) return;
         if (_recheckLost)
         {
@@ -248,7 +262,7 @@ internal sealed class ImportBusCoordinator : IDisposable
     /// <summary>Saves a configuration and runs its slots; refused when the stored tags cannot be read.</summary>
     internal bool Save(GameItem bus, ImportBusConfig config)
     {
-        if (!ImportBusNativeState.TryWrite(bus, config)) return false;
+        if (!_configs.TryWrite(bus, config)) return false;
         // Slots that lost their link stop watching their old grid now; linked ones are watched again when they run.
         foreach (var slot in Enumerable.Range(0, _layout.Stages[_layout.MaxStage].SlotCount))
             if (!config.TryGet(slot, out var stored) || stored.Target == null)

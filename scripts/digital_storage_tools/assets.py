@@ -665,6 +665,7 @@ def check_content(project: Path, output: Path) -> None:
         "bus_refuse_proxy_grid",
         "bus_run_failed",
         "bus_save_failed",
+        "bus_icon_unsupported",
         "bus_slot_blacklist",
         "bus_slot_empty",
         "bus_slot_last_path",

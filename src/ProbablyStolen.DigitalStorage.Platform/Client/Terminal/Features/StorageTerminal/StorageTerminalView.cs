@@ -79,6 +79,7 @@ internal sealed class StorageTerminalView : ITerminalView
     private TerminalDragBatch? _previewBatch;
     private InventoryDropTarget? _previewTarget;
     private ITerminalSampleSink? _sampleSink;
+    private ItemPicture? _dragRepresentative;
     private GridDropAnchor? _previewAnchor;
     private bool? _previewAdmission;
     private float _previewCheckedAt;
@@ -418,9 +419,12 @@ internal sealed class StorageTerminalView : ITerminalView
                 if (controller.Phase is TerminalDragPhase.DraggingSingle or TerminalDragPhase.DraggingSelection &&
                     TerminalSampleSinks.Find(gesture.Position) is { } sink)
                 {
-                    var samples = DraggedSamples();
-                    CancelDrag();
-                    if (samples.Count > 0) sink.Drop(gesture.Position, samples);
+                    controller.CancelAndCommitSample(() =>
+                    {
+                        var samples = DraggedSamples().Select(key => new TerminalRuleSample(key, _pictures.Get(key))).ToArray();
+                        return sink.PrepareCommit(gesture.Position, samples, _dragRepresentative);
+                    });
+                    NotifySelectionChanged();
                     return true;
                 }
                 return controller.Release(gesture.Position);
@@ -642,6 +646,7 @@ internal sealed class StorageTerminalView : ITerminalView
                     pictures.Add(_pictures.Get(group.Representative.Key));
                     offsets.Add(new DragGhostOffset(candidate.Bounds, controller.Origin));
                 }
+                _dragRepresentative = pictures.FirstOrDefault();
                 _dragGhost.BeginMultiple(pictures, offsets);
                 _multiGhostPrepared = true;
             }
@@ -658,8 +663,8 @@ internal sealed class StorageTerminalView : ITerminalView
         }
         var singleGroup = _screen.GetPage().Slots.Select(slot => slot.Group)
             .FirstOrDefault(candidate => candidate != null && candidate.Id == selectedId);
-        _dragGhost.Show(singleGroup == null ? null : _pictures.Get(singleGroup.Representative.Key), point,
-            EventCamera(), amount, 0.8f);
+        _dragRepresentative = singleGroup == null ? null : _pictures.Get(singleGroup.Representative.Key);
+        _dragGhost.Show(_dragRepresentative, point, EventCamera(), amount, 0.8f);
     }
 
     private IReadOnlyList<ItemKey> DraggedSamples()
@@ -677,6 +682,7 @@ internal sealed class StorageTerminalView : ITerminalView
         _sampleSink?.ClearHover();
         _sampleSink = null;
         _multiGhostPrepared = false;
+        _dragRepresentative = null;
         _potentialTargetsPrepared = false;
         _potentialTargetHighlight.Hide();
         _dragGhost?.Hide();

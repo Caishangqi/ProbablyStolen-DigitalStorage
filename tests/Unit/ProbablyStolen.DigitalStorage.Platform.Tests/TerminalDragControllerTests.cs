@@ -830,6 +830,33 @@ internal sealed class TerminalDragControllerTests
         Assert.That(controller.Release(Point(24, 12)), Is.True);
     }
 
+    [Test]
+    public void CancelAndCommitSample_CapturesBeforeCancellationAndNeverExtracts()
+    {
+        var fixture = CreateFixture();
+        var controller = CreateController(fixture, OpaqueTarget(),
+            (shown, current, ids, revision, amount) => fixture.Menu.CreateDragBatch(shown, current, ids, revision, amount),
+            (_, _) => throw new AssertionException("Sample release must not extract."));
+        StartSingleDrag(controller, fixture);
+        var committed = false;
+
+        controller.CancelAndCommitSample(() =>
+        {
+            var payload = controller.CreatePreviewBatch();
+            Assert.That(payload, Is.Not.Null);
+            return () =>
+            {
+                Assert.That(controller.Phase, Is.EqualTo(TerminalDragPhase.Idle));
+                Assert.That(controller.CreatePreviewBatch(), Is.Null);
+                Assert.That(controller.SelectedIds, Is.Empty);
+                Assert.That(payload!.Steps, Is.Not.Empty);
+                committed = true;
+            };
+        });
+
+        Assert.That(committed, Is.True);
+    }
+
     private static void StartSingleDrag(TerminalDragController controller, Fixture fixture, bool allPieces = false)
     {
         Assert.That(controller.Press(Point(5, 5), TerminalDragRegion.Slot, "group-fruit", fixture.Page,

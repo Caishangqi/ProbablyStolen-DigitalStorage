@@ -69,7 +69,14 @@ public sealed class ImportBusSlotConfig
 
     /// <summary>Creates a validated slot configuration.</summary>
     public ImportBusSlotConfig(int ordinal, BusTargetKey? target, string? lastPath, PartitionMode mode, int keep,
-        BusSlotColor color, string? iconId, string? name, IEnumerable<PartitionRule> itemRules, IEnumerable<PartitionRule> globalRules)
+        BusSlotColor color, BusSlotAppearance? appearance, string? name, IEnumerable<PartitionRule> itemRules, IEnumerable<PartitionRule> globalRules)
+        : this(ordinal, target, lastPath, mode, keep, color, appearance, name, itemRules, globalRules, null)
+    {
+    }
+
+    internal ImportBusSlotConfig(int ordinal, BusTargetKey? target, string? lastPath, PartitionMode mode, int keep,
+        BusSlotColor color, BusSlotAppearance? appearance, string? name, IEnumerable<PartitionRule> itemRules,
+        IEnumerable<PartitionRule> globalRules, string? opaqueAppearance)
     {
         if (ordinal < 0) throw new ArgumentOutOfRangeException(nameof(ordinal));
         if (!Enum.IsDefined(typeof(PartitionMode), mode)) throw new ArgumentOutOfRangeException(nameof(mode));
@@ -82,7 +89,6 @@ public sealed class ImportBusSlotConfig
             throw new ArgumentException("Item rules need distinct list positions inside the list.", nameof(itemRules));
         if (globals.Any(rule => rule == null) || globals.Where((rule, index) => rule.Slot != index).Any())
             throw new ArgumentException("Global rules are stored in list order.", nameof(globalRules));
-        if (iconId != null && iconId.Length == 0) throw new ArgumentException("An icon id cannot be empty.", nameof(iconId));
 
         Ordinal = ordinal;
         Target = target;
@@ -90,7 +96,8 @@ public sealed class ImportBusSlotConfig
         Mode = mode;
         Keep = keep;
         Color = color;
-        IconId = iconId;
+        Appearance = appearance;
+        OpaqueAppearance = opaqueAppearance;
         Name = string.IsNullOrEmpty(name) ? null : name;
         ItemRules = Array.AsReadOnly(items.OrderBy(rule => rule.Slot).ToArray());
         GlobalRules = Array.AsReadOnly(globals);
@@ -118,8 +125,13 @@ public sealed class ImportBusSlotConfig
     /// <summary>Gets the slot color used for its icon frame and target highlight.</summary>
     public BusSlotColor Color { get; }
 
-    /// <summary>Gets the chosen icon item id, or null to use the first listed item.</summary>
-    public string? IconId { get; }
+    /// <summary>Gets the saved custom picture, when it could be decoded.</summary>
+    public BusSlotAppearance? Appearance { get; }
+
+    internal string? OpaqueAppearance { get; }
+
+    /// <summary>Gets whether this slot has a custom icon field, including an unreadable one.</summary>
+    public bool HasCustomAppearance => Appearance != null || OpaqueAppearance != null;
 
     /// <summary>Gets the player-given name.</summary>
     public string? Name { get; }
@@ -133,7 +145,7 @@ public sealed class ImportBusSlotConfig
     /// <summary>Returns a copy with selected fields replaced.</summary>
     public ImportBusSlotConfig With(int? ordinal = null, BusTargetKey? target = null, bool clearTarget = false,
         string? lastPath = null, bool clearLastPath = false, PartitionMode? mode = null, int? keep = null,
-        BusSlotColor? color = null, string? iconId = null, bool clearIcon = false, string? name = null, bool clearName = false,
+        BusSlotColor? color = null, BusSlotAppearance? appearance = null, bool clearAppearance = false, string? name = null, bool clearName = false,
         IEnumerable<PartitionRule>? itemRules = null, IEnumerable<PartitionRule>? globalRules = null) =>
         new(ordinal ?? Ordinal,
             clearTarget ? null : target ?? Target,
@@ -141,10 +153,11 @@ public sealed class ImportBusSlotConfig
             mode ?? Mode,
             keep ?? Keep,
             color ?? Color,
-            clearIcon ? null : iconId ?? IconId,
+            clearAppearance ? null : appearance ?? Appearance,
             clearName ? null : name ?? Name,
             itemRules ?? ItemRules,
-            globalRules ?? GlobalRules);
+            globalRules ?? GlobalRules,
+            clearAppearance || appearance != null ? null : OpaqueAppearance);
 }
 
 /// <summary>All slot configurations of one import bus, keyed by ordinal.</summary>

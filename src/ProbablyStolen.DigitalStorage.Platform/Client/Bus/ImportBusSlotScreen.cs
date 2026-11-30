@@ -86,7 +86,7 @@ internal sealed class ImportBusSlotScreen : SubScreen, ITerminalBackHandler, ITe
         builder.BeginRow(Gap, TextAnchor.MiddleLeft);
         builder.BeginGrid(1, _owner.SlotMetrics.SlotPixels, _owner.SlotMetrics.SlotPixels, spacing: 0f);
         _icon = new ItemSlotGrid(_owner.Pictures, showBadge: false, _owner.SlotMetrics);
-        _icon.Build(builder, 1, _ => { }, _ => Edit(() => Draft.SetIcon(null)));
+        _icon.Build(builder, 1, _ => { }, _ => Edit(() => Draft.ClearAppearance()));
         builder.End();
         PaintIcon(slot);
         _icon.SetTooltip(0, text.Get("bus_icon_tip"));
@@ -131,7 +131,7 @@ internal sealed class ImportBusSlotScreen : SubScreen, ITerminalBackHandler, ITe
         else if (Draft.IsReadOnly) ShowMessage("bus_status_config_unreadable");
 
         _drops = Window.CustomWindow.root.GetComponent<SampleDropHandler>() ?? Window.CustomWindow.root.AddComponent<SampleDropHandler>();
-        _drops.Initialize(Window.CustomWindow, _owner.InputShield, OnSample, IsSampleTarget,
+        _drops.Initialize(Window.CustomWindow, _owner.InputShield, OnSample, SampleTargetAt,
             report: _owner.Log.Sink(LogVerbosity.Warning, "import_bus_sample_failed"));
         _frame = builder.CurrentContainer.gameObject.AddComponent<FrameHandler>();
         _frame.Initialize(Tick);
@@ -313,28 +313,21 @@ internal sealed class ImportBusSlotScreen : SubScreen, ITerminalBackHandler, ITe
 
     private void ClearPreview() => SetPreview(-1, icon: false, TerminalDropHighlight.Hidden);
 
-    private void AddSamples(Vector2 point, IReadOnlyList<ItemKey> samples, GameItem? source)
+    private void AddSamples(int index, IReadOnlyList<TerminalRuleSample> samples)
     {
         var list = Draft.List;
         ClearPreview();
         if (list == null || samples.Count == 0) return;
-        if (OverIcon(point))
+        foreach (var sample in samples)
         {
-            _owner.RememberIcon(samples[0], source);
-            Edit(() => Draft.SetIcon(samples[0].Identifier));
-            return;
-        }
-
-        var index = _list?.IndexAt(point, Camera(), ListCapacity) ?? -1;
-        foreach (var key in samples)
-        {
+            var key = sample.Key;
             if (!key.IsCanonical)
             {
                 ShowMessage("partition_sample_unsupported");
                 continue;
             }
 
-            if (source != null) _owner.CaptureSample(key, source);
+            _owner.CacheSample(key, sample.Picture);
             var result = list.AddSample(key, index);
             if (result.Status == DraftAddStatus.Full)
             {
@@ -346,18 +339,41 @@ internal sealed class ImportBusSlotScreen : SubScreen, ITerminalBackHandler, ITe
         Redraw();
     }
 
+    private void SetAppearance(ItemPicture? picture, Func<bool>? stillValid = null)
+    {
+        ClearPreview();
+        var appearance = BusAppearancePictures.Capture(picture);
+        if (stillValid?.Invoke() == false) return;
+        if (appearance == null)
+        {
+            ShowMessage("bus_icon_unsupported");
+            return;
+        }
+        Edit(() => Draft.SetAppearance(appearance));
+    }
+
     public bool Accepts(PointerPoint point)
     {
         if (_covered || Draft.IsReadOnly || Draft.Editing == null || !Window.CustomWindow.IsVisible) return false;
         var position = new Vector2(point.X, point.Y);
-        return (OverIcon(position) || OverList(position)) && SampleDropHandler.IsPointerOverWindow(Window.CustomWindow, _owner.InputShield);
+        return SampleTargetAt(position) != null && SampleDropHandler.IsPointerOverWindow(Window.CustomWindow, _owner.InputShield, position);
     }
 
     public void Hover(PointerPoint point, IReadOnlyList<ItemKey> samples) => PreviewSamples(new Vector2(point.X, point.Y), samples);
 
     public void ClearHover() => ClearPreview();
 
-    public void Drop(PointerPoint point, IReadOnlyList<ItemKey> samples) => AddSamples(new Vector2(point.X, point.Y), samples, null);
+    public Action? PrepareCommit(PointerPoint point, IReadOnlyList<TerminalRuleSample> samples, ItemPicture? representative)
+    {
+        var position = new Vector2(point.X, point.Y);
+        if (samples.Count == 0 || SampleTargetAt(position) is not { } original) return null;
+        return () =>
+        {
+            if (!ReferenceEquals(TerminalSampleSinks.Find(point), this) || !original.Matches(SampleTargetAt(position))) return;
+            if (original.Position == IconTarget) SetAppearance(representative);
+            else AddSamples(original.Position, samples);
+        };
+    }
 
     /// <summary>Redraws the page from the draft.</summary>
     internal void Redraw()
@@ -491,19 +507,32 @@ internal sealed class ImportBusSlotScreen : SubScreen, ITerminalBackHandler, ITe
         ApplyTones();
     }
 
-    private bool IsSampleTarget(Vector2 pointer) => !_covered && !Draft.IsReadOnly && (OverIcon(pointer) || OverList(pointer));
+    private const int IconTarget = -2;
 
-    private void OnSample(GameItem item)
+    private SampleDropTarget? SampleTargetAt(Vector2 pointer)
     {
-        if (_covered || Draft.IsReadOnly) return;
-        var key = StorageService.Identify(item);
-        if (key == null)
+        if (_covered || Draft.IsReadOnly || Draft.Editing is not { } slot || !ReferenceEquals(_owner.SlotScreen, this)) return null;
+        if (_icon != null && OverIcon(pointer)) return new SampleDropTarget(_icon, slot, IconTarget);
+        if (_list != null && OverList(pointer)) return new SampleDropTarget(_list, slot, _list.IndexAt(pointer, Camera(), ListCapacity));
+        return null;
+    }
+
+    private void OnSample(GameItem item, Vector2 point, Func<bool> stillValid)
+    {
+        if (SampleTargetAt(point) is not { } target) return;
+        if (target.Position == IconTarget)
         {
-            ShowMessage("partition_sample_unsupported");
+            SetAppearance(_owner.Pictures.Capture(item), stillValid);
             return;
         }
-
-        AddSamples(Input.mousePosition, new[] { key }, item);
+        var key = StorageService.Identify(item);
+        if (key == null || !key.IsCanonical)
+        {
+            if (stillValid()) ShowMessage("partition_sample_unsupported");
+            return;
+        }
+        var picture = _owner.Pictures.Capture(item);
+        if (stillValid()) AddSamples(target.Position, new[] { new TerminalRuleSample(key, picture) });
     }
 
     private void OpenItemRule(int index)

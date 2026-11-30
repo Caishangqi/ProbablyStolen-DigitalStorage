@@ -293,6 +293,14 @@ internal sealed class TerminalDragController
         }
     }
 
+    internal void CancelAndCommitSample(Func<Action?> prepare)
+    {
+        Action? commit;
+        try { commit = prepare(); }
+        finally { Cancel(); }
+        commit?.Invoke();
+    }
+
     internal void Cancel()
     {
         _owned = false;

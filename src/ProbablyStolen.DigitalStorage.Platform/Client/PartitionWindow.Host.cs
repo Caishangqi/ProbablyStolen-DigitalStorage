@@ -69,7 +69,6 @@ internal sealed partial class PartitionWindow
             _ruleScreen = null;
             _detail = null;
             _workbenchWindow = null;
-            _dropped.Clear();
             if (ReferenceEquals(_current, this)) _current = null;
         }
         _dropdown?.Close();
@@ -126,7 +125,7 @@ internal sealed partial class PartitionWindow
         if (root.Last.text != null) root.Last.text.alignment = TextAlignmentOptions.TopRight;
         root.End();
         _dropdown = new PopupDropdown(window, _search.MatchesText);
-        window.root.AddComponent<SampleDropHandler>().Initialize(window, InputShield, OnSample, IsGridSampleTarget, OwnsWheel);
+        window.root.AddComponent<SampleDropHandler>().Initialize(window, InputShield, OnSample, SampleTargetAt, OwnsWheel);
         window.root.AddComponent<FrameHandler>().Initialize(Tick);
         _ghost?.Dispose();
         _ghost = new DragGhostView(window.Rect, _pictures, SlotMetrics);

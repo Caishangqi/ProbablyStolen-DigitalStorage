@@ -120,11 +120,12 @@ try {
         }
         $platformDirectory = Split-Path -Parent (Join-Path $repositoryRoot $platform)
         $reviewedSources = @(
-            'CanonicalFilterKeyCodecTests.cs', 'CellDiagnosticsTests.cs', 'ItemContentSynchronizationTests.cs',
+            'BusInventoryEligibilityTests.cs', 'CanonicalFilterKeyCodecTests.cs', 'CellDiagnosticsTests.cs',
+            'ImportBusNativeStateTests.cs', 'IoPortNativeStateTests.cs', 'ItemContentSynchronizationTests.cs',
             'LogSettingTests.cs', 'LogSettingsRowEditTests.cs', 'ModuleBayContentBootstrapTests.cs',
-            'NativeItemIdentityReaderTests.cs', 'NativeTransferEnergyPortTests.cs', 'IoPortNativeStateTests.cs',
-            'TerminalDropPreviewTests.cs', 'TerminalDragControllerTests.cs', 'TerminalDragTargetResolverTests.cs',
-            'TransferDiagnosticsTests.cs'
+            'NativeItemIdentityReaderTests.cs', 'NativeItemViewTests.cs', 'NativeTransferEnergyPortTests.cs',
+            'SampleDropTargetTests.cs', 'TerminalDragControllerTests.cs', 'TerminalDragTargetResolverTests.cs',
+            'TerminalDropPreviewTests.cs', 'TransferDiagnosticsTests.cs'
         )
         $platformSources = @(Get-ChildItem -LiteralPath $platformDirectory -File -Filter '*.cs' -Recurse |
             Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } |

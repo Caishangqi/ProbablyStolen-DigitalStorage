@@ -50,7 +50,6 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
     private readonly PartitionReadResult _opened;
     private readonly ItemPictureCapture _pictures;
     private readonly Dictionary<ItemKey, ItemPicture> _pictureCache = new();
-    private readonly Dictionary<ItemKey, GameItem> _dropped = new();
     private readonly SlotGestureArbiter _pointer = new();
     private readonly SlotSelection _selection = new();
     private readonly SlotPointerBackCoordinator _pointerBack;
@@ -106,8 +105,7 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
         _opened = new CellPartitionTags(cell).Capture().Interpret();
         _draft = new PartitionDraft(_opened.Config, CellTypeLimitSource.ReadOrBase(cell).PartitionRuleLimit, Columns,
             () => Guid.NewGuid().ToString("N"));
-        _pictures = new ItemPictureCapture(new PictureSourceChain<GameItem>(
-            key => _dropped.TryGetValue(key, out var item) ? item : null, FindInCell), _log, "partition");
+        _pictures = new ItemPictureCapture(new PictureSourceChain<GameItem>(FindInCell), _log, "partition");
         _pointerBack = new SlotPointerBackCoordinator(_pointer, _selection);
         _hoverHint = new SlotHoverHintCoordinator(ShowRuleHint, HideRuleHint);
         _ruleText = new RuleText(text);
@@ -679,30 +677,29 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
         }
     }
 
-    private bool IsGridSampleTarget(Vector2 pointer)
+    private SampleDropTarget? SampleTargetAt(Vector2 pointer)
     {
-        if (_window == null || _dropHighlight == null || !IsTopmost()) return false;
-        return RectTransformUtility.RectangleContainsScreenPoint(_dropHighlight.rectTransform, pointer, CameraOf(_window));
+        if (_window == null || _dropHighlight == null || _grid == null || !_session.IsActive || _detail != null || InSubScreen) return null;
+        var camera = CameraOf(_window);
+        if (!RectTransformUtility.RectangleContainsScreenPoint(_dropHighlight.rectTransform, pointer, camera)) return null;
+        var index = _grid.IndexAt(pointer, camera, Visible);
+        return new SampleDropTarget(_grid, _draft.Baseline, index < 0 ? -1 : SlotOf(index));
     }
 
-    private void OnSample(GameItem item)
+    private void OnSample(GameItem item, Vector2 point, Func<bool> stillValid)
     {
-        if (!_session.IsActive || _detail != null || _grid == null || _window == null) return;
         var key = StorageService.Identify(item);
         if (key == null || !key.IsCanonical)
         {
-            Message("partition_sample_unsupported");
+            if (stillValid()) Message("partition_sample_unsupported");
             return;
         }
 
-        // Capture the picture while the dragged item is still at hand; it is only read, never moved.
-        _dropped[key] = item;
-        try { _pictureCache[key] = CapturePicture(key); }
-        finally { _dropped.Remove(key); }
-
-        var index = _grid.IndexAt(Input.mousePosition, CameraOf(_window), Visible);
+        var picture = _pictures.Capture(item);
+        if (!stillValid() || SampleTargetAt(point) is not { } target) return;
+        _pictureCache[key] = picture;
         _messageKey = null;
-        AddResult(_draft.AddSample(key, index < 0 ? -1 : SlotOf(index)));
+        AddResult(_draft.AddSample(key, target.Position));
         Render();
     }
 

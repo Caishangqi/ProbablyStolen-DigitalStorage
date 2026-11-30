@@ -345,6 +345,7 @@ public sealed class PlatformComposition : IDisposable
             ModHook.OnGameLoadedLate += _recovery.Run;
             ModHook.OnGameLoadedLate += _itemContent.FinishLoad;
             ModHook.OnGameLoadedLate += StartIoPortRun;
+            ModHook.OnGameLoadedLate += _importBus.QueuePostLoad;
             ModHook.OnGameLoadedLate += _importBus.NotifyTargetsMayRecover;
             ModHook.OnWakingUpLate += _importBus.NotifyTargetsMayRecover;
             ModHook.OnReturningStoreLate += _importBus.NotifyTargetsMayRecover;
@@ -417,6 +418,7 @@ public sealed class PlatformComposition : IDisposable
         ModHook.OnGameLoadedLate -= _recovery.Run;
         ModHook.OnGameLoadedLate -= _itemContent.FinishLoad;
         ModHook.OnGameLoadedLate -= StartIoPortRun;
+        ModHook.OnGameLoadedLate -= _importBus.QueuePostLoad;
         ModHook.OnGameLoadedLate -= _importBus.NotifyTargetsMayRecover;
         ModHook.OnWakingUpLate -= _importBus.NotifyTargetsMayRecover;
         ModHook.OnReturningStoreLate -= _importBus.NotifyTargetsMayRecover;

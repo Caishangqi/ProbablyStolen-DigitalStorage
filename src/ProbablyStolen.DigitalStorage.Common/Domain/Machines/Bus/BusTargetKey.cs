@@ -173,32 +173,6 @@ public readonly struct BusTargetKey : IEquatable<BusTargetKey>
         }
     }
 
-    /// <summary>Parses legacy v1 target text (<c>store:main|back|showcase</c> or <c>item:&lt;id&gt;:&lt;ordinal&gt;</c>).</summary>
-    public static bool TryParseLegacyV1(string? text, out BusTargetKey key)
-    {
-        key = default;
-        switch (text)
-        {
-            case null:
-                return false;
-            case "store:main":
-                key = Store(Bus.StoreGrid.Main);
-                return true;
-            case "store:back":
-                key = Store(Bus.StoreGrid.Back);
-                return true;
-            case "store:showcase":
-                key = Store(Bus.StoreGrid.Showcase);
-                return true;
-        }
-
-        var parts = text.Split(':');
-        if (parts.Length != 3 || parts[0] != "item" || !TryStrictPositiveInt(parts[1], out var id) ||
-            !TryStrictNonNegativeInt(parts[2], out var ordinal)) return false;
-        key = Item(id, ordinal);
-        return true;
-    }
-
     private static string StoreToText(StoreGrid grid) => grid switch
     {
         Bus.StoreGrid.Main => "store:main",

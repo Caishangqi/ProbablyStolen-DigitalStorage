@@ -618,6 +618,7 @@ bus_refuse_pinned,Item is pinned
 bus_refuse_proxy_grid,Drop-forwarding slots do not hold items and cannot be linked
 bus_run_failed,The run failed and the items stayed where they were
 bus_save_failed,The configuration was not saved
+bus_icon_unsupported,This item picture cannot be saved as a slot icon
 bus_slot_blacklist,Blacklist: {0} item rules, {1} global rules, keep {2}
 bus_slot_empty,Empty slot
 bus_slot_last_path,Last place: {0}

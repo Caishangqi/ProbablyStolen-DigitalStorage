@@ -618,6 +618,7 @@ bus_refuse_pinned,物品已钉住
 bus_refuse_proxy_grid,投递转发槽不存放物品，不能连接
 bus_run_failed,搬运出错，物品留在原处
 bus_save_failed,配置未保存
+bus_icon_unsupported,此物品外观无法保存为槽位图标
 bus_slot_blacklist,黑名单: {0} 条物品规则, {1} 条全局规则, 保留 {2}
 bus_slot_empty,空槽
 bus_slot_last_path,最后位置: {0}

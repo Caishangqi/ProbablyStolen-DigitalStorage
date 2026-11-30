@@ -103,19 +103,44 @@ public sealed class ImportBusDraftTests
 
         draft.SetTarget(BusTargetKey.Store(StoreGrid.Back), "back room");
         draft.SetColor(new BusSlotColor(1, 2, 3));
-        draft.SetIcon("apple");
+        var appearance = Appearance("red");
+        draft.SetAppearance(appearance);
         draft.ToggleMode();
         Assert.That(draft.SetKeep(21), Is.False);
         draft.SetKeep(5);
 
         var slot = draft.At(1)!;
-        Assert.That((slot.Target, slot.LastPath, slot.Color, slot.IconId, slot.Mode, slot.Keep),
-            Is.EqualTo(((BusTargetKey?)BusTargetKey.Store(StoreGrid.Back), "back room", new BusSlotColor(1, 2, 3), "apple",
+        Assert.That((slot.Target, slot.LastPath, slot.Color, slot.Appearance, slot.Mode, slot.Keep),
+            Is.EqualTo(((BusTargetKey?)BusTargetKey.Store(StoreGrid.Back), "back room", new BusSlotColor(1, 2, 3), appearance,
                 PartitionMode.Blacklist, 5)));
-        draft.SetIcon(null);
+        draft.ClearAppearance();
         draft.ClearTarget();
-        Assert.That((draft.At(1)!.IconId, draft.At(1)!.Target), Is.EqualTo(((string?)null, (BusTargetKey?)null)));
+        Assert.That((draft.At(1)!.Appearance, draft.At(1)!.Target), Is.EqualTo(((BusSlotAppearance?)null, (BusTargetKey?)null)));
     }
+
+    [Test]
+    public void MoveAndDuplicate_PreserveIndependentPicturesWithTheSameBaseSprite()
+    {
+        var first = Appearance("red");
+        var second = Appearance("green");
+        var draft = Draft(ImportBusConfig.Of(new[] { Linked(0).With(appearance: first), Linked(1).With(appearance: second) }));
+
+        Assert.That(draft.Duplicate(1), Is.EqualTo(2));
+        Assert.That(draft.Move(0, 1), Is.True);
+        Assert.That(draft.At(0)!.Appearance, Is.SameAs(second));
+        Assert.That(draft.At(1)!.Appearance, Is.SameAs(first));
+        Assert.That(draft.At(2)!.Appearance, Is.SameAs(second));
+        draft.Open(0);
+        Assert.That(draft.SetAppearance(first), Is.True);
+        Assert.That(draft.At(0)!.Appearance, Is.SameAs(first));
+        Assert.That(draft.At(2)!.Appearance, Is.SameAs(second));
+    }
+
+    private static BusSlotAppearance Appearance(string overlay) => BusSlotAppearance.Create(new[]
+    {
+        new BusAppearanceLayer(new BusSpriteReference(BusSpriteKind.Atlas, "fruit", "apple"), 0, 0, 16, 16, 0, false, false, 1, 1, 1, 1),
+        new BusAppearanceLayer(new BusSpriteReference(BusSpriteKind.Mod, "mod", overlay), 1, 2, 6, 8, 90, true, false, 1, 1, 1, 1)
+    })!;
 
     [Test]
     public void ItemList_EditsReachTheSlot()

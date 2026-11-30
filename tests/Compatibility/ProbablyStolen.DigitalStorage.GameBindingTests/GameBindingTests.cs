@@ -6,6 +6,7 @@ using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Mod.Patches;
 using ProbablyStolen.DigitalStorage.Platform.Client;
 using ProbablyStolen.DigitalStorage.Platform.Compatibility;
+using UnityEngine;
 
 namespace ProbablyStolen.DigitalStorage.GameBindingTests;
 
@@ -46,6 +47,11 @@ internal sealed class GameBindingTests
     public void GameSlotInventoryTooltipNameField_Exists() =>
         Assert.That(typeof(GameSlotInventory).GetField("tooltipName", BindingFlags.Instance | BindingFlags.NonPublic)?.FieldType,
             Is.EqualTo(typeof(string)));
+
+    [Test]
+    public void RenderHandlerAtlasCache_IsAnExactStaticSpriteCatalog() =>
+        Assert.That(typeof(RenderHandler).GetField("atlasCache", BindingFlags.Static | BindingFlags.NonPublic)?.FieldType,
+            Is.EqualTo(typeof(Dictionary<string, Dictionary<string, Sprite>>)));
 
     private sealed class LookupOnly : IGamePatchApplier
     {

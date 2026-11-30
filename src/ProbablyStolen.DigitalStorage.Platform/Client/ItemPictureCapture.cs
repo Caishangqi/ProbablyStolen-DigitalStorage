@@ -56,28 +56,15 @@ internal sealed class ItemPictureCapture
         return new ItemPicture(layers, LoadSprite(spriteKey));
     }
 
-    /// <summary>Captures the terminal's own picture without retaining the terminal entity.</summary>
-    internal ItemPicture Capture(GameItem terminal)
+    /// <summary>Captures a live picture without retaining the item.</summary>
+    internal ItemPicture Capture(GameItem item)
     {
-        if (terminal == null) throw new ArgumentNullException(nameof(terminal));
-        Sprite? fallback = null;
-        try
-        {
-            if (terminal.useSpriteFromMod)
-            {
-                var mod = ModLoader.Mods.Find(candidate => candidate.Manifest.ID == terminal.spriteAtlasPath);
-                if (mod != null) mod.Sprites.TryGetValue(terminal.spritePath, out fallback);
-            }
-            else
-            {
-                fallback = RenderHandler.TryLoadFromAtlas(terminal.spriteAtlasPath, terminal.spritePath);
-            }
-        }
-        catch { /* A missing sprite does not prevent capturing native layers. */ }
+        if (item == null) throw new ArgumentNullException(nameof(item));
+        var fallback = TryBaseSprite(item);
 
         try
         {
-            if (terminal is GameItemElement element && !element.IsDestroyed())
+            if (item is GameItemElement element && !element.IsDestroyed())
             {
                 NativeItemView.Redraw(element);
                 return new ItemPicture(NativeItemView.Capture(element), fallback);
@@ -85,7 +72,7 @@ internal sealed class ItemPictureCapture
         }
         catch (Exception error)
         {
-            try { _writeDiagnostic($"{_owner} terminal picture unavailable ({error.GetType().Name}); using sprite fallback."); }
+            try { _writeDiagnostic($"{_owner} item picture unavailable ({error.GetType().Name}); using sprite fallback."); }
             catch { /* Diagnostics cannot prevent fallback display. */ }
         }
 
@@ -139,6 +126,26 @@ internal sealed class ItemPictureCapture
         icon.enabled = icon.sprite != null;
     }
 
+    private static Sprite? TryBaseSprite(GameItem item)
+    {
+        Sprite? fallback = null;
+        try
+        {
+            if (item.useSpriteFromMod)
+            {
+                var mod = ModLoader.Mods.Find(candidate => candidate.Manifest.ID == item.spriteAtlasPath);
+                if (mod != null) mod.Sprites.TryGetValue(item.spritePath, out fallback);
+            }
+            else
+            {
+                fallback = RenderHandler.TryLoadFromAtlas(item.spriteAtlasPath, item.spritePath);
+            }
+        }
+        catch { /* A missing sprite does not prevent capturing native layers. */ }
+
+        return fallback;
+    }
+
     private static Sprite? LoadSprite(string key)
     {
         if (key == null) return null;
@@ -148,6 +155,9 @@ internal sealed class ItemPictureCapture
             return null;
         }
 
-        return RenderHandler.TryLoadFromAtlas(key.Substring(0, separator), key.Substring(separator + 1));
+        var scope = key.Substring(0, separator);
+        var name = key.Substring(separator + 1);
+        var mod = ModLoader.Mods.Find(candidate => candidate.Manifest.ID == scope);
+        return mod != null && mod.Sprites.TryGetValue(name, out var sprite) ? sprite : RenderHandler.TryLoadFromAtlas(scope, name);
     }
 }

@@ -149,9 +149,12 @@ public sealed class ImportBusDraft
     /// <summary>Clears the link of the slot being edited.</summary>
     public bool ClearTarget() => Edit(slot => slot.With(clearTarget: true, clearLastPath: true));
 
-    /// <summary>Sets the icon item, or null to show the first listed item.</summary>
-    public bool SetIcon(string? itemId) =>
-        Edit(slot => string.IsNullOrEmpty(itemId) ? slot.With(clearIcon: true) : slot.With(iconId: itemId));
+    /// <summary>Sets the slot icon to a validated snapshot.</summary>
+    public bool SetAppearance(BusSlotAppearance appearance) =>
+        Edit(slot => slot.With(appearance: appearance ?? throw new ArgumentNullException(nameof(appearance))));
+
+    /// <summary>Restores the default icon from the first listed item.</summary>
+    public bool ClearAppearance() => Edit(slot => slot.With(clearAppearance: true));
 
     /// <summary>Sets the slot color.</summary>
     public bool SetColor(BusSlotColor color) => Edit(slot => slot.With(color: color));

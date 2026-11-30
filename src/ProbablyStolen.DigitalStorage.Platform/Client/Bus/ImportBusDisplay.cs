@@ -44,7 +44,7 @@ internal sealed class ImportBusDisplayReader
     }
 
     internal ImportBusDisplay Read(GameItem bus) =>
-        new(ImportBusNativeState.Read(bus), ImportBusItem.ModuleCount(bus), NetworkKey(bus), _coordinator.Targets(bus),
+        new(_coordinator.ReadConfig(bus), ImportBusItem.ModuleCount(bus), NetworkKey(bus), _coordinator.Targets(bus),
             _coordinator.Results(bus));
 
     private string NetworkKey(GameItem bus)

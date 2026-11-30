@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Machines.ImportBus;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
@@ -15,6 +14,7 @@ using ProbablyStolen.DigitalStorage.Platform.Client.Rules;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Modules;
 using ProbablyStolen.DigitalStorage.Platform.Content;
+using UnityEngine;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
 using ProbablyStolen.DigitalStorage.Platform.Logistics;
@@ -33,8 +33,7 @@ internal sealed class ImportBusWindow : TerminalWindowHost, IImportBusTerminalPl
     private readonly BusTargetResolver _resolver;
     private readonly MemoryTerminalStore _currentView = new();
     private readonly Dictionary<ItemKey, ItemPicture> _pictureCache = new();
-    private readonly Dictionary<ItemKey, GameItem> _dropped = new();
-    private readonly Dictionary<string, ItemKey> _iconKeys = new(StringComparer.Ordinal);
+    private readonly Dictionary<BusSlotAppearance, ItemPicture> _appearancePictures = new();
     private readonly CategoryLog _log;
     private GameItem? _bus;
     private ImportBusDraft? _draft;
@@ -50,7 +49,7 @@ internal sealed class ImportBusWindow : TerminalWindowHost, IImportBusTerminalPl
         _resolver = resolver;
         _log = log;
         RuleText = new RuleText(text);
-        Pictures = new ItemPictureCapture(new PictureSourceChain<GameItem>(key => _dropped.TryGetValue(key, out var item) ? item : null),
+        Pictures = new ItemPictureCapture(new PictureSourceChain<GameItem>(_ => null),
             log.Sink(LogVerbosity.Warning, "import_bus_picture"), "import_bus");
         OverviewActions = new OverviewDockActions(this);
         ListActions = new ListDockActions(this);
@@ -120,17 +119,13 @@ internal sealed class ImportBusWindow : TerminalWindowHost, IImportBusTerminalPl
         _coordinator.Layout.StageFor(ImportBusItem.ModuleCount(Bus)).Slots;
 
     /// <summary>Gets the picture of an item key, cached for the window's life.</summary>
-    internal ItemPicture? Picture(ItemKey? key) => Picture(key, null);
-
-    // A key read only as a fallback, such as for an item whose contents cannot be read, has no summary; its sprite then
-    // comes from the item at hand.
-    private ItemPicture? Picture(ItemKey? key, GameItem? source)
+    internal ItemPicture? Picture(ItemKey? key)
     {
         if (key == null) return null;
         if (_pictureCache.TryGetValue(key, out var cached)) return cached;
         var summary = key.ReadSummary();
-        var sprite = summary?.SpriteAtlasPath != null && summary.SpritePath != null ? summary.SpriteAtlasPath + "|" + summary.SpritePath
-            : source != null && !string.IsNullOrEmpty(source.spriteAtlasPath) ? source.spriteAtlasPath + "|" + source.spritePath : string.Empty;
+        var sprite = summary?.SpriteAtlasPath != null && summary.SpritePath != null
+            ? summary.SpriteAtlasPath + "|" + summary.SpritePath : string.Empty;
         ItemPicture picture;
         try { picture = Pictures.Capture(key, sprite); }
         catch (Exception error) { picture = Pictures.Failed(key, sprite, error); }
@@ -138,60 +133,30 @@ internal sealed class ImportBusWindow : TerminalWindowHost, IImportBusTerminalPl
         return picture;
     }
 
-    /// <summary>Captures the picture of a dragged sample while it is still at hand; it is only read, never moved.</summary>
-    internal void CaptureSample(ItemKey key, GameItem item)
+    internal void CacheSample(ItemKey key, ItemPicture? picture)
     {
-        _dropped[key] = item;
-        try
-        {
-            _pictureCache.Remove(key);
-            Picture(key, item);
-        }
-        finally { _dropped.Remove(key); }
+        if (picture != null) _pictureCache[key] = picture;
     }
 
-    /// <summary>
-    /// Records the identity behind a chosen icon, so its picture can be drawn from the item id the slot keeps. An icon
-    /// only needs a picture, so a fallback identity is kept too when its picture was captured from the item.
-    /// </summary>
-    internal void RememberIcon(ItemKey key, GameItem? source)
-    {
-        if (key == null) return;
-        if (source != null) CaptureSample(key, source);
-        if (key.IsCanonical || source != null) _iconKeys[key.Identifier] = key;
-    }
-
-    /// <summary>Gets the icon of a slot: the chosen item, or the first listed item.</summary>
     internal ItemPicture? SlotPicture(ImportBusSlotConfig slot)
     {
-        if (slot.IconId != null) return Picture(IconKey(slot.IconId, slot));
+        if (slot.Appearance is { } appearance)
+        {
+            if (!_appearancePictures.TryGetValue(appearance, out var picture))
+                _appearancePictures[appearance] = picture = BusAppearancePictures.Load(appearance, Placeholder());
+            return picture;
+        }
+        if (slot.HasCustomAppearance) return new ItemPicture(null, Placeholder());
         foreach (var rule in slot.ItemRules)
             if (rule.DisplayKey != null) return Picture(rule.DisplayKey);
         return null;
     }
 
-    // The slot keeps only the icon's item id. A picture needs the full identity, found from the slot's own rules, the
-    // drop that chose it, or an item of that id in the shop.
-    private ItemKey IconKey(string itemId, ImportBusSlotConfig slot)
-    {
-        if (_iconKeys.TryGetValue(itemId, out var known)) return known;
-        var key = slot.ItemRules.Select(rule => rule.DisplayKey).FirstOrDefault(display => display?.Identifier == itemId);
-        if (key == null && PlayerStore.HasInstance)
-            foreach (var item in PlayerStore.Instance.FindAllItem())
-            {
-                if (item?.identifier != itemId || Storage.StorageService.Identify(item) is not { } found) continue;
-                // A fallback identity has no summary to draw from, so its picture is taken from this item now.
-                RememberIcon(found, found.IsCanonical ? null : item);
-                return found;
-            }
-        key ??= new ItemKey(itemId);
-        _iconKeys[itemId] = key;
-        return key;
-    }
+    private Sprite Placeholder() => Icons.Get(ButtonIcons.Placeholder);
 
     private ImportBusDraft CreateDraft()
     {
-        var read = ImportBusNativeState.Read(Bus);
+        var read = _coordinator.ReadConfig(Bus);
         var draft = new ImportBusDraft(read.Config, !read.Usable, CurrentSlots, () => Guid.NewGuid().ToString("N"));
         draft.Changed += Save;
         if (!read.Usable)
@@ -220,7 +185,8 @@ internal sealed class ImportBusWindow : TerminalWindowHost, IImportBusTerminalPl
         if (!actualClose) return;
         if (_draft != null) _draft.Changed -= Save;
         _draft = null;
-        _dropped.Clear();
+        _appearancePictures.Clear();
+        _pictureCache.Clear();
         SlotScreen = null;
     }
 
@@ -237,7 +203,7 @@ internal sealed class ImportBusWindow : TerminalWindowHost, IImportBusTerminalPl
 
         // The stored tags changed or cannot be written; show what is stored instead of a copy that was not saved.
         _log.Warning("import_bus_save_failed", "Import bus configuration was not saved.");
-        _draft.Rebase(ImportBusNativeState.Read(_bus).Config);
+        _draft.Rebase(_coordinator.ReadConfig(_bus).Config);
         Overview?.ShowMessage("bus_save_failed");
         SlotScreen?.Redraw();
     }
