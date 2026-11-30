@@ -656,7 +656,7 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
 
     private void ShowGhost(Vector2 mouse, Camera? camera)
     {
-        _ghost?.Show(Picture(_draft.At(_pointer.SourceSlot)?.DisplayKey), new PointerPoint(mouse.x, mouse.y), camera, null, 0.8f);
+        _ghost?.Show(Picture(_draft.At(_pointer.SourceSlot)?.DisplayKey), new PointerPoint(mouse.x, mouse.y), camera, 0.8f);
     }
 
     private static Camera? CameraOf(CustomUIWindow window)

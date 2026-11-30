@@ -200,6 +200,18 @@ terminal_extract_warehouse_first,"Try the warehouse first, then the back counter
 terminal_extract_counter_first,"Try the back counter first, then the warehouse if an item won't fit."
 terminal_slot_size_name,Slot size
 terminal_slot_size_desc,"How large item slots are in the terminal and the cell partition window. If the window does not fit your screen at this size, the largest size that fits is used. You can also change it on the terminal settings page."
+terminal_drag_badge_offset_x_name,Drag count horizontal offset
+terminal_drag_badge_offset_x_desc,Set the distance from the pointer to the near edge of the count box. Smaller values bring it closer. The distance stays between 8 and 64.
+terminal_drag_badge_offset_y_name,Drag count vertical offset
+terminal_drag_badge_offset_y_desc,Positive values move the count box up. The offset stays between -32 and 48.
+terminal_drag_badge_size_percent_name,Drag count text size
+terminal_drag_badge_size_percent_desc,Use 100 to match the slot count's text size. The text stays between 75% and 250% of that size.
+terminal_drag_badge_pulse_percent_name,Drag count zoom amount
+terminal_drag_badge_pulse_percent_desc,The number briefly grows when the count changes. It can grow by up to 75%. Enter 0 to turn off the animation.
+terminal_drag_badge_text_color_name,Drag count text color
+terminal_drag_badge_text_color_desc,Enter #RRGGBB for an opaque color or #RRGGBBAA to set opacity. The last two digits set opacity from 00 to FF. If the code is invalid the text appears in opaque white.
+terminal_drag_badge_background_color_name,Drag count background color
+terminal_drag_badge_background_color_desc,Enter #RRGGBB for an opaque color or #RRGGBBAA to set opacity. The last two digits set opacity from 00 to FF. If the code is invalid the background appears in translucent black.
 terminal_icon_margin_name,Item icon margin
 terminal_icon_margin_desc,"Space between each item picture and the edge of its slot. A smaller margin makes pictures larger and keeps the window the same width."
 terminal_dock_button_size_name,Side button size

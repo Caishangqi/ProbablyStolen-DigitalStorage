@@ -200,6 +200,18 @@ terminal_extract_warehouse_first,先试仓库，放不下再试后柜台。
 terminal_extract_counter_first,先试后柜台，放不下再试仓库。
 terminal_slot_size_name,槽位大小
 terminal_slot_size_desc,终端和元件分区窗口中物品槽位的大小。屏幕放不下这个尺寸的窗口时，会改用能放下的最大尺寸。也可以在终端的设置页修改。
+terminal_drag_badge_offset_x_name,拖拽件数水平偏移
+terminal_drag_badge_offset_x_desc,调整鼠标到件数框最近一侧的距离。数值越小，件数框越靠近鼠标。距离限制在 8 至 64。
+terminal_drag_badge_offset_y_name,拖拽件数垂直偏移
+terminal_drag_badge_offset_y_desc,填正数会把件数框往上移。显示偏移限制在 -32 至 48。
+terminal_drag_badge_size_percent_name,拖拽件数字号
+terminal_drag_badge_size_percent_desc,填 100 就和槽位里的数字一样大。实际字号在槽位数字的 75% 至 250% 之间。
+terminal_drag_badge_pulse_percent_name,拖拽件数放大幅度
+terminal_drag_badge_pulse_percent_desc,件数变化时，数字会短暂放大。幅度限制在 0% 至 75%，填 0 关闭动画。
+terminal_drag_badge_text_color_name,拖拽件数文字颜色
+terminal_drag_badge_text_color_desc,填 #RRGGBB 使用不透明颜色。用 #RRGGBBAA 的最后两位设定不透明度，范围为 00 到 FF。颜色代码有误时显示不透明白字。
+terminal_drag_badge_background_color_name,拖拽件数背景颜色
+terminal_drag_badge_background_color_desc,填 #RRGGBB 使用不透明颜色。用 #RRGGBBAA 的最后两位设定不透明度，范围为 00 到 FF。颜色代码有误时使用半透明黑底。
 terminal_icon_margin_name,物品图标边距
 terminal_icon_margin_desc,物品图标与槽位边缘的间距。边距越小，图标越大，窗口宽度不变。
 terminal_dock_button_size_name,侧边按钮大小

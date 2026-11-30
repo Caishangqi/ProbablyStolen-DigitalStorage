@@ -368,7 +368,7 @@ internal sealed class ImportBusOverviewView : ITerminalView, ITerminalBackHandle
             if (_pointer.IsDragging)
             {
                 _ghost?.Show(_owner.Draft.At(_pointer.SourceSlot) is { } moving ? _owner.SlotPicture(moving) : null,
-                    new PointerPoint(mouse.x, mouse.y), camera, null, 0.8f);
+                    new PointerPoint(mouse.x, mouse.y), camera, 0.8f);
                 SetTarget(slot >= 0 && slot != _pointer.SourceSlot ? slot : -1);
             }
             return;

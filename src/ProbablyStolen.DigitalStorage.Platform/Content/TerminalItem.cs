@@ -6,6 +6,7 @@ using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Stacking;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Search;
+using ProbablyStolen.DigitalStorage.Client.Ui;
 using ProbablyStolen.DigitalStorage.Common.Application.Events;
 using ProbablyStolen.DigitalStorage.Platform.Client;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
@@ -48,14 +49,17 @@ internal sealed class TerminalItem
     private readonly ITerminalViewSettings _view;
     private readonly TerminalRegistry _registry;
     private readonly Func<bool> _testViewEnabled;
+    private readonly Func<DragAmountBadgeStyle> _readDragBadgeStyle;
 
     internal TerminalItem(ModText text, ItemAppearance appearance, MachineContentWindow windows,
         GridNetworkPowerCoordinator networkPower, Func<bool> identityLogEnabled, PlatformLogs logs,
         NativeNetworkEvents events,
         TerminalSearchService search, ITerminalViewSettings view, TerminalRegistry registry, Func<bool> testViewEnabled,
         ButtonIcons icons, SlotMetricsService slotMetrics, TransferDiagnostics transfers,
-        CompatibilityDiagnostics compatibility, IntegrationDecorationCatalog decorations, string modId)
+        CompatibilityDiagnostics compatibility, IntegrationDecorationCatalog decorations, string modId,
+        Func<DragAmountBadgeStyle> readDragBadgeStyle)
     {
+        _readDragBadgeStyle = readDragBadgeStyle ?? throw new ArgumentNullException(nameof(readDragBadgeStyle));
         _slotMetrics = slotMetrics ?? throw new ArgumentNullException(nameof(slotMetrics));
         _modId = modId;
         _transfers = transfers;
@@ -102,7 +106,7 @@ internal sealed class TerminalItem
                 key => _networkPower.FindStoredSample(item, key),
                 key => _networkPower.Storage.FindPreviewSample(item, key), RenderStoredTooltip,
                 _logs.Ui, _identityLogEnabled, _logs.Storage, _events.Subscribe, _search, _transfers,
-                _decorations, _modId);
+                _decorations, _modId, _readDragBadgeStyle);
             new TerminalWindow(_registry, storage, _view, _testViewEnabled, _icons, _slotMetrics).Attach(item);
             new TerminalItemDrop(item, (sources, amount) => _networkPower.StoreRefusals(item, sources, amount),
                 (source, amount) => _networkPower.StoreSingle(item, source, amount), _text,

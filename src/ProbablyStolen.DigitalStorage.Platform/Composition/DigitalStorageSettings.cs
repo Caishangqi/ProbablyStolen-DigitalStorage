@@ -88,6 +88,7 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
     private readonly ConfigEntry<SizeTier> _slotSize;
     private readonly ConfigEntry<IconMarginTier> _iconMargin;
     private readonly ConfigEntry<SizeTier> _dockButtonSize;
+    private readonly TerminalDragBadgeSettings _dragBadge;
     private bool _invalidPinyinModeLogged;
 
     internal DigitalStorageSettings(string modId, ModText text, LogCategories logCategories)
@@ -182,6 +183,7 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
             () => text.Get("terminal_icon_margin_name"), () => text.Get("terminal_icon_margin_desc"));
         _dockButtonSize = config.DefineEnum(DockButtonSizeKey, SizeTier.Default, view,
             () => text.Get("terminal_dock_button_size_name"), () => text.Get("terminal_dock_button_size_desc"));
+        _dragBadge = new TerminalDragBadgeSettings(config, text, view);
         foreach (var (entry, section) in new (ConfigEntry, string)[]
         {
             (_controllerPowerUsage, power), (_drivePowerUsage, power), (_terminalPowerUsage, power), (_ioPortPowerUsage, power), (_importBusPowerUsage, power),
@@ -199,7 +201,10 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
         }
 
         foreach (var pair in _sections) _builtInValues.Add(pair.Key, pair.Key.BoxedValue);
+        foreach (var entry in _dragBadge.Entries) _sections.Add(new KeyValuePair<ConfigEntry, string>(entry, view));
     }
+
+    internal TerminalDragBadgeSettings DragBadge => _dragBadge;
 
     /// <summary>Checks built-in settings separately from plugin options, which only invalidate decorations.</summary>
     internal bool ReadBuiltInChanges()

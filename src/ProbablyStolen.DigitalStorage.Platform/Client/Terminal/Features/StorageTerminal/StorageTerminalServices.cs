@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Search;
+using ProbablyStolen.DigitalStorage.Client.Ui;
 using ProbablyStolen.DigitalStorage.Common.Application.Events;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
@@ -29,8 +30,9 @@ internal sealed class StorageTerminalServices
         Func<ItemKey, GameItem?> findPreviewSample, Func<GameItemElement, RichText> renderStoredTooltip,
         CategoryLog log, Func<bool> identityLogEnabled, CategoryLog identityLog,
         Func<Action<NetworkChanged>, IDisposable> subscribeNetwork, TerminalSearchService search, TransferDiagnostics transfers,
-        IntegrationDecorationCatalog decorations, string modId)
+        IntegrationDecorationCatalog decorations, string modId, Func<DragAmountBadgeStyle> readDragBadgeStyle)
     {
+        ReadDragBadgeStyle = readDragBadgeStyle ?? throw new ArgumentNullException(nameof(readDragBadgeStyle));
         ModId = modId;
         Transfers = transfers;
         Text = text ?? throw new ArgumentNullException(nameof(text));
@@ -57,6 +59,7 @@ internal sealed class StorageTerminalServices
     internal TransferDiagnostics Transfers { get; }
     internal ModText Text { get; }
     internal ITerminalViewSettings Settings { get; }
+    internal Func<DragAmountBadgeStyle> ReadDragBadgeStyle { get; }
     internal Func<TerminalInventorySnapshot> ReadSnapshot { get; }
     /// <summary>Takes up to the given pieces of one entry into the player's inventory.</summary>
     internal Func<TerminalEntry, long, TransferOperation, TerminalExtractionResult> Extract { get; }

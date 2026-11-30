@@ -248,7 +248,7 @@ public sealed class PlatformComposition : IDisposable
             search.Service,
             networkPowerSettings, terminalRegistry, networkPowerSettings.GetTerminalTestView, buttonIcons, slotMetrics,
             transferDiagnostics,
-            compatibility, decorations, identity.Id);
+            compatibility, decorations, identity.Id, networkPowerSettings.DragBadge.Read);
         var workbench = new CellWorkbenchItem(text, appearance,
             target => PartitionWindow.Open(text, target, networkPowerSettings, search.Service, logs.Ui,
                 buttonIcons, slotMetrics),

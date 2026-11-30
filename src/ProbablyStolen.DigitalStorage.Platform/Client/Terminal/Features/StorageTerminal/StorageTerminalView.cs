@@ -76,6 +76,7 @@ internal sealed class StorageTerminalView : ITerminalView
     private TerminalDragTargetResolver? _dragTargetResolver;
     private readonly NativeHighlightView _targetHover = new();
     private DragGhostView? _dragGhost;
+    private DragAmountBadgeView? _dragAmountBadge;
     private TerminalDragBatch? _previewBatch;
     private InventoryDropTarget? _previewTarget;
     private ITerminalSampleSink? _sampleSink;
@@ -207,10 +208,11 @@ internal sealed class StorageTerminalView : ITerminalView
         _dropInput = Window.root.AddComponent<TerminalDropInputHandler>();
         _dropInput.Initialize(Window, () => !_suspended && _host.IsCurrentSession(), StoreSelection, Diagnostics,
             ShowDragHint, StoreSingle, _services.StoreRefusals, SetDropHighlight, IsPointerOverSlots);
-        _dragGhost = new DragGhostView(Window.root.transform as RectTransform ?? throw new InvalidOperationException(
-            "The terminal window root must be a RectTransform."), _pictureCapture, slots);
-        _selectionBand = new TerminalSelectionBandView(Window.root.transform as RectTransform ?? throw new InvalidOperationException(
-            "The terminal window root must be a RectTransform."));
+        var dragLayer = Window.root.transform as RectTransform ?? throw new InvalidOperationException(
+            "The terminal window root must be a RectTransform.");
+        _dragGhost = new DragGhostView(dragLayer, _pictureCapture, slots);
+        _dragAmountBadge = new DragAmountBadgeView(dragLayer, slots, _services.ReadDragBadgeStyle);
+        _selectionBand = new TerminalSelectionBandView(dragLayer);
         _dragTargetResolver = new TerminalDragTargetResolver(Window, () => !_suspended && _host.IsCurrentSession(),
             _dragGhostTransform(), _selectionBandTransform(), Diagnostics);
         _dragController = new TerminalDragController(() => IsDragSessionCurrent(),
@@ -335,12 +337,14 @@ internal sealed class StorageTerminalView : ITerminalView
             UnityEngine.Object.Destroy(_refreshHandler);
         }
         _dragGhost?.Dispose();
+        _dragAmountBadge?.Dispose();
         _selectionBand?.Dispose();
         _targetHover.Dispose();
         _potentialTargetHighlight.Dispose();
         _dragController = null;
         _dragTargetResolver = null;
         _dragGhost = null;
+        _dragAmountBadge = null;
         _selectionBand = null;
         _dropInput = null;
         _refreshHandler = null;
@@ -653,7 +657,9 @@ internal sealed class StorageTerminalView : ITerminalView
         var singleGroup = _screen.GetPage().Slots.Select(slot => slot.Group)
             .FirstOrDefault(candidate => candidate != null && candidate.Id == selectedId);
         _dragRepresentative = singleGroup == null ? null : _pictures.Get(singleGroup.Representative.Key);
-        _dragGhost.Show(_dragRepresentative, point, EventCamera(), amount, 0.8f);
+        var camera = EventCamera();
+        _dragGhost.Show(_dragRepresentative, point, camera, 0.8f);
+        if (amount != null) _dragAmountBadge?.Show(amount, point, camera, Time.unscaledTimeAsDouble);
     }
 
     private IReadOnlyList<ItemKey> DraggedSamples()
@@ -675,6 +681,7 @@ internal sealed class StorageTerminalView : ITerminalView
         _potentialTargetsPrepared = false;
         _potentialTargetHighlight.Hide();
         _dragGhost?.Hide();
+        _dragAmountBadge?.Hide();
     }
 
     private void SetDragTargetFeedback(TerminalDragTargetState state, InventoryDropTarget? target)
@@ -957,6 +964,7 @@ internal sealed class StorageTerminalView : ITerminalView
         if (_dragController?.Phase != TerminalDragPhase.Idle && !IsDragSessionCurrent()) CancelDrag();
         NotifySelectionChanged();
         if (!_host.IsCurrentSession() || _suspended) return;
+        _dragAmountBadge?.Tick(Time.unscaledTimeAsDouble);
         _targetHover.RetryIncompleteHighlight();
         var search = _services.Search;
         if (_searchRevision != search.ConfigurationRevision)

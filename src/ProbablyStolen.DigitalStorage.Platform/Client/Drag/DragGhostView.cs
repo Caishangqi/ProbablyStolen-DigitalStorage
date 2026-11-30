@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Client.Interaction.Drag;
-using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -14,7 +13,6 @@ internal sealed class DragGhostView : IDisposable
     private readonly RectTransform _root;
     private readonly RectTransform _view;
     private readonly Image _icon;
-    private readonly TextMeshProUGUI _amount;
     private readonly CanvasGroup _group;
     private readonly ItemPictureCapture _pictures;
     private readonly List<Image> _layers = new();
@@ -45,20 +43,14 @@ internal sealed class DragGhostView : IDisposable
         _view = (RectTransform)new GameObject("drag_view", typeof(RectTransform)).transform;
         _view.SetParent(root.transform, false);
         Stretch(_view, slots.Scaled(4));
-        _amount = new GameObject("drag_amount", typeof(RectTransform)).AddComponent<TextMeshProUGUI>();
-        _amount.transform.SetParent(root.transform, false);
-        Stretch(_amount.rectTransform, slots.Scaled(2));
-        _amount.alignment = TextAlignmentOptions.BottomRight;
-        _amount.fontSize = slots.BadgeFontSize;
-        _amount.raycastTarget = false;
         root.SetActive(false);
     }
 
-    internal void Show(ItemPicture? picture, PointerPoint pointer, Camera? camera, string? amountText, float opacity)
+    internal void Show(ItemPicture? picture, PointerPoint pointer, Camera? camera, float opacity)
     {
         foreach (var child in _children) child.Hide();
         _offsets.Clear();
-        SetPicture(picture, amountText, opacity);
+        SetPicture(picture, opacity);
         Move(pointer, camera);
     }
 
@@ -69,12 +61,11 @@ internal sealed class DragGhostView : IDisposable
         while (_children.Count < pictures.Count) _children.Add(new DragGhostView(_root, _pictures, _slots));
         for (var index = 0; index < _children.Count; index++)
         {
-            if (index < pictures.Count) _children[index].SetPicture(pictures[index], null, 1f);
+            if (index < pictures.Count) _children[index].SetPicture(pictures[index], 1f);
             else _children[index].Hide();
         }
         _icon.enabled = false;
         _view.gameObject.SetActive(false);
-        _amount.enabled = false;
         _group.alpha = 0.8f;
     }
 
@@ -85,12 +76,10 @@ internal sealed class DragGhostView : IDisposable
             _children[index].Move(_offsets[index].At(pointer), camera);
     }
 
-    private void SetPicture(ItemPicture? picture, string? amountText, float opacity)
+    private void SetPicture(ItemPicture? picture, float opacity)
     {
         _view.gameObject.SetActive(true);
         _pictures.Show(_view, _layers, _icon, picture, true);
-        _amount.text = amountText ?? string.Empty;
-        _amount.enabled = amountText != null;
         _group.alpha = opacity;
     }
 
