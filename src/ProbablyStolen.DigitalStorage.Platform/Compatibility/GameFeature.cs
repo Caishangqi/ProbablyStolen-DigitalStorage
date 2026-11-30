@@ -67,5 +67,8 @@ public enum GameFeature
     HighlightTint,
 
     /// <summary>Runs import buses at the end of the night after the native item callbacks.</summary>
-    ImportBusNight
+    ImportBusNight,
+
+    /// <summary>Tracks newly decoded item trees and constructed inventories for import bus target recovery.</summary>
+    BusTargetDiscovery
 }

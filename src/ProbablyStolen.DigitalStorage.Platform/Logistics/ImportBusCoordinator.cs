@@ -38,6 +38,8 @@ internal sealed class ImportBusCoordinator : IDisposable
     private readonly HashSet<GameItem> _changed = new();
     private readonly Dictionary<GameItem, Dictionary<int, ImportBusRunResult>> _results = new();
     private readonly Dictionary<GameItem, Dictionary<int, BusTargetStatus>> _targets = new();
+    private readonly Dictionary<GameItem, Dictionary<int, BusTargetLoss>> _losses = new();
+    private bool _recheckLost;
     private bool _running;
     private bool _disposed;
 
@@ -55,7 +57,11 @@ internal sealed class ImportBusCoordinator : IDisposable
         _budgetTicks = (long)((frameBudget ?? TimeSpan.FromMilliseconds(1)).TotalSeconds * Stopwatch.Frequency);
         _subscriptions = new BusTargetSubscriptions(MarkDirty);
         _storage = new StorageEvents(power.Storage, RetryStuck);
-        _networkEvents = events.Subscribe(_ => RetryStuck());
+        _networkEvents = events.Subscribe(_ =>
+        {
+            RetryStuck();
+            NotifyTargetsMayRecover();
+        });
     }
 
     /// <summary>
@@ -94,6 +100,7 @@ internal sealed class ImportBusCoordinator : IDisposable
         _configs.Forget(bus);
         _results.Remove(bus);
         _targets.Remove(bus);
+        _losses.Remove(bus);
         _changed.Remove(bus);
         // Queued entries of the bus are skipped when dequeued, as they are no longer marked.
         _dirtySet.RemoveWhere(entry => ReferenceEquals(entry.Bus, bus));
@@ -110,6 +117,32 @@ internal sealed class ImportBusCoordinator : IDisposable
         _changed.Clear();
         _results.Clear();
         _targets.Clear();
+        _losses.Clear();
+        _recheckLost = false;
+        _resolver.ResetSession();
+    }
+
+    /// <summary>Rotates the anonymous-slot session token when starting a new game.</summary>
+    internal void ResetSession() => _resolver.ResetSession();
+
+    /// <summary>Coalesces an event-driven recheck of recoverable lost targets onto the next frame.</summary>
+    internal void NotifyTargetsMayRecover()
+    {
+        if (!_disposed && !_running && !SaveManager.IsDecoding) _recheckLost = true;
+    }
+
+    internal void OnItemTreeDecoded(GameItem root)
+    {
+        if (_disposed) return;
+        _resolver.RegisterDecodedTree(root);
+        if (!SaveManager.IsDecoding) _recheckLost = true;
+    }
+
+    internal void OnInventoryCreated(GameInventory grid)
+    {
+        if (_disposed) return;
+        _resolver.RegisterInventory(grid);
+        if (!SaveManager.IsDecoding) _recheckLost = true;
     }
 
     public void Dispose()
@@ -140,7 +173,15 @@ internal sealed class ImportBusCoordinator : IDisposable
     /// <summary>Runs marked slots until this frame's shared budget is spent; the rest wait for the next frame.</summary>
     internal void OnFrame()
     {
-        if (_dirty.Count == 0 || SaveManager.IsDecoding) return;
+        if (SaveManager.IsDecoding) return;
+        if (MapUIManager.Instance != null && MapUIManager.Instance.IsOutside) return;
+        if (_recheckLost)
+        {
+            _recheckLost = false;
+            QueueRecoverableLostTargets();
+        }
+
+        if (_dirty.Count == 0) return;
         var started = Stopwatch.GetTimestamp();
         _running = true;
         try
@@ -166,6 +207,8 @@ internal sealed class ImportBusCoordinator : IDisposable
     internal void OnNightWindow()
     {
         if (SaveManager.IsDecoding) return;
+        _recheckLost = false;
+        _resolver.Invalidate();
         _running = true;
         try
         {
@@ -212,6 +255,7 @@ internal sealed class ImportBusCoordinator : IDisposable
             {
                 _subscriptions.Release(bus, slot);
                 if (_targets.TryGetValue(bus, out var targets)) targets.Remove(slot);
+                if (_losses.TryGetValue(bus, out var losses)) losses.Remove(slot);
             }
         MarkAll(bus);
         return true;
@@ -261,11 +305,13 @@ internal sealed class ImportBusCoordinator : IDisposable
         if (!_resolver.TryResolve(key, out var grid, out var loss) || grid == null)
         {
             _subscriptions.Release(bus, ordinal);
+            SetLoss(bus, ordinal, loss);
             if (SetTarget(bus, ordinal, BusTargetStatus.Lost))
                 _transfers.Info("bus_target_lost", $"Import bus slot {ordinal} target lost ({loss}).");
             return false;
         }
 
+        SetLoss(bus, ordinal, BusTargetLoss.None);
         SetTarget(bus, ordinal, BusTargetStatus.Connected);
         _subscriptions.Ensure(grid, bus, ordinal);
         var (result, more) = _runner.Run(bus, grid, slot, _configs.Filter(bus, slot), limit);
@@ -275,6 +321,38 @@ internal sealed class ImportBusCoordinator : IDisposable
 
     private static bool IsGone(GameItem bus) =>
         bus.unitCount <= 0 || bus is GameItemElement element && element.IsDestroyed();
+
+    private void SetLoss(GameItem bus, int ordinal, BusTargetLoss loss)
+    {
+        if (loss == BusTargetLoss.None)
+        {
+            if (_losses.TryGetValue(bus, out var existing)) existing.Remove(ordinal);
+            return;
+        }
+
+        if (!_losses.TryGetValue(bus, out var losses)) _losses[bus] = losses = new Dictionary<int, BusTargetLoss>();
+        losses[ordinal] = loss;
+    }
+
+    private void QueueRecoverableLostTargets()
+    {
+        _resolver.Invalidate();
+        foreach (var (bus, targets) in _targets)
+        {
+            if (!_buses.Contains(bus) || IsGone(bus) || bus.parentInventory == null) continue;
+            var read = _configs.Read(bus);
+            if (read.State != ImportBusConfigState.Readable) continue;
+            var limit = _layout.StageFor(ImportBusItem.ModuleCount(bus)).SlotCount;
+            _losses.TryGetValue(bus, out var losses);
+            foreach (var (ordinal, status) in targets)
+            {
+                if (status != BusTargetStatus.Lost || ordinal >= limit) continue;
+                if (losses != null && losses.TryGetValue(ordinal, out var loss) && loss == BusTargetLoss.SessionExpired) continue;
+                if (!read.Config.TryGet(ordinal, out var slot) || slot.Target is not { } key) continue;
+                if (_resolver.CanResolve(key)) MarkDirty(bus, ordinal);
+            }
+        }
+    }
 
     private bool SetTarget(GameItem bus, int ordinal, BusTargetStatus status)
     {
@@ -331,6 +409,12 @@ public static class ImportBusHooks
 
     /// <summary>Called after the night's last native hopper window.</summary>
     public static void OnNightWindow() => _coordinator?.OnNightWindow();
+
+    /// <summary>Called after native or third-party code decodes a saved item tree.</summary>
+    public static void OnItemTreeDecoded(GameItem root) => _coordinator?.OnItemTreeDecoded(root);
+
+    /// <summary>Called after native or third-party code constructs a grid or slot inventory.</summary>
+    public static void OnInventoryCreated(GameInventory grid) => _coordinator?.OnInventoryCreated(grid);
 
     private sealed class Registration : IDisposable
     {

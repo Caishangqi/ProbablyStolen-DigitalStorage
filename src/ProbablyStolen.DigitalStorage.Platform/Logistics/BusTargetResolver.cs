@@ -1,28 +1,46 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
-using ProbablyStolen.DigitalStorage.Platform.Network;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Logistics;
 
 /// <summary>
-/// Converts between bus target keys and native grids. Grids are found again from the shop on every use: shop grids by
-/// their place in the store, item grids by the owning item's saved unique id and the grid's pre-order position among
-/// that item's own grids, so a key survives saving and loading.
+/// Converts between bus target keys and native grids across the shop, fixed fixtures, third-party item trees, and
+/// ownerless inventories. Persistent keys re-resolve across save and reload; anonymous ownerless slots bind to the
+/// current loaded session and expire cleanly on reload rather than guessing another slot.
 /// </summary>
 internal sealed class BusTargetResolver
 {
+    private static readonly FieldInfo? SlotTooltipNameField =
+        typeof(GameSlotInventory).GetField("tooltipName", BindingFlags.Instance | BindingFlags.NonPublic);
+
     private readonly ModText _text;
-    private readonly Func<int> _frame;
-    private Dictionary<int, GameItem>? _items;
-    private int _itemsFrame = -1;
 
     internal BusTargetResolver(ModText text, Func<int> frame)
     {
         _text = text ?? throw new ArgumentNullException(nameof(text));
-        _frame = frame ?? throw new ArgumentNullException(nameof(frame));
+        Registry = new LiveInventoryRegistry(frame ?? throw new ArgumentNullException(nameof(frame)));
     }
+
+    /// <summary>Gets the live inventory registry backing this resolver.</summary>
+    internal LiveInventoryRegistry Registry { get; }
+
+    /// <summary>Rotates the session token before a save loads or a new game starts.</summary>
+    internal void ResetSession() => Registry.ResetSession();
+
+    /// <summary>Forgets per-frame item lookup caches after items move or topology changes.</summary>
+    internal void Invalidate() => Registry.Invalidate();
+
+    /// <summary>Registers a newly decoded item tree from native or third-party save restoration.</summary>
+    internal void RegisterDecodedTree(GameItem? root) => Registry.RegisterDecodedTree(root);
+
+    /// <summary>Registers a newly constructed inventory.</summary>
+    internal void RegisterInventory(GameInventory? grid) => Registry.RegisterInventory(grid);
+
+    /// <summary>Gets whether <paramref name="key"/> currently resolves to a valid inventory.</summary>
+    internal bool CanResolve(BusTargetKey key) => TryResolve(key, out var grid, out _) && grid != null;
 
     /// <summary>
     /// Creates the key of a grid the player dropped the target button on, or returns the localization key of why the
@@ -31,57 +49,44 @@ internal sealed class BusTargetResolver
     internal bool TryCreateKey(GameInventory? grid, out BusTargetKey key, out string? refusalKey)
     {
         key = default;
-        refusalKey = null;
-        if (grid is not (GameGridInventory or GameSlotInventory))
-        {
-            refusalKey = "bus_refuse_not_grid";
-            return false;
-        }
+        if (!BusInventoryEligibility.TryValidate(grid, out refusalKey, out _)) return false;
 
-        var store = EmporiumEntry.Instance;
-        if (store != null && ReferenceEquals(grid, store.frontInvinvElement))
-        {
-            // The front counter is emptied every night.
-            refusalKey = "bus_refuse_front_counter";
-            return false;
-        }
-
-        var owner = grid.GetParentItem();
+        var target = grid!;
+        Registry.RegisterInventory(target);
+        var owner = target.GetParentItem();
         if (owner == null)
         {
-            if (TryStoreGrid(grid, out var shopGrid))
+            if (TryStoreGrid(target, out var shopGrid))
             {
                 key = BusTargetKey.Store(shopGrid);
                 return true;
             }
 
-            refusalKey = "bus_refuse_store_grid";
-            return false;
+            if (!string.IsNullOrWhiteSpace(target.identifier))
+            {
+                if (Registry.CountNamedOwnerless(target.identifier!) > 1)
+                {
+                    refusalKey = "bus_refuse_ambiguous_grid";
+                    return false;
+                }
+
+                key = BusTargetKey.NamedInventory(target.identifier!);
+                return true;
+            }
+
+            key = Registry.GetOrAssignSessionKey(target);
+            return true;
         }
 
-        for (var item = owner; item != null; item = item.parentInventory?.GetParentItem())
-        {
-            if (!NativeNetworkScanner.IsNetworkMachine(item)) continue;
-            // Moving from a network machine into its own network would loop items or empty module bays.
-            refusalKey = "bus_refuse_network_machine";
-            return false;
-        }
-
-        if (!IsInShop(owner))
-        {
-            refusalKey = "bus_refuse_outside_shop";
-            return false;
-        }
-
-        var ordinal = GridOrdinal(owner, grid);
+        var ordinal = GridOrdinal(owner, target);
         var id = owner.GetUniqueID();
-        if (ordinal < 0 || id <= 0)
+        if (ordinal < 0 || id == 0)
         {
             refusalKey = "bus_refuse_not_grid";
             return false;
         }
 
-        key = BusTargetKey.Item(id, ordinal);
+        key = id < 0 ? BusTargetKey.Fixture(id, ordinal) : BusTargetKey.Item(id, ordinal);
         return true;
     }
 
@@ -89,32 +94,64 @@ internal sealed class BusTargetResolver
     internal bool TryResolve(BusTargetKey key, out GameInventory? grid, out BusTargetLoss loss)
     {
         grid = null;
-        if (key.StoreGrid is { } shopGrid)
+        GameInventory? candidate;
+        switch (key.Kind)
         {
-            grid = StoreInventory(shopGrid);
-            loss = grid == null ? BusTargetLoss.NotGrid : BusTargetLoss.None;
-            return grid != null;
+            case BusTargetKind.Store:
+                if (key.StoreGrid is not { } shopGrid)
+                {
+                    loss = BusTargetLoss.NotGrid;
+                    return false;
+                }
+
+                candidate = StoreInventory(shopGrid);
+                if (candidate == null)
+                {
+                    loss = BusTargetLoss.NotGrid;
+                    return false;
+                }
+
+                break;
+
+            case BusTargetKind.Item:
+            case BusTargetKind.Fixture:
+                if (!Registry.TryFindItem(key.UniqueId, out var owner) || owner == null)
+                {
+                    loss = BusTargetLoss.ItemMissing;
+                    return false;
+                }
+
+                var grids = OwnGrids(owner);
+                if (key.GridOrdinal < 0 || key.GridOrdinal >= grids.Count)
+                {
+                    loss = BusTargetLoss.OrdinalOutOfRange;
+                    return false;
+                }
+
+                candidate = grids[key.GridOrdinal];
+                break;
+
+            case BusTargetKind.NamedInventory:
+                if (!Registry.TryResolveNamed(key.InventoryId, out candidate, out loss) || candidate == null) return false;
+                break;
+
+            case BusTargetKind.SessionInventory:
+                if (!Registry.TryResolveSession(key.SessionToken, key.RuntimeId, out candidate, out loss) || candidate == null)
+                    return false;
+                break;
+
+            default:
+                loss = BusTargetLoss.NotGrid;
+                return false;
         }
 
-        if (!Items().TryGetValue(key.UniqueId, out var owner) || owner == null)
-        {
-            loss = BusTargetLoss.ItemMissing;
-            return false;
-        }
-
-        var grids = OwnGrids(owner);
-        if (key.GridOrdinal >= grids.Count)
-        {
-            loss = BusTargetLoss.OrdinalOutOfRange;
-            return false;
-        }
-
-        grid = grids[key.GridOrdinal];
+        if (!BusInventoryEligibility.TryValidate(candidate, out _, out loss)) return false;
+        grid = candidate;
         loss = BusTargetLoss.None;
         return true;
     }
 
-    /// <summary>Describes where a grid is, from the shop grid down to the innermost item.</summary>
+    /// <summary>Describes where a grid is, from the outermost container or window down to the target grid.</summary>
     internal string Path(GameInventory grid)
     {
         if (grid == null) throw new ArgumentNullException(nameof(grid));
@@ -125,7 +162,10 @@ internal sealed class BusTargetResolver
             var owner = current.GetParentItem();
             if (owner == null)
             {
-                parts.Add(TryStoreGrid(current, out var shopGrid) ? _text.Get(StoreKey(shopGrid)) : _text.Get("bus_path_unknown"));
+                if (TryStoreGrid(current, out var shopGrid))
+                    parts.Add(_text.Get(StoreKey(shopGrid)));
+                else if (parts.Count == 0)
+                    AddOwnerlessPathParts(current, parts);
                 break;
             }
 
@@ -135,27 +175,10 @@ internal sealed class BusTargetResolver
             current = owner.parentInventory;
         }
 
+        if (parts.Count == 0) parts.Add(_text.Get("bus_path_external_slot"));
         parts.Reverse();
         return string.Join(" / ", parts);
     }
-
-    /// <summary>Forgets the item lookup of this frame, as after items were moved.</summary>
-    internal void Invalidate() => _itemsFrame = -1;
-
-    private Dictionary<int, GameItem> Items()
-    {
-        var frame = _frame();
-        if (_items != null && _itemsFrame == frame) return _items;
-        var items = new Dictionary<int, GameItem>();
-        if (PlayerStore.HasInstance)
-            foreach (var item in PlayerStore.Instance.FindAllItem())
-                if (item != null && item.uniqueId > 0 && !items.ContainsKey(item.uniqueId)) items.Add(item.uniqueId, item);
-        _items = items;
-        _itemsFrame = frame;
-        return items;
-    }
-
-    private bool IsInShop(GameItem owner) => Items().TryGetValue(owner.uniqueId, out var found) && ReferenceEquals(found, owner);
 
     /// <summary>
     /// Gets an item's own grids in pre-order: grids and slots inside its window, without entering grids or child items.
@@ -166,6 +189,35 @@ internal sealed class BusTargetResolver
         var grids = new List<GameInventory>();
         foreach (var child in owner.children) Collect(child, grids, 0);
         return grids;
+    }
+
+    private void AddOwnerlessPathParts(GameInventory grid, List<string> reversedParts)
+    {
+        var slotLabel = ReadOwnerlessSlotLabel(grid);
+        var windowTitle = ReadHostWindowTitle(grid);
+        if (!string.IsNullOrEmpty(slotLabel)) reversedParts.Add(slotLabel!);
+        if (!string.IsNullOrEmpty(windowTitle) && !string.Equals(windowTitle, slotLabel, StringComparison.Ordinal))
+            reversedParts.Add(windowTitle!);
+        if (reversedParts.Count == 0) reversedParts.Add(_text.Get("bus_path_external_slot"));
+    }
+
+    private static string? ReadOwnerlessSlotLabel(GameInventory grid)
+    {
+        if (grid is GameSlotInventory slot && SlotTooltipNameField?.GetValue(slot) is string tooltip)
+        {
+            var trimmed = tooltip.Trim().TrimStart('[').TrimEnd(']').Trim();
+            if (trimmed.Length > 0) return trimmed;
+        }
+
+        if (!string.IsNullOrWhiteSpace(grid.identifier)) return grid.identifier!.Trim();
+        return null;
+    }
+
+    private static string? ReadHostWindowTitle(GameInventory grid)
+    {
+        if (grid is not PixelElement { handler: var handler } || handler == null) return null;
+        var title = handler.FindParentWindow()?.titleString?.Trim();
+        return string.IsNullOrEmpty(title) ? null : title;
     }
 
     private static void Collect(GraphNodeStorage node, List<GameInventory> grids, int depth)
@@ -199,11 +251,17 @@ internal sealed class BusTargetResolver
         if (ReferenceEquals(grid, store.invElement)) shopGrid = StoreGrid.Main;
         else if (ReferenceEquals(grid, store.backInvinvElement)) shopGrid = StoreGrid.Back;
         else if (ReferenceEquals(grid, store.showcaseElement)) shopGrid = StoreGrid.Showcase;
+        else if (ReferenceEquals(grid, store.hiddenElement)) shopGrid = StoreGrid.Hidden;
+        else if (ReferenceEquals(grid, store.hirelingInv)) shopGrid = StoreGrid.Hireling;
+        else if (ReferenceEquals(grid, store.afterhourInventory)) shopGrid = StoreGrid.AfterhourGround;
+        else if (ReferenceEquals(grid, store.afterhourPocketSlotInvLeft)) shopGrid = StoreGrid.AfterhourLeft;
+        else if (ReferenceEquals(grid, store.afterhourPocketSlotInvBackpack)) shopGrid = StoreGrid.AfterhourBackpack;
+        else if (ReferenceEquals(grid, store.afterhourPocketSlotInvRight)) shopGrid = StoreGrid.AfterhourRight;
         else return false;
         return true;
     }
 
-    // Read again on every use: the main grid property can be replaced when the shop changes.
+    // Read again on every use: shop grid properties can be replaced when the shop changes.
     private static GameInventory? StoreInventory(StoreGrid grid)
     {
         var store = EmporiumEntry.Instance;
@@ -212,7 +270,14 @@ internal sealed class BusTargetResolver
         {
             StoreGrid.Main => store.invElement,
             StoreGrid.Back => store.backInvinvElement,
-            _ => store.showcaseElement
+            StoreGrid.Showcase => store.showcaseElement,
+            StoreGrid.Hidden => store.hiddenElement,
+            StoreGrid.Hireling => store.hirelingInv,
+            StoreGrid.AfterhourGround => store.afterhourInventory,
+            StoreGrid.AfterhourLeft => store.afterhourPocketSlotInvLeft,
+            StoreGrid.AfterhourBackpack => store.afterhourPocketSlotInvBackpack,
+            StoreGrid.AfterhourRight => store.afterhourPocketSlotInvRight,
+            _ => null,
         };
     }
 
@@ -220,6 +285,12 @@ internal sealed class BusTargetResolver
     {
         StoreGrid.Main => "bus_path_main",
         StoreGrid.Back => "bus_path_back",
-        _ => "bus_path_showcase"
+        StoreGrid.Showcase => "bus_path_showcase",
+        StoreGrid.Hidden => "bus_path_hidden",
+        StoreGrid.Hireling => "bus_path_hireling",
+        StoreGrid.AfterhourGround => "bus_path_afterhour_ground",
+        StoreGrid.AfterhourLeft => "bus_path_afterhour_left",
+        StoreGrid.AfterhourBackpack => "bus_path_afterhour_backpack",
+        _ => "bus_path_afterhour_right",
     };
 }

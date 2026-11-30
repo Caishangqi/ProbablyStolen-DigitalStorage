@@ -100,7 +100,7 @@ internal sealed class BusTargetDragController : IDisposable
 
     private void ShowCandidates()
     {
-        foreach (var grid in VisibleGrids())
+        foreach (var grid in VisibleInventoryScanner.EnumerateVisible(_owner.Resolver.Registry))
         {
             if (!_owner.Resolver.TryCreateKey(grid, out _, out _)) continue;
             var view = new NativeHighlightView();
@@ -108,25 +108,6 @@ internal sealed class BusTargetDragController : IDisposable
             _candidates.Add(view);
         }
     }
-
-    // The shop grids and the grids of every open item window; closed containers are linked by opening them first.
-    private static IEnumerable<GameInventory> VisibleGrids()
-    {
-        var store = EmporiumEntry.Instance;
-        if (store != null)
-            foreach (var grid in new GameInventory?[] { store.invElement, store.backInvinvElement, store.showcaseElement })
-                if (grid != null && IsVisible(grid)) yield return grid;
-        if (!PlayerStore.HasInstance) yield break;
-        foreach (var item in PlayerStore.Instance.FindAllItem())
-        {
-            if (item?.contentWindow == null || !item.contentWindow.IsVisible()) continue;
-            foreach (var grid in BusTargetResolver.OwnGrids(item))
-                if (IsVisible(grid)) yield return grid;
-        }
-    }
-
-    private static bool IsVisible(GameInventory grid) =>
-        grid is PixelElement element && element.handler != null && element.handler.gameObject.activeInHierarchy;
 
     private void MoveGhost(Vector2 mouse)
     {

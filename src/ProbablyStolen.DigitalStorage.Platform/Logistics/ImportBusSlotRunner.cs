@@ -72,8 +72,7 @@ internal sealed class ImportBusSlotRunner
         }
     }
 
-    private static string? Refusal(GameItem root) =>
-        GeneralHelper.IsItemOwned(root) ? StoreAdmission.Refusal(root) : "bus_refuse_not_owned";
+    private static string? Refusal(GameItem root) => BusItemExtractionGuard.Refusal(root);
 
     private void ContentsChanged()
     {

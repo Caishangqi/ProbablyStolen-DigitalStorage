@@ -102,4 +102,24 @@ public sealed class ImportBusTransferPlannerTests
     {
         Assert.That(Plan(0, Root("a", "apple", 1, uniqueId: 7), Root("b", "apple", 1, uniqueId: 7)), Is.EqualTo(new[] { "a" }));
     }
+
+    [Test]
+    public void LockedAndPinnedRoots_ReportStuckAndLeaveKeepQuotaForRemovableItems()
+    {
+        var refusals = new Dictionary<string, string>
+        {
+            ["pinned_apple"] = "bus_refuse_pinned",
+            ["locked_seed"] = "bus_refuse_locked",
+        };
+        var plan = ImportBusTransferPlanner.Plan(new[]
+        {
+            Root("pinned_apple", "apple", 1, uniqueId: 1),
+            Root("locked_seed", "seed", 2, uniqueId: 2),
+            Root("kept_apple", "apple", 1, uniqueId: 3),
+            Root("moved_apple", "apple", 1, uniqueId: 4),
+        }, All, keep: 1, item => refusals.TryGetValue(item, out var key) ? key : null);
+
+        Assert.That(plan.Candidates, Is.EqualTo(new[] { "moved_apple" }));
+        Assert.That((plan.RefusedUnits, plan.FirstRefusalKey), Is.EqualTo((3, "bus_refuse_pinned")));
+    }
 }

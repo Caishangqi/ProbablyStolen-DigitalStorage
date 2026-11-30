@@ -14,10 +14,18 @@ public enum BusTargetLoss
 {
     /// <summary>The target resolves.</summary>
     None,
-    /// <summary>No item with the saved unique id is in the shop.</summary>
+    /// <summary>No item with the saved unique id can be found.</summary>
     ItemMissing,
     /// <summary>The item has fewer grids than the saved ordinal.</summary>
     OrdinalOutOfRange,
     /// <summary>The element at the saved position is no longer a grid.</summary>
     NotGrid,
+    /// <summary>The target exists but is no longer player-accessible (unowned, inside a cell, or inside a network machine).</summary>
+    TargetInaccessible,
+    /// <summary>No live ownerless inventory with the saved identifier exists.</summary>
+    InventoryMissing,
+    /// <summary>More than one live ownerless inventory shares the saved identifier.</summary>
+    AmbiguousInventory,
+    /// <summary>The target was bound to an anonymous inventory from a prior loaded session.</summary>
+    SessionExpired,
 }

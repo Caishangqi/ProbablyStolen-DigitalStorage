@@ -16,7 +16,10 @@ public sealed class ImportBusConfigCodecTests
     private static PartitionRule StolenRule(int slot) =>
         new($"g{slot}", slot, "偷来的", null, new[] { new PartitionCondition(PartitionFieldRegistry.Stolen, PartitionOperator.Is) });
 
-    private static ImportBusSlotConfig FullSlot(int ordinal) => new(ordinal, BusTargetKey.Item(77, 2), "店面 / 背包 / 第 1 页",
+    private static ImportBusSlotConfig FullSlot(int ordinal, BusTargetKey? target = null) => new(
+        ordinal,
+        target ?? BusTargetKey.Item(77, 2),
+        "店面 / 背包 / 第 1 页",
         PartitionMode.Blacklist, 20, new BusSlotColor(0x12, 0xAB, 0xEF), "apple", "水果 🍎\t名",
         Enumerable.Range(0, 18).Select(slot => ItemRule(slot, "item" + slot)), new[] { StolenRule(0), StolenRule(1) });
 
@@ -29,26 +32,75 @@ public sealed class ImportBusConfigCodecTests
     [Test]
     public void EmptyConfig_RoundTrips()
     {
-        Assert.That(ImportBusConfigCodec.Encode(ImportBusConfig.Empty), Is.EqualTo("v1"));
-        Assert.That(Decode("v1").Count, Is.Zero);
+        Assert.That(ImportBusConfigCodec.Encode(ImportBusConfig.Empty), Is.EqualTo("v2"));
+        Assert.That(Decode("v2").Count, Is.Zero);
     }
 
     [Test]
-    public void FullConfig_RoundTripsWithUnicodeAndAllRules()
+    public void FullConfig_RoundTripsWithAllFiveTargetKindsAndRules()
     {
-        var config = ImportBusConfig.Of(new[] { FullSlot(47), ImportBusSlotConfig.New(3), FullSlot(60) });
+        var config = ImportBusConfig.Of(new[]
+        {
+            ImportBusSlotConfig.New(3),
+            FullSlot(10, BusTargetKey.Store(StoreGrid.Hidden)),
+            FullSlot(20, BusTargetKey.Fixture(-101, 0)),
+            FullSlot(47, BusTargetKey.Item(77, 2)),
+            FullSlot(52, BusTargetKey.NamedInventory("yexiaoyang.InteriorExpansion.CommandResources.Intake")),
+            FullSlot(60, BusTargetKey.SessionInventory("0123456789abcdef", 9)),
+        });
 
         var text = ImportBusConfigCodec.Encode(config);
         var decoded = Decode(text);
 
         Assert.That(ImportBusConfigCodec.Encode(decoded), Is.EqualTo(text));
-        Assert.That(decoded.Slots.Select(slot => slot.Ordinal), Is.EqualTo(new[] { 3, 47, 60 }));
+        Assert.That(decoded.Slots.Select(slot => slot.Ordinal), Is.EqualTo(new[] { 3, 10, 20, 47, 52, 60 }));
+        Assert.That(decoded.TryGet(10, out var storeSlot) && storeSlot.Target == BusTargetKey.Store(StoreGrid.Hidden), Is.True);
+        Assert.That(decoded.TryGet(20, out var fixtureSlot) && fixtureSlot.Target == BusTargetKey.Fixture(-101, 0), Is.True);
         Assert.That(decoded.TryGet(47, out var slot), Is.True);
         Assert.That(slot.Name, Is.EqualTo("水果 🍎\t名"));
         Assert.That(slot.Target, Is.EqualTo(BusTargetKey.Item(77, 2)));
         Assert.That(slot.ItemRules, Has.Count.EqualTo(18));
         Assert.That(slot.GlobalRules.Select(rule => rule.Name), Is.EqualTo(new[] { "偷来的", "偷来的" }));
         Assert.That((slot.Mode, slot.Keep, slot.Color), Is.EqualTo((PartitionMode.Blacklist, 20, new BusSlotColor(0x12, 0xAB, 0xEF))));
+        Assert.That(decoded.TryGet(52, out var namedSlot) &&
+                    namedSlot.Target == BusTargetKey.NamedInventory("yexiaoyang.InteriorExpansion.CommandResources.Intake"), Is.True);
+        Assert.That(decoded.TryGet(60, out var sessionSlot) &&
+                    sessionSlot.Target == BusTargetKey.SessionInventory("0123456789abcdef", 9), Is.True);
+    }
+
+    [Test]
+    public void LegacyV1Config_ClearsTargetsAndPathsWhilePreservingRulesAndMetadata()
+    {
+        var v2Text = ImportBusConfigCodec.Encode(ImportBusConfig.Of(new[]
+        {
+            FullSlot(2, BusTargetKey.Store(StoreGrid.Main)),
+            FullSlot(5, BusTargetKey.Item(88, 1)),
+        }));
+        var v1Lines = v2Text.Split('\n');
+        v1Lines[0] = "v1";
+        var v1Text = string.Join("\n", v1Lines);
+
+        Assert.That(ImportBusConfigCodec.TryDecode(ImportBusConfigCodec.LegacySchemaV1, v1Text, out var decoded, out var failure),
+            Is.True, failure.ToString());
+        Assert.That(decoded.Slots.Select(slot => slot.Ordinal), Is.EqualTo(new[] { 2, 5 }));
+        Assert.That(decoded.TryGet(5, out var slot), Is.True);
+        Assert.That((slot.Target, slot.LastPath), Is.EqualTo(((BusTargetKey?)null, (string?)null)));
+        Assert.That((slot.Mode, slot.Keep, slot.Color, slot.IconId, slot.Name),
+            Is.EqualTo((PartitionMode.Blacklist, 20, new BusSlotColor(0x12, 0xAB, 0xEF), "apple", "水果 🍎\t名")));
+        Assert.That(slot.ItemRules, Has.Count.EqualTo(18));
+        Assert.That(slot.GlobalRules, Has.Count.EqualTo(2));
+        Assert.That(ImportBusConfigCodec.Encode(decoded), Does.StartWith("v2\n"));
+    }
+
+    [Test]
+    public void LegacyV1Config_StillRejectsDamagedOrV2OnlyTargetTokens()
+    {
+        var v2Lines = ImportBusConfigCodec.Encode(ImportBusConfig.Of(new[] { FullSlot(0, BusTargetKey.Fixture(-101, 0)) })).Split('\n');
+        v2Lines[0] = "v1";
+
+        Assert.That(ImportBusConfigCodec.TryDecode(ImportBusConfigCodec.LegacySchemaV1, string.Join("\n", v2Lines), out _, out var failure),
+            Is.False);
+        Assert.That(failure, Is.EqualTo(ImportBusConfigFailure.MalformedLine));
     }
 
     [Test]
@@ -65,8 +117,9 @@ public sealed class ImportBusConfigCodecTests
 
     [TestCase(null, ImportBusConfigFailure.MissingTag)]
     [TestCase("", ImportBusConfigFailure.UnknownVersion)]
-    [TestCase("v2", ImportBusConfigFailure.UnknownVersion)]
-    [TestCase("v1\n", ImportBusConfigFailure.MalformedLine)]
+    [TestCase("v1", ImportBusConfigFailure.UnknownVersion)]
+    [TestCase("v3", ImportBusConfigFailure.UnknownVersion)]
+    [TestCase("v2\n", ImportBusConfigFailure.MalformedLine)]
     public void UnreadableText_FailsAsAWhole(string? text, ImportBusConfigFailure expected)
     {
         Assert.That(ImportBusConfigCodec.TryDecode(text, out var config, out var failure), Is.False);

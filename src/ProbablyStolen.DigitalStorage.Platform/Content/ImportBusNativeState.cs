@@ -71,7 +71,7 @@ internal static class ImportBusNativeState
 {
     internal const string SchemaTag = "digital_storage.import_bus.schema";
     internal const string DataTag = "digital_storage.import_bus.data";
-    internal const int SchemaVersion = 1;
+    internal const int SchemaVersion = ImportBusConfigCodec.CurrentSchema;
 
     /// <summary>Reads the saved configuration without creating missing tags.</summary>
     internal static ImportBusReadResult Read(GameItem bus) => Decode(ReadTags(bus));
@@ -102,9 +102,9 @@ internal static class ImportBusNativeState
             return new ImportBusReadResult(ImportBusConfigState.Unconfigured, ImportBusConfig.Empty, ImportBusConfigFailure.None);
         if (hasSchema != hasData)
             return new ImportBusReadResult(ImportBusConfigState.Unreadable, ImportBusConfig.Empty, ImportBusConfigFailure.MissingTag);
-        if (schema != SchemaVersion)
-            return new ImportBusReadResult(ImportBusConfigState.Unreadable, ImportBusConfig.Empty, ImportBusConfigFailure.UnknownSchema);
-        return ImportBusConfigCodec.TryDecode(data, out var config, out var failure)
+        if (schema is not { } version)
+            return new ImportBusReadResult(ImportBusConfigState.Unreadable, ImportBusConfig.Empty, ImportBusConfigFailure.MissingTag);
+        return ImportBusConfigCodec.TryDecode(version, data, out var config, out var failure)
             ? new ImportBusReadResult(ImportBusConfigState.Readable, config, ImportBusConfigFailure.None)
             : new ImportBusReadResult(ImportBusConfigState.Unreadable, ImportBusConfig.Empty, failure);
     }

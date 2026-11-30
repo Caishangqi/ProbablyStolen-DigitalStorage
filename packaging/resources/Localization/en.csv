@@ -596,18 +596,26 @@ bus_mode_whitelist,Whitelist
 bus_moves_everything,Will move every item
 bus_name_placeholder,Slot name
 bus_name_tip,Slot name: shown in the tooltip
+bus_path_afterhour_backpack,Expedition backpack slot
+bus_path_afterhour_ground,Expedition ground
+bus_path_afterhour_left,Expedition left pocket
+bus_path_afterhour_right,Expedition right pocket
 bus_path_back,Back room
+bus_path_external_slot,External slot
 bus_path_grid,{0} grid {1}
+bus_path_hidden,Hidden stash
+bus_path_hireling,Hireling inventory
 bus_path_main,Shop
 bus_path_showcase,Showcase
-bus_path_unknown,Unknown place
+bus_refuse_ambiguous_grid,Several open slots share this identifier and cannot be linked safely
 bus_refuse_front_counter,The front counter is emptied every night and cannot be linked
+bus_refuse_locked,Item is locked and cannot be removed
 bus_refuse_network_machine,Grids inside storage network machines cannot be linked
 bus_refuse_no_grid,There is no grid under the pointer
 bus_refuse_not_grid,This place cannot be linked
 bus_refuse_not_owned,Not your item
-bus_refuse_outside_shop,Only grids in the shop can be linked
-bus_refuse_store_grid,Only the shop, back room or showcase can be linked
+bus_refuse_pinned,Item is pinned
+bus_refuse_proxy_grid,Drop-forwarding slots do not hold items and cannot be linked
 bus_run_failed,The run failed and the items stayed where they were
 bus_save_failed,The configuration was not saved
 bus_slot_blacklist,Blacklist: {0} item rules, {1} global rules, keep {2}

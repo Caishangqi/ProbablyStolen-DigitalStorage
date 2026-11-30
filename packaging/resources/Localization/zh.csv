@@ -596,18 +596,26 @@ bus_mode_whitelist,白名单
 bus_moves_everything,将搬运全部物品
 bus_name_placeholder,槽名称
 bus_name_tip,槽名称：显示在提示框中
+bus_path_afterhour_backpack,夜间行动背包栏
+bus_path_afterhour_ground,夜间行动地面
+bus_path_afterhour_left,夜间行动左口袋
+bus_path_afterhour_right,夜间行动右口袋
 bus_path_back,后室
+bus_path_external_slot,外部槽位
 bus_path_grid,{0} 第 {1} 格区
+bus_path_hidden,暗格
+bus_path_hireling,雇工栏
 bus_path_main,店铺
 bus_path_showcase,展示柜
-bus_path_unknown,未知位置
+bus_refuse_ambiguous_grid,存在多个同名无主格区，无法安全连接
 bus_refuse_front_counter,前柜台每晚清空，不能连接
+bus_refuse_locked,物品已锁定，无法移出
 bus_refuse_network_machine,不能连接存储网络机器内部的格区
 bus_refuse_no_grid,松手处没有格区
 bus_refuse_not_grid,这里不能连接
 bus_refuse_not_owned,不是你的物品
-bus_refuse_outside_shop,只能连接店内的格区
-bus_refuse_store_grid,只能连接店铺、后室或展示柜
+bus_refuse_pinned,物品已钉住
+bus_refuse_proxy_grid,投递转发槽不存放物品，不能连接
 bus_run_failed,搬运出错，物品留在原处
 bus_save_failed,配置未保存
 bus_slot_blacklist,黑名单: {0} 条物品规则, {1} 条全局规则, 保留 {2}

@@ -27,6 +27,7 @@ internal static class GamePatchGroups
         WorkbenchModuleHighlightPatch.Group(),
         HighlightTintPatch.Group(),
         ImportBusNightWindowPatch.Group(),
+        BusTargetDiscoveryPatch.Group(),
         LocaleSelectionPatch.Group(),
         ModConfigWindowPatch.Group()
     };

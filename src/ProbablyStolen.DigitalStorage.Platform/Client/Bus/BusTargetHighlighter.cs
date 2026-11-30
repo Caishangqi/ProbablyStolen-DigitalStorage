@@ -59,6 +59,5 @@ internal sealed class BusTargetHighlighter : IDisposable
 
     public void Dispose() => Hide();
 
-    private static bool IsVisible(GameInventory grid) =>
-        grid is PixelElement element && element.handler != null && element.handler.gameObject.activeInHierarchy;
+    private static bool IsVisible(GameInventory grid) => VisibleInventoryScanner.IsVisible(grid);
 }

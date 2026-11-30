@@ -42,6 +42,11 @@ internal sealed class GameBindingTests
     [Test]
     public void TheBandFollowsOneNativeRule() => Assert.That(BorrowedPanelInput.Scope, Is.Not.EqualTo(BandScope.None));
 
+    [Test]
+    public void GameSlotInventoryTooltipNameField_Exists() =>
+        Assert.That(typeof(GameSlotInventory).GetField("tooltipName", BindingFlags.Instance | BindingFlags.NonPublic)?.FieldType,
+            Is.EqualTo(typeof(string)));
+
     private sealed class LookupOnly : IGamePatchApplier
     {
         internal List<string> Unbound { get; } = new();

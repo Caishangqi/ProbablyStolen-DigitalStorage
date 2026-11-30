@@ -27,5 +27,5 @@ internal static class BusDropClassifier
     private static GameInventory? SingleGrid(PixelWindow window) =>
         window.parentItems is { Count: > 0 } && window.parentItems[0] is GameItem owner
             ? (Logistics.BusTargetResolver.OwnGrids(owner) is { Count: 1 } grids ? grids[0] : null)
-            : TerminalDragTargetResolver.ResolveContainerInventory(window);
+            : TerminalDragTargetResolver.ResolveContainerInventory(window) ?? VisibleInventoryScanner.SingleVisibleGrid(window);
 }

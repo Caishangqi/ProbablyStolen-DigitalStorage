@@ -59,6 +59,9 @@ public static class StoredItemPresence
         }
     }
 
+    /// <summary>Gets whether <paramref name="inventory"/> is a digital storage cell page or lies inside a stored item.</summary>
+    internal static bool IsStoredInventory(GameInventory? inventory) => IsStored(inventory, known: null);
+
     // Each inventory is remembered for bulk scans, so items sharing containers cost one walk.
     private static bool IsStored(GameInventory? inventory, Dictionary<GameInventory, bool>? known)
     {

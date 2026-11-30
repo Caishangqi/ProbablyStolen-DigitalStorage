@@ -336,6 +336,7 @@ public sealed class PlatformComposition : IDisposable
             ModHook.OnGameLoadedInit += _itemContent.BeginLoad;
             ModHook.OnNewGameStarted += _itemContent.NewGame;
             ModHook.OnNewGameStarted += OnIoPortNewGameStarted;
+            ModHook.OnNewGameStarted += OnImportBusNewGameStarted;
             ModHook.OnGameLoadedNormal += OnGameLoaded;
             // Order matters: audit the restored pages, backfill item types, then migrate pending cells.
             ModHook.OnGameLoadedLate += _health.Run;
@@ -344,6 +345,10 @@ public sealed class PlatformComposition : IDisposable
             ModHook.OnGameLoadedLate += _recovery.Run;
             ModHook.OnGameLoadedLate += _itemContent.FinishLoad;
             ModHook.OnGameLoadedLate += StartIoPortRun;
+            ModHook.OnGameLoadedLate += _importBus.NotifyTargetsMayRecover;
+            ModHook.OnWakingUpLate += _importBus.NotifyTargetsMayRecover;
+            ModHook.OnReturningStoreLate += _importBus.NotifyTargetsMayRecover;
+            ModHook.OnNetworkUpgradeUnlocked += OnNetworkUpgradeUnlocked;
             _ioPortFrames = IoPortFrameDriver.Create(_ioPortCoordinator.OnFrame,
                 error => _logs.Transfer.Error("io_port_frame_failed", $"IO Port frame step failed ({error.GetType().Name})."));
             _importBusFrames = ImportBusFrameDriver.Create(_importBus.OnFrame,
@@ -403,6 +408,7 @@ public sealed class PlatformComposition : IDisposable
         ModHook.OnGameLoadedInit -= _itemContent.BeginLoad;
         ModHook.OnNewGameStarted -= _itemContent.NewGame;
         ModHook.OnNewGameStarted -= OnIoPortNewGameStarted;
+        ModHook.OnNewGameStarted -= OnImportBusNewGameStarted;
         ModHook.OnGameLoadedNormal -= OnGameLoaded;
         ModHook.OnGameLoadedLate -= _health.Run;
         _health.Detach();
@@ -411,6 +417,10 @@ public sealed class PlatformComposition : IDisposable
         ModHook.OnGameLoadedLate -= _recovery.Run;
         ModHook.OnGameLoadedLate -= _itemContent.FinishLoad;
         ModHook.OnGameLoadedLate -= StartIoPortRun;
+        ModHook.OnGameLoadedLate -= _importBus.NotifyTargetsMayRecover;
+        ModHook.OnWakingUpLate -= _importBus.NotifyTargetsMayRecover;
+        ModHook.OnReturningStoreLate -= _importBus.NotifyTargetsMayRecover;
+        ModHook.OnNetworkUpgradeUnlocked -= OnNetworkUpgradeUnlocked;
         _ioPortFrames?.Destroy();
         _ioPortFrames = null;
         _importBusFrames?.Destroy();
@@ -471,6 +481,10 @@ public sealed class PlatformComposition : IDisposable
     }
 
     private void OnIoPortNewGameStarted(string scenarioId) => StartIoPortRun();
+
+    private void OnImportBusNewGameStarted(string scenarioId) => _importBus.ResetSession();
+
+    private void OnNetworkUpgradeUnlocked(string upgradeId) => _importBus.NotifyTargetsMayRecover();
 
     private void StartIoPortRun()
     {
