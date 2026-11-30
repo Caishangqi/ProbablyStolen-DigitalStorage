@@ -48,10 +48,22 @@ namespace DsStocking
         internal GameItem? Item = null;
         internal GameItem? Holder = null;
         internal string? Where = null;
+        internal string? Block = null;
     }
 }
 
 internal sealed class StoreClient { }
+
+internal static class ItemPinHelper
+{
+    internal static bool IsPinned(GameItem item) => item.IsTag("PINNED_TAG");
+}
+
+internal static class LockHelper
+{
+    internal static bool IsCurrentlyLocked(GameItem item) =>
+        item.Owned && item.IsTag("LOCKED_CONTAINER_TAG") && item.IsTag("LOCK_STATUS");
+}
 
 internal static class ModHelper
 {

@@ -60,8 +60,8 @@ public static class DsStockingPatches
     }
 
     /// <summary>
-    /// Hands the candidate list of the run's own scan to <see cref="AddNetworkGoods"/>. Other scans (water bottling,
-    /// vending refill, highlights) never see network goods, so they never move a stored root natively.
+    /// Hands the candidate list of the run's own scan to <see cref="AddNetworkGoods"/>. Water bottling, vending refill
+    /// and highlights continue to use DS Stocking Helper's own candidates.
     /// </summary>
     public static IEnumerable<CodeInstruction> AddNetworkGoodsToScan(IEnumerable<CodeInstruction> instructions, MethodBase original)
     {
@@ -80,8 +80,8 @@ public static class DsStockingPatches
     }
 
     /// <summary>
-    /// Appends the stored roots of online networks in the store to the run's candidates, filtered like DS Stocking
-    /// Helper's own scan: owned, visible, not debris or display-only, and not in a drive or cell the player keeps.
+    /// Reconciles the run's scan with the stored roots of online networks in the store. A root found by both scans
+    /// uses the network candidate because the native one can carry an inherited machine slot refusal.
     /// Outside the store DS Stocking Helper scans only the player's pockets, so nothing is added.
     /// </summary>
     public static void AddNetworkGoods(object? candidates)
@@ -92,18 +92,41 @@ public static class DsStockingPatches
         {
             var entry = EmporiumEntry.Instance;
             if (entry == null || IsOutsideStore()) return;
-            var present = new HashSet<GameItem>();
-            foreach (var existing in list)
+            var goods = DsStockingBridge.StoredGoods(entry.invElement);
+            if (goods.Count == 0) return;
+            var stacks = OfferStacks();
+            var pending = new Dictionary<GameItem, object?>(goods.Count, DsStockingBridge.RootIdentity);
+            foreach (var (root, holder) in goods)
             {
-                if (shape.Item.GetValue(existing) is GameItem item) present.Add(item);
+                pending.Add(root, IsOffered(root, stacks) && !IsInProtectedContainer(root, entry)
+                    ? shape.Create(root, holder) : null);
             }
 
-            foreach (var (root, holder) in DsStockingBridge.StoredGoods(entry.invElement, OfferStacks()))
+            // Compact in place so discarding a run of ineligible roots does not shift the list for each root.
+            var kept = 0;
+            for (var index = 0; index < list.Count; index++)
             {
-                if (present.Contains(root) || !IsOffered(root) || IsKept(holder) ||
-                    IsKept(root.parentInventory?.GetParentItem())) continue;
-                list.Add(shape.Create(root, holder));
-                DsStockingBridge.RecordAppendedRoot(root);
+                var existing = list[index];
+                if (existing != null && shape.Item.GetValue(existing) is GameItem root && pending.TryGetValue(root, out var candidate))
+                {
+                    if (candidate == null) continue;
+                    list[kept++] = candidate;
+                    pending[root] = null;
+                    DsStockingBridge.RecordOfferedRoot(root);
+                    continue;
+                }
+
+                if (kept != index) list[kept] = existing;
+                kept++;
+            }
+
+            for (var index = list.Count - 1; index >= kept; index--) list.RemoveAt(index);
+
+            foreach (var (root, _) in goods)
+            {
+                if (pending[root] is not { } candidate) continue;
+                list.Add(candidate);
+                DsStockingBridge.RecordOfferedRoot(root);
             }
         }
         catch (Exception error)
@@ -112,10 +135,10 @@ public static class DsStockingPatches
         }
     }
 
-    /// <summary>Ignores the drive bay's machine slot classification for roots appended to this run's list.</summary>
+    /// <summary>Ignores the drive bay's machine slot classification for network candidates in this run.</summary>
     public static bool MachineWorkingReasonPrefix(GameItem __0, ref string? __result)
     {
-        if (!DsStockingBridge.WasAppendedThisRun(__0)) return true;
+        if (!DsStockingBridge.WasOfferedThisRun(__0)) return true;
         __result = null;
         return false;
     }
@@ -165,13 +188,29 @@ public static class DsStockingPatches
         }
     }
 
-    private static bool IsOffered(GameItem root) =>
-        GeneralHelper.IsItemEffectivelyOwned(root) && !root.IsTag("ITEM_HIDDEN_TAG") && !DebrisHelper.IsDebris(root) &&
-        !GeneralHelper.IsDisplayOnly(root);
+    private static bool IsOffered(GameItem root, bool stacks) =>
+        root.unitCount > 0 && (stacks || root.unitCount == 1) && GeneralHelper.IsItemEffectivelyOwned(root) &&
+        !root.IsTag("ITEM_HIDDEN_TAG") && !ItemPinHelper.IsPinned(root) && !GeneralHelper.IsItemLocked(root) &&
+        !DebrisHelper.IsDebris(root) && !GeneralHelper.IsDisplayOnly(root);
 
-    private static bool IsKept(GameItem? container)
+    private static bool IsInProtectedContainer(GameItem root, EmporiumEntry entry)
     {
-        if (container == null) return false;
+        var inventory = root.parentInventory;
+        for (var depth = 0; inventory != null && depth < 32; depth++)
+        {
+            if (ReferenceEquals(inventory, entry.showcaseElement)) return true;
+            var container = inventory.GetParentItem();
+            if (container == null) return false;
+            if (ReferenceEquals(container, entry.selectedBackpack) || container.contentWindow?.isLocked == true ||
+                LockHelper.IsCurrentlyLocked(container) || IsKept(container)) return true;
+            inventory = container.parentInventory;
+        }
+
+        return inventory != null;
+    }
+
+    private static bool IsKept(GameItem container)
+    {
         var keep = _containerKept;
         if (keep == null) return true;
         try

@@ -34,6 +34,7 @@ internal sealed class PixelWindow : GraphNodeStorage
 {
     internal readonly List<GameItem> parentItems = new();
     internal MachineryPanelRow? childElement;
+    internal bool isLocked = false;
     internal void Validate() { }
 }
 

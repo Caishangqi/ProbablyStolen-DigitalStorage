@@ -310,7 +310,8 @@ internal static class GeneralHelper
 {
     internal static bool IsItemOwned(GameItem item) => item.Owned;
     internal static bool IsItemEffectivelyOwned(GameItem item) => item.Owned;
-    internal static bool IsDisplayOnly(GameItem item) => false;
+    internal static bool IsDisplayOnly(GameItem item) => item.IsTag("DISPLAY_ONLY_TAG");
+    internal static bool IsItemLocked(GameItem item) => item.IsTag("LOCKED_TAG");
     internal static bool MayOwnershipAcceptItem(GameItem item, GameInventory inventory) => item.Owned;
 }
 

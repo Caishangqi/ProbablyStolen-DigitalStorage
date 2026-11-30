@@ -17,7 +17,8 @@ internal sealed class EmporiumEntry
 #nullable restore annotations
     internal readonly GraphNodeStorage? frontInvinvElement = null;
     internal readonly GraphNodeStorage? docInvElement = null;
-    internal readonly GraphNodeStorage? showcaseElement = null;
+    internal GraphNodeStorage? showcaseElement = null;
+    internal GameItem? selectedBackpack = null;
     internal readonly GraphNodeStorage? trashInvElement = null;
     internal readonly GraphNodeStorage? hiddenElement = null;
     internal readonly GraphNodeStorage? afterhourWindow = null;
