@@ -453,6 +453,12 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
 
         if (downCount == 1)
         {
+            if (_window is not { } window || !NativeWindowLayer.AllowsTerminalGesture(window, mouse))
+            {
+                EndRuleDrag();
+                return;
+            }
+
             var button = (SlotPointerButton)Array.FindIndex(down, value => value);
             var rule = slot < 0 ? null : _draft.At(slot);
             // A left press on an empty slot or between slots starts a marquee; presses on rules become gestures.
