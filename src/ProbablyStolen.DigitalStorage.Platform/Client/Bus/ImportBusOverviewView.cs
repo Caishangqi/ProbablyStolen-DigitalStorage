@@ -48,6 +48,7 @@ internal sealed class ImportBusOverviewView : ITerminalView, ITerminalBackHandle
     private int _target = -1;
     private string? _messageKey;
     private bool _suspended;
+    private bool _fitPending;
 
     internal ImportBusOverviewView(ImportBusWindow owner)
     {
@@ -62,10 +63,12 @@ internal sealed class ImportBusOverviewView : ITerminalView, ITerminalBackHandle
 
     public IReadOnlyList<DisplayEntry> Selection => Array.Empty<DisplayEntry>();
 
-    /// <summary>Sizes the window to the body; called once the window is visible.</summary>
+    /// <summary>Fits layout changes once the overview participates in layout.</summary>
     internal void Fit()
     {
-        if (_container != null) _owner.FitBodyTo(_container);
+        if (!_fitPending || _container == null || !_container.gameObject.activeInHierarchy) return;
+        _owner.FitBodyTo(_container);
+        _fitPending = false;
     }
 
     public void Build(RectTransform container)
@@ -102,13 +105,16 @@ internal sealed class ImportBusOverviewView : ITerminalView, ITerminalBackHandle
         _generation++;
         _selection.Retain(slot => _owner.Draft.At(slot) != null);
         Paint();
+        if (_messageKey == null) UpdateMessage(ConfigMessage());
+        Fit();
         _owner.RefreshButtons();
     }
 
     internal void ShowMessage(string key, params object[] args)
     {
         _messageKey = key;
-        if (_message?.text != null) _message.text.text = _owner.Text.Get(key, args);
+        UpdateMessage(_owner.Text.Get(key, args));
+        Fit();
     }
 
     void ITerminalView.ShowMessage(string textKey) => ShowMessage(textKey);
@@ -116,7 +122,20 @@ internal sealed class ImportBusOverviewView : ITerminalView, ITerminalBackHandle
     private void ClearMessage()
     {
         _messageKey = null;
-        if (_message?.text != null) _message.text.text = string.Empty;
+        UpdateMessage(ConfigMessage());
+        Fit();
+    }
+
+    private string ConfigMessage() => _owner.ConfigNotice is { } notice ? _owner.Text.Get(notice) : string.Empty;
+
+    private void UpdateMessage(string text)
+    {
+        if (_message?.text is not { } label) return;
+        var visible = text.Length > 0;
+        if (label.text == text && _message.root.activeSelf == visible) return;
+        label.text = text;
+        _message.SetVisible(visible);
+        _fitPending = true;
     }
 
     private void BuildSlots(BusLayoutStage stage)
@@ -152,7 +171,11 @@ internal sealed class ImportBusOverviewView : ITerminalView, ITerminalBackHandle
 
         _info = AddInfo(pattern);
         SelectionFrames.Strip(_body);
+        // TextMeshPro measures preferred width without wrapping. Set the label width to the grid span so only its height can grow.
+        var gridWidth = pattern.Width * slots.SlotPixels + (pattern.Width - 1) * TerminalWindowMetrics.CellSpacing;
+        _message?.SetFixedWidth(gridWidth);
         _drawnStage = stage.Index;
+        _fitPending = true;
     }
 
     // A cell that is not a slot keeps its place in the grid layout but draws and catches nothing.
@@ -257,8 +280,6 @@ internal sealed class ImportBusOverviewView : ITerminalView, ITerminalBackHandle
 
         _hint.Hide();
         if (_info?.text != null) _info.text.text = string.Join("\n", _state.Info.Select(line => PanelTextRenderer.Text(_owner.Text, line)));
-        if (_messageKey == null && _message?.text != null)
-            _message.text.text = _owner.ConfigNotice is { } notice ? _owner.Text.Get(notice) : string.Empty;
         ApplyTones();
     }
 
@@ -542,7 +563,6 @@ internal sealed class ImportBusOverviewView : ITerminalView, ITerminalBackHandle
         _owner.SlotScreen = null;
         _owner.Draft.Close();
         Refresh();
-        Fit();
     }
 
     public object? StoreState() => null;
