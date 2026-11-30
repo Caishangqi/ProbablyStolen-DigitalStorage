@@ -16,6 +16,9 @@ public static class PartitionTerminalFeature
     /// <summary>The partition overview view identifier.</summary>
     public const string TerminalName = "partition";
 
+    /// <summary>The page that configures one partition rule.</summary>
+    public const string RuleScreenId = "partition.rule";
+
     /// <summary>The draft mode action identifier.</summary>
     public const string ModeActionName = "partition_mode";
 
@@ -79,5 +82,6 @@ public static class PartitionTerminalFeature
             _ => new ButtonAppearance("button_clear", "partition_clear"), clear));
         // Middle click and the copy button act only on one rule; several selected rules can only be deleted.
         SlotDockActions.Register(registry, SlotActionPrefix, ActionScope.View(TerminalName), slotActions, offersClearLink: false);
+        ScreenBackButton.Register(registry, RuleScreenId, StorageTerminal.StorageTerminalFeature.RightDockTitleKey);
     }
 }

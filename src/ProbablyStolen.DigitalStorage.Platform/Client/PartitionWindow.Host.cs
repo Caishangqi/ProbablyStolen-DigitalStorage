@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Partition;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
@@ -307,9 +308,7 @@ internal sealed class PartitionRuleScreen : SubScreen, ITerminalBackHandler
     internal PartitionRuleScreen(PartitionWindow owner) : base(owner) => _owner = owner;
 
     /// <inheritdoc />
-    public override string ScreenId => "partition.rule";
-
-    protected override bool AddBackButton => false;
+    public override string ScreenId => PartitionTerminalFeature.RuleScreenId;
 
     protected override bool BuildContent(CustomUIBuilder builder) => _owner.BuildRuleScreen(builder);
 

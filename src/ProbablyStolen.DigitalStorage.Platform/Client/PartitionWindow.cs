@@ -109,8 +109,7 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
         _pointerBack = new SlotPointerBackCoordinator(_pointer, _selection);
         _hoverHint = new SlotHoverHintCoordinator(ShowRuleHint, HideRuleHint);
         _ruleText = new RuleText(text);
-        // The partition rule page has no docked back button, so the header keeps its own.
-        _rulePanel = new RuleDetailPanel(_ruleText, icons, _pictures, this, drawsBack: true);
+        _rulePanel = new RuleDetailPanel(_ruleText, icons, _pictures, this);
         _draft.Changed += Save;
         _workbench = cell.parentInventory?.GetParentItem();
         _workbenchWindow = _workbench?.contentWindow;
@@ -453,7 +452,10 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
 
         if (downCount == 1)
         {
-            if (_window is not { } window || !NativeWindowLayer.AllowsTerminalGesture(window, mouse))
+            if (_window is not { } window || _grid?.Root is not { } grid ||
+                !NativeWindowLayer.AllowsTerminalContentGesture(window, grid, mouse, camera) ||
+                (_scrollbar?.transform is RectTransform scrollbar &&
+                    RectTransformUtility.RectangleContainsScreenPoint(scrollbar, mouse, camera)))
             {
                 EndRuleDrag();
                 return;
@@ -461,7 +463,7 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
 
             var button = (SlotPointerButton)Array.FindIndex(down, value => value);
             var rule = slot < 0 ? null : _draft.At(slot);
-            // A left press on an empty slot or between slots starts a marquee; presses on rules become gestures.
+            // A left press on grid whitespace starts a marquee; presses on rules become slot gestures.
             if (button == SlotPointerButton.Left && rule == null)
             {
                 _pointer.Cancel();
@@ -554,7 +556,7 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
             return;
         }
 
-        _selection.CompleteMarquee(_generation);
+        _selection.CompleteMarquee(current, MarqueeCandidates(camera), _generation);
         _band?.Hide();
         ApplyTones();
         RefreshButtons();
@@ -787,11 +789,6 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
         PushScreen(_ruleScreen);
     }
 
-    private void Back()
-    {
-        PopScreen();
-    }
-
     /// <summary>
     /// Saves the edited rule when it is valid and differs from the stored one; an invalid rule keeps the last valid
     /// version on the cell until it is fixed.
@@ -849,8 +846,6 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
     CustomUIWindow? IRuleDetailHost.Window => _window;
 
     PopupDropdown? IRuleDetailHost.Dropdown => _dropdown;
-
-    void IRuleDetailHost.Back() => Back();
 
     void IRuleDetailHost.Save() => SaveDetail();
 

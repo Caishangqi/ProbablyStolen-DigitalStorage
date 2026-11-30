@@ -31,8 +31,7 @@ internal sealed class ImportBusRuleScreen : SubScreen, IRuleDetailHost
         _rule = new RuleDraft(rule, sample);
         Sample = sample;
         Stored = rule;
-        // The bus window's left dock holds the back button of this page.
-        _panel = new RuleDetailPanel(owner.RuleText, owner.ButtonIcons, owner.Pictures, this, drawsBack: false);
+        _panel = new RuleDetailPanel(owner.RuleText, owner.ButtonIcons, owner.Pictures, this);
     }
 
     public override string ScreenId => ImportBusTerminalFeature.RuleScreenId;
@@ -68,8 +67,6 @@ internal sealed class ImportBusRuleScreen : SubScreen, IRuleDetailHost
     CustomUIWindow? IRuleDetailHost.Window => Window.CustomWindow;
 
     PopupDropdown? IRuleDetailHost.Dropdown => _dropdown;
-
-    void IRuleDetailHost.Back() => Window.PopScreen();
 
     void IRuleDetailHost.Save()
     {

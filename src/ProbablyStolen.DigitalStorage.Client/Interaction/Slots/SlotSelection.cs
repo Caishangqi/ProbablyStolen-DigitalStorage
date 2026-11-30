@@ -62,14 +62,14 @@ public sealed class SlotSelection
         return Selected;
     }
 
-    /// <summary>Completes the marquee and keeps its slots selected.</summary>
-    public IReadOnlyList<int> CompleteMarquee(long revision)
+    /// <summary>Completes the marquee using the release position on the current layout.</summary>
+    public IReadOnlyList<int> CompleteMarquee(PointerPoint current, IReadOnlyList<DragSelectionCandidate<int>> candidates,
+        long revision)
     {
         if (!_marquee.IsActive) return Selected;
-        var ids = _marquee.Complete(revision);
-        _selected.Clear();
-        foreach (var id in ids) _selected.Add(id);
-        return Selected;
+        var selected = UpdateMarquee(current, candidates, revision);
+        _marquee.Complete(revision);
+        return selected;
     }
 
     /// <summary>Cancels an active marquee and reports whether one was active; the selection is cleared.</summary>

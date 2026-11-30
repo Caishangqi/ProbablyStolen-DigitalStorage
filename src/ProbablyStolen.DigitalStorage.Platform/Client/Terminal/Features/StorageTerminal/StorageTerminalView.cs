@@ -454,8 +454,7 @@ internal sealed class StorageTerminalView : ITerminalView
         var container = _container;
         var screenPoint = new Vector2(point.X, point.Y);
         var camera = EventCamera();
-        if (container == null || !IsBesideView(container, screenPoint, camera) ||
-            !NativeWindowLayer.AllowsTerminalGesture(Window, screenPoint) ||
+        if (container == null || !NativeWindowLayer.AllowsTerminalContentGesture(Window, container, screenPoint, camera) ||
             IsControlArea(_searchInput?.transform as RectTransform, screenPoint, camera) ||
             IsControlArea(_scrollbar?.transform as RectTransform, screenPoint, camera))
             return TerminalDragRegion.Other;
@@ -466,16 +465,6 @@ internal sealed class StorageTerminalView : ITerminalView
         }
 
         return TerminalDragRegion.Content;
-    }
-
-    // The view is narrower than the window body, so a band may also start in the gaps beside it. The rows above and
-    // below hold the title and close button; the window border is excluded later as the window's move area.
-    private bool IsBesideView(RectTransform container, Vector2 point, Camera? camera)
-    {
-        if (!RectTransformUtility.RectangleContainsScreenPoint(Window.Rect, point, camera) ||
-            !RectTransformUtility.ScreenPointToLocalPointInRectangle(container, point, camera, out var local)) return false;
-        var rect = container.rect;
-        return local.y >= rect.yMin && local.y <= rect.yMax;
     }
 
     private static bool IsControlArea(RectTransform? rect, Vector2 point, Camera? camera) =>

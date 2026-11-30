@@ -148,6 +148,16 @@ internal static class NativeWindowLayer
         window.root.AddComponent<TerminalDragBlocks>().Initialize(window, shield);
     }
 
+    /// <summary>Accepts presses in the content's vertical span, including the side margins inside the window.</summary>
+    internal static bool AllowsTerminalContentGesture(CustomUIWindow window, RectTransform content, Vector2 point,
+        Camera? camera)
+    {
+        if (!RectTransformUtility.RectangleContainsScreenPoint(window.Rect, point, camera) ||
+            !RectTransformUtility.ScreenPointToLocalPointInRectangle(content, point, camera, out var local)) return false;
+        var rect = content.rect;
+        return local.y >= rect.yMin && local.y <= rect.yMax && AllowsTerminalGesture(window, point);
+    }
+
     internal static bool AllowsTerminalGesture(CustomUIWindow window, Vector2 point)
     {
         if (EventSystem.current == null) return false;

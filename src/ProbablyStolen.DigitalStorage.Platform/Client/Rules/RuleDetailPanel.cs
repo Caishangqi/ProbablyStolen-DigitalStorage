@@ -32,9 +32,6 @@ internal interface IRuleDetailHost
     /// <summary>Gets the page's shared dropdown.</summary>
     PopupDropdown? Dropdown { get; }
 
-    /// <summary>Leaves the detail page.</summary>
-    void Back();
-
     /// <summary>Saves the edited rule when it is valid.</summary>
     void Save();
 
@@ -70,7 +67,6 @@ internal sealed class RuleDetailPanel
     private readonly ButtonIcons _icons;
     private readonly ItemPictureCapture _pictures;
     private readonly IRuleDetailHost _host;
-    private readonly bool _drawsBack;
     private readonly List<Image> _layers = new();
     private RectTransform? _summaryBox;
     private ScrollRect? _scroll;
@@ -82,10 +78,8 @@ internal sealed class RuleDetailPanel
     /// <param name="icons">The button icons.</param>
     /// <param name="pictures">Captures the sample picture.</param>
     /// <param name="host">The page showing the panel.</param>
-    /// <param name="drawsBack">Whether the header draws a back button; false when the window's dock holds one.</param>
-    internal RuleDetailPanel(RuleText text, ButtonIcons icons, ItemPictureCapture pictures, IRuleDetailHost host, bool drawsBack)
+    internal RuleDetailPanel(RuleText text, ButtonIcons icons, ItemPictureCapture pictures, IRuleDetailHost host)
     {
-        _drawsBack = drawsBack;
         _text = text ?? throw new ArgumentNullException(nameof(text));
         _icons = icons ?? throw new ArgumentNullException(nameof(icons));
         _pictures = pictures ?? throw new ArgumentNullException(nameof(pictures));
@@ -187,16 +181,6 @@ internal sealed class RuleDetailPanel
     private void BuildHeader(CustomUIBuilder builder, RuleDraft rule, ItemPicture? picture)
     {
         builder.BeginRow(6f, TextAnchor.MiddleLeft);
-        if (_drawsBack)
-        {
-            builder.AddPointerButton(string.Empty, _host.Back);
-            var back = builder.Last;
-            SetSize(back, ControlHeight, ControlHeight);
-            var arrow = PixelArrow.Add(back.root.transform, PixelArrow.Direction.Left, MachineryStyle.BUTTON_TEXT);
-            arrow.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
-            TerminalTooltipPresenter.SetButtonText(back, _text.Get("partition_back"));
-        }
-
         AddRulePicture(builder.CurrentContainer, picture);
 
         builder.AddInput(_text.Get("partition_rule_name"), rule.Name ?? string.Empty, value =>
@@ -206,7 +190,7 @@ internal sealed class RuleDetailPanel
             // A failed save leaves the detail page; redraw so later edits never reach a discarded copy.
             if (_host.Detail == null) _host.Rerender();
         }, "rule_name");
-        SetSize(builder.Last, _bodyWidth - (_drawsBack ? 2 * 6f + ControlHeight : 6f) - RulePicturePixels, ControlHeight);
+        SetSize(builder.Last, _bodyWidth - 6f - RulePicturePixels, ControlHeight);
         InputEllipsis.Attach(builder.Last);
         builder.End();
     }

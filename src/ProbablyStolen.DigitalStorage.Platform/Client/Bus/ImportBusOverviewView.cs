@@ -453,7 +453,7 @@ internal sealed class ImportBusOverviewView : ITerminalView, ITerminalBackHandle
             return;
         }
 
-        _selection.CompleteMarquee(_generation);
+        _selection.CompleteMarquee(current, MarqueeCandidates(camera), _generation);
         _band?.Hide();
         ApplyTones();
         _owner.RefreshButtons();

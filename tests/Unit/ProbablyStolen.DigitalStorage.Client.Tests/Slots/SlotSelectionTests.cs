@@ -37,8 +37,34 @@ public sealed class SlotSelectionTests
         Assert.That(selection.BeginMarquee(new PointerPoint(12, 2), 5), Is.True);
         Assert.That(selection.Selected, Is.Empty, "a marquee replaces the previous selection");
         Assert.That(selection.UpdateMarquee(new PointerPoint(25, 8), Row, 5), Is.EqualTo(new[] { 1, 2 }));
-        Assert.That(selection.CompleteMarquee(5), Is.EqualTo(new[] { 1, 2 }));
+        Assert.That(selection.CompleteMarquee(new PointerPoint(25, 8), Row, 5), Is.EqualTo(new[] { 1, 2 }));
         Assert.That((selection.IsMarqueeActive, selection.IsMultiple, selection.Single), Is.EqualTo((false, true, -1)));
+    }
+
+    [TestCase(32, new[] { 1, 2, 3 })]
+    [TestCase(18, new[] { 1 })]
+    [TestCase(12, new int[0])]
+    public void Marquee_UsesReleasePositionForTheCompletedSelection(int releaseX, int[] expected)
+    {
+        var selection = new SlotSelection();
+        selection.BeginMarquee(new PointerPoint(12, 2), 5);
+        Assert.That(selection.UpdateMarquee(new PointerPoint(25, 8), Row, 5), Is.EqualTo(new[] { 1, 2 }));
+
+        Assert.That(selection.CompleteMarquee(new PointerPoint(releaseX, 8), Row, 5), Is.EqualTo(expected));
+        Assert.That(selection.Selected, Is.EqualTo(expected));
+        Assert.That(selection.IsMarqueeActive, Is.False);
+    }
+
+    [Test]
+    public void Marquee_LayoutChangeAtReleaseClearsThePreview()
+    {
+        var selection = new SlotSelection();
+        selection.BeginMarquee(new PointerPoint(12, 2), 5);
+        selection.UpdateMarquee(new PointerPoint(25, 8), Row, 5);
+
+        Assert.That(selection.CompleteMarquee(new PointerPoint(32, 8), Row, 6), Is.Empty);
+        Assert.That(selection.Selected, Is.Empty);
+        Assert.That(selection.IsMarqueeActive, Is.False);
     }
 
     [Test]
@@ -69,8 +95,7 @@ public sealed class SlotSelectionTests
     {
         var selection = new SlotSelection();
         selection.BeginMarquee(new PointerPoint(0, 0), 1);
-        selection.UpdateMarquee(new PointerPoint(40, 10), Row, 1);
-        selection.CompleteMarquee(1);
+        selection.CompleteMarquee(new PointerPoint(40, 10), Row, 1);
 
         selection.Retain(slot => slot % 2 == 0);
 

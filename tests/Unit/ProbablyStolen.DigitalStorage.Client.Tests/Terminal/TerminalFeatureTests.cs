@@ -56,9 +56,31 @@ public sealed class TerminalFeatureTests
         {
             ActionScope.AllViews, ActionScope.AllViews, ActionScope.AllViews, ActionScope.Screen(DisplaySettingsFeature.ScreenId),
             ActionScope.View(PartitionTerminalFeature.TerminalName), ActionScope.View(PartitionTerminalFeature.TerminalName),
-            ActionScope.View(PartitionTerminalFeature.TerminalName), ActionScope.View(PartitionTerminalFeature.TerminalName)
+            ActionScope.View(PartitionTerminalFeature.TerminalName), ActionScope.View(PartitionTerminalFeature.TerminalName),
+            ActionScope.Screen(PartitionTerminalFeature.RuleScreenId)
         }));
         Assert.That(_bar.GetButtons(Context()).Select(item => item.Id), Does.Not.Contain(PartitionTerminalFeature.ClearActionName));
+    }
+
+    [Test]
+    public void PartitionRuleScreen_LeftDockReturnsOnePage()
+    {
+        var registry = PartitionTerminalFeature.CreateRegistry(new MemoryConfig(), _log.Add, _ => "partition-view",
+            _ => PartitionMode.Whitelist, _ => { }, _ => { }, _ => new TestScreen(DisplaySettingsFeature.ScreenId),
+            new FakeSlotActions { Count = 1 });
+        var docks = new TerminalDocks(registry, new UniversalTerminalHandler(registry, new MemoryStore(), _log.Add), _log.Add);
+        var left = docks.Find(DockSide.Left)!;
+        var commands = new RecordingCommands();
+        var context = new TerminalContext(Array.Empty<string>(), false, PartitionTerminalFeature.TerminalName, commands,
+            new object(), screenId: PartitionTerminalFeature.RuleScreenId, screenDepth: 1);
+        var backId = ScreenBackButton.ActionIdFor(PartitionTerminalFeature.RuleScreenId);
+
+        Assert.That(left.GetButtons(context).Select(item => item.Id), Is.EqualTo(new[] { backId }));
+        Assert.That(docks.Find(DockSide.Right)!.GetButtons(context), Is.Empty);
+
+        left.Press(context, backId, false);
+
+        Assert.That(commands.Calls, Is.EqualTo(new[] { "pop" }));
     }
 
     [Test]
