@@ -72,6 +72,25 @@ public sealed class IOBusTerminalFeatureTests
             .Appearance.IconKey, Is.EqualTo("button_blacklist"));
     }
 
+    [TestCase(IOBusKind.Import)]
+    [TestCase(IOBusKind.Export)]
+    public void RuleDock_MultipleSelected_OffersOnlyBatchDelete(IOBusKind kind)
+    {
+        var (_, docks, platform) = Create(kind);
+        platform.ListActions.Count = 3;
+        var context = ScreenContext(IOBusTerminalFeature.SlotScreenId, current: IOBusTerminalFeature.TerminalName);
+        var right = docks.Find(DockSide.Right)!;
+
+        var button = right.GetButtons(context).Single();
+        Assert.That(button.Id, Is.EqualTo(IOBusTerminalFeature.ListActionPrefix + ".delete"));
+        Assert.That(button.Appearance.TooltipKey, Is.EqualTo("slot_quick_delete_many_tip"));
+        right.Press(context, button.Id, false);
+        Assert.That(platform.ListActions.DeleteCalls, Is.EqualTo(1));
+        Assert.That(platform.OverviewActions.DeleteCalls, Is.Zero);
+        platform.ListActions.Count = 0;
+        Assert.That(right.GetButtons(context), Is.Empty);
+    }
+
     [Test]
     public void ExportBus_HasSchedulingOnTheOverviewAndNoModeButton()
     {

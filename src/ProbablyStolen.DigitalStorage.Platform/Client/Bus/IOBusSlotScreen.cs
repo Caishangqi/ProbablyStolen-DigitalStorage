@@ -47,6 +47,8 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
     private readonly SlotHoverHintCoordinator _hint;
     private IDisposable? _sinkRegistration;
     private Image? _listDrop;
+    private TerminalSelectionBandView? _band;
+    private PointerPoint _marqueeOrigin;
     private int _landing = -1;
     private bool _iconLanding;
     private ItemSlotGrid? _list;
@@ -84,11 +86,15 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
 
     private BusSlotConfig Slot => Draft.Editing ?? BusSlotConfig.New(Math.Max(0, Draft.EditingOrdinal));
 
-    internal int SelectedCount => _covered || Draft.IsReadOnly ? 0 : _selection.Count;
+    internal int SelectedCount => _covered || Draft.IsReadOnly || _selection.IsMarqueeActive ? 0 : _selection.Count;
 
     protected override bool BuildContent(CustomUIBuilder builder)
     {
         if (Draft.Editing == null) return false;
+        _pointer.Cancel();
+        _selection.CancelMarquee();
+        _band?.Dispose();
+        _band = null;
         _generation++;
         var text = _owner.Text;
         var slot = Slot;
@@ -154,6 +160,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         _sinkRegistration ??= TerminalSampleSinks.Register(this);
         _lore.Bind(builder.CurrentContainer.gameObject);
         SelectionFrames.Strip(builder.CurrentContainer);
+        _band = new TerminalSelectionBandView(builder.CurrentContainer);
         return true;
     }
 
@@ -430,6 +437,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
     {
         var window = Window.CustomWindow;
         if (_covered || !window.IsVisible || _list == null) return;
+        if (Draft.IsReadOnly && _back.HasActiveGesture) EndListGesture();
         if (_drag.IsDragging)
         {
             _drag.Update();
@@ -442,7 +450,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         var over = SampleDropHandler.IsPointerOverWindow(window, _owner.InputShield);
         if (ItemMouseDragHandler.current is { IsDraggingItem: true } nativeDrag)
         {
-            CancelPress();
+            EndListGesture();
             _hint.Hide();
             if (over && !Draft.IsReadOnly && nativeDrag.GetCurrentItem() is GameItem dragged)
             {
@@ -454,15 +462,16 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
             return;
         }
 
-        if (!over)
+        if (!over || ItemMultiSelectHandler.current?.IsGroupDragging == true)
         {
-            CancelPress();
+            EndListGesture();
             _highlighter.Hide();
             _hint.Hide();
             return;
         }
 
-        if (_targetButton != null && RectTransformUtility.RectangleContainsScreenPoint(_targetButton.Rect, mouse, camera))
+        if (!_selection.IsMarqueeActive && !_pointer.IsPressed && _targetButton != null &&
+            RectTransformUtility.RectangleContainsScreenPoint(_targetButton.Rect, mouse, camera))
         {
             _highlighter.ShowSlot(Draft.Editing);
             if (Input.GetMouseButtonDown(0) && !Draft.IsReadOnly) _drag.Begin();
@@ -471,43 +480,70 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
 
         _highlighter.Hide();
         var index = _list.IndexAt(mouse, camera, ListCapacity);
-        TrackList(index);
+        TrackList(index, mouse, camera);
         // A double click can open the rule page in the call above.
         if (_covered) return;
-        var canShow = !_pointer.IsDragging && !Input.GetMouseButton(1) && !Input.GetMouseButton(2);
+        var canShow = !_back.HasActiveGesture && !Input.GetMouseButton(0) && !Input.GetMouseButton(1) && !Input.GetMouseButton(2);
         _hint.Refresh(index, index >= 0 ? Draft.List?.At(index)?.RuleId : null, canShow);
         _lore.FollowPointer();
     }
 
-    private void TrackList(int index)
+    private void TrackList(int index, Vector2 mouse, Camera? camera)
     {
+        var list = Draft.List;
+        if (Draft.IsReadOnly || list == null) return;
+
         var down = new[] { Input.GetMouseButtonDown(0), Input.GetMouseButtonDown(1), Input.GetMouseButtonDown(2) };
         var count = down.Count(value => value);
-        if (count > 1)
+        if (count > 1 || (_pointer.IsPressed && ConflictingButtons(_pointer.Button)) ||
+            (_selection.IsMarqueeActive && (Input.GetMouseButton(1) || Input.GetMouseButton(2))))
         {
-            CancelPress();
+            EndListGesture();
             return;
         }
 
-        var gate = new SlotInputGate(true, !Draft.IsReadOnly, ItemMouseDragHandler.current?.IsDraggingItem == true, false);
-        if (count == 1 && index >= 0)
-            _pointer.Press((SlotPointerButton)Array.FindIndex(down, value => value), index, Draft.List?.At(index)?.RuleId, _generation, gate);
+        var gate = new SlotInputGate(true, true, false, false);
+        if (count == 1)
+        {
+            if (_list?.Root is not { } grid || !NativeWindowLayer.AllowsTerminalContentGesture(Window.CustomWindow, grid, mouse, camera))
+            {
+                EndListGesture();
+                return;
+            }
+
+            var button = (SlotPointerButton)Array.FindIndex(down, value => value);
+            var rule = index < 0 ? null : list.At(index);
+            if (button == SlotPointerButton.Left && rule == null)
+            {
+                _pointer.Cancel();
+                _marqueeOrigin = new PointerPoint(mouse.x, mouse.y);
+                _selection.BeginMarquee(_marqueeOrigin, _generation);
+                Window.RefreshButtons();
+            }
+            else if (rule != null) _pointer.Press(button, index, rule.RuleId, _generation, gate);
+        }
+
+        if (_selection.IsMarqueeActive)
+        {
+            TrackMarquee(list, mouse, camera);
+            return;
+        }
+
         if (!_pointer.IsPressed) return;
         var pressed = _pointer.Button;
         if (pressed == SlotPointerButton.Left && Input.GetMouseButton(0))
         {
-            if (!_selection.IsMultiple) _pointer.Move(index);
+            if (!_selection.IsMultiple || !_selection.Contains(_pointer.SourceSlot)) _pointer.Move(index);
             ApplyTones();
             return;
         }
 
         if (!Input.GetMouseButtonUp((int)pressed)) return;
         var source = _pointer.SourceSlot;
-        var identity = Draft.List?.At(_pointer.IsDragging ? source : index)?.RuleId;
+        var identity = list.At(_pointer.IsDragging ? source : index)?.RuleId;
         var gesture = _pointer.Release(pressed, index, identity, _generation, gate, false, Time.unscaledTime);
-        CancelPress();
-        var list = Draft.List;
-        if (list == null || identity == null) return;
+        EndListGesture();
+        if (identity == null) return;
         switch (gesture)
         {
             case SlotGesture.Select:
@@ -519,9 +555,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
                 OpenItemRule(index);
                 break;
             case SlotGesture.Delete:
-                list.RemoveMany(_selection.IsMultiple && _selection.Contains(index) ? _selection.Selected : new[] { index });
-                _selection.Clear();
-                Redraw();
+                DeleteRules(_selection.IsMultiple && _selection.Contains(index) ? _selection.Selected : new[] { index });
                 break;
             case SlotGesture.Duplicate when !_selection.IsMultiple:
                 DuplicateRule(index);
@@ -541,9 +575,40 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         Redraw();
     }
 
-    private void CancelPress()
+    private static bool ConflictingButtons(SlotPointerButton pressed) =>
+        Input.GetMouseButton(0) && pressed != SlotPointerButton.Left ||
+        Input.GetMouseButton(1) && pressed != SlotPointerButton.Right ||
+        Input.GetMouseButton(2) && pressed != SlotPointerButton.Middle;
+
+    private void TrackMarquee(PartitionDraft list, Vector2 mouse, Camera? camera)
+    {
+        var current = new PointerPoint(mouse.x, mouse.y);
+        var candidates = new List<DragSelectionCandidate<int>>();
+        for (var index = 0; index < ListCapacity; index++)
+            if (list.At(index) != null && _list != null && _list.TryGetScreenBounds(index, camera, out var bounds) && bounds.HasArea)
+                candidates.Add(new DragSelectionCandidate<int>(index, bounds, index));
+
+        if (Input.GetMouseButton(0))
+        {
+            _selection.UpdateMarquee(current, candidates, _generation);
+            if (_selection.IsMarqueeActive && PointerRectangle.TryCreate(_marqueeOrigin, current, out var area)) _band?.Show(area, camera);
+            else _band?.Hide();
+        }
+        else if (Input.GetMouseButtonUp(0))
+        {
+            _selection.CompleteMarquee(current, candidates, _generation);
+            _band?.Hide();
+            Window.RefreshButtons();
+        }
+        else EndListGesture();
+        ApplyTones();
+    }
+
+    private void EndListGesture()
     {
         _pointer.Cancel();
+        if (_selection.CancelMarquee()) Window.RefreshButtons();
+        _band?.Hide();
         ApplyTones();
     }
 
@@ -614,8 +679,12 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
 
     internal void DeleteSelected()
     {
-        if (Draft.List == null) return;
-        Draft.List.RemoveMany(_selection.Selected);
+        if (SelectedCount != 0) DeleteRules(_selection.Selected);
+    }
+
+    private void DeleteRules(IReadOnlyList<int> slots)
+    {
+        if (Draft.IsReadOnly || Draft.List?.RemoveMany(slots) != true) return;
         _selection.Clear();
         Redraw();
     }
@@ -633,7 +702,11 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
             return true;
         }
 
-        return _back.Cancel();
+        if (!_back.Cancel()) return false;
+        _band?.Hide();
+        ApplyTones();
+        Window.RefreshButtons();
+        return true;
     }
 
     internal override void OnCovered()
@@ -643,7 +716,9 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         _hint.Hide();
         _drag.Cancel();
         _highlighter.Hide();
+        _pointer.Cancel();
         _selection.Clear();
+        _band?.Hide();
     }
 
     internal override void OnRevealed()
@@ -654,6 +729,10 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
 
     internal override void Dispose()
     {
+        _pointer.Cancel();
+        _selection.Clear();
+        _band?.Dispose();
+        _band = null;
         _drag.Dispose();
         _highlighter.Dispose();
         _lore.Dispose();
