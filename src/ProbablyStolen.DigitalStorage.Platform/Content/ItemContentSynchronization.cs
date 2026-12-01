@@ -209,6 +209,7 @@ internal static class ItemContentDefinitions
             [TerminalItem.ItemId] = new(TerminalItem.ItemId, TerminalItem.NameKey, TerminalItem.DescriptionKey, ItemPrices.Terminal),
             [DriveItem.ItemId] = new(DriveItem.ItemId, DriveItem.NameKey, DriveItem.DescriptionKey, ItemPrices.Drive),
             [ControllerItem.ItemId] = new(ControllerItem.ItemId, ControllerItem.NameKey, ControllerItem.DescriptionKey, ItemPrices.Controller),
+            [StorageManualItem.ItemId] = new(StorageManualItem.ItemId, StorageManualItem.NameKey, StorageManualItem.DescriptionKey, StorageManualItem.Value),
             [IoPortItem.ItemId] = new(IoPortItem.ItemId, IoPortItem.NameKey, IoPortItem.DescriptionKey, ItemPrices.IoPort),
             [IOBusDefinition.ImportItemId] = new(IOBusDefinition.ImportItemId, IOBusDefinition.Import.NameKey, IOBusDefinition.Import.DescriptionKey, ItemPrices.ImportBus),
             [IOBusDefinition.ExportItemId] = new(IOBusDefinition.ExportItemId, IOBusDefinition.Export.NameKey, IOBusDefinition.Export.DescriptionKey, ItemPrices.ExportBus),

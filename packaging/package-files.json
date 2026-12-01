@@ -1163,6 +1163,21 @@
       }
     },
     {
+      "path": "Books/digital_storage_manual.json"
+    },
+    {
+      "path": "Textures/Items/digital_storage_manual.png",
+      "image": {
+        "source": [32, 48],
+        "runtime": [32, 48],
+        "interface": false,
+        "visible": true,
+        "sheetCells": 0,
+        "openCenters": false,
+        "sheetCellSize": null
+      }
+    },
+    {
       "path": "Textures/Items/network_digital_logistics.png",
       "image": {
         "source": [108, 36],

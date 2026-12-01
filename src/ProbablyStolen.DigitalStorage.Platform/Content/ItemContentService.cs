@@ -56,8 +56,7 @@ internal sealed class ItemContentService : IDisposable
         if (EmporiumEntry.Instance != null)
         {
             foreach (var item in EmporiumEntry.Instance.GetAllItems())
-                if (item?.identifier != null && ItemContentDefinitions.All.ContainsKey(item.identifier))
-                    _coordinator.Track(item);
+                if (IsDiscoverable(item)) _coordinator.Track(item);
         }
     }
 
@@ -101,8 +100,7 @@ internal sealed class ItemContentService : IDisposable
         try
         {
             IEnumerable<GameItem> items = EmporiumEntry.Instance == null
-                ? Array.Empty<GameItem>() : EmporiumEntry.Instance.GetAllItems()
-                    .Where(item => item != null && item.identifier != null && ItemContentDefinitions.All.ContainsKey(item.identifier));
+                ? Array.Empty<GameItem>() : EmporiumEntry.Instance.GetAllItems().Where(IsDiscoverable);
             Report(_coordinator.ApplyTracked(false, items));
         }
         finally
@@ -112,6 +110,10 @@ internal sealed class ItemContentService : IDisposable
             _nativeStuckFeatureDisplays = Array.Empty<string>();
         }
     }
+
+    // Only our factory tracks manuals, because a foreign factory can own the optional identifier.
+    private static bool IsDiscoverable(GameItem? item) => item?.identifier is { } id &&
+        id != StorageManualItem.ItemId && ItemContentDefinitions.All.ContainsKey(id);
 
     internal void RefreshLocale()
     {

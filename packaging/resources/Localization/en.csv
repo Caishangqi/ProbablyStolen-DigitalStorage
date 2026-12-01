@@ -265,7 +265,7 @@ log_level_verbose,Verbose
 network_tab_digital_storage,Digital Storage
 network_card_digital_storage,Storage Network
 network_digital_storage_starter_title,Digital Storage Basics
-network_digital_storage_starter_desc,"Get a starter digital storage set right away: a controller with a battery, a drive, a terminal and an empty 1k storage cell. A data scientist will visit your store regularly."
+network_digital_storage_starter_desc,"Get a controller with a battery, a drive, a terminal, an empty 1k storage cell, and the Digital Storage Manual. A data scientist will visit your store regularly."
 network_digital_storage_advanced_title,Advanced Data Management
 network_digital_storage_advanced_desc,"Get a Cell Workbench, an Equal Distribution Module, a Stack Display Module and a Type Limit Module. Afterward, Dr. Jackson's storage components top out at 64k, and the data scientist rotates through higher-capacity components and advanced modules."
 network_digital_storage_expert_title,Expert Data Management
@@ -682,3 +682,170 @@ bus_info_state,State: {0}
 bus_info_history,History:
 bus_info_moved,{0} moved
 bus_info_stuck,{0} stuck
+digital_storage_manual_name,Digital Storage Manual
+digital_storage_manual_desc,A shopkeeper's guide to digital storage and logistics.
+digital_storage_manual_unavailable,The Digital Storage Manual is currently unavailable.
+digital_storage_manual_reward_full,There was no room for the manual. You can buy one from Dr. Jackson or the data scientist.
+manual_book_heading,<u>Digital Storage Manual</u>
+manual_toc,Contents
+manual_getting_started,Getting Started
+manual_network_power,Network and Power
+manual_drive,Storage Drive
+manual_storage_cells,Storage Cells
+manual_cell_capacity,Bytes and Types
+manual_cell_workbench,Cell Workbench
+manual_cell_modules,Cell Modules
+manual_partition_controls,Partition Controls
+manual_partition_rules,Writing Partition Rules
+manual_terminal,Storage Terminal
+manual_terminal_dock,Terminal Toolbar
+manual_terminal_dock_display,Display and Destinations
+manual_terminal_stacking,Stack Display Module
+manual_stacking_global_rules,Global Stack Rules
+manual_stacking_item_rules,Item Stack Rules
+manual_io_port,IO Port
+manual_io_port_controls,IO Port Controls
+manual_import_bus,Import Bus
+manual_export_bus,Export Bus
+manual_bus_rules,Bus Rule Lists
+manual_bus_controls,Bus Slots and Modules
+manual_module_bay,Module Bay Expansion
+manual_step_connect_heading,1. Power a network
+manual_step_connect,Buy <b>Digital Storage Basics</b> in Wild’s network. Put the controller, drive and terminal in the same grid with their occupied edges touching. Put the supplied battery in the controller.
+manual_step_cell_heading,2. Mount a cell
+manual_step_cell,Open the drive and place the empty 1k storage cell in a free bay. Items will be stored inside that cell.
+manual_step_transfer_heading,3. Store and withdraw
+manual_step_transfer,Open the terminal and drop an item you own into its grid. Search for it in the list. Left-click its slot to withdraw one piece. Check the toolbar for the active destination.
+manual_network_link_heading,Connecting equipment
+manual_network_link,Occupied tiles must share an edge in the same parent grid. Diagonal contact does not join devices. A device can connect through any other connected storage machine.
+manual_network_supply_heading,Controller and battery
+manual_network_supply,Each connected network needs one controller with a usable power source to store or withdraw. Install the battery in the controller. The active network draws its base power at night.
+manual_network_fix_heading,If the terminal is offline
+manual_network_fix,Check for a gap between machines, an empty battery or two controllers in the same network. If the terminal is online but cannot accept items, check the mounted cells, their capacity and their partitions.
+manual_drive_install_heading,Cell bays
+manual_drive_install,Open the drive to load up to fourteen storage cells. Drag a cell into an empty bay. Removing a cell removes its contents from the terminal view; the items travel with the cell.
+manual_drive_priority_heading,Priority
+manual_drive_priority,Open Priority on the drive’s left rail and set its value. Higher-priority drives are tried first for deposits. Withdrawal starts at the lowest priority. At the same priority, a matching whitelist or a cell already holding the same type is preferred.
+manual_dock_modules_heading,Modules and Back
+manual_dock_modules,Open the machine’s module bay. Drag a compatible module into a clear space. On a subpage, the left arrow at the top of the rail returns one page.
+manual_cells_assembly_heading,Housing and component
+manual_cells_assembly,Drag a storage component into the housing’s component slot. The housing becomes a storage cell of that component’s tier. Insert it into a drive to use it through a terminal.
+manual_table_tier,Tier
+manual_table_bytes,Bytes
+manual_table_types,Base Types
+manual_table_bay_upgrades,Bay Upgrades
+manual_table_types_note,Base type limits apply before installing a Type Limit Module.
+manual_table_modules_installed,Slot Expansion Modules
+manual_table_connection_slots,Connection Slots
+manual_cells_remove_heading,Recover the component
+manual_cells_remove,<color=#9C3738><b>Empty the cell before dismantling it.</b></color> Remove it from the drive, open its component slot and use a module extractor to unlock the component. Move it to a grid with room.
+manual_capacity_types_heading,Types and pieces
+manual_capacity_types,A type is an exact stored identity. Condition, attributes or container contents can split items with the same name into different types. One piece can be one item or one whole stack.
+manual_capacity_bytes_heading,How bytes are used
+manual_capacity_bytes,Without a type limit module, each distinct type costs two bytes. The footprint of every unit also counts. Eight grid squares use one byte, rounded after adding the squares. Ten identical 2 × 2 units use seven bytes on a cell with no upgrades.
+manual_capacity_fit_heading,What fits
+manual_capacity_fit,A deposit can fail because the cell is short on bytes, has reached its type limit or rejects the item under its partition. Your terminal’s display groups do not change any of those checks.
+manual_workbench_fit_heading,Load a cell
+manual_workbench_fit,Open the Cell Workbench and place a cell in its cell slot. The readout shows used bytes, stored types and partition rule slots. The Advanced Data Management upgrade supplies the workbench.
+manual_workbench_partition_heading,Configure Partition
+manual_workbench_partition,Click Configure Partition to choose which items can enter the cell. Drop a sample to create a rule. You can still withdraw items already stored.
+manual_workbench_modules_heading,Install cell modules
+manual_workbench_modules,With the cell in the workbench, drag compatible modules into the middle module bay. Hover over the cell or check the workbench readout to see the new limits.
+manual_module_types_heading,Type Limit Module
+manual_module_types,Common, rare and epic modules have rolled bonuses. Add the flat bonuses to the base type limit, then multiply by one plus the combined percentage. Rule slots get the flat bonus at one tenth before the same percentage step.
+manual_module_distribution_heading,Equal Distribution Module
+manual_module_distribution,Limits the area one type can take up so it cannot crowd out other types. The allowance uses the cell’s rule capacity. A type already above its allowance can still be withdrawn.
+manual_module_remove_heading,Removing a module
+manual_module_remove,Remove modules in the workbench. A lower limit can block new deposits or new rules until usage drops. Already stored items and existing rules remain available.
+manual_partition_mode_heading,Whitelist or blacklist
+manual_partition_mode,Toggle the list mode for this cell. A whitelist accepts matches. A blacklist rejects matches. An empty list lets items through, subject to the cell’s other limits.
+manual_partition_height_heading,Window height
+manual_partition_height,Cycle Small, Medium, Tall and Full. This changes the partition window’s visible rows independently of the terminal height.
+manual_dock_display_heading,Display settings
+manual_dock_display,Choose grid slot size, the padding around each item icon and the toolbar button size. The window updates when you choose a value.
+manual_partition_clear_heading,Clear partition
+manual_partition_clear,Removes all rules for the cell in the workbench. Check the cell first. Its current mode and stored items are kept.
+manual_rule_sample_heading,Start from a sample
+manual_rule_sample,Drop an item onto the partition grid to make a rule. The sample stays in your inventory. Click the rule to select it. Double-click to edit it.
+manual_rule_conditions_heading,Conditions and sample data
+manual_rule_conditions,Use + to add a field, operator and value. Copy opens sample conditions. The sample icon shows captured attributes. All conditions in one rule must match.
+manual_rule_slots_heading,Manage rules
+manual_rule_slots,Right-click a rule to remove it. Middle-click to copy it into a free slot. Drag to move or swap it. Valid edits are saved as you make them. Invalid changes leave the last valid rule in use.
+manual_rule_effect_heading,When a rule applies
+manual_rule_effect,A matching rule is enough for the list to register a match. Rules are checked when a new item enters this cell. A terminal’s stack rules cannot change those results.
+manual_terminal_deposit_heading,Store
+manual_terminal_deposit,Drop an item you own onto the terminal grid. The border and hover message show whether it can be stored. Unaccepted items stay at their source. A whole stack counts as one piece in the terminal.
+manual_terminal_withdraw_heading,Withdraw
+manual_terminal_withdraw,Left-click for one piece, right-click for half the pieces, or Shift + left-click for all. Drag out to choose a destination. The terminal keeps stacks whole. A piece that does not fit stays stored.
+manual_terminal_search_heading,Find an item
+manual_terminal_search,Search by name or description. Use # for a tag, @ for an item type and $ for description. A leading minus excludes a term, a vertical bar separates alternatives and quotes keep words together.
+manual_dock_sort_heading,Sort by
+manual_dock_sort,Switch between name and amount. Amount uses the terminal’s displayed piece count, including the pieces in a display group.
+manual_dock_order_heading,Sort direction
+manual_dock_order,Switch between ascending and descending for the selected sort field. This changes the list order, while drive priority still controls storage placement.
+manual_dock_height_heading,Terminal height
+manual_dock_height,Cycle Small, Medium, Tall and Full for the number of visible rows. Use Display Settings for slot or icon size.
+manual_dock_destination_heading,Left-Click Destination
+manual_dock_destination,Warehouse First or Back Counter First applies to left-click, right-click and Shift + left-click. If the first cannot take a whole piece, the terminal tries the other. The back counter is available in your shop.
+manual_dock_keep_open_heading,Keep open
+manual_dock_keep_open,Keeps the terminal open when you press Esc to close windows. Esc still backs out of a terminal subpage. The window’s own close button remains available.
+manual_dock_diagnostics_heading,Extra views and functions
+manual_dock_diagnostics,When two or more views are available, Current Terminal switches between them. More Functions lists extra commands. The diagnostic view can write a test log or open a test page.
+manual_stacking_install_heading,Install the Stack Display Module
+manual_stacking_install,Open a terminal’s module bay and insert the module. A Stack Display Rules button appears on the storage rail. Removing the module returns the terminal to one slot per exact type.
+manual_stacking_open_heading,Open Stack Display Rules
+manual_stacking_open,The page has separate <b>Global Rules</b> and <b>Item Rules</b> lists and a marker color control. Advanced lets rules ignore unexposed or disabled features by ID. Turn it off to pause those rules.
+manual_stacking_count_heading,Read a group
+manual_stacking_count,The marker identifies a display group. Its corner number is the total pieces. Hover for the merged types and differing ignored fields. A group combines variations of one item ID without changing their attributes.
+manual_stacking_global_add_heading,Global Rules
+manual_stacking_global_add,In Stack Display Rules, find Global Rules and click + below the list. Pick an attribute and set it to Match or Ignore. Switch a row off to keep its settings without applying them.
+manual_stacking_global_modes_heading,Match and Ignore
+manual_stacking_global_modes,Match requires the attribute to agree. Ignore lets that attribute differ when grouping items of the same ID. Other fields still need to satisfy their own rules.
+manual_stacking_global_example_heading,Example: prices
+manual_stacking_global_example,Ignore <b>Estimated value</b> to let the estimate differ. If <b>Price composition</b> also differs, set it to Ignore too. To keep a particular good apart by estimate, set that item’s Estimated value rule to Match.
+manual_stacking_item_edit_heading,Item Rules
+manual_stacking_item_edit,Open the Item Rules list to add or edit a specific item ID. Add one or more fields, choose Match or Ignore, then Apply. Select at least two stacks with the same ID to see matching shortcuts on the right.
+manual_stacking_item_priority_heading,Item rules take precedence
+manual_stacking_item_priority,For the same field, an enabled item rule takes precedence over the global rule. Fields with no item override still follow their enabled global rows. Turning off an item rule keeps its settings and restores the global behavior.
+manual_stacking_item_shortcuts_heading,Right-hand actions
+manual_stacking_item_shortcuts,Add or edit suggested rules from a selection. The item delete shortcut removes the rows that grouped the selection. If none remain, it removes that item’s rule. The global delete removes the matching global rows for the entire terminal.
+manual_io_fit_heading,Load the left bank
+manual_io_fit,Connect the IO Port to a powered network. Put the cells to process in the left bank. They are not mounted in the network’s terminal inventory while they are in the port.
+manual_io_transfer_heading,Choose the direction
+manual_io_transfer,Use the arrow to choose Cell to Network or Network to Cell. Set the eject condition on the left rail and press Start. Cell capacity and partition rules still apply at the destination.
+manual_io_output_heading,Take cells from the right bank
+manual_io_output,The port ejects finished cells to the right bank. A full right bank blocks ejection until you make room. After the left bank is processed, load more cells and press Start again.
+manual_io_eject_heading,Eject condition
+manual_io_eject,Cycle when work is complete, when the cell is empty and when the cell is full. Work completion ejects after a pass moves nothing and has no viable items left. When Full checks byte fullness, beyond merely hitting the type cap.
+manual_io_job_heading,Start, Pause and Cancel
+manual_io_job,Start runs the job. Pause keeps the counters. Cancel clears them and leaves the port paused. These controls never undo items already moved. Direction changes start a new job.
+manual_bus_in_link_heading,Connect an import source
+manual_bus_in_link,Connect the bus to a powered network. Double-click a connection slot, then drag its target button onto a shop grid or an open container grid. Right-click the target button to unlink it.
+manual_bus_in_mode_heading,Whitelist or blacklist
+manual_bus_in_mode,Use the left-rail button in the slot page to switch modes. A whitelist imports matches and a blacklist leaves matches behind. <color=#9C3738><b>An empty import list can move any accepted item.</b></color>
+manual_bus_in_keep_heading,Keep stock at the source
+manual_bus_in_keep,The Keep setting reserves units of each item ID in the linked grid. The Import Bus only moves whole pieces. If the network cannot take a piece, it stays in that grid.
+manual_bus_out_link_heading,Choose a supply target
+manual_bus_out_link,Open a connection slot, then drag its target button onto the grid to feed. Add the exact goods or a suitable global rule to the whitelist. <b>An empty export list sends nothing.</b>
+manual_bus_out_keep_heading,Keep stock in the network
+manual_bus_out_keep,Keep reserves units by item ID across the network. The bus can top up an existing stack when it fits. With only empty slots available, it moves whole pieces. Unsent goods stay stored.
+manual_bus_out_schedule_heading,Scheduling
+manual_bus_out_schedule,Use the left-rail switch on the overview. Default starts from the first entry. Round Robin starts after the last successful one. Random chooses a starting entry for each pass. The setting covers slots and their rules.
+manual_bus_rule_item_heading,Item rules
+manual_bus_rule_item,Drag a sample into the item grid in a connection slot. Double-click its rule to edit the conditions. Use an item rule when the filter should start with a particular item ID.
+manual_bus_rule_global_heading,Global rules
+manual_bus_rule_global,Click Add Global Rule on the slot’s left rail. Set conditions such as an item type or tag. A global rule can match different item IDs. It applies to this slot, not to the whole bus or terminal.
+manual_bus_rule_combine_heading,How the lists combine
+manual_bus_rule_combine,Each rule requires all its conditions. Matching any item rule or global rule is enough for the list to match. An import blacklist reverses the result. Export always uses a whitelist.
+manual_bus_rule_examples_heading,Examples
+manual_bus_rule_examples,To feed one machine a specific ingredient, use an item rule. To collect several types of output from one container, use a global rule for a tag they share. Use separate input and output targets to avoid a loop.
+manual_module_bus_slots_heading,Slot Expansion Module
+manual_module_bus_slots,Install in the module bay of an input or output bus. Each module unlocks the next stage.
+manual_bus_slot_controls_heading,Connection shortcuts
+manual_bus_slot_controls,Double-click a slot to configure it. Hover a linked slot to locate its target. On the overview, you can copy or delete selected entries, drag to move them or use Shift + right-click to clear the link.
+manual_bay_kit_use_heading,Module Bay Expansion Kit
+manual_bay_kit_use,Drag a kit you own onto a compatible machine or cell you own. The targeting hint shows whether it can expand. Applying the kit unlocks the next module bay layout.
+manual_bay_kit_stages_heading,Machine and cell limits
+manual_bay_kit_stages,The terminal supports up to ten expansions. An empty housing supports two. For the limit on an assembled cell, see the Storage Cells table.
+manual_bay_kit_difference_heading,Two upgrades with different jobs
+manual_bay_kit_difference,The kit grows the module bay. A Slot Expansion Module installed in that bay unlocks additional bus connections. Open Modules to install it after making space.

@@ -31,15 +31,17 @@ internal sealed class StorageVendors : IDisposable
     private readonly ModText _text;
     private readonly CategoryLog _log;
     private readonly StorageGoods _goods;
+    private readonly ManualDistribution _manual;
     private readonly NativeCustomerCatalog _customers;
     private bool _enabled;
 
-    internal StorageVendors(ModText text, CategoryLog log, StorageGoods goods, NativeCustomerCatalog customers)
+    internal StorageVendors(ModText text, CategoryLog log, StorageGoods goods, NativeCustomerCatalog customers, ManualDistribution manual)
     {
         _text = text ?? throw new ArgumentNullException(nameof(text));
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _goods = goods ?? throw new ArgumentNullException(nameof(goods));
         _customers = customers ?? throw new ArgumentNullException(nameof(customers));
+        _manual = manual;
     }
 
     internal void Enable()
@@ -65,6 +67,7 @@ internal sealed class StorageVendors : IDisposable
     /// </summary>
     private void AddInventorStock(List<GameItem> ownedItems)
     {
+        _manual.Offer(DigitalStorageNetwork.IsStarterUnlocked);
         try
         {
             var owned = new HashSet<string>(ownedItems.Where(item => item != null).Select(item => item.identifier));
@@ -147,6 +150,7 @@ internal sealed class StorageVendors : IDisposable
 
     private void PlaceScientistStock()
     {
+        _manual.Offer();
         try
         {
             var offers = DigitalStorageOffers.ScientistStock(StoreStation.GetDayCounter(),

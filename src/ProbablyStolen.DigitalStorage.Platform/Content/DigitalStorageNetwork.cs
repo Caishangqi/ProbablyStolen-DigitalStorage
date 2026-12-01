@@ -29,15 +29,18 @@ internal sealed class DigitalStorageNetwork : IDisposable
     private readonly StorageGoods _goods;
     private readonly CategoryLog _log;
     private readonly DigitalLogisticsNetwork _logistics;
+    private readonly ManualDistribution _manual;
     private bool _enabled;
 
-    internal DigitalStorageNetwork(string modId, ModText text, StorageGoods goods, CategoryLog log, DigitalLogisticsNetwork logistics)
+    internal DigitalStorageNetwork(string modId, ModText text, StorageGoods goods, CategoryLog log, DigitalLogisticsNetwork logistics,
+        ManualDistribution manual)
     {
         _modId = modId ?? throw new ArgumentNullException(nameof(modId));
         _text = text ?? throw new ArgumentNullException(nameof(text));
         _goods = goods ?? throw new ArgumentNullException(nameof(goods));
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _logistics = logistics ?? throw new ArgumentNullException(nameof(logistics));
+        _manual = manual;
     }
 
     internal static bool IsStarterUnlocked() => ModHelper.IsNetworkUpgradeUnlocked(StarterId);
@@ -137,14 +140,18 @@ internal sealed class DigitalStorageNetwork : IDisposable
     }
 
     /// <summary>A controller, drive, terminal, a battery for the controller and an empty 1k cell.</summary>
-    private void GrantStarter() => Grant("starter", () =>
+    private void GrantStarter()
     {
-        StorageGoods.Grant(DirectoryMaster.Item(ControllerItem.ItemId));
-        StorageGoods.Grant(DirectoryMaster.Item(DriveItem.ItemId));
-        StorageGoods.Grant(DirectoryMaster.Item(TerminalItem.ItemId));
-        StorageGoods.Grant(DirectoryMaster.Item(StarterBatteryId));
-        StorageGoods.Grant(DirectoryMaster.Item(StorageCellTier.All[0].CellId));
-    });
+        _manual.GrantStarter();
+        Grant("starter", () =>
+        {
+            StorageGoods.Grant(DirectoryMaster.Item(ControllerItem.ItemId));
+            StorageGoods.Grant(DirectoryMaster.Item(DriveItem.ItemId));
+            StorageGoods.Grant(DirectoryMaster.Item(TerminalItem.ItemId));
+            StorageGoods.Grant(DirectoryMaster.Item(StarterBatteryId));
+            StorageGoods.Grant(DirectoryMaster.Item(StorageCellTier.All[0].CellId));
+        });
+    }
 
     /// <summary>A cell workbench, an equal distribution module, a stack display module and a common type limit module.</summary>
     private void GrantAdvanced() => Grant("advanced", () =>

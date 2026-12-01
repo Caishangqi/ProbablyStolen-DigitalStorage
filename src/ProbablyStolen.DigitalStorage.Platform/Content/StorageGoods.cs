@@ -37,6 +37,16 @@ internal sealed class StorageGoods
         GraphUtils.EmporiumTryAdd(EmporiumEntry.Instance.backInvinvElement, item);
     }
 
+    internal static bool GrantManual()
+    {
+        var target = EmporiumEntry.Instance.backInvinvElement;
+        var item = DirectoryMaster.Item(StorageManualItem.ItemId) ??
+            throw new InvalidOperationException("The manual factory did not create an item.");
+        ModHelper.SetItemOwnerShip(item, true);
+        GraphUtils.EmporiumTryAdd(target, item);
+        return item.parentInventory != null && (item is not GameItemElement element || !element.IsDestroyed());
+    }
+
     /// <summary>Creates the item for <paramref name="offer"/>; null when the item is not registered.</summary>
     internal GameItem? Create(StorageOffer offer)
     {

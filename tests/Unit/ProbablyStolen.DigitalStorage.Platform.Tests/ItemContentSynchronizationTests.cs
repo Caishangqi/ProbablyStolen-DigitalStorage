@@ -27,7 +27,8 @@ internal sealed class ItemContentSynchronizationTests
             [CellWorkbenchItem.ItemId] = 300,
             [CellUpgradeInventory.EqualDistributionId] = 200,
             [CellUpgradeInventory.TypeLimitId] = 100,
-            [StackingModule.ModuleId] = 200
+            [StackingModule.ModuleId] = 200,
+            [StorageManualItem.ItemId] = 25
         };
         foreach (var tier in StorageCellTier.All)
         {

@@ -12,6 +12,13 @@ internal sealed class ItemAppearance
         _modId = (identity ?? throw new ArgumentNullException(nameof(identity))).Id;
     }
 
+    internal bool HasSprite(string spriteKey, int width, int height)
+    {
+        var mod = ModLoader.Mods.Find(candidate => candidate.Manifest.ID == _modId);
+        return mod != null && mod.Sprites.TryGetValue(spriteKey, out var sprite) && sprite != null &&
+            sprite.rect.width == width * 16 && sprite.rect.height == height * 16;
+    }
+
     internal void EnsureReady(string spriteKey)
     {
         var mod = ModLoader.Mods.Find(candidate => candidate.Manifest.ID == _modId);

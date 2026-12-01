@@ -53,6 +53,7 @@ public sealed class PlatformComposition : IDisposable
     private StoredRootChecks<GameItem, GameItem>? _storedRootChecks;
     private readonly DigitalStorageSettings _settings;
     private readonly StorageVendors _vendors;
+    private readonly StorageManualItem _manual;
     private readonly DigitalStorageNetwork _network;
     private readonly NetworkSprites _networkSprites;
     private readonly NetworkSprites _logisticsSprites;
@@ -82,7 +83,7 @@ public sealed class PlatformComposition : IDisposable
         TooltipComposition tooltip, BasicCellHandler cellHandler,
         ItemAppearance appearance,
         StorageContentRegistration content, ItemContentService itemContent, CellHealth health, CellRecovery recovery, LegacyMigration migration, StorageEventBus events,
-        DigitalStorageSettings settings, StorageVendors vendors, DigitalStorageNetwork network, NetworkSprites networkSprites,
+        DigitalStorageSettings settings, StorageVendors vendors, StorageManualItem manual, DigitalStorageNetwork network, NetworkSprites networkSprites,
         NetworkSprites logisticsSprites,
         NativeCustomerCatalog customers,
         TerminalSearchComposition search, CellWorkbenchItem workbench,
@@ -101,6 +102,7 @@ public sealed class PlatformComposition : IDisposable
         _events = events;
         _settings = settings;
         _vendors = vendors;
+        _manual = manual;
         _network = network ?? throw new ArgumentNullException(nameof(network));
         _networkSprites = networkSprites ?? throw new ArgumentNullException(nameof(networkSprites));
         _logisticsSprites = logisticsSprites ?? throw new ArgumentNullException(nameof(logisticsSprites));
@@ -278,14 +280,23 @@ public sealed class PlatformComposition : IDisposable
         var exportBus = new IOBusItem(IOBusDefinition.Export, appearance, windows, text, buses,
             _ => IOBusWindow.Create(IOBusDefinition.Export, text, networkPowerSettings, buttonIcons, slotMetrics, buses, busDisplay, busTargets,
                 logs.Ui));
+        var manual = new StorageManualItem(identity!.Id, appearance, text, logs.Ui, buttonIcons);
         var content = new StorageContentRegistration(terminal, drive, cell, controller, component, housing, workbench,
-            modules, new TerminalModuleFactory(appearance), ioPort, importBus, exportBus, new BusModuleFactory(appearance), itemContent,
-            logs.Content);
-        var composition = new PlatformComposition(log, logs, statusPresenter, identity!.Id,
+            modules, new TerminalModuleFactory(appearance), ioPort, importBus, exportBus, new BusModuleFactory(appearance), manual,
+            itemContent, logs.Content);
+        var manualDistribution = new ManualDistribution(content.OwnsManualFactory, manual.CanDistribute,
+            () =>
+            {
+                if (!PlayerStore.Instance.TryAddDirectSellingItemToTable(StorageManualItem.ItemId))
+                    logs.Content.Info("manual_offer_unplaced", "The game did not accept the manual on the selling counter.");
+            }, StorageGoods.GrantManual,
+            key => StoreUIManager.Instance?.Notify(text.Get(key)),
+            (eventName, error) => logs.Content.Error(eventName, $"Manual distribution failed: {error.GetType().Name}."));
+        var composition = new PlatformComposition(log, logs, statusPresenter, identity.Id,
             tooltip, cellHandler, appearance, content, itemContent, cellHealth, recovery, migration, eventBus,
-            networkPowerSettings, new StorageVendors(text, logs.Content, goods, customers),
+            networkPowerSettings, new StorageVendors(text, logs.Content, goods, customers, manualDistribution), manual,
             new DigitalStorageNetwork(identity.Id, text, goods, logs.Content,
-                new DigitalLogisticsNetwork(identity.Id, text, goods, logs.Content)), networkSprites, logisticsSprites,
+                new DigitalLogisticsNetwork(identity.Id, text, goods, logs.Content), manualDistribution), networkSprites, logisticsSprites,
             customers, search, workbench,
             contentApi,
             new DigitalStorageRuntime(networkPower, networkScanner, slotMetrics, logs.Comp.Sink(LogVerbosity.Warning, "public_api"),
@@ -327,6 +338,7 @@ public sealed class PlatformComposition : IDisposable
             _moduleBayHooks = ModuleBayExpansionHooks.Attach(_contentApi);
             _tooltip.Enable(() => _buttonIcons.Frame("window_frame", 4));
             _content.Enable();
+            _manual.Enable();
             _vendors.Enable();
             _network.Enable();
             _localeRegistration = LocaleSelectionBridge.RegisterSettled(OnLocaleConfirmed,
@@ -460,6 +472,7 @@ public sealed class PlatformComposition : IDisposable
         if (PlatformLogs.Current == _logs) PlatformLogs.Activate(null);
         _vendors.Dispose();
         _network.Dispose();
+        _manual.Dispose();
         _networkSprites.Dispose();
         _logisticsSprites.Dispose();
         _customers.Dispose();
@@ -527,6 +540,7 @@ public sealed class PlatformComposition : IDisposable
         _pinyinLifecycle.OnLocaleChanged(locale, settled);
         if (!settled) return;
         _itemContent.RefreshLocale();
+        _manual.RefreshLocale();
         if (_assetsReady) _settings.RefreshSectionNames();
         _events.Post(new NetworkChanged(NetworkChangeReason.ConfigChanged));
     }

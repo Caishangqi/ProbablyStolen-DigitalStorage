@@ -265,7 +265,7 @@ log_level_verbose,详细
 network_tab_digital_storage,数字存储
 network_card_digital_storage,存储网络
 network_digital_storage_starter_title,数字存储入门
-network_digital_storage_starter_desc,"立刻获取一套入门级数字存储设备: 控制器 (附电池), 驱动器, 终端和一个空的 1k 存储元件. 一名数据科学家将定期造访你的店铺."
+network_digital_storage_starter_desc,立即获得控制器和电池、驱动器、终端、一个空的 1k 存储元件和一本数字存储手册。一名数据科学家将定期造访你的店铺。
 network_digital_storage_advanced_title,进阶数据管理
 network_digital_storage_advanced_desc,"立刻获得元件工作台、均分模块、堆叠显示模块和种类上限模块各一件。此后杰克逊博士会供应最高 64k 的存储组件，数据科学家也会轮换高容量组件和高级模块。"
 network_digital_storage_expert_title,高级数据管理
@@ -682,3 +682,170 @@ bus_info_state,状态: {0}
 bus_info_history,历史:
 bus_info_moved,搬入 {0} 件
 bus_info_stuck,卡住 {0} 件
+digital_storage_manual_name,数字存储手册
+digital_storage_manual_desc,写给店主的数字存储与物流指南。
+digital_storage_manual_unavailable,暂时无法打开或领取数字存储手册。
+digital_storage_manual_reward_full,库存没有空位，未能收到手册。之后可以找杰克逊博士或数据科学家购买。
+manual_book_heading,<u>数字存储手册</u>
+manual_toc,目录
+manual_getting_started,快速上手
+manual_network_power,网络与供电
+manual_drive,存储驱动器
+manual_storage_cells,存储元件
+manual_cell_capacity,字节与种类
+manual_cell_workbench,元件工作台
+manual_cell_modules,元件模块
+manual_partition_controls,分区工具栏
+manual_partition_rules,编写分区规则
+manual_terminal,存储终端
+manual_terminal_dock,终端工具栏
+manual_terminal_dock_display,显示与取出位置
+manual_terminal_stacking,堆叠显示模块
+manual_stacking_global_rules,堆叠全局规则
+manual_stacking_item_rules,堆叠物品规则
+manual_io_port,IO 端口
+manual_io_port_controls,IO 端口操作
+manual_import_bus,输入总线
+manual_export_bus,输出总线
+manual_bus_rules,总线规则列表
+manual_bus_controls,总线连接槽与模块
+manual_module_bay,扩展模块栏
+manual_step_connect_heading,1. 搭建并供电
+manual_step_connect,在 Wild 的人脉中购买<b>数字存储入门</b>。把控制器、驱动器和终端放进同一个格区，让各设备占格的边相接。将附带的电池装进控制器。
+manual_step_cell_heading,2. 装入元件
+manual_step_cell,打开驱动器，把空的 1k 存储元件放入一个空槽。存入的物品会放在该元件里。
+manual_step_transfer_heading,3. 存入并取出
+manual_step_transfer,打开终端，把一件归你所有的物品拖进网格。用列表上方的搜索框找到它，再用左键取出一件。取出位置由工具栏上的按钮决定。
+manual_network_link_heading,连接设备
+manual_network_link,设备要位于同一个父格区，且两个占格的边相接。只碰到角不会连通。设备可通过其他已连通的存储机器接入网络。
+manual_network_supply_heading,控制器与电池
+manual_network_supply,能存取的网络需要一台控制器和可用电源。把电池装进控制器。在线网络的基础耗电在夜间结算。
+manual_network_fix_heading,终端离线时
+manual_network_fix,检查设备之间有没有空隙、电池是否耗尽，或同一网络内是否有两台控制器。终端在线却存不进物品时，再检查是否装了元件、容量是否已满和分区是否接收。
+manual_drive_install_heading,元件槽
+manual_drive_install,驱动器最多装十四块存储元件。打开后，把元件拖入空槽。拔出元件时，其中的物品随元件移动，并从该网络的终端列表消失。
+manual_drive_priority_heading,优先级
+manual_drive_priority,打开驱动器左栏的优先级，输入数值。存入从高优先级驱动器开始，取出从低优先级开始。优先级相同时，白名单命中或已存有同种物品的元件优先接收。
+manual_dock_modules_heading,模块与返回
+manual_dock_modules,打开机器的模块栏，将兼容模块拖入空位。进入子页面后，左栏顶部的箭头可以返回上一页。
+manual_cells_assembly_heading,外壳与组件
+manual_cells_assembly,打开元件外壳，把存储组件拖入组件槽。组件决定组装出的元件档位。将元件装入驱动器后，即可通过终端访问。
+manual_table_tier,档位
+manual_table_bytes,字节容量
+manual_table_types,基础种类上限
+manual_table_bay_upgrades,模块栏拓展次数
+manual_table_types_note,表中种类上限为未安装种类上限模块时的数值。
+manual_table_modules_installed,槽位拓展模块数
+manual_table_connection_slots,连接槽数
+manual_cells_remove_heading,取回组件
+manual_cells_remove,<color=#9C3738><b>拆解前先清空元件。</b></color> 将元件从驱动器取出。打开组件槽，用模块提取器解锁组件，再把组件拖到有空位的库存。
+manual_capacity_types_heading,种与件
+manual_capacity_types,一「种」是一个精确物品身份。成色、属性或容器内容不同的同名物品，可能算作不同的种。一「件」可以是单个物品，也可以是一整堆。
+manual_capacity_bytes_heading,字节怎么算
+manual_capacity_bytes,未装种类上限模块时，每种占 2 字节。物品本身另计，将每个单位的外接面积相加，每 8 格占 1 字节，合计向上取整。未升级元件存 10 个同种的 2×2 物品，共占 7 字节。
+manual_capacity_fit_heading,还有空间也可能拒收
+manual_capacity_fit,字节不足、种类达到上限或分区拒收时，元件可能存不进物品。终端里合并显示的格子不会改变这些判定。
+manual_workbench_fit_heading,放入元件
+manual_workbench_fit,打开元件工作台，把元件放入元件槽。信息栏会分别显示已用字节、物品种类和分区规则槽。购买「进阶数据管理」可以获得工作台。
+manual_workbench_partition_heading,配置分区
+manual_workbench_partition,点「配置分区」，决定哪些物品能存入这块元件。拖入样本即可建立第一条规则。已经存入的货物仍能从终端取出。
+manual_workbench_modules_heading,安装元件模块
+manual_workbench_modules,元件放在工作台中时，将兼容模块拖进中间的模块栏。悬停元件或查看工作台信息栏，可以看到容量上限变化。
+manual_module_types_heading,种类上限模块
+manual_module_types,普通、稀有和史诗模块各有随机词条。把固定加值加到基础种类上限，再乘以一加合计百分比。分区规则槽的固定加值只计十分之一，再乘同样的比例。
+manual_module_distribution_heading,均分模块
+manual_module_distribution,为每种物品设面积配额，避免一种物品占满元件。配额使用分区规则槽上限计算。已经超过配额的那一类物品可以取出。
+manual_module_remove_heading,卸下模块
+manual_module_remove,在工作台取下模块。上限降低后，可能要先取出物品或减少规则，才能继续存入或新增规则。已存物品和已有规则会保留。
+manual_partition_mode_heading,白名单和黑名单
+manual_partition_mode,切换当前元件的分区模式。白名单接收命中项，黑名单拒绝命中项。空名单允许通过，元件仍会检查其他限制。
+manual_partition_height_heading,窗口高度
+manual_partition_height,在小、中、高和全屏之间切换，改变分区窗口的可见行数。终端窗口高度独立设置。
+manual_dock_display_heading,显示设置
+manual_dock_display,调整物品槽大小、物品图标内边距和工具栏按钮大小。选择后窗口会更新，可立即查看效果。
+manual_partition_clear_heading,清除全部分区规则
+manual_partition_clear,清除工作台中这块元件的所有规则。操作前确认正在编辑的元件。当前模式和已存物品会保留。
+manual_rule_sample_heading,用样本建规则
+manual_rule_sample,把物品样本拖进分区网格即可建规则。样本本身留在库存中。单击选中规则，双击打开详情。
+manual_rule_conditions_heading,条件和样本属性
+manual_rule_conditions,用加号添加条件，选择字段、比较方式和值。复制按钮打开样本条件列表，样本按钮显示采集到的属性。一条规则内的条件必须全部满足。
+manual_rule_slots_heading,管理规则槽
+manual_rule_slots,右键删除，中键复制到空槽，拖拽移动或交换。合法编辑即时保存，暂时无效的编辑会保留最后一次有效规则。
+manual_rule_effect_heading,规则何时生效
+manual_rule_effect,命中任意一条规则就算命中名单。新物品尝试进入这块元件时才检查名单。终端的堆叠规则不会改写这些结果。
+manual_terminal_deposit_heading,存入物品
+manual_terminal_deposit,把归你所有的物品拖到终端网格。网格边框和悬停说明会提示能否存入。被拒收的物品留在原位置，终端把一整堆计为一件。
+manual_terminal_withdraw_heading,取出物品
+manual_terminal_withdraw,左键取一件，右键取件数的一半，Shift + 左键取全部。也可从格子拖出并选择位置。终端按整件取，放不下的整件留在元件里。
+manual_terminal_search_heading,搜索物品
+manual_terminal_search,输入名称或描述。使用 # 查标签、@ 查类型、$ 查描述。减号排除条件，竖线分隔备选条件，引号把带空格的词组当作一个条件。
+manual_dock_sort_heading,排序字段
+manual_dock_sort,在名称和数量之间切换。数量按列表显示的件数排序，合并格用其中全部物品的总件数。
+manual_dock_order_heading,排序方向
+manual_dock_order,切换当前字段的升序或降序。这里只改变列表顺序，存取仍按驱动器优先级进行。
+manual_dock_height_heading,终端高度
+manual_dock_height,在小、中、高和全屏之间切换，改变可见的库存行数。要改格子或按钮大小，请打开显示设置。
+manual_dock_destination_heading,左键取出顺序
+manual_dock_destination,仓库优先或后柜台优先同时用于左键、右键和 Shift + 左键。第一处放不下一整件时会尝试另一处。后柜台只在自己的店里可用。
+manual_dock_keep_open_heading,保持打开
+manual_dock_keep_open,用 Esc 关闭其他窗口时保留终端。Esc 仍可从终端子页返回，终端右上角的关闭按钮照常可用。
+manual_dock_diagnostics_heading,其他视图与功能
+manual_dock_diagnostics,有两个以上视图可用时，点击「当前终端」可以切换。「更多功能」列出额外命令。在诊断视图中，可以写入测试日志或打开测试页面。
+manual_stacking_install_heading,安装堆叠显示模块
+manual_stacking_install,打开终端模块栏并安装模块。存储界面左栏会显示「堆叠显示规则」按钮。卸下模块后，列表恢复为每个精确种类一个格子。
+manual_stacking_open_heading,打开堆叠显示规则
+manual_stacking_open,页面分为<b>全局规则</b>和<b>物品规则</b>两个列表，可调标记颜色。高级选项可按 ID 忽略未公开或已禁用的特征，关闭后暂停这类规则。
+manual_stacking_count_heading,读懂合并格
+manual_stacking_count,合并格上有堆叠标记，角标是合计件数。悬停可看合并了多少种、忽略了哪些有差异的字段。只有同一物品 ID 的变体能合并，物品属性仍保留。
+manual_stacking_global_add_heading,添加全局规则
+manual_stacking_global_add,在堆叠显示规则中找到「全局规则」，点击列表下方的加号。选属性，再选匹配或忽略。关闭某一行后保留设置，但不应用该行。
+manual_stacking_global_modes_heading,匹配和忽略
+manual_stacking_global_modes,匹配要求属性相同。忽略允许同一物品 ID 的物品在该属性上不同，其他属性仍由各自的规则决定。
+manual_stacking_global_example_heading,示例：价格
+manual_stacking_global_example,将<b>估价</b>设为忽略，允许估价有差异。<b>价格组成</b>如果也不同，同样设为忽略。要让某种货物继续按估价分开，就在它的物品规则中将「估价」设为匹配。
+manual_stacking_item_edit_heading,添加或编辑物品规则
+manual_stacking_item_edit,进入「物品规则」，为某个物品 ID 添加或编辑规则。选字段并设置匹配或忽略，再点应用。框选至少两个同 ID 格子时，右侧会显示可用的快捷操作。
+manual_stacking_item_priority_heading,物品规则优先
+manual_stacking_item_priority,同一个字段同时有两种规则时，使用已启用的物品规则。没有覆盖的字段仍沿用已启用的全局规则。关闭物品规则会保留设置，并恢复全局判定。
+manual_stacking_item_shortcuts_heading,右侧快捷操作
+manual_stacking_item_shortcuts,可根据选中的格子添加或编辑规则。物品删除只移除使这组物品合并的规则行，没有剩余行才移除该物品规则。全局删除会移除相关全局行，作用于这台终端。
+manual_io_fit_heading,把元件装入左栏
+manual_io_fit,将 IO 端口接到有电的网络，再把待处理元件放进左栏。端口中的元件不作为驱动器中的网络库存显示。
+manual_io_transfer_heading,选择传输方向
+manual_io_transfer,用方向箭头选择「元件到网络」或「网络到元件」。在左栏设置出盘条件，再点开始。目的地的容量和分区规则仍然适用。
+manual_io_output_heading,从右栏取出
+manual_io_output,处理结束后，元件移到右栏。右栏满时，腾出空位即可继续出盘。左栏全部处理完后，新放入元件还要再点一次开始。
+manual_io_eject_heading,出盘条件
+manual_io_eject,在「本次工作完成时」「元件清空时」和「元件满载时」之间切换。工作完成指一轮尝试无法再移动物品。种类数到上限但还有字节时，不算满载。
+manual_io_job_heading,开始、暂停、取消
+manual_io_job,开始执行作业，暂停保留计数，取消清空计数并暂停。已搬运的物品留在原处。切换方向会开始新作业。
+manual_bus_in_link_heading,连接进货来源
+manual_bus_in_link,把输入总线接到有电的网络。双击连接槽，将目标按钮拖到店内格区或已打开的容器格区。右键目标按钮可清除连接。
+manual_bus_in_mode_heading,选择白名单或黑名单
+manual_bus_in_mode,连接槽页面左栏可切换模式。白名单搬入命中项，黑名单留下命中项。<color=#9C3738><b>空输入名单会尝试搬运所有可存入的物品。</b></color>
+manual_bus_in_keep_heading,给来源留货
+manual_bus_in_keep,「保留」按物品 ID 计算，要在连接的来源格区留下多少个。输入总线只搬整件，网络无法接收的物品留在来源格区。
+manual_bus_out_link_heading,连接供货目标
+manual_bus_out_link,打开连接槽，把目标按钮拖到需要补料的格区。将指定物品或合适的全局规则加入白名单。<b>输出白名单为空时不供货。</b>
+manual_bus_out_keep_heading,给网络留货
+manual_bus_out_keep,按物品 ID 在整个网络中保留规定的个数。目标有可合并的堆叠时，可以只补它能收下的数量。目标只有空格时只放整件。其余物品留在网络。
+manual_bus_out_schedule_heading,调度
+manual_bus_out_schedule,在总览左栏切换。默认从第一项开始，轮询从上次成功的位置之后继续，随机为每轮选择起点。设置同时用于连接槽和槽内规则。
+manual_bus_rule_item_heading,物品规则
+manual_bus_rule_item,把样本拖到连接槽页面的物品网格，双击规则进入详情。想以指定物品 ID 为起点过滤时，用物品规则，再按需要补充条件。
+manual_bus_rule_global_heading,全局规则
+manual_bus_rule_global,在连接槽页面左侧点击添加全局规则。可以用类型或标签匹配多个不同的物品 ID。作用范围是这个连接槽，其他连接槽和终端各自独立。
+manual_bus_rule_combine_heading,两类规则如何合用
+manual_bus_rule_combine,一条规则要满足其全部条件。任意一条物品规则或全局规则命中，就算命中名单。输入黑名单会反转选择，输出总线始终使用白名单。
+manual_bus_rule_examples_heading,示例
+manual_bus_rule_examples,只给一台机器补某种原料，用物品规则。要把同一个容器里带共同标签的几类产出都收走，用全局规则。进料和出料分别连接，避免来回搬运。
+manual_module_bus_slots_heading,槽位拓展模块
+manual_module_bus_slots,装进输入或输出总线的模块栏。每装一个，连接槽就增加到下一档。
+manual_bus_slot_controls_heading,连接槽快捷操作
+manual_bus_slot_controls,双击进入配置，悬停已连的槽可定位目标。总览支持复制或删除选中的条目，也可拖动换位。Shift + 右键清除连接。
+manual_bay_kit_use_heading,模块栏拓展套件
+manual_bay_kit_use,把归你所有的套件拖到你拥有的兼容机器或元件上。拖动提示会说明能否扩展。使用成功后，模块栏会切换到下一阶布局。
+manual_bay_kit_stages_heading,终端和元件的拓展上限
+manual_bay_kit_stages,终端最多拓展十次，空外壳最多拓展两次。已组装元件的上限见「存储元件」页的档位表。
+manual_bay_kit_difference_heading,两种拓展的区别
+manual_bay_kit_difference,套件扩大安装模块的格区。总线要增加连接槽，还要打开「模块」，安装槽位拓展模块。

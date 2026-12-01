@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import argparse
 import io
+import json
 import os
 import re
 import stat
 import sys
 import tempfile
+from collections import Counter
 from pathlib import Path
 from typing import Sequence
 
@@ -280,6 +282,65 @@ def format_parameters(value: str) -> list[int]:
     if "{" in without_parameters or "}" in without_parameters:
         raise ContentValidationError("Only numbered localization placeholders such as {0} are supported.")
     return parameters
+
+
+def check_manual(output: Path) -> set[str]:
+    path = plain_path(output / "Books" / "digital_storage_manual.json")
+    try:
+        book = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError) as error:
+        raise ContentValidationError(f"Could not read the Digital Storage manual: {error}") from error
+    if book.get("id") != "digital_storage_manual" or "item" in book:
+        raise ContentValidationError("The manual must use its declared book ID and register its item in code.")
+    if book.get("background") != "notebook_manual":
+        raise ContentValidationError("The manual must declare the native notebook background.")
+    pages = book["pages"]
+    names = [page.get("name") for page in pages]
+    if not names or names[0] != "toc" or any(not name for name in names) or len(names) != len(set(names)):
+        raise ContentValidationError("The manual needs a first contents page and unique page names.")
+    chapters = {"getting_started", "network_power", "storage_cells", "terminal", "io_port", "import_bus", "export_bus"}
+    if {element.get("action") for element in pages[0]["elements"] if element.get("type") == "button"} != {
+            "goto:" + name for name in chapters}:
+        raise ContentValidationError("The manual contents must link to all seven chapters.")
+    chrome = book["chrome"]
+    if not any(element.get("type") == "button" and element.get("action") == "goto:toc" for element in chrome):
+        raise ContentValidationError("The manual must offer a return to the contents page.")
+    elements = list(chrome)
+    for page in pages:
+        elements.extend(page.get("elements", []))
+    for template in book.get("templates", []):
+        elements.extend(template.get("elements", []))
+    keys = {"digital_storage_manual_name", "digital_storage_manual_desc", "digital_storage_manual_unavailable",
+            "digital_storage_manual_reward_full"}
+    # Keys on the native multipage panel plus the native atlas art shown in the tutorial.
+    native_sprites = {"notebook_manual_section", "items_tool/battery100", "items_module/hydro_upgrade_kit",
+                      "paper_buttons_close1", "paper_buttons_close2", "paper_buttons_screen_0",
+                      "paper_buttons_screen_1", "paper_buttons_l_1", "paper_buttons_l_2",
+                      "paper_buttons1", "paper_buttons2"}
+    ids = Counter(element.get("id") for element in elements)
+    for element in elements:
+        action = element.get("action", "")
+        if action.startswith("goto:") and (element.get("type") != "button" or action[5:] not in names):
+            raise ContentValidationError(f"Invalid manual action target: {action}")
+        if loc := element.get("loc"):
+            keys.add(loc)
+        if element.get("type") == "image" and not element.get("sprite"):
+            identifier = element.get("id", "")
+            name, _, suffix = identifier.partition("@")
+            if (not suffix or not name.startswith("button_") or name not in IMAGE_CONTRACTS or
+                    IMAGE_CONTRACTS[name]["path"] != f"Textures/{name}.png"):
+                raise ContentValidationError(f"Invalid manual toolbar icon binding: {identifier}")
+            if ids[identifier] > 1:
+                raise ContentValidationError(f"Duplicate manual toolbar icon ID: {identifier}")
+        for field in ("sprite", "hoverSprite"):
+            sprite = element.get(field)
+            if not sprite or sprite in native_sprites:
+                continue
+            namespace, _, name = sprite.partition(":")
+            if (namespace != "digital_storage" or name not in IMAGE_CONTRACTS or
+                    IMAGE_CONTRACTS[name]["path"] not in {f"Textures/Items/{name}.png", f"Textures/Paper/{name}.png"}):
+                raise ContentValidationError(f"Invalid manual sprite reference: {sprite}")
+    return keys
 
 
 def check_content(project: Path, output: Path) -> None:
@@ -728,6 +789,7 @@ def check_content(project: Path, output: Path) -> None:
     dictionary = (output / dictionaries[0]).read_text(encoding="utf-8")
     if "材: cai2" not in dictionary or "重: zhong4, chong2" not in dictionary:
         raise ContentValidationError("Pinyin dictionary content is invalid")
+    keys.update(check_manual(output))
     languages = [read_localization(output / "Localization" / (language + ".csv")) for language in ("en", "zh")]
     for language in languages:
         if set(language) != keys:

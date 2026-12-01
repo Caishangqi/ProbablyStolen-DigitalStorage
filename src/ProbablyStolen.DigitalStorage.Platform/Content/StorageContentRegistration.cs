@@ -17,7 +17,8 @@ internal sealed class StorageContentRegistration : IDisposable
     private readonly CategoryLog _log;
     private readonly ItemContentService _service;
     private readonly RegistryManager _manager = new();
-    private readonly Registry<FactoryBinding> _factories;
+    private readonly FactoryBinding[] _requiredFactories;
+    private readonly FactoryBinding _manualFactory;
     private ModItemDirectory? _directory;
     private bool _enabled;
     private bool _disposed;
@@ -26,7 +27,7 @@ internal sealed class StorageContentRegistration : IDisposable
     internal StorageContentRegistration(TerminalItem terminal, DriveItem drive, StorageCellItem cell,
         ControllerItem controller, StorageComponentFactory component, MaterialItem housing,
         CellWorkbenchItem workbench, CellModuleFactory modules, TerminalModuleFactory terminalModules, IoPortItem ioPort,
-        IOBusItem importBus, IOBusItem exportBus, BusModuleFactory busModules, ItemContentService service, CategoryLog log)
+        IOBusItem importBus, IOBusItem exportBus, BusModuleFactory busModules, StorageManualItem manual, ItemContentService service, CategoryLog log)
     {
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _service = service ?? throw new ArgumentNullException(nameof(service));
@@ -58,10 +59,15 @@ internal sealed class StorageContentRegistration : IDisposable
         Add(IOBusDefinition.ImportItemId, () => Create(importBus.Create));
         Add(BusModuleFactory.SlotExpansionId, () => Create(busModules.CreateSlotExpansion));
         Add(IOBusDefinition.ExportItemId, () => Create(exportBus.Create));
+        var manualHandle = deferred.Register<FactoryBinding>(StorageManualItem.ItemId,
+            () => new FactoryBinding(StorageManualItem.ItemId, order, () => Create(manual.Create)));
         _manager.CreateRegistries();
         _manager.RegisterEntries();
         _manager.Freeze();
-        _factories = _manager.Get<FactoryBinding>(registryId);
+        var factories = _manager.Get<FactoryBinding>(registryId);
+        _manualFactory = manualHandle.Value;
+        _requiredFactories = factories.Entries.Select(entry => entry.Value)
+            .Where(binding => !ReferenceEquals(binding, _manualFactory)).OrderBy(binding => binding.Order).ToArray();
     }
 
     private sealed class FactoryBinding
@@ -126,56 +132,68 @@ internal sealed class StorageContentRegistration : IDisposable
             return;
         }
 
-        // Native Add can remove another directory's entry. Preflight the entire group first.
-        foreach (var entry in _factories.Entries.OrderBy(entry => entry.Value.Order))
-        {
-            var binding = entry.Value;
-            var ownedHere = ReferenceEquals(_directory, directory) &&
-                directory.factoryDictionary.TryGetValue(binding.Key, out var local) && ReferenceEquals(local, binding.Value);
-            if ((DirectoryMaster.Has<GameItem>(binding.Key) &&
-                 !(ownedHere && ReferenceEquals(DirectoryMaster.GetFactory<GameItem>(binding.Key), binding.Value))) ||
-                (directory.Has(binding.Key) && !ownedHere))
-            {
-                _log.Error("item_identifier_collision", $"item identifier collision: {binding.Key}.");
-                return;
-            }
-        }
+        if (!TryRegisterGroup(directory, _requiredFactories)) return;
+        _directory = directory;
+        TryRegisterGroup(directory, new[] { _manualFactory });
+        _log.Info("content_factories_registered", "content factories registered.");
+    }
 
+    internal bool OwnsManualFactory() => _enabled && _directory is { } directory &&
+        IsLocalFactory(directory, _manualFactory) && IsNativeFactory(_manualFactory);
+
+    private static bool IsLocalFactory(ModItemDirectory directory, FactoryBinding binding) =>
+        directory.factoryDictionary.TryGetValue(binding.Key, out var actual) && ReferenceEquals(actual, binding.Value);
+
+    private static bool IsNativeFactory(FactoryBinding binding) =>
+        ReferenceEquals(DirectoryMaster.GetFactory<GameItem>(binding.Key), binding.Value);
+
+    private bool TryRegisterGroup(ModItemDirectory directory, IReadOnlyList<FactoryBinding> bindings)
+    {
         var added = new List<FactoryBinding>();
         try
         {
-            foreach (var entry in _factories.Entries.OrderBy(entry => entry.Value.Order))
+            // Native Add can remove another directory's entry. Preflight the entire group first.
+            foreach (var binding in bindings)
             {
-                var binding = entry.Value;
-                if (directory.factoryDictionary.TryGetValue(binding.Key, out var existing) && ReferenceEquals(existing, binding.Value))
+                var ownedHere = ReferenceEquals(_directory, directory) && IsLocalFactory(directory, binding);
+                if ((DirectoryMaster.Has<GameItem>(binding.Key) && !(ownedHere && IsNativeFactory(binding))) ||
+                    (directory.Has(binding.Key) && !ownedHere))
                 {
-                    continue;
+                    _log.Error("item_identifier_collision", $"item identifier collision: {binding.Key}.");
+                    return false;
                 }
+            }
+
+            foreach (var binding in bindings)
+            {
+                if (IsLocalFactory(directory, binding)) continue;
 
                 // Track the attempted entry as well: a virtual Add may insert and then throw.
                 added.Add(binding);
-                if (!directory.Add(binding.Key, binding.Value) ||
-                    !directory.factoryDictionary.TryGetValue(binding.Key, out var actual) || !ReferenceEquals(actual, binding.Value))
+                if (!directory.Add(binding.Key, binding.Value) || !IsLocalFactory(directory, binding))
                 {
                     throw new InvalidOperationException($"Item registration failed: {binding.Key}.");
                 }
             }
-
-            _directory = directory;
-            _log.Info("content_factories_registered", "content factories registered.");
+            return true;
         }
         catch (Exception error)
         {
             for (var index = added.Count - 1; index >= 0; index--)
             {
                 var binding = added[index];
-                if (directory.factoryDictionary.TryGetValue(binding.Key, out var actual) && ReferenceEquals(actual, binding.Value))
+                try
                 {
-                    directory.Remove(binding.Key);
+                    if (IsLocalFactory(directory, binding)) directory.Remove(binding.Key);
+                }
+                catch (Exception rollbackError)
+                {
+                    _log.Error("content_rollback_failed", $"could not roll back {binding.Key} ({rollbackError.GetType().Name}).");
                 }
             }
 
             _log.Error("content_group_failed", $"content group registration failed ({error.GetType().Name}).");
+            return false;
         }
     }
 

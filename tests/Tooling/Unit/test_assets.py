@@ -1,6 +1,7 @@
 """Resource checks exercise the actual preparation functions with temporary assets."""
 
 import hashlib
+import json
 import shutil
 import sys
 import tempfile
@@ -13,8 +14,155 @@ sys.path.insert(0, str(REPOSITORY / "scripts"))
 from digital_storage_tools.package import load_layouts  # noqa: E402
 from digital_storage_tools.assets import (  # noqa: E402
     ASSETS, ContentValidationError, check_assets, check_image, check_matches_source, check_resource_tree,
-    image_api, check_content, format_parameters, main, prepare_assets, read_localization, validate_write_root,
+    image_api, check_content, check_manual, format_parameters, main, prepare_assets, read_localization, validate_write_root,
 )
+
+
+class ManualAssetTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="digital-storage-manual-")
+        self.addCleanup(temporary.cleanup)
+        self.output = Path(temporary.name)
+        self.path = self.output / "Books" / "digital_storage_manual.json"
+        self.path.parent.mkdir()
+        self.resources = REPOSITORY / "packaging" / "resources"
+        self.book = json.loads((self.resources / "Books" / self.path.name).read_text(encoding="utf-8"))
+
+    def write_book(self):
+        self.path.write_text(json.dumps(self.book), encoding="utf-8")
+
+    def test_manual_references_exist_after_reordering_chapters(self):
+        self.book["pages"][1:] = reversed(self.book["pages"][1:])
+        self.write_book()
+        keys = check_manual(self.output)
+        for locale in ("en", "zh"):
+            with self.subTest(locale=locale):
+                text = read_localization(self.resources / "Localization" / f"{locale}.csv")
+                self.assertLessEqual(keys, set(text))
+                self.assertIn("manual_step_connect_heading", keys)
+                self.assertNotIn("</u>", text["manual_step_connect"])
+                self.assertIn("<color=#9C3738>", text["manual_cells_remove"])
+                self.assertIn("manual_rule_conditions_heading", keys)
+
+    def test_native_item_block_rejected(self):
+        self.book["item"] = {"id": "digital_storage.digital_storage_manual"}
+        self.write_book()
+        with self.assertRaisesRegex(ContentValidationError, "register its item in code"):
+            check_manual(self.output)
+
+    def test_missing_link_target_rejected(self):
+        self.book["pages"] = [page for page in self.book["pages"] if page["name"] != "cell_workbench"]
+        self.write_book()
+        with self.assertRaisesRegex(ContentValidationError, "Invalid manual action target"):
+            check_manual(self.output)
+
+    def test_manual_uses_the_native_handbook_controls(self):
+        chrome = {element.get("id"): element for element in self.book["chrome"]}
+        for key, sprite, hover in (("close", "paper_buttons_close1", "paper_buttons_close2"),
+                                   ("zoom", "paper_buttons_screen_0", "paper_buttons_screen_1"),
+                                   ("flip_left", "paper_buttons_l_1", "paper_buttons_l_2"),
+                                   ("flip_right", "paper_buttons1", "paper_buttons2")):
+            self.assertEqual(chrome[key]["sprite"], sprite)
+            self.assertEqual(chrome[key]["hoverSprite"], hover)
+        self.assertEqual(chrome["page_indicator"]["style"], "page_number")
+        self.assertEqual(chrome["page_indicator"]["color"], "#79746E")
+
+    def test_page_titles_align_with_the_book_heading_above_any_bands(self):
+        heading = next(element for element in self.book["chrome"] if element.get("loc") == "manual_book_heading")
+        for page in self.book["pages"]:
+            with self.subTest(page=page["name"]):
+                title, *contents = page["elements"]
+                self.assertEqual(title["type"], "text")
+                for key in ("x", "w", "style", "color", "align"):
+                    self.assertEqual(title[key], heading[key])
+                self.assertGreater(title["y"], heading["y"])
+                self.assertLess(title["fontSize"], heading["fontSize"])
+                self.assertTrue(all(element["y"] >= title["y"] + title["h"] for element in contents))
+
+    def test_subsections_use_native_bands_above_the_body(self):
+        for page in self.book["pages"]:
+            with self.subTest(page=page["name"]):
+                by_location = {element["loc"]: element for element in page["elements"] if "loc" in element}
+                bands = [element for element in page["elements"] if element["type"] == "image"
+                         and element.get("sprite") == "notebook_manual_section"]
+                if page["name"] == "toc":
+                    self.assertFalse(bands)
+                    continue
+
+                labels = [element for key, element in by_location.items() if key.endswith("_heading")]
+                self.assertTrue(labels)
+                self.assertEqual(len(labels), len(bands))
+                for index, (label, band) in enumerate(zip(labels, bands, strict=True)):
+                    body = by_location[label["loc"].removesuffix("_heading")]
+                    self.assertEqual((label["y"], label["h"]), (band["y"], band["h"]))
+                    self.assertAlmostEqual(label["x"] + label["w"] / 2, band["x"] + band["w"] / 2)
+                    self.assertGreater(body["y"], band["y"] + band["h"])
+                    if index + 1 < len(bands):
+                        self.assertLessEqual(body["y"] + body["h"], bands[index + 1]["y"])
+        for locale in ("en", "zh"):
+            text = read_localization(self.resources / "Localization" / f"{locale}.csv")
+            for key, label in text.items():
+                if key.startswith("manual_") and key.endswith("_heading") and key != "manual_book_heading":
+                    self.assertNotIn("\n", label)
+                    self.assertNotIn("<u>", text[key.removesuffix("_heading")])
+
+    def test_number_tables_attach_the_template_and_center_cells_on_the_bands(self):
+        template = next(template for template in self.book["templates"] if template["id"] == "number_table")
+        bands = template["elements"]
+        self.assertEqual(len(bands), 6)
+        pages = {page["name"]: page for page in self.book["pages"]}
+        for name, column_count in (("storage_cells", 4), ("bus_controls", 2)):
+            with self.subTest(page=name):
+                page = pages[name]
+                self.assertEqual(page["template"], template["id"])
+                columns = None
+                for index, band in enumerate(bands):
+                    self.assertEqual(band["type"], "line")
+                    self.assertEqual(band["y"], band["y2"])
+                    top = band["y"] - band["thickness"] / 2
+                    cells = [element for element in page["elements"]
+                             if element["type"] == "text" and top <= element["y"] < band["y"]]
+                    self.assertEqual(len(cells), column_count)
+                    row_columns = []
+                    for cell in cells:
+                        self.assertEqual(cell["y"] + cell["h"] / 2, band["y"])
+                        self.assertEqual(cell["valign"], "middle")
+                        self.assertFalse(cell["wrap"])
+                        self.assertIn("loc" if index == 0 else "text", cell)
+                        row_columns.append((cell["x"], cell["w"], cell.get("align", "left")))
+                    if index == 0:
+                        columns = row_columns
+                    self.assertEqual(row_columns, columns)
+
+    def test_missing_native_background_rejected(self):
+        del self.book["background"]
+        self.write_book()
+        with self.assertRaisesRegex(ContentValidationError, "native notebook background"):
+            check_manual(self.output)
+
+    def test_unbound_or_unknown_toolbar_icon_rejected(self):
+        dock = next(page for page in self.book["pages"] if page["name"] == "terminal_dock")
+        image = next(row for row in dock["elements"] if row.get("id", "").startswith("button_modules@"))
+        for identifier in ("button_modules_terminal_dock_0", "button_modules@", "button_missing@terminal_dock_0"):
+            with self.subTest(identifier=identifier):
+                image["id"] = identifier
+                self.write_book()
+                with self.assertRaisesRegex(ContentValidationError, "Invalid manual toolbar icon binding"):
+                    check_manual(self.output)
+
+    def test_duplicate_toolbar_binding_across_pages_rejected(self):
+        dock = next(page for page in self.book["pages"] if page["name"] == "terminal_dock")
+        icon = next(row for row in dock["elements"] if row.get("id", "").startswith("button_modules@"))
+        self.book["pages"][-1]["elements"].append(icon.copy())
+        self.write_book()
+        with self.assertRaisesRegex(ContentValidationError, "Duplicate manual toolbar icon ID"):
+            check_manual(self.output)
+
+    def test_unavailable_sprite_rejected(self):
+        self.book["pages"][0]["elements"][1]["sprite"] = "digital_storage:missing"
+        self.write_book()
+        with self.assertRaisesRegex(ContentValidationError, "Invalid manual sprite reference"):
+            check_manual(self.output)
 
 
 class ContentAssetTests(unittest.TestCase):
