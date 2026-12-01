@@ -21,7 +21,6 @@ internal sealed class StackingRulesScreen : SubScreen
     private const float ColorInputWidth = 84f;
     private const float CountWidth = 110f;
     private const float ToggleWidth = 72f;
-    private const float PickerWidth = 320f;
     private const float ModeWidth = 96f;
     // Both lists keep this many rows of height whatever they hold, so the page does not resize as rules come and go.
     private const int VisibleRows = 4;
@@ -64,7 +63,7 @@ internal sealed class StackingRulesScreen : SubScreen
     protected override bool BuildContent(CustomUIBuilder builder)
     {
         var text = Window.Text;
-        _dropdown ??= new PopupDropdown(Window.CustomWindow, _storage.Search.MatchesText);
+        _dropdown ??= new PopupDropdown(Window.CustomWindow, text, _storage.Search.MatchesText);
         if (_frame == null)
         {
             _frame = Window.CustomWindow.root.AddComponent<TerminalInventoryRefreshHandler>();
@@ -291,7 +290,7 @@ internal sealed class StackingRulesScreen : SubScreen
                 if (added) _globalQuery = string.Empty;
                 return added;
             }, revealGlobal: true),
-            text.Get("stacking_search"), preferredWidth: PickerWidth, hover: new StackingFieldTooltip(details));
+            text.Get("stacking_search"), hover: new PopupOptionTooltip(details), searchHintKey: "stacking_rule_search_tip");
     }
 
     private void AddBulk(CustomUIBuilder builder, string labelKey, bool enabled, Func<bool> edit)
@@ -415,7 +414,7 @@ internal sealed class StackingRulesScreen : SubScreen
         var labels = items.Select(id => new DropdownOption(TooltipLiteralText.ForRichText(names.Of(id)),
             config.Find(id) != null ? existing : TooltipLiteralText.ForRichText(id), names.Of(id) + " " + id)).ToArray();
         _dropdown.Open(anchor, labels, -1, choice => OpenEditor(items[choice]), Window.Text.Get("stacking_item_search"),
-            preferredWidth: PickerWidth);
+            searchHintKey: "stacking_item_search_tip");
     }
 
     private void OpenEditor(string itemId)
@@ -443,7 +442,7 @@ internal sealed class StackingRulesScreen : SubScreen
 
     private void Tick()
     {
-        _dropdown?.CloseOnOutsidePress(StackingPageText.EventCamera(Window));
+        _dropdown?.CloseOnOutsidePress();
         if (_pendingScroll is not { } offsets) return;
         _pendingScroll = null;
         RestoreScroll(_rowScroll, offsets.Rows);

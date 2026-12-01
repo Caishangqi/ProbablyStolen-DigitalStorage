@@ -18,7 +18,7 @@ internal static class SearchInputs
         "#" + ColorUtility.ToHtmlStringRGB((Color)RenderHandler.GetColorFromPalette(RenderHandler.ColorPalette.Gray));
 
     /// <summary>Lets a right click clear the box; clearing raises the same change callbacks as typing.</summary>
-    internal static void AttachClear(CustomUIElement? element)
+    private static void AttachClear(CustomUIElement? element)
     {
         var input = element?.input;
         if (input == null) return;
@@ -39,13 +39,20 @@ internal static class SearchInputs
     {
         if (element?.input == null) return;
         AttachClear(element);
-        TerminalTooltipPresenter.SetText(element, Hint(text, titleKey, TerminalSearchHint.Lines(search, syntax)));
+        TerminalTooltipPresenter.SetText(element, Hint(text, text.Get(titleKey), TerminalSearchHint.Lines(search, syntax)));
+    }
+
+    internal static void AttachPlain(CustomUIElement element, ModText text, string title)
+    {
+        if (element.input == null) return;
+        AttachClear(element);
+        TerminalTooltipPresenter.SetText(element, Hint(text, title, System.Array.Empty<SearchHintLine>()));
     }
 
     // Laid out like a native item tooltip: a bold title, a short gap, the body, and the usage note in gray italics.
-    private static string Hint(ModText text, string titleKey, IReadOnlyList<SearchHintLine> lines)
+    private static string Hint(ModText text, string title, IReadOnlyList<SearchHintLine> lines)
     {
-        var hint = new StringBuilder("<b>").Append(Literal(text.Get(titleKey))).Append("</b>");
+        var hint = new StringBuilder("<b>").Append(Literal(title)).Append("</b>");
         hint.Append("\n<size=50%> </size>");
         foreach (var line in lines)
         {
@@ -57,6 +64,9 @@ internal static class SearchInputs
                 hint.Append(value);
         }
 
+        if (lines.Count == 0)
+            hint.Append("\n<i><color=").Append(NoteColor).Append('>').Append(Literal(text.Get(TerminalSearchHint.ClearKey)))
+                .Append("</color></i>");
         return hint.ToString();
     }
 

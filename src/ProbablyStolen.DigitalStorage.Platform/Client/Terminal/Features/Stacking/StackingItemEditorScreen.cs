@@ -17,7 +17,6 @@ internal sealed class StackingItemEditorScreen : SubScreen
 {
     private const float Gap = 4f;
     private const float FieldWidth = 224f;
-    private const float FieldPickerWidth = 320f;
     private const float ModeWidth = 96f;
     private const float CountWidth = 110f;
     // The list keeps this many rows of height whatever it holds, so the page does not resize as rows come and go.
@@ -63,7 +62,7 @@ internal sealed class StackingItemEditorScreen : SubScreen
     protected override bool BuildContent(CustomUIBuilder builder)
     {
         var text = Window.Text;
-        _dropdown ??= new PopupDropdown(Window.CustomWindow, _storage.Search.MatchesText);
+        _dropdown ??= new PopupDropdown(Window.CustomWindow, text, _storage.Search.MatchesText);
         if (_frame == null)
         {
             _frame = Window.CustomWindow.root.AddComponent<TerminalInventoryRefreshHandler>();
@@ -292,7 +291,7 @@ internal sealed class StackingItemEditorScreen : SubScreen
                 _revealedFieldId = _draft.Rules[selected].FieldId;
                 return true;
             }, reveal: true);
-        }, text.Get("stacking_search"), preferredWidth: FieldPickerWidth, hover: new StackingFieldTooltip(details));
+        }, text.Get("stacking_search"), hover: new PopupOptionTooltip(details), searchHintKey: "stacking_rule_search_tip");
     }
 
     private void Toggle(CustomUIElement field, IReadOnlyList<DropdownOption> options, int selected, Action<int> choose)
@@ -316,7 +315,7 @@ internal sealed class StackingItemEditorScreen : SubScreen
 
     private void Tick()
     {
-        _dropdown?.CloseOnOutsidePress(StackingPageText.EventCamera(Window));
+        _dropdown?.CloseOnOutsidePress();
         if (_visibilityDirty && _cardHost != null && Window.IsTopScreen(this) && !_editor.Config.Advanced &&
             ((ITerminalViewHost)Window).IsCurrentSession())
         {

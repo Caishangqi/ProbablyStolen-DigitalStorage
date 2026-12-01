@@ -361,8 +361,8 @@ partition_search_value,搜索…
 partition_add_condition,添加条件
 partition_copy_details_tip,复制详细条件。勾选赃物状态或标签等样本属性以加入规则。按住 Shift 拖入样本可直接加入默认的详细条件
 partition_copy_details_confirm,加入 {0} 条条件
+partition_attribute_search_tip,按属性名称或标签键搜索
 partition_condition_label,{0}: {1}
-partition_summary_label,匹配: {0}
 partition_sample_attributes,样本属性
 partition_back,返回
 partition_not_saved,未保存: {0}

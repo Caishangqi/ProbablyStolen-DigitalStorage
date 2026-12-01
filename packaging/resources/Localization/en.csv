@@ -361,8 +361,8 @@ partition_search_value,Search…
 partition_add_condition,Add condition
 partition_copy_details_tip,"Copy details. Choose sample properties such as stolen status or tags to add them to the rule. Hold Shift while dropping a sample to add the suggested conditions"
 partition_copy_details_confirm,Add {0} conditions
+partition_attribute_search_tip,Search by attribute name or tag key
 partition_condition_label,{0}: {1}
-partition_summary_label,Matches: {0}
 partition_sample_attributes,Sample attributes
 partition_back,Back
 partition_not_saved,Not saved: {0}

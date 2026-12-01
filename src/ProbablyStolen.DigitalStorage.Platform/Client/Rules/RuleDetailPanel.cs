@@ -2,7 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
+using ProbablyStolen.DigitalStorage.Client.Tooltips;
 using ProbablyStolen.DigitalStorage.Client.Workbench;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
@@ -41,14 +44,13 @@ internal interface IRuleDetailHost
     /// <summary>Redraws the whole page, as after a failed save.</summary>
     void Rerender();
 
-    /// <summary>Fits the window height to its content.</summary>
-    void FitHeight();
+    /// <summary>Fits the active detail page without using the overview's dimensions.</summary>
+    void FitContent();
 }
 
 /// <summary>
 /// The rule detail page: header with picture and name, condition cards, the add-condition, copy-details and
-/// sample-attribute buttons, the summary box and the sample attribute table. It edits a <see cref="RuleDraft"/> and
-/// reports through its host.
+/// sample-attribute buttons, and the sample attribute table. It edits a <see cref="RuleDraft"/> and reports through its host.
 /// </summary>
 internal sealed class RuleDetailPanel
 {
@@ -56,24 +58,25 @@ internal sealed class RuleDetailPanel
     private const float CountWidth = 110f;
     private const float ControlHeight = RuleCardWidgets.ControlHeight;
     // The rule page header keeps the original slot size; only the overview grid follows the slot size setting.
-    private const float RulePicturePixels = ProbablyStolen.DigitalStorage.Api.Client.SlotMetrics.BaseSlotPixels;
-    private const float FieldWidth = 108f;
+    private const float RulePicturePixels = SlotMetrics.BaseSlotPixels;
+    private const float FieldWidth = 156f;
     private const float OperatorWidth = 76f;
     private const float ValueWidth = 140f;
     private const float NumberWidth = 120f;
     private const float RangeWidth = 56f;
+    private const float RangeSeparatorWidth = 10f;
     private const float UnitWidth = 32f;
-    private const int CardsBeforeScroll = 4;
+    private const int VisibleCards = 4;
     private const int SampleRowsBeforeScroll = 5;
     private const float SampleRowHeight = 22f;
     private const float SampleGap = 2f;
-    private const float DetailPickerWidth = 320f;
     private readonly RuleText _text;
     private readonly ButtonIcons _icons;
     private readonly ItemPictureCapture _pictures;
     private readonly IRuleDetailHost _host;
     private readonly List<Image> _layers = new();
-    private RectTransform? _summaryBox;
+    private RectTransform? _diagnostics;
+    private int? _diagnosticsRequestedFrame;
     private ScrollRect? _scroll;
     private ItemAttributeSet? _sample;
     private ItemKey? _displayKey;
@@ -103,7 +106,8 @@ internal sealed class RuleDetailPanel
     internal void Reset()
     {
         _layers.Clear();
-        _summaryBox = null;
+        _diagnostics = null;
+        _diagnosticsRequestedFrame = null;
         _scroll = null;
     }
 
@@ -120,7 +124,7 @@ internal sealed class RuleDetailPanel
         Reset();
         _sample = sample;
         _displayKey = displayKey;
-        _bodyWidth = bodyWidth;
+        _bodyWidth = Mathf.Max(bodyWidth, TerminalWindowMetrics.GetGridWidth(SlotMetrics.Default) + 36f);
         BuildHeader(builder, rule, picture);
 
         builder.BeginRow(Gap);
@@ -136,19 +140,15 @@ internal sealed class RuleDetailPanel
         builder.End();
 
         var cardHeight = ControlHeight + 2 * CardPadding;
-        var cardWidth = _bodyWidth;
-        if (rule.Rows.Count > CardsBeforeScroll)
-        {
-            var parent = builder.CurrentContainer;
-            builder.BeginScroll(CardsBeforeScroll * (cardHeight + Gap) - Gap);
-            // The scroll view stretches to the window's content width; keep it to the body's, beside the boxes.
-            var view = parent.GetChild(parent.childCount - 1).gameObject;
-            _scroll = view.GetComponentInChildren<ScrollRect>(true);
-            FixWidth(view, _bodyWidth);
-            cardWidth = _bodyWidth - ScrollbarSpace(view);
-        }
-        else builder.BeginColumn(Gap);
+        var innerWidth = _bodyWidth - 2 * ListPadding;
+        BeginListBox(builder, Gap, _bodyWidth, CardFill);
+        var parent = builder.CurrentContainer;
+        builder.BeginScroll(VisibleCards * (cardHeight + Gap) - Gap);
+        var view = parent.GetChild(parent.childCount - 1).gameObject;
+        var cardWidth = ConfigureListScroll(view, innerWidth, Gap, rule.Rows.Count > VisibleCards);
+        _scroll = view.GetComponentInChildren<ScrollRect>(true);
         for (var index = 0; index < rule.Rows.Count; index++) BuildCard(builder, rule, index, cardWidth);
+        builder.End();
         builder.End();
 
         builder.BeginRow(Gap, TextAnchor.MiddleLeft);
@@ -172,8 +172,16 @@ internal sealed class RuleDetailPanel
         TerminalTooltipPresenter.SetButtonText(sampleButton, _text.Get("partition_sample_attributes"));
         builder.End();
 
-        BuildSummary(builder, rule);
+        builder.BeginColumn(Gap);
+        _diagnostics = builder.CurrentContainer;
+        RenderDiagnostics(builder, rule);
+        builder.End();
         if (ShowSample) BuildSampleTable(builder);
+        var dropdown = _host.Dropdown;
+        var root = builder.CurrentContainer.gameObject;
+        var frame = root.GetComponent<TerminalInventoryRefreshHandler>();
+        if (frame == null) frame = root.AddComponent<TerminalInventoryRefreshHandler>();
+        frame.Initialize(Tick, hidden: () => dropdown?.Close());
     }
 
     /// <summary>Scrolls the condition list back to an offset from its top after a redraw.</summary>
@@ -196,6 +204,7 @@ internal sealed class RuleDetailPanel
 
         builder.AddInput(_text.Get("partition_rule_name"), rule.Name ?? string.Empty, value =>
         {
+            if (_host.IsRendering) return;
             rule.Name = value;
             _host.Save();
             // A failed save leaves the detail page; redraw so later edits never reach a discarded copy.
@@ -231,10 +240,22 @@ internal sealed class RuleDetailPanel
     private void BuildCard(CustomUIBuilder builder, RuleDraft rule, int index, float width)
     {
         var row = rule.Rows[index];
-        RuleCardWidgets.BeginCard(builder, Gap, width);
-
+        BeginCard(builder, Gap, width);
+        var range = row.Field.Kind == PartitionFieldKind.Number && row.Operator == PartitionOperator.Range;
+        var hasUnit = row.Field.Kind == PartitionFieldKind.Number && row.Field.UnitKey != null;
+        var (valueWidth, valueControls) = row.Field.Kind switch
+        {
+            PartitionFieldKind.Number when range => (2 * RangeWidth + RangeSeparatorWidth, 3),
+            PartitionFieldKind.Number => (NumberWidth, 1),
+            PartitionFieldKind.Bool => (0f, 0),
+            _ => (ValueWidth, 1)
+        };
+        var available = width - 2 * CardPadding - OperatorWidth - ControlHeight - valueWidth -
+            (hasUnit ? UnitWidth + Gap : 0f) - (3 + valueControls) * Gap;
+        var fieldName = TooltipLiteralText.ForRichText(_text.FieldName(row.Field));
         CustomUIElement? field = null;
-        field = PopupDropdown.AddField(builder, _text.FieldName(row.Field), FieldWidth, () => OpenFieldPicker(field!, index));
+        field = PopupDropdown.AddField(builder, fieldName, Mathf.Min(FieldWidth, available), () => OpenFieldPicker(field!, index));
+        TerminalTooltipPresenter.SetButtonText(field, fieldName);
 
         var operators = row.Field.Operators;
         var operatorLabels = operators.Select(op => new DropdownOption(_text.Get(row.Field.Kind == PartitionFieldKind.Bool
@@ -263,7 +284,6 @@ internal sealed class RuleDetailPanel
                 AddChoice(builder, rule, index, types.Select(RuleText.TypeName).ToList(), types, row.Target?.Text, searchable: true);
                 break;
             case PartitionFieldKind.Number:
-                var range = row.Operator == PartitionOperator.Range;
                 CustomUIElement? lower = null;
                 builder.AddInput(_text.Get("partition_value_placeholder"), NumberText(row.Target), value =>
                 {
@@ -276,7 +296,7 @@ internal sealed class RuleDetailPanel
                 if (range)
                 {
                     builder.AddLabel("–");
-                    SetSize(builder.Last, 10f, ControlHeight);
+                    SetSize(builder.Last, RangeSeparatorWidth, ControlHeight);
                     if (builder.Last.text != null) builder.Last.text.alignment = TextAlignmentOptions.Center;
                     CustomUIElement? upper = null;
                     builder.AddInput(_text.Get("partition_upper_placeholder"), NumberText(row.Upper), value =>
@@ -325,7 +345,8 @@ internal sealed class RuleDetailPanel
         IReadOnlyList<string> values, string? current, bool searchable)
     {
         var options = new List<DropdownOption> { new(_text.Get("partition_choose")) };
-        options.AddRange(labels.Select(label => new DropdownOption(label)));
+        options.AddRange(labels.Select((label, i) => new DropdownOption(TooltipLiteralText.ForRichText(label),
+            searchLabel: label + " " + values[i])));
         var selected = current == null ? 0 : Math.Max(0, IndexOf(values, current) + 1);
         CustomUIElement? field = null;
         field = PopupDropdown.AddField(builder, options[selected].Label, ValueWidth, () =>
@@ -335,6 +356,7 @@ internal sealed class RuleDetailPanel
                 _host.Save();
                 _host.Refresh();
             }, searchable ? _text.Get("partition_search_value") : null));
+        TerminalTooltipPresenter.SetButtonText(field, options[selected].Label);
     }
 
     /// <summary>
@@ -357,7 +379,7 @@ internal sealed class RuleDetailPanel
         var options = offered.Select(entry =>
         {
             var label = _text.ConditionLabel(entry.Condition);
-            return new DropdownOption(label, null, label + " " + entry.Condition.FieldId);
+            return new DropdownOption(TooltipLiteralText.ForRichText(label), searchLabel: label + " " + entry.Condition.FieldId);
         }).ToList();
         dropdown.OpenChecklist(anchor, options, offered.Select(entry => entry.Suggested).ToList(),
             count => _text.Get("partition_copy_details_confirm", count), chosen =>
@@ -367,14 +389,19 @@ internal sealed class RuleDetailPanel
                 edited.AddConditions(chosen.Select(index => offered[index].Condition));
                 _host.Save();
                 _host.Refresh();
-            }, _text.Get("partition_search"), DetailPickerWidth);
+            }, _text.Get("partition_search"), searchHintKey: "partition_attribute_search_tip");
     }
 
     /// <summary>Opens the field list for a condition, or for a new condition when <paramref name="row"/> is -1.</summary>
     private void OpenFieldPicker(CustomUIElement anchor, int row)
     {
         var fields = MenuFields().ToList();
-        var options = fields.Select(field => new DropdownOption(_text.FieldName(field), _text.SampleText(field, _sample))).ToList();
+        var options = fields.Select(field =>
+        {
+            var name = _text.FieldName(field);
+            return new DropdownOption(TooltipLiteralText.ForRichText(name),
+                TooltipLiteralText.ForRichText(_text.SampleText(field, _sample)), name + " " + field.Id);
+        }).ToList();
         var detail = _host.Detail;
         var current = row < 0 || detail == null ? -1 : fields.FindIndex(field => field.Id == detail.Rows[row].Field.Id);
         Toggle(anchor, options, current, choice =>
@@ -386,57 +413,62 @@ internal sealed class RuleDetailPanel
             else edited.ChangeField(row, id);
             _host.Save();
             _host.Refresh();
-        }, _text.Get("partition_search"));
+        }, _text.Get("partition_search"), "partition_attribute_search_tip");
     }
 
     private void Toggle(CustomUIElement field, IReadOnlyList<DropdownOption> options, int selected, Action<int> choose,
-        string? searchPlaceholder = null)
+        string? searchPlaceholder = null, string? searchHintKey = null)
     {
         var dropdown = _host.Dropdown;
         if (dropdown == null || !_host.IsActive) return;
         if (dropdown.IsOpenFor(field)) dropdown.Close();
-        else dropdown.Open(field, options, selected, choose, searchPlaceholder);
+        else dropdown.Open(field, options, selected, choose, searchPlaceholder, searchHintKey: searchHintKey);
     }
 
-    // Losing focus commits the field before another control receives its click.
-    // Redrawing only the summary keeps that control alive until the click completes.
     private void CommitValue(CustomUIElement? input, string stored)
     {
-        // Disabling a focused field during a redraw can end its edit; the redraw then owns the page.
         if (_host.IsRendering) return;
         input?.input?.SetTextWithoutNotify(stored);
         _host.Save();
-        // A failed save leaves the detail page; redraw so later edits never reach a discarded copy.
-        var detail = _host.Detail;
-        var window = _host.Window;
-        if (detail == null || _summaryBox == null || window == null)
-        {
-            _host.Rerender();
-            return;
-        }
-
-        CustomUIBuilder.ClearContainer(_summaryBox);
-        FillSummary(new CustomUIBuilder(CustomUIManager.Instance, window, _summaryBox), detail);
-        _host.FitHeight();
+        if (_host.Detail == null) _host.Rerender();
+        else _diagnosticsRequestedFrame = Time.frameCount;
     }
 
-    private void BuildSummary(CustomUIBuilder builder, RuleDraft rule)
+    private void Tick()
     {
-        _summaryBox = BeginSpecBox(builder);
-        FillSummary(builder, rule);
-        builder.End();
+        var dropdown = _host.Dropdown;
+        dropdown?.CloseOnOutsidePress();
+        if (_diagnosticsRequestedFrame is not { } requested || requested == Time.frameCount || dropdown?.IsOpen == true) return;
+
+        // A pointer press can end an input edit. Wait past the release frame so a window refit cannot move the
+        // pressed control out from under the pointer or shift the anchor of a popup opened by that click.
+        for (var button = 0; button < 3; button++)
+            if (Input.GetMouseButton(button) || Input.GetMouseButtonUp(button)) return;
+
+        _diagnosticsRequestedFrame = null;
+        var diagnostics = _diagnostics;
+        if (diagnostics == null || !_host.IsActive || _host.Detail is not { } detail || _host.Window is not { } window) return;
+        var wasVisible = diagnostics.gameObject.activeSelf;
+        CustomUIBuilder.ClearContainer(diagnostics);
+        RenderDiagnostics(new CustomUIBuilder(CustomUIManager.Instance, window, diagnostics), detail);
+        if (wasVisible || diagnostics.gameObject.activeSelf) _host.FitContent();
     }
 
-    private void FillSummary(CustomUIBuilder builder, RuleDraft rule)
+    private void RenderDiagnostics(CustomUIBuilder builder, RuleDraft rule)
     {
         var issue = rule.Validate();
-        AddWrapped(builder, issue == null
-                ? _text.Get("partition_summary_label", _text.Summary(rule.Complete()))
-                : _text.Get("partition_not_saved", _text.Get("partition_issue_" + issue.Value.ToString().ToLowerInvariant())),
-            issue == null ? MachineryStyle.VALUE_TEXT : MachineryStyle.PROGRESS_FILL_DANGER);
-        foreach (var warning in rule.Lint())
+        var warnings = rule.Lint().ToArray();
+        var hasDiagnostics = issue != null || warnings.Length > 0;
+        builder.CurrentContainer.gameObject.SetActive(hasDiagnostics);
+        if (!hasDiagnostics) return;
+        BeginNoticeBox(builder);
+        if (issue != null)
+            AddWrapped(builder, _text.Get("partition_not_saved", _text.Get("partition_issue_" + issue.Value.ToString().ToLowerInvariant())),
+                MachineryStyle.PROGRESS_FILL_DANGER);
+        foreach (var warning in warnings)
             AddWrapped(builder, _text.Get("partition_warning_" + warning.Kind.ToString().ToLowerInvariant()),
                 MachineryStyle.PROGRESS_FILL_WARNING);
+        builder.End();
     }
 
     private void AddWrapped(CustomUIBuilder builder, string text, Color color)
@@ -465,12 +497,16 @@ internal sealed class RuleDetailPanel
         }
         else builder.BeginColumn(SampleGap);
 
+        var nameWidth = Mathf.Floor((width - 24f) * 0.56f);
         var stripe = false;
         foreach (var field in fields)
         {
+            var name = TooltipLiteralText.ForRichText(_text.FieldName(field));
             var value = _text.SampleText(field, _sample);
+            var shownValue = TooltipLiteralText.ForRichText(value.Length == 0 ? _text.Get("partition_unknown_value") : value);
             builder.BeginRow(8f, TextAnchor.MiddleLeft);
             var row = builder.CurrentContainer.gameObject;
+            FixWidth(row, width);
             var height = row.GetComponent<LayoutElement>() ?? row.AddComponent<LayoutElement>();
             height.minHeight = height.preferredHeight = SampleRowHeight;
             height.flexibleHeight = 0f;
@@ -478,12 +514,14 @@ internal sealed class RuleDetailPanel
             stripe = !stripe;
             if (builder.CurrentContainer.GetComponent<HorizontalLayoutGroup>() is { } line)
                 line.padding = new RectOffset(8, 8, 2, 2);
-            builder.AddLabel(_text.FieldName(field));
-            SetWidth(builder.Last, 150f);
+            builder.AddLabel(name);
+            SetWidth(builder.Last, nameWidth);
             Ellipsis(builder.Last);
-            builder.AddLabel(value.Length == 0 ? _text.Get("partition_unknown_value") : value);
-            SetWidth(builder.Last, width - 150f - 8f - 16f);
+            TerminalTooltipPresenter.SetText(builder.Last, name);
+            builder.AddLabel(shownValue);
+            SetWidth(builder.Last, width - nameWidth - 24f);
             Ellipsis(builder.Last);
+            TerminalTooltipPresenter.SetText(builder.Last, shownValue);
             if (builder.Last.text != null)
                 builder.Last.text.color = value.Length == 0 ? MachineryStyle.BUTTON_TEXT_DISABLED : MachineryStyle.VALUE_TEXT;
             builder.End();

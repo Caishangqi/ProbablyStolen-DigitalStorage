@@ -212,7 +212,7 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
     private void RenderBody()
     {
         if (_window == null || _body == null) return;
-        // The list belongs to a control that the redraw replaces; so do the picture and the summary box.
+        // The popup is anchored to a control that the redraw replaces.
         _dropdown?.Close();
         _rulePanel.Reset();
         EndRuleDrag();
@@ -224,16 +224,6 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
         var builder = new CustomUIBuilder(CustomUIManager.Instance, _window, _body);
         BuildOverview(builder);
         RefreshStatus();
-    }
-
-    private void FitHeight()
-    {
-        var content = _window?.ContentRoot;
-        if (_window == null || content == null) return;
-        LayoutRebuilder.ForceRebuildLayoutImmediate(content);
-        var frame = _window.Rect.rect.height - content.rect.height;
-        var height = Mathf.Ceil(LayoutUtility.GetPreferredHeight(content) + frame);
-        if (height > 0f) _window.SetSize(TerminalWindowMetrics.GetWidth(SlotMetrics), height);
     }
 
     private void RefreshStatus()
@@ -375,7 +365,6 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
     /// </summary>
     private void Tick()
     {
-        if (_window != null) _dropdown?.CloseOnOutsidePress(CameraOf(_window));
         if (_window == null || !_window.IsVisible || !_session.IsActive || _detail != null || _grid == null)
         {
             _hoverHint.Hide();
@@ -801,7 +790,6 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
         if (stored == null) return;
         if (PartitionRuleCodec.Encode(new[] { edited.With(slot: stored.Slot) }) == PartitionRuleCodec.Encode(new[] { stored })) return;
         _draft.Replace(edited);
-        if (_detail != null) RefreshActiveDetail();
     }
 
     private ItemPicture? Picture(ItemKey? key)
@@ -853,7 +841,10 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
 
     void IRuleDetailHost.Rerender() => Render();
 
-    void IRuleDetailHost.FitHeight() => FitHeight();
+    void IRuleDetailHost.FitContent()
+    {
+        if (_ruleScreen is { } screen) FitSubScreenContent(screen);
+    }
 
     private sealed class FrameHandler : MonoBehaviour
     {

@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.IOBus;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
@@ -49,8 +50,8 @@ internal sealed class IOBusRuleScreen : SubScreen, IRuleDetailHost
         try
         {
             _dropdown?.Close();
-            _dropdown = new PopupDropdown(Window.CustomWindow,
-                (text, query) => text.IndexOf(query, System.StringComparison.CurrentCultureIgnoreCase) >= 0);
+            _dropdown = new PopupDropdown(Window.CustomWindow, Window.Text,
+                (text, query) => text.IndexOf(query, StringComparison.CurrentCultureIgnoreCase) >= 0);
             _panel.Build(builder, _rule, Sample, Stored.DisplayKey, _owner.RulePicture(Stored),
                 TerminalWindowMetrics.GetGridWidth(_owner.SlotMetrics));
         }
@@ -102,7 +103,7 @@ internal sealed class IOBusRuleScreen : SubScreen, IRuleDetailHost
         if (!RefreshScreen()) Window.PopScreen();
     }
 
-    void IRuleDetailHost.FitHeight() => Window.FitSubScreenContent(this);
+    void IRuleDetailHost.FitContent() => Window.FitSubScreenContent(this);
 
     private bool RefreshScreen()
     {
@@ -122,6 +123,8 @@ internal sealed class IOBusRuleScreen : SubScreen, IRuleDetailHost
 
         return false;
     }
+
+    internal override void OnCovered() => _dropdown?.Close();
 
     internal override void Dispose()
     {

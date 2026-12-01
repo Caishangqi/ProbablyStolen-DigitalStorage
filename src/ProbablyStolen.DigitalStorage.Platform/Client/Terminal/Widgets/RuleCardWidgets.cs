@@ -45,8 +45,8 @@ internal static class RuleCardWidgets
         layout.minHeight = ControlHeight + 2 * CardPadding + 2 * ListPadding;
     }
 
-    /// <summary>Opens the framed box that states a rule's final meaning below its editor; the caller closes it.</summary>
-    internal static RectTransform BeginSpecBox(CustomUIBuilder builder)
+    /// <summary>Opens a framed notice box for validation messages; the caller closes it.</summary>
+    internal static void BeginNoticeBox(CustomUIBuilder builder)
     {
         builder.BeginColumn(2f);
         var box = builder.CurrentContainer;
@@ -56,7 +56,6 @@ internal static class RuleCardWidgets
         image.pixelsPerUnitMultiplier = 0.5f;
         image.raycastTarget = false;
         if (box.GetComponent<VerticalLayoutGroup>() is { } column) column.padding = new RectOffset(10, 10, 8, 8);
-        return box;
     }
 
     /// <summary>Opens a card row of a fixed width; the caller closes it.</summary>
@@ -120,7 +119,7 @@ internal static class RuleCardWidgets
     }
 
     /// <summary>Gets the width a scroll view's vertical scrollbar takes beside its content.</summary>
-    internal static float ScrollbarSpace(GameObject view)
+    private static float ScrollbarSpace(GameObject view)
     {
         var scroll = view.GetComponentInChildren<ScrollRect>(true);
         var bar = scroll == null ? null : scroll.verticalScrollbar;

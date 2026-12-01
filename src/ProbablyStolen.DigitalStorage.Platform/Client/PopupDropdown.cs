@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ProbablyStolen.DigitalStorage.Platform.Localization;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -33,6 +34,7 @@ internal sealed class PopupDropdown
     private const float Padding = 4f;
     private const float Spacing = 2f;
     private const float MinimumWidth = 180f;
+    private const float SearchableWidth = 320f;
     // Plain white tinted down to the closed and hovered colors, since a color tint can only darken.
     private static readonly Color FieldHover = new Color32(66, 58, 82, 255);
     private static readonly Color FieldNormalTint = new(0.62f, 0.59f, 0.63f, 1f);
@@ -40,10 +42,12 @@ internal sealed class PopupDropdown
     private static readonly Color Accent = MachineryStyle.TAB_TEXT_HOVER;
     private static readonly string MutedColor = "#" + ColorUtility.ToHtmlStringRGB(MachineryStyle.BUTTON_TEXT_DISABLED);
     private readonly CustomUIWindow _window;
+    private readonly ModText _text;
     private readonly Func<string, string, bool> _matches;
     private RectTransform? _popup;
     private RectTransform? _anchor;
     private RectTransform? _list;
+    private float? _preferredWidth;
     private PopupDropdownHover? _hover;
     private IReadOnlyList<DropdownOption> _options = Array.Empty<DropdownOption>();
     private int _selected;
@@ -54,9 +58,10 @@ internal sealed class PopupDropdown
     private Func<int, string>? _confirmLabel;
     private CustomUIElement? _confirmButton;
 
-    internal PopupDropdown(CustomUIWindow window, Func<string, string, bool> matches)
+    internal PopupDropdown(CustomUIWindow window, ModText text, Func<string, string, bool> matches)
     {
         _window = window ?? throw new ArgumentNullException(nameof(window));
+        _text = text ?? throw new ArgumentNullException(nameof(text));
         _matches = matches ?? throw new ArgumentNullException(nameof(matches));
     }
 
@@ -128,10 +133,10 @@ internal sealed class PopupDropdown
     /// </summary>
     internal void OpenChecklist(CustomUIElement field, IReadOnlyList<DropdownOption> options, IReadOnlyList<bool> ticked,
         Func<int, string> confirmLabel, Action<IReadOnlyList<int>> confirm, string? searchPlaceholder = null,
-        float? preferredWidth = null)
+        float? preferredWidth = null, string? searchHintKey = null)
     {
         if (ticked == null || ticked.Count != options.Count) throw new ArgumentException("Every option needs a tick state.", nameof(ticked));
-        Open(field, options, -1, _ => { }, searchPlaceholder, preferredWidth);
+        Open(field, options, -1, _ => { }, searchPlaceholder, preferredWidth, searchHintKey: searchHintKey);
         if (_popup == null) return;
         _checks = ticked.ToArray();
         _confirm = confirm ?? throw new ArgumentNullException(nameof(confirm));
@@ -140,12 +145,13 @@ internal sealed class PopupDropdown
         builder.AddPointerButton(confirmLabel(_checks.Count(tick => tick)), Confirm);
         _confirmButton = builder.Last;
         _popup.sizeDelta += new Vector2(0f, LayoutUtility.GetPreferredHeight(_confirmButton.Rect) + Spacing);
-        Place(_popup.sizeDelta.x, _popup.sizeDelta.y, preferredWidth);
+        Place(_popup.sizeDelta.x, _popup.sizeDelta.y);
         RebuildList();
     }
 
     internal void Open(CustomUIElement field, IReadOnlyList<DropdownOption> options, int selected, Action<int> choose,
-        string? searchPlaceholder = null, float? preferredWidth = null, IDropdownOptionHover? hover = null)
+        string? searchPlaceholder = null, float? preferredWidth = null, IDropdownOptionHover? hover = null,
+        string? searchHintKey = null)
     {
         Close();
         if (!_window.IsAlive || field.root == null)
@@ -154,6 +160,7 @@ internal sealed class PopupDropdown
             return;
         }
         _anchor = field.Rect;
+        _preferredWidth = preferredWidth ?? (searchPlaceholder == null ? null : SearchableWidth);
         _options = options;
         _selected = selected;
         _choose = choose;
@@ -186,9 +193,10 @@ internal sealed class PopupDropdown
                 RebuildList();
             });
             Size(builder.Last.root, -1f, 28f);
-            SearchInputs.AttachClear(builder.Last);
+            SearchInputs.AttachPlain(builder.Last, _text, searchHintKey == null ? searchPlaceholder : _text.Get(searchHintKey));
             searchInput = builder.Last.input;
             searchHeight = 28f + column.spacing;
+            hover ??= new PopupOptionTooltip(options.Select(option => (option.Label, option.Detail ?? string.Empty, (string?)null)).ToArray());
         }
 
         var listHeight = Math.Min(Math.Max(options.Count, 1), VisibleRows) * RowHeight;
@@ -205,7 +213,7 @@ internal sealed class PopupDropdown
 
         var width = Math.Max(_anchor.rect.width, MinimumWidth);
         var height = searchHeight + listHeight + 2 * Padding;
-        Place(width, height, preferredWidth);
+        Place(width, height);
         _popup.SetAsLastSibling();
         searchInput?.ActivateInputField();
     }
@@ -225,14 +233,16 @@ internal sealed class PopupDropdown
         _confirmButton = null;
         hover?.Release();
         if (popup == null) return;
-        if (hover != null) popup.gameObject.SetActive(false);
+        popup.gameObject.SetActive(false);
         UnityEngine.Object.Destroy(popup.gameObject);
     }
 
     /// <summary>Closes the list when the player presses outside it and outside its field; call every frame.</summary>
-    internal void CloseOnOutsidePress(Camera? camera)
+    internal void CloseOnOutsidePress()
     {
         if (_popup == null || !Input.GetMouseButtonDown(0)) return;
+        var canvas = _popup.GetComponentInParent<Canvas>();
+        var camera = canvas == null || canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
         var mouse = (Vector2)Input.mousePosition;
         if (RectTransformUtility.RectangleContainsScreenPoint(_popup, mouse, camera)) return;
         if (_anchor != null && RectTransformUtility.RectangleContainsScreenPoint(_anchor, mouse, camera)) return;
@@ -339,7 +349,7 @@ internal sealed class PopupDropdown
         rect.anchoredPosition = Vector2.zero;
     }
 
-    private void Place(float width, float height, float? preferredWidth)
+    private void Place(float width, float height)
     {
         if (_popup == null || _anchor == null) return;
         var parent = _window.Rect;
@@ -354,10 +364,10 @@ internal sealed class PopupDropdown
             var min = parent.InverseTransformPoint(corners[0]);
             var max = parent.InverseTransformPoint(corners[2]);
             bounds = Rect.MinMaxRect(min.x, min.y, max.x, max.y);
-            if (preferredWidth.HasValue && bounds.width > 0f)
-                width = Mathf.Min(bounds.width, Mathf.Max(width, preferredWidth.Value));
         }
 
+        if (_preferredWidth is { } preferredWidth && bounds.width > 0f)
+            width = Mathf.Min(bounds.width, Mathf.Max(width, preferredWidth));
         var below = bottomLeft.y - 2f;
         var above = topLeft.y + 2f + height;
         var roomBelow = below - bounds.yMin;

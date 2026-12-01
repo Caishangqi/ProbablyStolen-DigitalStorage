@@ -26,7 +26,7 @@ internal sealed partial class PartitionWindow
     protected override string HostWindowId => WindowId;
     protected override string HostTitleKey => "partition_title";
     protected override TerminalSize HostSize => _view.PartitionSize;
-    // The partition overview has no search row; the frame fits its content once shown (FitHeight).
+    // The partition overview has no search row.
     protected override int HostHeight =>
         TerminalWindowMetrics.GetHeight(SlotMetrics, CountRows()) - TerminalWindowMetrics.GetSearchHeight(SlotMetrics) - 6;
     protected override GameItem? PositionOwner => _workbench;
@@ -125,7 +125,7 @@ internal sealed partial class PartitionWindow
         _count = root.Last;
         if (root.Last.text != null) root.Last.text.alignment = TextAlignmentOptions.TopRight;
         root.End();
-        _dropdown = new PopupDropdown(window, _search.MatchesText);
+        _dropdown = new PopupDropdown(window, _text, _search.MatchesText);
         window.root.AddComponent<SampleDropHandler>().Initialize(window, InputShield, OnSample, SampleTargetAt, OwnsWheel);
         window.root.AddComponent<FrameHandler>().Initialize(Tick);
         _ghost?.Dispose();

@@ -52,12 +52,6 @@ internal static class StackingPageText
     internal static Color Tint(StackingMarker marker) =>
         RenderHandler.GetColorFromPalette((RenderHandler.ColorPalette)marker.Rgb);
 
-    internal static Camera? EventCamera(TerminalWindowHost window)
-    {
-        var canvas = window.CustomWindow.Rect.GetComponentInParent<Canvas>();
-        return canvas == null || canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
-    }
-
     /// <summary>Reads the stored identities, or none when the inventory cannot be read.</summary>
     internal static IReadOnlyList<ItemKey> StoredKeys(TerminalWindowHost window, StorageTerminalServices storage)
     {

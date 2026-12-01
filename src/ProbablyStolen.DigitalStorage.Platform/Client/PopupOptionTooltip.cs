@@ -1,20 +1,19 @@
-using System;
 using System.Collections.Generic;
 using System.Globalization;
 using ProbablyStolen.DigitalStorage.Api.Client.Tooltips;
 using UnityEngine;
 
-namespace ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Stacking;
+namespace ProbablyStolen.DigitalStorage.Platform.Client;
 
-internal sealed class StackingFieldTooltip : IDropdownOptionHover
+internal sealed class PopupOptionTooltip : IDropdownOptionHover
 {
     private static readonly TooltipStyle Style = new(TooltipStyleKind.Rgb, 0x626262, 0x222222, null);
-    private readonly IReadOnlyList<(string Title, string Description, string? Absence)> _details;
+    private readonly IReadOnlyList<(string Title, string Description, string? Note)> _details;
     private ITooltip? _tooltip;
     private ITooltipPanel? _panel;
     private int _contentIndex = -1;
 
-    internal StackingFieldTooltip(IReadOnlyList<(string Title, string Description, string? Absence)> details) =>
+    internal PopupOptionTooltip(IReadOnlyList<(string Title, string Description, string? Note)> details) =>
         _details = details;
 
     public void Show(RectTransform popup, int optionIndex)
@@ -28,18 +27,18 @@ internal sealed class StackingFieldTooltip : IDropdownOptionHover
             _tooltip = service is NativeTooltipService native
                 ? native.CreatePopupTooltip(popup)
                 : service.CreateTooltip(popup.gameObject);
-            _panel = _tooltip.AddPanel("stacking_field", 0);
+            _panel = _tooltip.AddPanel("dropdown_option", 0);
             if (_panel is NativeTooltipService.TooltipPanel panel) panel.SetExpandToContent(true);
             _panel.SetStyle(Style);
         }
 
         if (optionIndex != _contentIndex)
         {
-            var (title, description, absence) = _details[optionIndex];
+            var (title, description, note) = _details[optionIndex];
             // A zero-width space keeps the native builder from copying a markup-only slice into every text layer.
             var content = new RichTextBuilder().Title(title + "\u200b");
             if (!string.IsNullOrEmpty(description)) content.Detail(description);
-            if (absence != null) content.Section(absence);
+            if (note != null) content.Section(note);
             if (_tooltip is NativeTooltipService.TooltipGroup group)
                 group.SetSource(optionIndex.ToString(CultureInfo.InvariantCulture));
             _panel!.SetRichText(content);
