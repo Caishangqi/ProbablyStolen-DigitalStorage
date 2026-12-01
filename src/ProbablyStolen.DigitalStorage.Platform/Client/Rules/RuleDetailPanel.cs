@@ -46,8 +46,9 @@ internal interface IRuleDetailHost
 }
 
 /// <summary>
-/// The rule detail page: header with picture and name, condition cards, add-condition and sample-attribute buttons,
-/// the summary box and the sample attribute table. It edits a <see cref="RuleDraft"/> and reports through its host.
+/// The rule detail page: header with picture and name, condition cards, the add-condition, copy-details and
+/// sample-attribute buttons, the summary box and the sample attribute table. It edits a <see cref="RuleDraft"/> and
+/// reports through its host.
 /// </summary>
 internal sealed class RuleDetailPanel
 {
@@ -63,6 +64,10 @@ internal sealed class RuleDetailPanel
     private const float RangeWidth = 56f;
     private const float UnitWidth = 32f;
     private const int CardsBeforeScroll = 4;
+    private const int SampleRowsBeforeScroll = 5;
+    private const float SampleRowHeight = 22f;
+    private const float SampleGap = 2f;
+    private const float DetailPickerWidth = 320f;
     private readonly RuleText _text;
     private readonly ButtonIcons _icons;
     private readonly ItemPictureCapture _pictures;
@@ -152,6 +157,12 @@ internal sealed class RuleDetailPanel
         add = TerminalButtonView.AddIcon(builder, _icons, ButtonIcons.Add, false,
             () => OpenFieldPicker(add!, -1), ControlHeight);
         TerminalTooltipPresenter.SetButtonText(add, _text.Get("partition_add_condition"));
+        if (_displayKey != null)
+        {
+            CustomUIElement? copy = null;
+            copy = TerminalButtonView.AddIcon(builder, _icons, "button_copy", false, () => OpenDetailPicker(copy!), ControlHeight);
+            TerminalTooltipPresenter.SetButtonText(copy, _text.Get("partition_copy_details_tip"));
+        }
         builder.AddFlexibleSpace();
         var sampleButton = TerminalButtonView.AddIcon(builder, _icons, ButtonIcons.SampleAttributes, ShowSample, () =>
         {
@@ -285,6 +296,7 @@ internal sealed class RuleDetailPanel
                 }
                 break;
             case PartitionFieldKind.ItemId:
+            case PartitionFieldKind.Text:
                 CustomUIElement? id = null;
                 builder.AddInput(_text.Get("partition_value_placeholder"), row.Target?.Text ?? string.Empty, value =>
                 {
@@ -323,6 +335,39 @@ internal sealed class RuleDetailPanel
                 _host.Save();
                 _host.Refresh();
             }, searchable ? _text.Get("partition_search_value") : null));
+    }
+
+    /// <summary>
+    /// Opens the sample's details as a list of ticks, with the ones players tell items apart by already ticked;
+    /// confirming adds the ticked conditions the rule does not have yet.
+    /// </summary>
+    private void OpenDetailPicker(CustomUIElement anchor)
+    {
+        var detail = _host.Detail;
+        var dropdown = _host.Dropdown;
+        if (detail == null || dropdown == null || !_host.IsActive || _displayKey == null) return;
+        if (dropdown.IsOpenFor(anchor))
+        {
+            dropdown.Close();
+            return;
+        }
+
+        var offered = SampleConditions.For(_displayKey, CanonicalAttributeSource.Instance)
+            .Where(entry => !detail.Contains(entry.Condition)).ToList();
+        var options = offered.Select(entry =>
+        {
+            var label = _text.ConditionLabel(entry.Condition);
+            return new DropdownOption(label, null, label + " " + entry.Condition.FieldId);
+        }).ToList();
+        dropdown.OpenChecklist(anchor, options, offered.Select(entry => entry.Suggested).ToList(),
+            count => _text.Get("partition_copy_details_confirm", count), chosen =>
+            {
+                var edited = _host.Detail;
+                if (edited == null || chosen.Count == 0) return;
+                edited.AddConditions(chosen.Select(index => offered[index].Condition));
+                _host.Save();
+                _host.Refresh();
+            }, _text.Get("partition_search"), DetailPickerWidth);
     }
 
     /// <summary>Opens the field list for a condition, or for a new condition when <paramref name="row"/> is -1.</summary>
@@ -403,14 +448,33 @@ internal sealed class RuleDetailPanel
         builder.Last.text.enableWordWrapping = true;
     }
 
+    /// <summary>
+    /// Lists the sample's attributes. A sample with many tags would make the window very tall, so beyond a few rows
+    /// the table scrolls with the mouse wheel.
+    /// </summary>
     private void BuildSampleTable(CustomUIBuilder builder)
     {
+        var fields = MenuFields().ToList();
+        var width = _bodyWidth;
+        if (fields.Count > SampleRowsBeforeScroll)
+        {
+            var parent = builder.CurrentContainer;
+            builder.BeginScroll(SampleRowsBeforeScroll * (SampleRowHeight + SampleGap) - SampleGap);
+            var view = parent.GetChild(parent.childCount - 1).gameObject;
+            width = RuleCardWidgets.ConfigureListScroll(view, _bodyWidth, SampleGap);
+        }
+        else builder.BeginColumn(SampleGap);
+
         var stripe = false;
-        foreach (var field in MenuFields())
+        foreach (var field in fields)
         {
             var value = _text.SampleText(field, _sample);
             builder.BeginRow(8f, TextAnchor.MiddleLeft);
-            if (stripe) Fill(builder.CurrentContainer.gameObject, RuleCardWidgets.StripeFill);
+            var row = builder.CurrentContainer.gameObject;
+            var height = row.GetComponent<LayoutElement>() ?? row.AddComponent<LayoutElement>();
+            height.minHeight = height.preferredHeight = SampleRowHeight;
+            height.flexibleHeight = 0f;
+            if (stripe) Fill(row, RuleCardWidgets.StripeFill);
             stripe = !stripe;
             if (builder.CurrentContainer.GetComponent<HorizontalLayoutGroup>() is { } line)
                 line.padding = new RectOffset(8, 8, 2, 2);
@@ -418,12 +482,14 @@ internal sealed class RuleDetailPanel
             SetWidth(builder.Last, 150f);
             Ellipsis(builder.Last);
             builder.AddLabel(value.Length == 0 ? _text.Get("partition_unknown_value") : value);
-            SetWidth(builder.Last, _bodyWidth - 150f - 8f - 16f);
+            SetWidth(builder.Last, width - 150f - 8f - 16f);
             Ellipsis(builder.Last);
             if (builder.Last.text != null)
                 builder.Last.text.color = value.Length == 0 ? MachineryStyle.BUTTON_TEXT_DISABLED : MachineryStyle.VALUE_TEXT;
             builder.End();
         }
+
+        builder.End();
     }
 
     private IEnumerable<PartitionField> MenuFields()
@@ -433,6 +499,8 @@ internal sealed class RuleDetailPanel
         if (summary == null) yield break;
         foreach (var feature in summary.Features.Where(feature => feature.Exposed && !feature.Disabled))
             yield return PartitionFieldRegistry.Find(PartitionFieldRegistry.FeatureField(feature.Identifier))!;
+        foreach (var tagKey in summary.Tags.Keys.Where(key => !string.IsNullOrEmpty(key)).OrderBy(key => key, StringComparer.Ordinal))
+            yield return PartitionFieldRegistry.Find(PartitionFieldRegistry.TagField(tagKey))!;
     }
 
     private static void SetWidth(CustomUIElement control, float width)

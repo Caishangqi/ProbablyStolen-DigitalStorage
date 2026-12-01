@@ -3,6 +3,7 @@ using System.Linq;
 using System.Text;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
+using ProbablyStolen.DigitalStorage.Common.Domain.Items;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 
@@ -111,6 +112,82 @@ public sealed class BusFilterTests
         Assert.That(filter.Admits(sample), Is.True);
         Assert.That(filter.Admits(other), Is.True);
         Assert.That(filter.Admits(Pear), Is.False);
+    }
+
+    [TestCase(IOBusKind.Import)]
+    [TestCase(IOBusKind.Export)]
+    public void RulePicture_RoundTripsAndMatchesById(IOBusKind kind)
+    {
+        var id = new ItemKey("sample");
+        var sprite = new BusSpriteReference(BusSpriteKind.Atlas, "items", "base");
+        var layer = new BusAppearanceLayer(sprite, 0, 0, 16, 16, 90, true, false, 1, 1, 1, 1);
+        var fallback = BusSlotAppearance.FromBaseSprite(sprite)!;
+        var layered = BusSlotAppearance.Create(new[] { layer }, sprite)!;
+        var items = new[]
+        {
+            PartitionRule.ForSample("a", 0, id, fallback), ItemRule(Apple).With(slot: 1),
+            PartitionRule.ForSample("b", 2, id, layered)
+        };
+        var config = BusConfig.Of(new[] { BusSlotConfig.New(0).With(itemRules: items) });
+        var import = kind == IOBusKind.Import;
+        var text = import ? ImportBusConfigCodec.Encode(config) : ExportBusConfigCodec.Encode(config);
+        var success = import ? ImportBusConfigCodec.TryDecode(text, out var loaded, out _) : ExportBusConfigCodec.TryDecode(text, out loaded, out _);
+        Assert.That(success, Is.True);
+        Assert.That(loaded.TryGet(0, out var slot), Is.True);
+        Assert.That(slot.ItemRules.Select(rule => rule.Icon?.Field), Is.EqualTo(new[] { fallback.Field, null, layered.Field }));
+        var filter = new BusFilter(kind, slot, CanonicalAttributeSource.Instance);
+        Assert.That(filter.Admits(ItemKey.Of(id.Identifier, "session", "1")), Is.True);
+        Assert.That(filter.Admits(Pear), Is.False);
+        Assert.That(import ? ImportBusConfigCodec.Encode(loaded) : ExportBusConfigCodec.Encode(loaded), Is.EqualTo(text));
+    }
+
+    [TestCase(IOBusKind.Import)]
+    [TestCase(IOBusKind.Export)]
+    public void LiteralUnknownRule_DoesNotMatchItemsWithoutAnIdentifier(IOBusKind kind)
+    {
+        var first = FallbackItemKey.Create(null, "1");
+        var second = FallbackItemKey.Create(" ", "2");
+        var literal = FallbackItemKey.Create("unknown", "3");
+        var filter = Filter(kind, PartitionMode.Whitelist, new[] { ItemRule(literal) }, Array.Empty<PartitionRule>());
+
+        Assert.That(first, Is.Not.EqualTo(second));
+        Assert.That(FallbackItemKey.HasIdentifier(first), Is.False);
+        Assert.That(FallbackItemKey.HasIdentifier(second), Is.False);
+        Assert.That(FallbackItemKey.HasIdentifier(literal), Is.True);
+        Assert.That(filter.Admits(first), Is.False);
+        Assert.That(filter.Admits(second), Is.False);
+        Assert.That(filter.Admits(literal), Is.True);
+    }
+
+    [Test]
+    public void BusOnlyPicture_DoesNotExtendTheCellOrConnectionFormats()
+    {
+        var icon = BusSlotAppearance.FromBaseSprite(new BusSpriteReference(BusSpriteKind.Atlas, "items", "apple"))!;
+        var rules = new[] { PartitionRule.ForSample("r", 0, Apple, icon) };
+        var text = PartitionRuleCodec.EncodeBus(rules);
+
+        Assert.That(PartitionRuleCodec.TryDecode(text, out _), Is.False);
+        Assert.That(PartitionRuleCodec.DecodeReadable(text, out var dropped), Is.Empty);
+        Assert.That(dropped, Is.EqualTo(1));
+        Assert.Throws<ArgumentException>(new Action(() => PartitionRuleCodec.Encode(rules)));
+        Assert.That(BusSlotAppearance.Decode(icon.Field), Is.Null);
+        Assert.That(BusSlotAppearance.Decode(icon.Field, allowBaseOnly: true)!.Layers, Is.Empty);
+    }
+
+    [Test]
+    public void DamagedRulePicture_RejectsTheBusConfiguration()
+    {
+        var ruleText = PartitionRuleCodec.Encode(new[] { ItemRule(Apple) });
+        var invalidIcon = "v2" + ruleText.Substring(2) + "\tbroken";
+        var oversizedIcon = "v2" + ruleText.Substring(2) + "\t" + new string('A', PartitionRule.MaximumIconFieldLength + 1);
+        foreach (var invalid in new[] { invalidIcon, oversizedIcon })
+        {
+            var rules = Convert.ToBase64String(Encoding.UTF8.GetBytes(invalid));
+            var row = $"0\t-\t-\tW\t0\t4FA3E0\t-\t-\t{rules}\tdjE=";
+            Assert.That(ImportBusConfigCodec.TryDecode("v3\n" + row, out _, out var importFailure), Is.False);
+            Assert.That(ExportBusConfigCodec.TryDecode("e1\nS\tD\n" + row, out _, out var exportFailure), Is.False);
+            Assert.That((importFailure, exportFailure), Is.EqualTo((BusConfigFailure.InvalidRules, BusConfigFailure.InvalidRules)));
+        }
     }
 
     private static ItemKey CanonicalApple(string sprite) => CanonicalIdentityEncoder.Encode(new CanonicalIdentityInput(

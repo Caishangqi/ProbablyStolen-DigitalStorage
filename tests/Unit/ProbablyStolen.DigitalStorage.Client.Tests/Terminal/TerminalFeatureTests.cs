@@ -135,9 +135,9 @@ public sealed class TerminalFeatureTests
             () => Guid.NewGuid().ToString("N"));
         var secondDraft = new PartitionDraft(new PartitionConfig(mode, Array.Empty<PartitionRule>()), 8, 4,
             () => Guid.NewGuid().ToString("N"));
-        firstDraft.AddSample(new ItemKey("item.apple"), 0);
-        firstDraft.AddSample(new ItemKey("item.pear"), 7);
-        secondDraft.AddSample(new ItemKey("item.plum"), 0);
+        firstDraft.AddSample(new ItemKey("item.apple"), 0, detailed: false);
+        firstDraft.AddSample(new ItemKey("item.pear"), 7, detailed: false);
+        secondDraft.AddSample(new ItemKey("item.plum"), 0, detailed: false);
         var firstChanges = 0;
         var secondChanges = 0;
         firstDraft.Changed += () => firstChanges++;

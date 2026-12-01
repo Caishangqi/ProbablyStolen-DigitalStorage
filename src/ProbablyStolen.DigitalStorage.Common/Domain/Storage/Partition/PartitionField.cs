@@ -21,7 +21,10 @@ public enum PartitionFieldKind
     Bool = 3,
 
     /// <summary>A whole number with comparison and range operators.</summary>
-    Number = 4
+    Number = 4,
+
+    /// <summary>A text value read from the item, such as its sprite or a tag, compared with is / is not.</summary>
+    Text = 5
 }
 
 /// <summary>A partition condition operator.</summary>
@@ -100,7 +103,10 @@ public sealed class PartitionField
     public bool Supports(PartitionOperator op) => Operators.Contains(op);
 }
 
-/// <summary>The fields players may build conditions on. Internal item data is never exposed automatically.</summary>
+/// <summary>
+/// The fields players may build conditions on. Raw item data is exposed only as the root tags an item's identity
+/// records, which are the tags that already tell items apart; unexposed and disabled features stay hidden.
+/// </summary>
 public static class PartitionFieldRegistry
 {
     /// <summary>The item identifier field.</summary>
@@ -121,6 +127,9 @@ public static class PartitionFieldRegistry
     /// <summary>The prefix of exposed item feature fields; the feature's own identifier follows it.</summary>
     public const string FeaturePrefix = "feature:";
 
+    /// <summary>The prefix of root tag fields; the tag key follows it.</summary>
+    public const string TagPrefix = "tag:";
+
     /// <summary>The stable contraband levels, mild to severe.</summary>
     public static IReadOnlyList<string> LegalityValues { get; } = new[] { "none", "low", "mid", "high", "critical" };
 
@@ -135,8 +144,8 @@ public static class PartitionFieldRegistry
     private static readonly Registry<PartitionField> Fixed = CreateFixed();
     private static readonly IReadOnlyList<PartitionField> Ordered = Array.AsReadOnly(new[]
     {
-        Fixed.GetRequired(Key(Item)), Fixed.GetRequired(Key(Type)), Fixed.GetRequired(Key(Legality)),
-        Fixed.GetRequired(Key(Stolen)), Fixed.GetRequired(Key(Heat))
+        Fixed.GetRequired(Key(Item)), Fixed.GetRequired(Key(Type)),
+        Fixed.GetRequired(Key(Legality)), Fixed.GetRequired(Key(Stolen)), Fixed.GetRequired(Key(Heat))
     });
 
     private static Registry<PartitionField> CreateFixed()
@@ -160,18 +169,27 @@ public static class PartitionFieldRegistry
     /// <summary>Gets the fixed fields in menu order.</summary>
     public static IReadOnlyList<PartitionField> All => Ordered;
 
-    /// <summary>Gets a field by identifier, including <c>feature:&lt;id&gt;</c> fields, or null.</summary>
+    /// <summary>Gets a field by identifier, including <c>feature:&lt;id&gt;</c> and <c>tag:&lt;key&gt;</c> fields, or null.</summary>
     public static PartitionField? Find(string? id)
     {
         if (string.IsNullOrEmpty(id)) return null;
         if (Identifier.TryParse("digital_storage:" + id, out var key) && Fixed.TryGetValue(key, out var field)) return field;
-        return IsFeature(id!) ? new PartitionField(id!, PartitionFieldKind.Bool, "partition_field_feature", null, EqualityOps) : null;
+        if (IsFeature(id!)) return new PartitionField(id!, PartitionFieldKind.Bool, "partition_field_feature", null, EqualityOps);
+        return IsTag(id!) ? new PartitionField(id!, PartitionFieldKind.Text, "partition_field_tag", null, EqualityOps) : null;
     }
 
     /// <summary>Gets the field identifier of an item feature.</summary>
     public static string FeatureField(string featureId) =>
         string.IsNullOrEmpty(featureId) ? throw new ArgumentException("A feature needs an identifier.", nameof(featureId))
             : FeaturePrefix + featureId;
+
+    /// <summary>Gets the field identifier of a root tag.</summary>
+    public static string TagField(string tagKey) =>
+        string.IsNullOrEmpty(tagKey) ? throw new ArgumentException("A tag needs a key.", nameof(tagKey)) : TagPrefix + tagKey;
+
+    /// <summary>Gets whether an identifier names a root tag field.</summary>
+    public static bool IsTag(string id) =>
+        id.StartsWith(TagPrefix, StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(id.Substring(TagPrefix.Length));
 
     private static bool IsFeature(string id) =>
         id.StartsWith(FeaturePrefix, StringComparison.Ordinal) &&

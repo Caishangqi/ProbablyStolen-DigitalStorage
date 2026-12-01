@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -30,6 +31,7 @@ internal sealed class PopupDropdown
     private const float RowHeight = 26f;
     private const int VisibleRows = 8;
     private const float Padding = 4f;
+    private const float Spacing = 2f;
     private const float MinimumWidth = 180f;
     // Plain white tinted down to the closed and hovered colors, since a color tint can only darken.
     private static readonly Color FieldHover = new Color32(66, 58, 82, 255);
@@ -47,6 +49,10 @@ internal sealed class PopupDropdown
     private int _selected;
     private Action<int>? _choose;
     private string _search = string.Empty;
+    private bool[]? _checks;
+    private Action<IReadOnlyList<int>>? _confirm;
+    private Func<int, string>? _confirmLabel;
+    private CustomUIElement? _confirmButton;
 
     internal PopupDropdown(CustomUIWindow window, Func<string, string, bool> matches)
     {
@@ -116,6 +122,28 @@ internal sealed class PopupDropdown
         rect.anchoredPosition = new Vector2(-8f, 0f);
     }
 
+    /// <summary>
+    /// Opens a list where each row toggles a tick instead of choosing, with a confirm button under it. Ticks survive
+    /// searching; confirming passes the ticked options in list order.
+    /// </summary>
+    internal void OpenChecklist(CustomUIElement field, IReadOnlyList<DropdownOption> options, IReadOnlyList<bool> ticked,
+        Func<int, string> confirmLabel, Action<IReadOnlyList<int>> confirm, string? searchPlaceholder = null,
+        float? preferredWidth = null)
+    {
+        if (ticked == null || ticked.Count != options.Count) throw new ArgumentException("Every option needs a tick state.", nameof(ticked));
+        Open(field, options, -1, _ => { }, searchPlaceholder, preferredWidth);
+        if (_popup == null) return;
+        _checks = ticked.ToArray();
+        _confirm = confirm ?? throw new ArgumentNullException(nameof(confirm));
+        _confirmLabel = confirmLabel ?? throw new ArgumentNullException(nameof(confirmLabel));
+        var builder = new CustomUIBuilder(CustomUIManager.Instance, _window, _popup);
+        builder.AddPointerButton(confirmLabel(_checks.Count(tick => tick)), Confirm);
+        _confirmButton = builder.Last;
+        _popup.sizeDelta += new Vector2(0f, LayoutUtility.GetPreferredHeight(_confirmButton.Rect) + Spacing);
+        Place(_popup.sizeDelta.x, _popup.sizeDelta.y, preferredWidth);
+        RebuildList();
+    }
+
     internal void Open(CustomUIElement field, IReadOnlyList<DropdownOption> options, int selected, Action<int> choose,
         string? searchPlaceholder = null, float? preferredWidth = null, IDropdownOptionHover? hover = null)
     {
@@ -142,7 +170,7 @@ internal sealed class PopupDropdown
         background.color = Color.white;
         var column = root.AddComponent<VerticalLayoutGroup>();
         column.padding = new RectOffset((int)Padding, (int)Padding, (int)Padding, (int)Padding);
-        column.spacing = 2f;
+        column.spacing = Spacing;
         column.childControlWidth = column.childControlHeight = true;
         column.childForceExpandWidth = true;
         column.childForceExpandHeight = false;
@@ -191,6 +219,10 @@ internal sealed class PopupDropdown
         _list = null;
         _hover = null;
         _choose = null;
+        _checks = null;
+        _confirm = null;
+        _confirmLabel = null;
+        _confirmButton = null;
         hover?.Release();
         if (popup == null) return;
         if (hover != null) popup.gameObject.SetActive(false);
@@ -223,16 +255,34 @@ internal sealed class PopupDropdown
                 ? option.Label + "  <color=" + MutedColor + ">" + detail + "</color>"
                 : option.Label;
             builder.AddPointerButton(label, () => Choose(chosen));
-            StyleRow(builder.Last, index == _selected);
+            StyleRow(builder.Last, _checks != null ? _checks[index] : index == _selected);
             _hover?.Bind(builder.Last.root, index);
         }
     }
 
     private void Choose(int index)
     {
+        if (_checks != null)
+        {
+            _checks[index] = !_checks[index];
+            if (_confirmButton?.text != null && _confirmLabel != null)
+                _confirmButton.text.text = _confirmLabel(_checks.Count(tick => tick));
+            RebuildList();
+            return;
+        }
+
         var choose = _choose;
         Close();
         choose?.Invoke(index);
+    }
+
+    private void Confirm()
+    {
+        var checks = _checks;
+        var confirm = _confirm;
+        Close();
+        if (checks == null || confirm == null) return;
+        confirm(Enumerable.Range(0, checks.Length).Where(index => checks[index]).ToArray());
     }
 
     private static void StyleRow(CustomUIElement row, bool selected)

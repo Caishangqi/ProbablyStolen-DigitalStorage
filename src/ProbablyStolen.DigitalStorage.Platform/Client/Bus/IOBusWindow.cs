@@ -134,10 +134,11 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
     internal IReadOnlyList<(int Ordinal, int X, int Y)> CurrentSlots() =>
         _service.Layout.StageFor(BusModuleFactory.SlotExpansionCount(Bus)).Slots;
 
-    /// <summary>Gets the picture of an item key, cached for the window's life.</summary>
-    internal ItemPicture? Picture(ItemKey? key)
+    internal ItemPicture? RulePicture(PartitionRule rule) => rule.Icon is { } icon ? IconPicture(icon)
+        : rule.DisplayKey is { } key ? Picture(key, Placeholder()) : null;
+
+    private ItemPicture Picture(ItemKey key, Sprite placeholder)
     {
-        if (key == null) return null;
         if (_pictureCache.TryGetValue(key, out var cached)) return cached;
         var summary = key.ReadSummary();
         var sprite = summary?.SpriteAtlasPath != null && summary.SpritePath != null
@@ -145,13 +146,9 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
         ItemPicture picture;
         try { picture = Pictures.Capture(key, sprite); }
         catch (Exception error) { picture = Pictures.Failed(key, sprite, error); }
+        if (picture.Fallback == null) picture = new ItemPicture(picture.Layers, placeholder);
         _pictureCache[key] = picture;
         return picture;
-    }
-
-    internal void CacheSample(ItemKey key, ItemPicture? picture)
-    {
-        if (picture != null) _pictureCache[key] = picture;
     }
 
     internal ItemPicture? SlotPicture(BusSlotConfig slot)
@@ -159,7 +156,7 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
         if (slot.Appearance is { } appearance) return IconPicture(appearance);
         if (slot.HasCustomAppearance) return new ItemPicture(null, Placeholder());
         foreach (var rule in slot.ItemRules)
-            if (rule.DisplayKey != null) return Picture(rule.DisplayKey);
+            if (RulePicture(rule) is { } picture) return picture;
         return null;
     }
 

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
+using ProbablyStolen.DigitalStorage.Common.Domain.Items;
 
 namespace ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 
@@ -35,7 +36,7 @@ public sealed class CanonicalAttributeSource : IItemAttributeSource
     /// <inheritdoc />
     public ItemAttributeSet Read(ItemKey key)
     {
-        if (key == null) return ItemAttributeSet.Unreadable;
+        if (key == null || !FallbackItemKey.HasIdentifier(key)) return ItemAttributeSet.Unreadable;
         var summary = key.ReadSummary();
         // A legacy identity records only its identifier; every other attribute stays unknown.
         if (summary == null)
@@ -57,10 +58,13 @@ public sealed class CanonicalAttributeSource : IItemAttributeSource
             ? heat.ValueInt
             : 0L);
 
+        foreach (var (tagKey, tag) in summary.Tags)
+            if (!string.IsNullOrEmpty(tagKey)) values[PartitionFieldRegistry.TagField(tagKey)] = AttributeValue.Of(PartitionTagValue.Of(tag));
+
         var active = summary.Features.Where(feature => !feature.Disabled).ToList();
         foreach (var feature in active.Where(feature => feature.Exposed))
             values[PartitionFieldRegistry.FeatureField(feature.Identifier)] = AttributeValue.Of(true);
-        return new ItemAttributeSet(values, hasHiddenFeatures: active.Any(feature => !feature.Exposed));
+        return new ItemAttributeSet(values, hasHiddenFeatures: active.Any(feature => !feature.Exposed), recordsTags: true);
     }
 
     private static AttributeValue Legality(CanonicalItemSummary summary)

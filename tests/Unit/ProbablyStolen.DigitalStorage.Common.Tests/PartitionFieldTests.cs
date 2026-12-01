@@ -29,6 +29,7 @@ public sealed class PartitionFieldTests
     {
         Assert.That(Array.ConvertAll(System.Linq.Enumerable.ToArray(PartitionFieldRegistry.All), field => field.Id),
             Is.EqualTo(new[] { "item", "type", "legality", "stolen", "heat" }));
+        Assert.That(PartitionFieldRegistry.Find("sprite"), Is.Null);
         Assert.That(PartitionFieldRegistry.Find("feature:A.b:c")!.Id, Is.EqualTo("feature:A.b:c"));
         Assert.That(PartitionFieldRegistry.Find("ITEM"), Is.Null);
     }

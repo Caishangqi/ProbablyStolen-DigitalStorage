@@ -27,8 +27,8 @@ public sealed class WorkbenchDraftTests
     public void AddSample_LocatesAnIdenticalDefaultRuleInsteadOfAddingOne()
     {
         var draft = Draft();
-        var first = draft.AddSample(Apple, 2);
-        var again = draft.AddSample(Apple, 0);
+        var first = draft.AddSample(Apple, 2, detailed: false);
+        var again = draft.AddSample(Apple, 0, detailed: false);
 
         Assert.That((first.Status, first.Slot), Is.EqualTo((DraftAddStatus.Added, 2)));
         Assert.That((again.Status, again.Slot), Is.EqualTo((DraftAddStatus.Duplicate, 2)));
@@ -39,9 +39,9 @@ public sealed class WorkbenchDraftTests
     public void AddSample_OnAnOccupiedSlotGoesToTheNearestFreeSlot()
     {
         var draft = Draft();
-        draft.AddSample(Apple, 0);
+        draft.AddSample(Apple, 0, detailed: false);
 
-        var result = draft.AddSample(Pear, 0);
+        var result = draft.AddSample(Pear, 0, detailed: false);
 
         Assert.That((result.Status, result.Slot), Is.EqualTo((DraftAddStatus.Added, 1)));
         Assert.That(draft.At(0)!.IsDefaultFor("item.apple"), Is.True, "The rule already there is never replaced.");
@@ -54,9 +54,9 @@ public sealed class WorkbenchDraftTests
         var changes = 0;
         draft.Changed += () => changes++;
 
-        draft.AddSample(Apple, 0);
+        draft.AddSample(Apple, 0, detailed: false);
         Assert.That(changes, Is.EqualTo(1), "Adding a rule is saved.");
-        draft.AddSample(Apple, 3);
+        draft.AddSample(Apple, 3, detailed: false);
         Assert.That(changes, Is.EqualTo(1), "Locating an identical rule changes nothing.");
         draft.Move(0, 2);
         draft.Move(2, 2);
@@ -77,8 +77,8 @@ public sealed class WorkbenchDraftTests
     public void MarkSaved_KeepsTheRules()
     {
         var draft = Draft();
-        draft.AddSample(Apple, 0);
-        draft.AddSample(Pear, 1);
+        draft.AddSample(Apple, 0, detailed: false);
+        draft.AddSample(Pear, 1, detailed: false);
         draft.Remove(1);
 
         draft.MarkSaved(draft.ToConfig().With(revision: 4));
@@ -91,8 +91,8 @@ public sealed class WorkbenchDraftTests
     public void SetRuleLimit_FollowsModulesAndKeepsRulesAboveALowerLimit()
     {
         var draft = Draft(limit: 2);
-        draft.AddSample(Apple, 0);
-        draft.AddSample(Pear, 1);
+        draft.AddSample(Apple, 0, detailed: false);
+        draft.AddSample(Pear, 1, detailed: false);
         Assert.That(draft.CanAdd, Is.False);
 
         draft.SetRuleLimit(4);
@@ -127,10 +127,10 @@ public sealed class WorkbenchDraftTests
     {
         var draft = Draft(limit: 2);
         Assert.That(draft.LandingSlot(1), Is.EqualTo(1), "A free slot is the landing slot.");
-        draft.AddSample(Apple, 1);
+        draft.AddSample(Apple, 1, detailed: false);
         var landing = draft.LandingSlot(1);
         Assert.That(landing, Is.EqualTo(0), "An occupied slot lands on the nearest free one.");
-        Assert.That(draft.AddSample(Pear, 1).Slot, Is.EqualTo(landing), "The highlight and the add agree.");
+        Assert.That(draft.AddSample(Pear, 1, detailed: false).Slot, Is.EqualTo(landing), "The highlight and the add agree.");
         Assert.That(draft.LandingSlot(0), Is.EqualTo(-1), "Nothing lands once the limit is reached.");
     }
 
@@ -138,8 +138,8 @@ public sealed class WorkbenchDraftTests
     public void Move_ToAnEmptySlotMovesAndToAnOccupiedSlotSwaps()
     {
         var draft = Draft();
-        draft.AddSample(Apple, 0);
-        draft.AddSample(Pear, 1);
+        draft.AddSample(Apple, 0, detailed: false);
+        draft.AddSample(Pear, 1, detailed: false);
         var appleId = draft.At(0)!.RuleId;
 
         Assert.That(draft.Move(0, 5), Is.True);
@@ -154,7 +154,7 @@ public sealed class WorkbenchDraftTests
     public void Duplicate_RemoveAndClear()
     {
         var draft = Draft();
-        draft.AddSample(Apple, 0);
+        draft.AddSample(Apple, 0, detailed: false);
         var copy = draft.Duplicate(0);
         Assert.That(copy.Status, Is.EqualTo(DraftAddStatus.Added));
         Assert.That(draft.At(copy.Slot)!.RuleId, Is.Not.EqualTo(draft.At(0)!.RuleId));
@@ -177,7 +177,7 @@ public sealed class WorkbenchDraftTests
         Assert.That(draft.Rules.Count, Is.EqualTo(3));
         Assert.That(draft.Capacity, Is.EqualTo(7), "Kept rules beyond the limit stay in their slots.");
         Assert.That(draft.CanAdd, Is.False);
-        Assert.That(draft.AddSample(new ItemKey("item.kiwi"), 1).Status, Is.EqualTo(DraftAddStatus.Full));
+        Assert.That(draft.AddSample(new ItemKey("item.kiwi"), 1, detailed: false).Status, Is.EqualTo(DraftAddStatus.Full));
         Assert.That(draft.Duplicate(0).Status, Is.EqualTo(DraftAddStatus.Full));
         draft.Remove(0);
         draft.Remove(3);
@@ -190,7 +190,7 @@ public sealed class WorkbenchDraftTests
         var draft = Draft();
         draft.ToggleMode();
         Assert.That(draft.Mode, Is.EqualTo(PartitionMode.Blacklist));
-        draft.AddSample(Apple, 0);
+        draft.AddSample(Apple, 0, detailed: false);
 
         draft.Rebase(new PartitionConfig(PartitionMode.Whitelist, Array.Empty<PartitionRule>(), 1));
 
@@ -346,9 +346,9 @@ public sealed class WorkbenchDraftTests
     public void RemoveMany_RemovesSelectedRulesAsOneChange()
     {
         var draft = Draft();
-        draft.AddSample(new ItemKey("item.apple"), 0);
-        draft.AddSample(new ItemKey("item.pear"), 1);
-        draft.AddSample(new ItemKey("item.plum"), 2);
+        draft.AddSample(new ItemKey("item.apple"), 0, detailed: false);
+        draft.AddSample(new ItemKey("item.pear"), 1, detailed: false);
+        draft.AddSample(new ItemKey("item.plum"), 2, detailed: false);
         var changes = 0;
         draft.Changed += () => changes++;
 

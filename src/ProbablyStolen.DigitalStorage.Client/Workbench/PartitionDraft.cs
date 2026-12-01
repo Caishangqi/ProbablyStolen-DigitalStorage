@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Interaction.Slots;
+using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 
 namespace ProbablyStolen.DigitalStorage.Client.Workbench;
@@ -107,15 +108,35 @@ public sealed class PartitionDraft
     }
 
     /// <summary>
-    /// Adds the default rule for a dragged sample. An identical default rule is located instead; a drop on an
-    /// occupied slot goes to the nearest free slot and never replaces the rule there.
+    /// Adds the rule for a dragged sample: by default only its identifier, or with <paramref name="detailed"/> also
+    /// the sample's visible details. A rule with the same conditions is located instead; a drop on an occupied slot
+    /// goes to the nearest free slot and never replaces the rule there.
     /// </summary>
-    public DraftAddResult AddSample(ItemKey sample, int dropSlot)
+    public DraftAddResult AddSample(ItemKey sample, int dropSlot, bool detailed, BusSlotAppearance? icon = null)
+    {
+        var result = PlanSample(sample, dropSlot, detailed, out var conditions);
+        if (result.Status != DraftAddStatus.Added) return result;
+        _rules[result.Slot] = conditions == null ? PartitionRule.ForSample(_newId(), result.Slot, sample, icon)
+            : new PartitionRule(_newId(), result.Slot, null, sample, conditions, icon);
+        Notify();
+        return result;
+    }
+
+    /// <summary>Reports the landing slot without changing the list or allocating a rule ID.</summary>
+    public DraftAddResult PreviewSample(ItemKey sample, int dropSlot, bool detailed) =>
+        PlanSample(sample, dropSlot, detailed, out _);
+
+    private DraftAddResult PlanSample(ItemKey sample, int dropSlot, bool detailed, out IReadOnlyList<PartitionCondition>? conditions)
     {
         if (sample == null) throw new ArgumentNullException(nameof(sample));
-        var existing = _rules.Values.FirstOrDefault(rule => rule.IsDefaultFor(sample.Identifier));
-        if (existing != null) return new DraftAddResult(DraftAddStatus.Duplicate, existing.Slot);
-        return Insert(dropSlot, slot => PartitionRule.ForSample(_newId(), slot, sample));
+        var desired = detailed ? SampleConditions.Suggested(sample, CanonicalAttributeSource.Instance) : null;
+        conditions = desired;
+        var same = desired == null
+            ? _rules.Values.FirstOrDefault(rule => rule.IsDefaultFor(sample.Identifier))
+            : _rules.Values.FirstOrDefault(rule => rule.Name == null && rule.Conditions.SequenceEqual(desired));
+        if (same != null) return new DraftAddResult(DraftAddStatus.Duplicate, same.Slot);
+        var slot = LandingSlot(dropSlot);
+        return new DraftAddResult(slot < 0 ? DraftAddStatus.Full : DraftAddStatus.Added, slot);
     }
 
     /// <summary>Copies a rule under a new identifier into the nearest free slot.</summary>

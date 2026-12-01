@@ -95,7 +95,7 @@ public readonly struct BusAppearanceLayer
     private static bool Channel(float value) => value >= 0 && value <= 1;
 }
 
-/// <summary>Ordered, engine-independent picture of a slot's custom icon.</summary>
+/// <summary>Ordered, engine independent picture of a bus connection or rule slot.</summary>
 public sealed class BusSlotAppearance
 {
     /// <summary>The maximum number of ordered layers.</summary>
@@ -118,11 +118,17 @@ public sealed class BusSlotAppearance
     internal string Field { get; }
 
     /// <summary>Copies the layers and returns null if the result cannot be stored safely.</summary>
-    public static BusSlotAppearance? Create(IEnumerable<BusAppearanceLayer> layers, BusSpriteReference? fallback = null)
+    public static BusSlotAppearance? Create(IEnumerable<BusAppearanceLayer> layers, BusSpriteReference? fallback = null) =>
+        Create(layers, fallback, allowBaseOnly: false);
+
+    internal static BusSlotAppearance? FromBaseSprite(BusSpriteReference fallback) =>
+        Create(Array.Empty<BusAppearanceLayer>(), fallback, allowBaseOnly: true);
+
+    private static BusSlotAppearance? Create(IEnumerable<BusAppearanceLayer> layers, BusSpriteReference? fallback, bool allowBaseOnly)
     {
         var ordered = layers.Take(MaximumLayers + 1).ToArray();
-        if (ordered.Length == 0 || ordered.Length > MaximumLayers || ordered.Any(layer => !layer.IsValid) ||
-            fallback is { IsValid: false } || !HasSafeBounds(ordered)) return null;
+        if ((ordered.Length == 0 && (!allowBaseOnly || fallback == null)) || ordered.Length > MaximumLayers || ordered.Any(layer => !layer.IsValid) ||
+            fallback is { IsValid: false } || (ordered.Length != 0 && !HasSafeBounds(ordered))) return null;
         try
         {
             using var bytes = new MemoryStream();
@@ -151,7 +157,7 @@ public sealed class BusSlotAppearance
         catch (EncoderFallbackException) { return null; }
     }
 
-    internal static BusSlotAppearance? Decode(string field)
+    internal static BusSlotAppearance? Decode(string field, bool allowBaseOnly = false)
     {
         if (field.Length > MaximumFieldLength) return null;
         try
@@ -159,14 +165,14 @@ public sealed class BusSlotAppearance
             using var bytes = new MemoryStream(Convert.FromBase64String(field));
             using var reader = new BinaryReader(bytes, Utf8);
             var count = reader.ReadByte();
-            if (count is 0 or > MaximumLayers) return null;
+            if (count > MaximumLayers || (!allowBaseOnly && count == 0)) return null;
             BusSpriteReference? fallback = reader.ReadBoolean() ? ReadSprite(reader) : null;
             var layers = new BusAppearanceLayer[count];
             for (var index = 0; index < count; index++)
                 layers[index] = new BusAppearanceLayer(ReadSprite(reader), reader.ReadSingle(), reader.ReadSingle(),
                     reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadBoolean(), reader.ReadBoolean(),
                     reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
-            var appearance = Create(layers, fallback);
+            var appearance = Create(layers, fallback, allowBaseOnly);
             return appearance?.Field == field ? appearance : null;
         }
         catch (Exception error) when (error is FormatException or IOException or ArgumentException) { return null; }

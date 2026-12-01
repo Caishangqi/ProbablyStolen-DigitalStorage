@@ -293,6 +293,7 @@ partition_field_legality,合法性
 partition_field_stolen,赃物状态
 partition_field_heat,赃物热度
 partition_field_feature,特征: {0}
+partition_field_tag,标签: {0}
 partition_unit_percent,%
 workbench_name,元件工作台
 workbench_desc,配置存储元件分区并装卸元件模块。无需供电或接入网络。
@@ -358,6 +359,9 @@ partition_condition_count,{0} 项
 partition_remove_condition_tip,删除此条件
 partition_search_value,搜索…
 partition_add_condition,添加条件
+partition_copy_details_tip,复制详细条件。勾选赃物状态或标签等样本属性以加入规则。按住 Shift 拖入样本可直接加入默认的详细条件
+partition_copy_details_confirm,加入 {0} 条条件
+partition_condition_label,{0}: {1}
 partition_summary_label,匹配: {0}
 partition_sample_attributes,样本属性
 partition_back,返回

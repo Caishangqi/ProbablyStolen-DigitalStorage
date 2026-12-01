@@ -16,6 +16,7 @@ using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Storage;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Diagnostics;
+using ProbablyStolen.DigitalStorage.Common.Domain.Items;
 using ProbablyStolen.DigitalStorage.Common.Domain.Network;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
@@ -60,7 +61,6 @@ internal sealed partial class StorageService
         _diagnostics = diagnostics ?? throw new ArgumentNullException(nameof(diagnostics));
     }
 
-    private const string UniqueComponent = "digital_storage.unique";
     private static readonly ConditionalWeakTable<GameItem, ItemKey> FallbackKeys = new();
     private static readonly Dictionary<ItemKey, FallbackReason> FallbackReasons = new();
     private readonly HashSet<(string, FallbackReason)> _reportedFallbacks = new();
@@ -105,9 +105,7 @@ internal sealed partial class StorageService
         var reason = new FallbackReason(result.Failure, result.Rule, result.At);
         return FallbackKeys.GetValue(item, unread =>
         {
-            var key = new ItemKey(string.IsNullOrWhiteSpace(unread.identifier) ? "unknown" : unread.identifier,
-                new[] { new KeyValuePair<string, string>(UniqueComponent,
-                    Interlocked.Increment(ref _nextFallback).ToString(CultureInfo.InvariantCulture)) });
+            var key = FallbackItemKey.Create(unread.identifier, Interlocked.Increment(ref _nextFallback).ToString(CultureInfo.InvariantCulture));
             FallbackReasons[key] = reason;
             return key;
         });

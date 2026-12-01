@@ -50,8 +50,8 @@ internal static class BusSlotLineCodec
             .Append(slot.Color.ToHex()).Append('\t')
             .Append(slot.Appearance?.Field ?? slot.OpaqueAppearance ?? Absent).Append('\t')
             .Append(Optional(slot.Name)).Append('\t')
-            .Append(Text(PartitionRuleCodec.Encode(slot.ItemRules))).Append('\t')
-            .Append(Text(PartitionRuleCodec.Encode(slot.GlobalRules)));
+            .Append(Text(PartitionRuleCodec.EncodeBus(slot.ItemRules))).Append('\t')
+            .Append(Text(PartitionRuleCodec.EncodeBus(slot.GlobalRules)));
     }
 
     /// <summary>Decodes the slot lines from <paramref name="first"/> on; any bad line or repeated ordinal fails the whole text.</summary>
@@ -107,8 +107,8 @@ internal static class BusSlotLineCodec
             var name = DecodeOptional(fields[7]);
             var field = fields[6];
             var appearance = field != Absent ? BusSlotAppearance.Decode(field) : null;
-            if (!PartitionRuleCodec.TryDecode(DecodeText(fields[8]), out var itemRules) ||
-                !PartitionRuleCodec.TryDecode(DecodeText(fields[9]), out var globalRules))
+            if (!PartitionRuleCodec.TryDecodeBus(DecodeText(fields[8]), out var itemRules) ||
+                !PartitionRuleCodec.TryDecodeBus(DecodeText(fields[9]), out var globalRules))
                 return BusConfigFailure.InvalidRules;
             if (itemRules.Count > BusSlotConfig.ItemRuleCapacity) return BusConfigFailure.ValueOutOfRange;
 

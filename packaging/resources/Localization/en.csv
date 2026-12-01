@@ -293,6 +293,7 @@ partition_field_legality,Legality
 partition_field_stolen,Stolen
 partition_field_heat,Heat
 partition_field_feature,Feature: {0}
+partition_field_tag,Tag: {0}
 partition_unit_percent,%
 workbench_name,Cell Workbench
 workbench_desc,Configure storage cell partitions and install cell modules. Needs no power or network.
@@ -358,6 +359,9 @@ partition_condition_count,{0} items
 partition_remove_condition_tip,Remove this condition
 partition_search_value,Search…
 partition_add_condition,Add condition
+partition_copy_details_tip,"Copy details. Choose sample properties such as stolen status or tags to add them to the rule. Hold Shift while dropping a sample to add the suggested conditions"
+partition_copy_details_confirm,Add {0} conditions
+partition_condition_label,{0}: {1}
 partition_summary_label,Matches: {0}
 partition_sample_attributes,Sample attributes
 partition_back,Back

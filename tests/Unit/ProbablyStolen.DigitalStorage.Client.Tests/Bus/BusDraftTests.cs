@@ -148,8 +148,8 @@ public sealed class BusDraftTests
         var draft = Draft();
         draft.Open(0);
 
-        draft.List!.AddSample(new ItemKey("apple"), 4);
-        draft.List.AddSample(new ItemKey("pear"), 4);
+        draft.List!.AddSample(new ItemKey("apple"), 4, detailed: false);
+        draft.List.AddSample(new ItemKey("pear"), 4, detailed: false);
 
         // The second drop lands on the nearest free slot, the smaller one on a tie.
         Assert.That(draft.At(0)!.ItemRules.Select(rule => rule.Slot), Is.EqualTo(new[] { 3, 4 }));
@@ -209,7 +209,7 @@ public sealed class BusDraftTests
         Assert.That(draft.Duplicate(0), Is.EqualTo(-1));
         Assert.That(draft.Move(0, 1), Is.False);
         Assert.That(draft.AddGlobal(Global()), Is.False);
-        draft.List!.AddSample(new ItemKey("apple"), 0);
+        draft.List!.AddSample(new ItemKey("apple"), 0, detailed: false);
 
         Assert.That(draft.List.Rules, Is.Empty, "the list drops changes the bus cannot store");
         Assert.That(ImportBusConfigCodec.SameAs(draft.Config, stored), Is.True);

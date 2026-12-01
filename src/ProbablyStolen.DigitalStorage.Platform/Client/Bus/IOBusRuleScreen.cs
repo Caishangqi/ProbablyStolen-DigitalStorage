@@ -51,7 +51,7 @@ internal sealed class IOBusRuleScreen : SubScreen, IRuleDetailHost
             _dropdown?.Close();
             _dropdown = new PopupDropdown(Window.CustomWindow,
                 (text, query) => text.IndexOf(query, System.StringComparison.CurrentCultureIgnoreCase) >= 0);
-            _panel.Build(builder, _rule, Sample, Stored.DisplayKey, _owner.Picture(Stored.DisplayKey),
+            _panel.Build(builder, _rule, Sample, Stored.DisplayKey, _owner.RulePicture(Stored),
                 TerminalWindowMetrics.GetGridWidth(_owner.SlotMetrics));
         }
         finally { _rendering = false; }
@@ -73,7 +73,7 @@ internal sealed class IOBusRuleScreen : SubScreen, IRuleDetailHost
         if (_rule == null || _owner.Draft.IsReadOnly || _rule.Validate() != null) return;
         var edited = _rule.Complete();
         var positionAdjusted = edited.With(slot: Stored.Slot);
-        if (PartitionRuleCodec.Encode(new[] { positionAdjusted }) == PartitionRuleCodec.Encode(new[] { Stored })) return;
+        if (PartitionRuleCodec.EncodeBus(new[] { positionAdjusted }) == PartitionRuleCodec.EncodeBus(new[] { Stored })) return;
         var draft = _owner.Draft;
         bool saved;
         if (!_global) saved = Replace(edited);

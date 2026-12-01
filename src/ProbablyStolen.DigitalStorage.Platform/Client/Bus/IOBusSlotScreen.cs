@@ -10,10 +10,12 @@ using ProbablyStolen.DigitalStorage.Client.Terminal.Features.IOBus;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Client.Workbench;
 using ProbablyStolen.DigitalStorage.Common.Diagnostics;
+using ProbablyStolen.DigitalStorage.Common.Domain.Items;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 using ProbablyStolen.DigitalStorage.Common.Domain.Terminal.Stacking;
 using ProbablyStolen.DigitalStorage.Platform.Client.Drag;
+using ProbablyStolen.DigitalStorage.Platform.Client.Rules;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Widgets;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
@@ -237,7 +239,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
                 continue;
             }
 
-            var picture = _owner.Picture(rule.DisplayKey);
+            var picture = _owner.RulePicture(rule);
             _list.SetEntry(index, picture, showPicture: picture != null, interactable: true, badgeText: null);
         }
         _hint.Hide();
@@ -294,10 +296,10 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
     private bool OverList(Vector2 point) =>
         _list?.Root != null && RectTransformUtility.RectangleContainsScreenPoint(_list.Root, point, Camera());
 
-    private void PreviewSamples(Vector2 point, IReadOnlyList<ItemKey> samples)
+    private void PreviewSample(Vector2 point, ItemKey? key, bool detailed)
     {
         var list = Draft.List;
-        if (list == null || _list == null || samples.Count == 0)
+        if (list == null || _list == null)
         {
             ClearPreview();
             return;
@@ -309,11 +311,21 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
             return;
         }
 
+        if (!OverList(point))
+        {
+            ClearPreview();
+            return;
+        }
+
+        if (key == null || !FallbackItemKey.HasIdentifier(key))
+        {
+            SetPreview(-1, icon: false, TerminalDropHighlight.Rejected);
+            return;
+        }
+
         var index = _list.IndexAt(point, Camera(), ListCapacity);
-        var existing = list.Rules.FirstOrDefault(rule => rule.IsDefaultFor(samples[0].Identifier));
-        var landing = existing?.Slot ?? (index < 0 ? -1 : list.LandingSlot(index));
-        SetPreview(landing, icon: false, index < 0 ? TerminalDropHighlight.Ready
-            : landing < 0 ? TerminalDropHighlight.Rejected : TerminalDropHighlight.Hover);
+        var landing = list.PreviewSample(key, index, detailed).Slot;
+        SetPreview(landing, icon: false, landing < 0 ? TerminalDropHighlight.Rejected : TerminalDropHighlight.Hover);
     }
 
     private void SetPreview(int landing, bool icon, TerminalDropHighlight state)
@@ -327,22 +339,22 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
 
     private void ClearPreview() => SetPreview(-1, icon: false, TerminalDropHighlight.Hidden);
 
-    private void AddSamples(int index, IReadOnlyList<TerminalRuleSample> samples)
+    private void AddSamples(int index, IReadOnlyList<TerminalRuleSample> samples, bool detailed)
     {
         var list = Draft.List;
         ClearPreview();
         if (list == null || samples.Count == 0) return;
         foreach (var sample in samples)
         {
-            var key = sample.Key;
-            if (!key.IsCanonical)
+            if (!FallbackItemKey.HasIdentifier(sample.Key))
             {
                 ShowMessage("partition_sample_unsupported");
                 continue;
             }
 
-            _owner.CacheSample(key, sample.Picture);
-            var result = list.AddSample(key, index);
+            var key = sample.Key.IsCanonical ? sample.Key : new ItemKey(sample.Key.Identifier);
+            var icon = BusAppearancePictures.CaptureRule(sample.Picture);
+            var result = list.AddSample(key, index, detailed, icon);
             if (result.Status == DraftAddStatus.Full)
             {
                 ShowMessage("bus_list_full");
@@ -373,7 +385,8 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         return SampleTargetAt(position) != null && SampleDropHandler.IsPointerOverWindow(Window.CustomWindow, _owner.InputShield, position);
     }
 
-    public void Hover(PointerPoint point, IReadOnlyList<ItemKey> samples) => PreviewSamples(new Vector2(point.X, point.Y), samples);
+    public void Hover(PointerPoint point, IReadOnlyList<ItemKey> samples) =>
+        PreviewSample(new Vector2(point.X, point.Y), samples.Count > 0 ? samples[0] : null, SampleDropModifier.Detailed);
 
     public void ClearHover() => ClearPreview();
 
@@ -381,11 +394,12 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
     {
         var position = new Vector2(point.X, point.Y);
         if (samples.Count == 0 || SampleTargetAt(position) is not { } original) return null;
+        var detailed = SampleDropModifier.Detailed;
         return () =>
         {
             if (!ReferenceEquals(TerminalSampleSinks.Find(point), this) || !original.Matches(SampleTargetAt(position))) return;
             if (original.Position == IconTarget) SetAppearance(representative);
-            else AddSamples(original.Position, samples);
+            else AddSamples(original.Position, samples, detailed);
         };
     }
 
@@ -430,9 +444,12 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         {
             CancelPress();
             _hint.Hide();
-            if (over && !Draft.IsReadOnly && nativeDrag.GetCurrentItem() is GameItem dragged &&
-                StorageService.Identify(dragged) is { } draggedKey)
-                PreviewSamples(mouse, new[] { draggedKey });
+            if (over && !Draft.IsReadOnly && nativeDrag.GetCurrentItem() is GameItem dragged)
+            {
+                var detailed = SampleDropModifier.Detailed;
+                var key = OverList(mouse) ? SampleIdentity(dragged, detailed) : null;
+                PreviewSample(mouse, key, detailed);
+            }
             else ClearPreview();
             return;
         }
@@ -540,6 +557,13 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         return null;
     }
 
+    private static ItemKey? SampleIdentity(GameItem item, bool readDetails)
+    {
+        var identifier = item.identifier;
+        if (string.IsNullOrWhiteSpace(identifier) || StoreAdmission.IsModItem(item)) return null;
+        return readDetails ? StorageService.Identify(item) : new ItemKey(identifier);
+    }
+
     private void OnSample(GameItem item, Vector2 point, Func<bool> stillValid)
     {
         if (SampleTargetAt(point) is not { } target) return;
@@ -548,14 +572,15 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
             SetAppearance(_owner.Pictures.Capture(item), stillValid);
             return;
         }
-        var key = StorageService.Identify(item);
-        if (key == null || !key.IsCanonical)
+        var detailed = SampleDropModifier.Detailed;
+        var key = SampleIdentity(item, readDetails: true);
+        if (key == null)
         {
             if (stillValid()) ShowMessage("partition_sample_unsupported");
             return;
         }
         var picture = _owner.Pictures.Capture(item);
-        if (stillValid()) AddSamples(target.Position, new[] { new TerminalRuleSample(key, picture) });
+        if (stillValid()) AddSamples(target.Position, new[] { new TerminalRuleSample(key, picture) }, detailed);
     }
 
     private void OpenItemRule(int index)

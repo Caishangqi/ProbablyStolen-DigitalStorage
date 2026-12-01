@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 using UnityEngine;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client.Bus;
@@ -11,29 +12,47 @@ internal static class BusAppearancePictures
 {
     private static readonly FieldInfo? AtlasCache = typeof(RenderHandler).GetField("atlasCache", BindingFlags.NonPublic | BindingFlags.Static);
 
-    internal static BusSlotAppearance? Capture(ItemPicture? picture)
+    internal static BusSlotAppearance? Capture(ItemPicture? picture) =>
+        Capture(picture, BusSlotAppearance.MaximumLayers, BusSlotAppearance.MaximumFieldLength, useBaseOnly: false);
+
+    internal static BusSlotAppearance? CaptureRule(ItemPicture? picture) =>
+        Capture(picture, PartitionRule.MaximumIconLayers, PartitionRule.MaximumIconFieldLength, useBaseOnly: true);
+
+    private static BusSlotAppearance? Capture(ItemPicture? picture, int limit, int fieldLimit, bool useBaseOnly)
     {
-        if (picture?.Layers is not { Complete: true } captured || captured.Layers.Count > BusSlotAppearance.MaximumLayers) return null;
+        if (picture == null) return null;
         try
         {
             var resources = new SpriteCatalog();
-            var layers = new List<BusAppearanceLayer>(captured.Layers.Count);
-            foreach (var layer in captured.Layers)
-            {
-                if (resources.Find(layer.Sprite) is not { } sprite ||
-                    Vector3.Dot(layer.Rotation * Vector3.forward, Vector3.forward) < 0.99999f) return null;
-                var right = layer.Rotation * Vector3.right;
-                var rotation = Mathf.Repeat(Mathf.Atan2(right.y, right.x) * Mathf.Rad2Deg, 360f);
-                layers.Add(new BusAppearanceLayer(sprite, layer.Centre.x, layer.Centre.y, layer.Size.x, layer.Size.y,
-                    rotation, layer.FlipX, layer.FlipY, layer.Color.r, layer.Color.g, layer.Color.b, layer.Color.a));
-            }
+            var fallback = resources.Find(picture.Fallback) ?? resources.Find(picture.Layers?.BaseSprite);
+            if (picture.Layers is { Complete: true } captured && captured.Layers.Count <= limit &&
+                CaptureLayers(captured, resources, fallback) is { } ordered && ordered.Field.Length <= fieldLimit)
+                return ordered;
 
-            return BusSlotAppearance.Create(layers, resources.Find(picture.Fallback) ?? resources.Find(captured.BaseSprite));
+            if (!useBaseOnly || fallback == null) return null;
+            var baseIcon = BusSlotAppearance.FromBaseSprite(fallback.Value);
+            return baseIcon != null && baseIcon.Field.Length <= fieldLimit ? baseIcon : null;
         }
         catch (Exception error) when (error is ArgumentException or MemberAccessException or InvalidOperationException)
         {
             return null;
         }
+    }
+
+    private static BusSlotAppearance? CaptureLayers(NativeItemView.Picture captured, SpriteCatalog resources, BusSpriteReference? fallback)
+    {
+        var layers = new List<BusAppearanceLayer>(captured.Layers.Count);
+        foreach (var layer in captured.Layers)
+        {
+            if (resources.Find(layer.Sprite) is not { } sprite ||
+                Vector3.Dot(layer.Rotation * Vector3.forward, Vector3.forward) < 0.99999f) return null;
+            var right = layer.Rotation * Vector3.right;
+            var rotation = Mathf.Repeat(Mathf.Atan2(right.y, right.x) * Mathf.Rad2Deg, 360f);
+            layers.Add(new BusAppearanceLayer(sprite, layer.Centre.x, layer.Centre.y, layer.Size.x, layer.Size.y,
+                rotation, layer.FlipX, layer.FlipY, layer.Color.r, layer.Color.g, layer.Color.b, layer.Color.a));
+        }
+
+        return BusSlotAppearance.Create(layers, fallback);
     }
 
     internal static ItemPicture Load(BusSlotAppearance appearance, Sprite placeholder)
@@ -48,7 +67,7 @@ internal static class BusAppearancePictures
                 new Vector2(layer.X, layer.Y), new Vector2(layer.Width, layer.Height), Quaternion.Euler(0f, 0f, layer.Rotation),
                 layer.FlipX, layer.FlipY));
         }
-        return new ItemPicture(new NativeItemView.Picture(layers, complete: true), fallback ?? placeholder);
+        return new ItemPicture(layers.Count == 0 ? null : new NativeItemView.Picture(layers, complete: true), fallback ?? placeholder);
     }
 
     private static Sprite? Resolve(BusSpriteReference sprite)

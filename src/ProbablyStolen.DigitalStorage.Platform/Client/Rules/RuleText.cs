@@ -19,7 +19,25 @@ internal sealed class RuleText
 
     internal string FieldName(PartitionField field) => field.Id.StartsWith(PartitionFieldRegistry.FeaturePrefix, StringComparison.Ordinal)
         ? _text.Get(field.NameKey, field.Id.Substring(PartitionFieldRegistry.FeaturePrefix.Length))
-        : _text.Get(field.NameKey);
+        : PartitionFieldRegistry.IsTag(field.Id)
+            ? _text.Get(field.NameKey, field.Id.Substring(PartitionFieldRegistry.TagPrefix.Length))
+            : _text.Get(field.NameKey);
+
+    /// <summary>Gets how a complete condition reads in a list, such as "Stolen: no".</summary>
+    internal string ConditionLabel(PartitionCondition condition)
+    {
+        var field = PartitionFieldRegistry.Find(condition.FieldId);
+        if (field == null) return condition.FieldId;
+        var value = field.Kind switch
+        {
+            PartitionFieldKind.Bool => _text.Get(condition.Operator == PartitionOperator.Is ? "partition_op_yes" : "partition_op_no"),
+            PartitionFieldKind.Number => condition.Target?.Number.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
+            PartitionFieldKind.Enum => EnumText(field, condition.Target?.Text ?? string.Empty),
+            PartitionFieldKind.TypeSet => TypeName(condition.Target?.Text ?? string.Empty),
+            _ => condition.Target?.Text ?? string.Empty
+        };
+        return _text.Get("partition_condition_label", FieldName(field), value);
+    }
 
     internal string EnumText(PartitionField field, string value) => _text.Get("partition_value_" + field.Id + "_" + value);
 

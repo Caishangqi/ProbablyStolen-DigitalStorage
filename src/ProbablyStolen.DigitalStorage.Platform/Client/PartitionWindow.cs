@@ -707,7 +707,7 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
         if (!stillValid() || SampleTargetAt(point) is not { } target) return;
         _pictureCache[key] = picture;
         _messageKey = null;
-        AddResult(_draft.AddSample(key, target.Position));
+        AddResult(_draft.AddSample(key, target.Position, SampleDropModifier.Detailed));
         Render();
     }
 

@@ -4,13 +4,13 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
+using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 
 namespace ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 
 /// <summary>
-/// Encodes partition rules as versioned text for one cell tag. The first line is <c>v1</c>; each further line is one
-/// rule: <c>id TAB slot TAB name TAB display TAB conditions</c>. Every text token is Base64 of UTF-8, so names and
-/// identifiers never collide with separators; <c>-</c> stands for an absent name or display key.
+/// Encodes partition rules as versioned text. The <c>v1</c> rows are <c>id TAB slot TAB name TAB display TAB conditions</c>.
+/// The <c>v2</c> rows append a slot picture field after the conditions. <c>-</c> marks an absent optional field.
 /// </summary>
 /// <remarks>
 /// A condition is <c>field|operator|target|upper</c> with conditions separated by <c>,</c>; a target is empty, <c>t</c>
@@ -19,16 +19,24 @@ namespace ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 /// </remarks>
 public static class PartitionRuleCodec
 {
-    private const string Version = "v1";
+    private const string WithoutIcons = "v1";
+    private const string WithIcons = "v2";
     private const string Absent = "-";
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
     /// <summary>Encodes the rules of a configuration; the mode and revision are stored separately.</summary>
-    public static string Encode(IEnumerable<PartitionRule> rules)
+    public static string Encode(IEnumerable<PartitionRule> rules) => Encode(rules, allowIcons: false);
+
+    internal static string EncodeBus(IEnumerable<PartitionRule> rules) => Encode(rules, allowIcons: true);
+
+    private static string Encode(IEnumerable<PartitionRule> rules, bool allowIcons)
     {
         if (rules == null) throw new ArgumentNullException(nameof(rules));
-        var builder = new StringBuilder(Version);
-        foreach (var rule in rules)
+        var entries = rules.ToArray();
+        var withIcons = entries.Any(rule => rule.Icon != null);
+        if (withIcons && !allowIcons) throw new ArgumentException("Only bus rules can save slot pictures.", nameof(rules));
+        var builder = new StringBuilder(withIcons ? WithIcons : WithoutIcons);
+        foreach (var rule in entries)
         {
             builder.Append('\n')
                 .Append(Text(rule.RuleId)).Append('\t')
@@ -36,22 +44,28 @@ public static class PartitionRuleCodec
                 .Append(rule.Name == null ? Absent : Text(rule.Name)).Append('\t')
                 .Append(rule.DisplayKey == null ? Absent : Key(rule.DisplayKey)).Append('\t')
                 .Append(string.Join(",", rule.Conditions.Select(Condition)));
+            if (withIcons) builder.Append('\t').Append(rule.Icon?.Field ?? Absent);
         }
 
         return builder.ToString();
     }
 
     /// <summary>Decodes rules, or returns false for malformed text or an unknown version.</summary>
-    public static bool TryDecode(string? text, out IReadOnlyList<PartitionRule> rules)
+    public static bool TryDecode(string? text, out IReadOnlyList<PartitionRule> rules) => TryDecode(text, out rules, allowIcons: false);
+
+    internal static bool TryDecodeBus(string? text, out IReadOnlyList<PartitionRule> rules) => TryDecode(text, out rules, allowIcons: true);
+
+    private static bool TryDecode(string? text, out IReadOnlyList<PartitionRule> rules, bool allowIcons)
     {
         rules = Array.Empty<PartitionRule>();
         if (text == null) return false;
         var lines = text.Split('\n');
-        if (lines[0] != Version) return false;
+        var withIcons = allowIcons && lines[0] == WithIcons;
+        if (!withIcons && lines[0] != WithoutIcons) return false;
         var result = new List<PartitionRule>(lines.Length - 1);
         for (var index = 1; index < lines.Length; index++)
         {
-            var rule = DecodeLine(lines[index]);
+            var rule = DecodeLine(lines[index], withIcons);
             if (rule == null) return false;
             result.Add(rule);
         }
@@ -68,7 +82,7 @@ public static class PartitionRuleCodec
     {
         if (text == null) throw new ArgumentNullException(nameof(text));
         var lines = text.Split('\n');
-        if (lines[0] != Version)
+        if (lines[0] != WithoutIcons)
         {
             dropped = Math.Max(1, lines.Length - 1);
             return Array.Empty<PartitionRule>();
@@ -78,7 +92,7 @@ public static class PartitionRuleCodec
         var result = new List<PartitionRule>(lines.Length - 1);
         for (var index = 1; index < lines.Length; index++)
         {
-            var rule = DecodeLine(lines[index]);
+            var rule = DecodeLine(lines[index], withIcons: false);
             if (rule == null) dropped++;
             else result.Add(rule);
         }
@@ -86,19 +100,27 @@ public static class PartitionRuleCodec
         return result.AsReadOnly();
     }
 
-    private static PartitionRule? DecodeLine(string line)
+    private static PartitionRule? DecodeLine(string line, bool withIcons)
     {
         try
         {
             var fields = line.Split('\t');
-            if (fields.Length != 5) return null;
+            if (fields.Length != (withIcons ? 6 : 5)) return null;
+            BusSlotAppearance? icon = null;
+            if (withIcons && fields[5] != Absent)
+            {
+                var field = fields[5];
+                if (field.Length > PartitionRule.MaximumIconFieldLength) return null;
+                icon = BusSlotAppearance.Decode(field, allowBaseOnly: true);
+                if (icon == null) return null;
+            }
             var slot = int.Parse(fields[1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
             var name = fields[2] == Absent ? null : DecodeText(fields[2]);
             var display = fields[3] == Absent ? null : DecodeKey(fields[3]);
             var conditions = fields[4].Length == 0
                 ? Array.Empty<PartitionCondition>()
                 : fields[4].Split(',').Select(DecodeCondition).ToArray();
-            return new PartitionRule(DecodeText(fields[0]), slot, name, display, conditions);
+            return new PartitionRule(DecodeText(fields[0]), slot, name, display, conditions, icon);
         }
         catch (Exception error) when (error is FormatException or ArgumentException or OverflowException or DecoderFallbackException)
         {

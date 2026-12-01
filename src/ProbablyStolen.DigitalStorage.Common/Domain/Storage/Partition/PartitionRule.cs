@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
+using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 
 namespace ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 
@@ -136,19 +137,30 @@ public sealed class PartitionCondition : IEquatable<PartitionCondition>
 /// <summary>One rule icon of a partition. Its conditions must all hold; its slot only orders the icons.</summary>
 public sealed class PartitionRule
 {
+    /// <summary>The maximum number of layers in a rule icon.</summary>
+    public const int MaximumIconLayers = 8;
+
+    /// <summary>The maximum encoded length of a rule icon.</summary>
+    public const int MaximumIconFieldLength = 4 * 1024;
+
     /// <summary>Creates a rule.</summary>
     /// <param name="ruleId">A stable identifier that survives moves, renames and edits.</param>
     /// <param name="slot">The icon's grid slot; it never affects matching or routing.</param>
     /// <param name="name">An optional rule name entered by the player.</param>
     /// <param name="displayKey">The sample identity whose picture shows the icon, if any.</param>
     /// <param name="conditions">The conditions, in the order the player added them.</param>
-    public PartitionRule(string ruleId, int slot, string? name, ItemKey? displayKey, IEnumerable<PartitionCondition> conditions)
+    /// <param name="icon">An optional snapshot captured when the rule sample was dropped.</param>
+    public PartitionRule(string ruleId, int slot, string? name, ItemKey? displayKey, IEnumerable<PartitionCondition> conditions,
+        BusSlotAppearance? icon = null)
     {
         if (string.IsNullOrEmpty(ruleId)) throw new ArgumentException("A rule needs an identifier.", nameof(ruleId));
+        if (icon != null && (icon.Layers.Count > MaximumIconLayers || icon.Field.Length > MaximumIconFieldLength))
+            throw new ArgumentException("The rule icon exceeds its size limit.", nameof(icon));
         RuleId = ruleId;
         Slot = slot;
         Name = string.IsNullOrEmpty(name) ? null : name;
         DisplayKey = displayKey;
+        Icon = icon;
         var list = (conditions ?? throw new ArgumentNullException(nameof(conditions))).ToList();
         if (list.Any(condition => condition == null)) throw new ArgumentException("A condition cannot be null.", nameof(conditions));
         Conditions = list.AsReadOnly();
@@ -166,17 +178,20 @@ public sealed class PartitionRule
     /// <summary>Gets the identity whose picture shows the icon.</summary>
     public ItemKey? DisplayKey { get; }
 
+    /// <summary>Gets the captured slot picture, which takes precedence over the sample identity's sprite.</summary>
+    public BusSlotAppearance? Icon { get; }
+
     /// <summary>Gets the conditions.</summary>
     public IReadOnlyList<PartitionCondition> Conditions { get; }
 
     /// <summary>Creates the default rule for a dragged sample: "item is the sample's identifier".</summary>
-    public static PartitionRule ForSample(string ruleId, int slot, ItemKey sample)
+    public static PartitionRule ForSample(string ruleId, int slot, ItemKey sample, BusSlotAppearance? icon = null)
     {
         if (sample == null) throw new ArgumentNullException(nameof(sample));
         return new PartitionRule(ruleId, slot, null, sample, new[]
         {
             new PartitionCondition(PartitionFieldRegistry.Item, PartitionOperator.Is, PartitionValue.Of(sample.Identifier))
-        });
+        }, icon);
     }
 
     /// <summary>Gets whether this is a default rule: one "item is" condition and no name.</summary>
@@ -187,7 +202,7 @@ public sealed class PartitionRule
     /// <summary>Gets a copy with other fields replaced.</summary>
     public PartitionRule With(int? slot = null, string? name = null, bool clearName = false,
         IEnumerable<PartitionCondition>? conditions = null, string? ruleId = null) =>
-        new(ruleId ?? RuleId, slot ?? Slot, clearName ? null : name ?? Name, DisplayKey, conditions ?? Conditions);
+        new(ruleId ?? RuleId, slot ?? Slot, clearName ? null : name ?? Name, DisplayKey, conditions ?? Conditions, Icon);
 
     /// <summary>
     /// Gets why the rule is invalid, or null. A feature condition must name a feature that the rule's sample shows:

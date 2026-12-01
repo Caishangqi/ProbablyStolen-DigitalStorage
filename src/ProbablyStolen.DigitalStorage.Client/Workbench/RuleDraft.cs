@@ -75,6 +75,27 @@ public sealed class RuleDraft
         return row;
     }
 
+    /// <summary>Adds complete conditions, such as a sample's details, skipping any the rule already has.</summary>
+    /// <returns>The number of conditions added.</returns>
+    public int AddConditions(IEnumerable<PartitionCondition> conditions)
+    {
+        if (conditions == null) throw new ArgumentNullException(nameof(conditions));
+        var added = 0;
+        foreach (var condition in conditions)
+        {
+            if (condition == null || condition.Validate() != null || Contains(condition)) continue;
+            var field = PartitionFieldRegistry.Find(condition.FieldId)!;
+            _rows.Add(new ConditionRow(field, condition.Operator, condition.Target, condition.Upper));
+            added++;
+        }
+
+        return added;
+    }
+
+    /// <summary>Gets whether a row holds exactly this condition.</summary>
+    public bool Contains(PartitionCondition condition) =>
+        condition != null && _rows.Any(row => row.ToCondition().Equals(condition));
+
     /// <summary>Switches a row to another field, resetting its operator and value so no hidden old condition remains.</summary>
     public void ChangeField(int index, string fieldId)
     {
@@ -125,7 +146,7 @@ public sealed class RuleDraft
     {
         if (Validate() != null) throw new InvalidOperationException("Finish every condition before completing the rule.");
         return new PartitionRule(_original.RuleId, _original.Slot, string.IsNullOrWhiteSpace(Name) ? null : Name!.Trim(),
-            _original.DisplayKey, _rows.Select(row => row.ToCondition()));
+            _original.DisplayKey, _rows.Select(row => row.ToCondition()), _original.Icon);
     }
 
     /// <summary>Gets the warnings of the edited conditions, such as a contradiction that never matches.</summary>
