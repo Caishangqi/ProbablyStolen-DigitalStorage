@@ -17,7 +17,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Client.Bus;
 internal sealed class BusTargetDragController : IDisposable
 {
     private const float GhostSize = 32f;
-    private readonly ImportBusWindow _owner;
+    private readonly IOBusWindow _owner;
     private readonly Action<BusTargetKey, string> _link;
     private readonly Action<string> _refuse;
     private readonly List<NativeHighlightView> _candidates = new();
@@ -25,7 +25,7 @@ internal sealed class BusTargetDragController : IDisposable
     private Image? _ghost;
     private GameInventory? _hovered;
 
-    internal BusTargetDragController(ImportBusWindow owner, Action<BusTargetKey, string> link, Action<string> refuse)
+    internal BusTargetDragController(IOBusWindow owner, Action<BusTargetKey, string> link, Action<string> refuse)
     {
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
         _link = link ?? throw new ArgumentNullException(nameof(link));

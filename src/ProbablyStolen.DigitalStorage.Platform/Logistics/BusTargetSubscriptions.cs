@@ -1,32 +1,39 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Logistics;
 
 /// <summary>
-/// Watches target grids for added items. Each grid gets one saved delegate however many bus slots link to it, so the
-/// delegate can always be removed again; the callback only marks the slots dirty, because moving items while the
-/// native insertion is still running would change the grid under it.
+/// Watches target grids for the callbacks bus slots react to. Each grid gets at most one saved delegate per callback
+/// however many slots link to it, so the delegate can always be removed again; a callback only marks slots dirty,
+/// because moving items while the native change is still running would change the grid under it.
 /// </summary>
 internal sealed class BusTargetSubscriptions
 {
     private readonly Action<GameItem, int> _markDirty;
+    private readonly BusTransferScope _scope;
     private readonly Dictionary<GameInventory, Watch> _grids = new();
     private readonly Dictionary<(GameItem Bus, int Slot), GameInventory> _slots = new();
 
-    internal BusTargetSubscriptions(Action<GameItem, int> markDirty) =>
+    internal BusTargetSubscriptions(Action<GameItem, int> markDirty, BusTransferScope scope)
+    {
         _markDirty = markDirty ?? throw new ArgumentNullException(nameof(markDirty));
+        _scope = scope ?? throw new ArgumentNullException(nameof(scope));
+    }
 
     /// <summary>Watches a grid for one bus slot, moving the slot's watch when it now links elsewhere.</summary>
-    internal void Ensure(GameInventory grid, GameItem bus, int slot)
+    internal void Ensure(GameInventory grid, GameItem bus, int slot, BusWatchEvents events, IOBusKind kind)
     {
         if (grid == null) throw new ArgumentNullException(nameof(grid));
         if (bus == null) throw new ArgumentNullException(nameof(bus));
+        if (events == BusWatchEvents.None) throw new ArgumentOutOfRangeException(nameof(events));
         var owner = (bus, slot);
         if (_slots.TryGetValue(owner, out var current))
         {
-            if (ReferenceEquals(current, grid)) return;
+            if (ReferenceEquals(current, grid) && _grids.TryGetValue(grid, out var same) &&
+                same.Owners.TryGetValue(owner, out var watched) && watched == (events, kind)) return;
             Release(bus, slot);
         }
 
@@ -34,14 +41,14 @@ internal sealed class BusTargetSubscriptions
         {
             watch = new Watch(grid, this);
             _grids.Add(grid, watch);
-            grid.onSlotAddItemEndFunc += watch.Handler;
         }
 
-        watch.Owners.Add(owner);
+        watch.Owners[owner] = (events, kind);
+        watch.Hook();
         _slots[owner] = grid;
     }
 
-    /// <summary>Stops watching for one bus slot; the grid's delegate goes when no slot needs it.</summary>
+    /// <summary>Stops watching for one bus slot; a grid's delegates go when no slot needs them.</summary>
     internal void Release(GameItem bus, int slot)
     {
         var owner = (bus, slot);
@@ -49,9 +56,8 @@ internal sealed class BusTargetSubscriptions
         _slots.Remove(owner);
         if (!_grids.TryGetValue(grid, out var watch)) return;
         watch.Owners.Remove(owner);
-        if (watch.Owners.Count > 0) return;
-        grid.onSlotAddItemEndFunc -= watch.Handler;
-        _grids.Remove(grid);
+        watch.Hook();
+        if (watch.Owners.Count == 0) _grids.Remove(grid);
     }
 
     /// <summary>Stops watching for every slot of a bus.</summary>
@@ -63,26 +69,66 @@ internal sealed class BusTargetSubscriptions
     /// <summary>Removes every delegate, as before a save loads.</summary>
     internal void Clear()
     {
-        foreach (var watch in _grids.Values) watch.Grid.onSlotAddItemEndFunc -= watch.Handler;
+        foreach (var watch in _grids.Values)
+        {
+            watch.Owners.Clear();
+            watch.Hook();
+        }
         _grids.Clear();
         _slots.Clear();
     }
 
+    /// <summary>Gets the callbacks currently hooked on a grid, for checking that releasing leaves none behind.</summary>
+    internal BusWatchEvents HookedOn(GameInventory grid) => _grids.TryGetValue(grid, out var watch) ? watch.Hooked : BusWatchEvents.None;
+
+    private void Notify(Watch watch, BusWatchEvents happened)
+    {
+        foreach (var ((bus, slot), (events, kind)) in watch.Owners.ToArray())
+        {
+            if ((events & happened) == 0 || _scope.Running) continue;
+            _markDirty(bus, slot);
+        }
+    }
+
     private sealed class Watch
     {
+        private readonly Action<GameItem, GameInventory, SlotMarker> _added;
+        private readonly Action<GameItem, GameInventory, SlotMarker> _removed;
+        private readonly Action<GameItem, GameInventory, SlotMarker> _amount;
+
         internal Watch(GameInventory grid, BusTargetSubscriptions owner)
         {
             Grid = grid;
-            Handler = (_, _, _) =>
-            {
-                foreach (var (bus, slot) in Owners.ToArray()) owner._markDirty(bus, slot);
-            };
+            _added = (_, _, _) => owner.Notify(this, BusWatchEvents.Add);
+            _removed = (_, _, _) => owner.Notify(this, BusWatchEvents.RemoveEnd);
+            _amount = (_, _, _) => owner.Notify(this, BusWatchEvents.ChangeAmount);
         }
 
         internal GameInventory Grid { get; }
 
-        internal HashSet<(GameItem Bus, int Slot)> Owners { get; } = new();
+        internal Dictionary<(GameItem Bus, int Slot), (BusWatchEvents Events, IOBusKind Kind)> Owners { get; } = new();
 
-        internal Action<GameItem, GameInventory, SlotMarker> Handler { get; }
+        internal BusWatchEvents Hooked { get; private set; }
+
+        /// <summary>Hooks exactly the callbacks the remaining owners need.</summary>
+        internal void Hook()
+        {
+            var needed = Owners.Values.Aggregate(BusWatchEvents.None, (all, owner) => all | owner.Events);
+            Toggle(needed, BusWatchEvents.Add, () => Grid.onSlotAddItemEndFunc += _added, () => Grid.onSlotAddItemEndFunc -= _added);
+            Toggle(needed, BusWatchEvents.RemoveEnd, () => Grid.onSlotRemoveItemEndFunc += _removed,
+                () => Grid.onSlotRemoveItemEndFunc -= _removed);
+            Toggle(needed, BusWatchEvents.ChangeAmount, () => Grid.onSlotChangeAmountItemFunc += _amount,
+                () => Grid.onSlotChangeAmountItemFunc -= _amount);
+        }
+
+        private void Toggle(BusWatchEvents needed, BusWatchEvents flag, Action hook, Action unhook)
+        {
+            var want = (needed & flag) != 0;
+            var have = (Hooked & flag) != 0;
+            if (want == have) return;
+            if (want) hook();
+            else unhook();
+            Hooked = want ? Hooked | flag : Hooked & ~flag;
+        }
     }
 }

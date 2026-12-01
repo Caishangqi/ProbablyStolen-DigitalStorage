@@ -93,6 +93,20 @@ public sealed class ItemMoveTests
         Assert.That(port.ReturnCalls, Is.EqualTo(1));
     }
 
+    [Test]
+    public void Recover_ReturnCallbackThrowsAfterAttach_PreservesOwnerAndError()
+    {
+        var port = new FakePort { Location = null, Units = 4, ReturnErrorAfterAcceptance = true };
+
+        var result = ItemMove.Recover(port);
+
+        Assert.That(result.Outcome, Is.EqualTo(ItemMoveOutcome.Returned));
+        Assert.That(result.Error, Is.InstanceOf<InvalidOperationException>());
+        Assert.That(port.Location, Is.EqualTo("source"));
+        Assert.That(port.Units, Is.EqualTo(4));
+        Assert.That(port.ReturnCalls, Is.EqualTo(1));
+    }
+
     [TestCase("source")]
     [TestCase("target")]
     public void Recover_AlreadyOwned_DoesNotClaimReturn(string owner)
@@ -135,6 +149,7 @@ public sealed class ItemMoveTests
         internal int AttachCalls { get; private set; }
         internal bool ReturnRefused { get; set; }
         internal bool ReturnError { get; set; }
+        internal bool ReturnErrorAfterAcceptance { get; set; }
         internal string? Location { get; set; } = "source";
         internal int Units { get; set; } = 10;
         internal int ReturnCalls { get; private set; }
@@ -166,7 +181,9 @@ public sealed class ItemMoveTests
         {
             ReturnCalls++;
             if (ReturnError) throw new InvalidOperationException();
-            if (!ReturnRefused) Location = "source";
+            if (ReturnRefused) return;
+            Location = "source";
+            if (ReturnErrorAfterAcceptance) throw new InvalidOperationException();
         }
     }
 }

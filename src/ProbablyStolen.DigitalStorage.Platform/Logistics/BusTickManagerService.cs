@@ -1,0 +1,417 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
+using ProbablyStolen.DigitalStorage.Common.Domain.Network;
+using ProbablyStolen.DigitalStorage.Platform.Content;
+using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
+using ProbablyStolen.DigitalStorage.Platform.Events;
+using ProbablyStolen.DigitalStorage.Platform.Network;
+using ProbablyStolen.DigitalStorage.Platform.Storage;
+
+namespace ProbablyStolen.DigitalStorage.Platform.Logistics;
+
+/// <summary>
+/// Tracks every placed bus and schedules its work. Native events and saves only mark slots dirty; each frame the
+/// marked slots run within a shared time budget, and the native night windows run the buses at fixed points of the
+/// night. Network changes are passed to every bus, which decides by what it waits for whether to run again.
+/// </summary>
+internal sealed class BusTickManagerService : IDisposable
+{
+    // The store's nightly sequence calls windows 1, 2 and 3: the first before the machines' night cycle, the third
+    // after every late cycle callback.
+    private const int FirstNightWindow = 1;
+    private const int LastNightWindow = 3;
+
+    private readonly BusLayoutDefinition _layout;
+    private readonly NativeNetworkScanner _scanner;
+    private readonly GridImportStrategy _importStrategy;
+    private readonly GridExportStrategy _exportStrategy;
+    private readonly BusConfigCache _importConfigs = new(ImportBusTagFormat.Instance, IOBusKind.Import);
+    private readonly BusConfigCache _exportConfigs = new(ExportBusTagFormat.Instance, IOBusKind.Export);
+    private readonly StorageEvents _storage;
+    private readonly IDisposable _networkEvents;
+    private readonly long _budgetTicks;
+    private readonly Dictionary<GameItem, IOBusPart> _parts = new();
+    private readonly BusWorkQueue<IOBusPart> _dirty = new();
+    private readonly HashSet<GameItem> _changed = new();
+
+    private bool _postLoadPending;
+    private bool _recheckLost;
+    private bool _running;
+    private bool _disposed;
+
+    internal BusTickManagerService(GridNetworkPowerCoordinator power, NativeNetworkScanner scanner, BusTargetResolver resolver,
+        BusLayoutRegistry layouts, CategoryLog transfers, NativeNetworkEvents events, TimeSpan? frameBudget = null)
+    {
+        if (power == null) throw new ArgumentNullException(nameof(power));
+        if (events == null) throw new ArgumentNullException(nameof(events));
+        _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
+        Resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
+        if (layouts == null) throw new ArgumentNullException(nameof(layouts));
+        if (!layouts.TryGet(IOBusLayout.Id, out var layout)) throw new ArgumentException("The bus layout is missing.", nameof(layouts));
+        _layout = layout;
+        Transfers = transfers ?? throw new ArgumentNullException(nameof(transfers));
+        Scope = new BusTransferScope();
+        _importStrategy = new GridImportStrategy(power, resolver, events, transfers, Scope);
+        _exportStrategy = new GridExportStrategy(power, resolver, events, transfers, Scope);
+        _budgetTicks = (long)((frameBudget ?? TimeSpan.FromMilliseconds(1)).TotalSeconds * Stopwatch.Frequency);
+        Subscriptions = new BusTargetSubscriptions(MarkDirty, Scope);
+        _storage = new StorageEvents(power.Storage, OnNetworkChanged, OnStored);
+
+        _networkEvents = events.Subscribe(_ =>
+        {
+            OnNetworkChanged();
+            NotifyTargetsMayRecover();
+        });
+    }
+
+    /// <summary>
+    /// Raised at most once per bus per frame after its slot results or target states changed, for an open window to
+    /// redraw.
+    /// </summary>
+    internal event Action<GameItem>? Changed;
+
+    /// <summary>Gets the slot layout both kinds of bus share.</summary>
+    internal BusLayoutDefinition Layout => _layout;
+
+    internal BusTargetResolver Resolver { get; }
+
+    internal BusTargetSubscriptions Subscriptions { get; }
+
+    /// <summary>Gets the saved target of every linked slot of the tracked buses.</summary>
+    internal BusLinkIndex<GameItem> Links { get; } = new();
+
+    /// <summary>Gets the marker of running bus moves shared by every bus.</summary>
+    internal BusTransferScope Scope { get; }
+
+    internal CategoryLog Transfers { get; }
+
+    /// <summary>Starts tracking a bus created by its factory, including buses restored from a save.</summary>
+    internal void Attach(GameItem bus, IOBusDefinition definition)
+    {
+        if (_disposed || bus == null || definition == null || bus.identifier != definition.ItemId || _parts.ContainsKey(bus)) return;
+        _parts.Add(bus, definition.Kind switch
+        {
+            IOBusKind.Import => new ImportBusPart(bus, this, _importConfigs, _importStrategy),
+            IOBusKind.Export => new ExportBusPart(bus, this, _exportConfigs, _exportStrategy),
+            _ => throw new ArgumentOutOfRangeException(nameof(definition), definition.Kind, "This kind of bus is not available."),
+        });
+        // Placing the bus runs every slot; picking it up stops watching its targets until it is placed again.
+        bus.onSlotAddItemFunc += (current, _, _) => MarkAll(current);
+        bus.onSlotRemoveItemFunc += (current, _, _) => Find(current)?.Release();
+        var modules = MachineHelper.GetModuleInv(bus);
+        if (modules != null)
+        {
+            modules.onSlotAddItemEndFunc += (_, inventory, _) => OnModulesChanged(inventory);
+            modules.onSlotRemoveItemEndFunc += (_, inventory, _) => OnModulesChanged(inventory);
+        }
+        if (!SaveManager.IsDecoding) MarkAll(bus);
+    }
+
+    /// <summary>
+    /// Stops tracking a bus. The game has no destroy callback, so a destroyed or sold bus is also detached the next time
+    /// it is used and at the night windows.
+    /// </summary>
+    internal void Detach(GameItem bus)
+    {
+        if (bus == null || !_parts.TryGetValue(bus, out var part)) return;
+        _parts.Remove(bus);
+        part.Release();
+        part.Forget();
+        Links.Remove(bus);
+        _changed.Remove(bus);
+        // The queued part is skipped when dequeued, as it no longer has dirty slots.
+        _dirty.Remove(part);
+    }
+
+    /// <summary>Gets the part of a tracked bus, or null.</summary>
+    internal IOBusPart? Find(GameItem? bus) => bus != null && _parts.TryGetValue(bus, out var part) ? part : null;
+
+    /// <summary>Forgets every bus, watch and result before a save loads; restored buses attach again.</summary>
+    internal void Clear()
+    {
+        Subscriptions.Clear();
+        Links.Clear();
+        _importConfigs.Clear();
+        _exportConfigs.Clear();
+        _parts.Clear();
+        _dirty.Clear();
+        _changed.Clear();
+        _recheckLost = false;
+        _postLoadPending = false;
+        Resolver.ResetSession();
+    }
+
+    internal void QueuePostLoad() => _postLoadPending = true;
+
+    /// <summary>Rotates the anonymous-slot session token when starting a new game.</summary>
+    internal void ResetSession() => Resolver.ResetSession();
+
+    /// <summary>Coalesces an event-driven recheck of recoverable lost targets onto the next frame.</summary>
+    internal void NotifyTargetsMayRecover()
+    {
+        if (!_disposed && !_running && !SaveManager.IsDecoding) _recheckLost = true;
+    }
+
+    internal void OnItemTreeDecoded(GameItem root)
+    {
+        if (_disposed) return;
+        Resolver.RegisterDecodedTree(root);
+        if (!SaveManager.IsDecoding) _recheckLost = true;
+    }
+
+    internal void OnInventoryCreated(GameInventory grid)
+    {
+        if (_disposed) return;
+        Resolver.RegisterInventory(grid);
+        if (!SaveManager.IsDecoding) _recheckLost = true;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _networkEvents.Dispose();
+        _storage.Dispose();
+        Clear();
+    }
+
+    /// <summary>Runs every slot of a bus on a later frame, as after its configuration was saved.</summary>
+    internal void MarkAll(GameItem bus)
+    {
+        if (Find(bus) is not { } part) return;
+        var read = part.ReadConfig();
+        if (read.State != BusConfigState.Readable) return;
+        Links.Set(bus, part.Kind, read.Config);
+        foreach (var slot in read.Config.Slots) MarkDirty(part, slot.Ordinal);
+    }
+
+    /// <summary>Runs one slot on a later frame; marking the same slot twice runs it once.</summary>
+    internal void MarkDirty(IOBusPart part, int slot)
+    {
+        if (part == null || !ReferenceEquals(Find(part.Bus), part)) return;
+        _dirty.Mark(part, slot);
+    }
+
+    private void MarkDirty(GameItem bus, int slot)
+    {
+        if (Find(bus) is { } part) MarkDirty(part, slot);
+    }
+
+    /// <summary>Records that a bus's results or target states changed, for the window to redraw.</summary>
+    internal void NotifyChanged(GameItem bus) => _changed.Add(bus);
+
+    /// <summary>Runs marked slots until this frame's shared budget is spent; the rest wait for the next frame.</summary>
+    internal void OnFrame()
+    {
+        if (SaveManager.IsDecoding) return;
+        if (_postLoadPending)
+        {
+            _postLoadPending = false;
+            foreach (var part in _parts.Values.ToArray())
+                if (!part.IsGone) MarkAll(part.Bus);
+        }
+        if (MapUIManager.Instance != null && MapUIManager.Instance.IsOutside) return;
+        if (_recheckLost)
+        {
+            _recheckLost = false;
+            QueueRecoverableLostTargets();
+        }
+
+        if (_dirty.IsEmpty) return;
+        var started = Stopwatch.GetTimestamp();
+        bool HasTime() => Stopwatch.GetTimestamp() - started < _budgetTicks;
+        _running = true;
+        try
+        {
+            _dirty.Drain(HasTime, (part, slots) =>
+            {
+                if (!ReferenceEquals(Find(part.Bus), part)) return Array.Empty<int>();
+                var outcome = part.DoBusWork(slots, HasTime);
+                if (outcome.DidWork && part.Kind == IOBusKind.Export) WakeOtherKind(part);
+                return outcome.Again;
+            });
+        }
+        finally
+        {
+            _running = false;
+            Flush();
+        }
+    }
+
+    /// <summary>
+    /// Runs the buses at the native hopper windows. The first window comes before the machines' night cycle, so export
+    /// buses fill machine inputs for the night; the last comes after every item's late cycle callback, so import buses
+    /// collect what was produced overnight and export buses top up the slots marked since the first window. Slots
+    /// marked during the rest of the night stay marked and run on the first frame of the morning.
+    /// </summary>
+    internal void OnNightWindow(int window)
+    {
+        if (SaveManager.IsDecoding || window is not (FirstNightWindow or LastNightWindow)) return;
+        _recheckLost = false;
+        Resolver.Invalidate();
+        _running = true;
+        try
+        {
+            var parts = _parts.Values.ToArray();
+            foreach (var part in parts.Where(part => part.IsGone)) Detach(part.Bus);
+            var live = parts.Where(part => !part.IsGone).ToArray();
+            var exports = live.Where(part => part.Kind == IOBusKind.Export).OrderBy(part => part.Bus.GetUniqueID()).ToArray();
+            if (window == FirstNightWindow)
+            {
+                foreach (var part in exports) part.RunNight(NightPass.Full, Array.Empty<int>());
+                return;
+            }
+
+            foreach (var part in live.Where(part => part.Kind == IOBusKind.Import))
+            {
+                part.RunNight(NightPass.Full, Array.Empty<int>());
+                _dirty.Remove(part);
+            }
+
+            foreach (var part in exports)
+            {
+                var dirty = _dirty.Take(part);
+                if (dirty.Count > 0) part.RunNight(NightPass.DirtyOnly, dirty);
+            }
+        }
+        finally
+        {
+            _running = false;
+            Flush();
+        }
+    }
+
+    internal OverflowOutcome RouteOverflow(GameInventory? source, GameItem? item)
+    {
+        if (_disposed || _running || SaveManager.IsDecoding || source == null || item == null ||
+            MapUIManager.Instance != null && MapUIManager.Instance.IsOutside ||
+            item.parentInventory != null || !DetachedOverflowRoot.IsLive(item) ||
+            !_parts.Values.Any(part => part.Kind == IOBusKind.Import))
+            return OverflowOutcome.PendingFallback;
+
+        _running = true;
+        DetachedOverflowRoot? root = null;
+        try
+        {
+            root = new DetachedOverflowRoot(item, DetachedOverflowRoot.ReadIdentity);
+            var outcome = ImportBusOverflowRouter.Route(_parts.Values.OfType<ImportBusPart>().Where(part => part.IsPlaced),
+                part => part.Bus.GetUniqueID(),
+                part => part.ReadConfig().Config.Slots.Select(slot => slot.Ordinal),
+                (part, ordinal) => part.OfferOverflow(source, root, ordinal));
+            if (outcome == OverflowOutcome.PendingFallback) outcome = root.Observe();
+            ReportOverflow(root, outcome);
+            return outcome;
+        }
+        catch (Exception error)
+        {
+            if (root == null)
+            {
+                Transfers.Warning("bus_overflow_failed", $"Could not read the overflow remainder ({error.GetType().Name}).");
+                return OverflowOutcome.PendingFallback;
+            }
+            root.Record(error);
+            var outcome = root.Observe();
+            ReportOverflow(root, outcome);
+            return outcome;
+        }
+        finally
+        {
+            _running = false;
+        }
+    }
+
+    private void ReportOverflow(DetachedOverflowRoot root, OverflowOutcome outcome)
+    {
+        if (outcome == OverflowOutcome.StoppedUnsafe)
+            Transfers.Error("bus_overflow_unsafe", "Import bus overflow changed the remainder or its ownership. Native fallback was stopped.");
+        if (root.Error is { } error)
+            Transfers.Warning("bus_overflow_failed", $"Import bus overflow ended with {outcome} ({error.GetType().Name}).");
+    }
+
+    private void OnModulesChanged(GameInventory inventory)
+    {
+        if (SaveManager.IsDecoding || Find(inventory.GetParentItem()) is not { } part) return;
+        part.OnLayoutChanged();
+        MarkAll(part.Bus);
+        _changed.Add(part.Bus);
+        Flush();
+    }
+
+    private void OnStored(NativeGridSnapshot snapshot, Grid grid)
+    {
+        if (_disposed || SaveManager.IsDecoding) return;
+        // Queue only: an in-flight import can wake exports without running them inside the store or overflow call.
+        foreach (var part in PartsIn(snapshot, grid))
+            if (part is ExportBusPart export) export.OnStockAdded();
+    }
+
+    private void OnNetworkChanged()
+    {
+        if (_running || SaveManager.IsDecoding) return;
+        foreach (var part in _parts.Values.ToArray()) part.OnNetworkChanged();
+    }
+
+    // Export can free disk room. Imports use the store notification from the mounted component instead.
+    private void WakeOtherKind(IOBusPart moved)
+    {
+        NativeGridSnapshot snapshot;
+        Grid grid;
+        try
+        {
+            snapshot = _scanner.Capture(moved.Bus);
+            grid = snapshot.FindGrid(moved.Bus);
+        }
+        catch (Exception error)
+        {
+            Transfers.Warning("bus_run_failed", $"Could not find the bus network ({error.GetType().Name}).");
+            return;
+        }
+
+        foreach (var part in PartsIn(snapshot, grid))
+            if (part.Kind != moved.Kind) part.OnNetworkChanged();
+    }
+
+    private IEnumerable<IOBusPart> PartsIn(NativeGridSnapshot snapshot, Grid grid)
+    {
+        foreach (var node in grid.Nodes)
+            if (Find(snapshot.FindMachine(node)) is { } part) yield return part;
+    }
+
+    private void QueueRecoverableLostTargets()
+    {
+        Resolver.Invalidate();
+        foreach (var part in _parts.Values.ToArray()) part.QueueRecoverableLostTargets();
+    }
+
+    private void Flush()
+    {
+        if (_changed.Count == 0) return;
+        var buses = _changed.ToArray();
+        _changed.Clear();
+        foreach (var bus in buses) Changed?.Invoke(bus);
+    }
+
+    /// <summary>Holds the storage subscriptions so they can be removed again.</summary>
+    private sealed class StorageEvents : IDisposable
+    {
+        private readonly StorageService _storage;
+        private readonly Action _handler;
+        private readonly Action<NativeGridSnapshot, Grid> _stored;
+
+        internal StorageEvents(StorageService storage, Action handler, Action<NativeGridSnapshot, Grid> stored)
+        {
+            (_storage, _handler, _stored) = (storage, handler, stored);
+            _storage.Extracted += _handler;
+            _storage.Stored += _stored;
+        }
+
+        public void Dispose()
+        {
+            _storage.Extracted -= _handler;
+            _storage.Stored -= _stored;
+        }
+    }
+}

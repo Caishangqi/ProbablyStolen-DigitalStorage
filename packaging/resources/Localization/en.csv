@@ -582,9 +582,13 @@ module_slot_expansion_name,Slot Expansion Module
 module_slot_expansion_desc,Adds slots to a Digital Storage device. Install it in the module bay of a device that supports it; each one adds a stage. The Import Bus uses it for connection slots.
 network_power_import_bus_name,Import Bus power draw
 network_power_import_bus_desc,Game power units used by each connected Import Bus each night. Default: 2.
+export_bus_name,Export Bus
+export_bus_desc,"Sends items from the storage network into linked shop grids, only the items its whitelists name. Double-click to open its connection slots; slot expansion modules add more. Remove all modules before destroying the machine."
+network_power_export_bus_name,Export Bus power draw
+network_power_export_bus_desc,Game power units used by each connected Export Bus each night. Default: 2.
 network_card_digital_logistics,Logistics
 network_digital_logistics_starter_title,Logistics Basics
-network_digital_logistics_starter_desc,"Get an Import Bus and a Slot Expansion Module. From then on, the data scientist tries to stock one of each on every visit."
+network_digital_logistics_starter_desc,"Get an Import Bus, an Export Bus and a Slot Expansion Module. From then on, the data scientist tries to stock one of each on every visit."
 bus_add_global_tip,Add a global rule that applies to every item in this slot
 bus_color_invalid,Use #RGB or #RRGGBB for the color
 bus_color_tip,Slot color, used for the slot mark and the target highlight
@@ -598,7 +602,21 @@ bus_icon_tip,Drop an item to use it as the icon; right click: reset
 bus_info_no_run,Nothing moved yet
 bus_info_slots,Configured: {0}/{1} slots
 bus_keep_invalid,Keep must be a whole number from 0 to 20
-bus_keep_tip,Keep: how many of each item stay in the target (0-{0}); stacks are never split
+bus_keep_tip,"Keep: how many of each item stay in the target, from 0 to {0}; stacks are never split"
+bus_scheduling_button,Scheduling Mode:
+bus_scheduling_default,Default
+bus_scheduling_default_desc,"Send the first entry until the network runs out of it, then the next"
+bus_scheduling_round_robin,Round Robin
+bus_scheduling_round_robin_desc,Start after the last entry that sent something
+bus_scheduling_random,Random
+bus_scheduling_random_desc,Start at a random entry
+bus_info_scheduling,Mode: {0}
+bus_slot_export_whitelist,"Whitelist: {0} item rules, {1} global rules, network keeps {2}"
+bus_whitelist_empty,The whitelist is empty; nothing will be sent
+bus_loop_warning,A bus of the other kind on this network also links this target; items may go back and forth
+bus_state_whitelist_empty,"Connected, empty whitelist"
+bus_export_target_full,The target is full; the items stay in the network
+bus_export_keep_tip,"Keep: how many of each item stay in the network, from 0 to {0}; stacks are never split"
 bus_list_blacklist,Blacklist: moves items not listed
 bus_list_full,The list is full
 bus_list_whitelist,Whitelist: moves only listed items

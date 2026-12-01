@@ -22,7 +22,7 @@ public sealed class ImportBusOverflowRouterTests
     {
         var source = new GameGridInventory { identifier = "output" };
         var replacement = new GameGridInventory { identifier = source.identifier };
-        var unlinked = ImportBusSlotConfig.New(0);
+        var unlinked = BusSlotConfig.New(0);
         var target = BusTargetKey.Item(17, 2);
         var linked = unlinked.With(target: target, keep: 5);
 

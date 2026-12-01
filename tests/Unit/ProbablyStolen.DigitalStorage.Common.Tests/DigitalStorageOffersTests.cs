@@ -60,9 +60,9 @@ public sealed class DigitalStorageOffersTests
     }
 
     [Test]
-    public void LogisticsStock_OffersOneBusAndOneSlotExpansionModule()
+    public void LogisticsStock_OffersBothBusesAndOneSlotExpansionModule()
     {
-        Assert.That(Names(DigitalStorageOffers.LogisticsStock()), Is.EqualTo(new[] { "Import Bus", "Slot Expansion" }));
+        Assert.That(Names(DigitalStorageOffers.LogisticsStock()), Is.EqualTo(new[] { "Import Bus", "Export Bus", "Slot Expansion" }));
     }
 
     [TestCase(5, "EqualDistributionModule", "Component 16k")]

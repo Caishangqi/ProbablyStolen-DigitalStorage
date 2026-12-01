@@ -291,6 +291,45 @@ public sealed class BasicCellInventoryTests
         Assert.That(cell.GetStoredItemCount() + sink.Taken, Is.EqualTo(10));
     }
 
+    [Test]
+    public void ExtractFirstRoot_WithMultipleMatchingRoots_MovesExactlyOne()
+    {
+        var (cell, pages) = NewCell();
+        cell.Insert(new MemoryInventory().With(OneByOne, "item.a", 5).With(OneByOne, "item.a", 7), Actionable.Modulate, Player);
+        var bag = new MemoryInventory();
+
+        var result = cell.ExtractFirstRoot(new ItemKey("item.a"), bag, Player);
+
+        Assert.That(result.ExtractedUnits, Is.EqualTo(5));
+        Assert.That(result.Changes.Get(new ItemKey("item.a")), Is.EqualTo(-5));
+        Assert.That(pages.Roots.Single().Units, Is.EqualTo(7));
+        Assert.That(cell.GetStoredItemCount(), Is.EqualTo(7));
+    }
+
+    [Test]
+    public void ExtractFirstRoot_WhenReturnedRootCannotBeFound_ReportsUnowned()
+    {
+        var (cell, _) = NewCell();
+        var key = new ItemKey("item.a");
+        cell.Insert(new MemoryInventory().With(OneByOne, key, 5), Actionable.Modulate, Player);
+
+        var result = cell.ExtractFirstRoot(key, new LostRootSink(), Player);
+
+        Assert.That(result.StoppedBy.Outcome, Is.EqualTo(TransferOutcome.Unowned));
+        Assert.That(result.ExtractedUnits, Is.Zero);
+        Assert.That(result.Changes.Get(key), Is.Zero);
+    }
+
+    private sealed class LostRootSink : IRootSink
+    {
+        public TransferStep Accept(RootSnapshot root, Actionable mode, IActionSource source)
+        {
+            if (mode == Actionable.Simulate) return TransferStep.Moved;
+            MemoryInventory.Detach(root);
+            return TransferStep.Returned;
+        }
+    }
+
     // A destination that takes only part of a root, leaving the rest in its slot like a native split.
     private sealed class SplittingSink : IRootSink
     {

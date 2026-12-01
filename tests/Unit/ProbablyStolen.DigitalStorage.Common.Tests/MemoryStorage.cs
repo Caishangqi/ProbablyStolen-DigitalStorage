@@ -23,9 +23,11 @@ internal sealed class MemoryInventory : IRootSource, IRootSink
 
     internal IReadOnlyList<RootSnapshot> Roots => _roots;
 
-    internal MemoryInventory With(BoundingSize size, string id, long units)
+    internal MemoryInventory With(BoundingSize size, string id, long units) => With(size, new ItemKey(id), units);
+
+    internal MemoryInventory With(BoundingSize size, ItemKey key, long units)
     {
-        _roots.Add(new RootSnapshot(0, _next++, 0, size, new ItemKey(id), units, this));
+        _roots.Add(new RootSnapshot(0, _next++, 0, size, key, units, this));
         return this;
     }
 

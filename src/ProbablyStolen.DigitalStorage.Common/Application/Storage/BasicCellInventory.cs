@@ -146,6 +146,36 @@ public sealed class BasicCellInventory : IStorageCell
         return new ExtractResult(extracted, step, changes);
     }
 
+    /// <summary>Moves at most one root and accounts for a confirmed partial merge without releasing its slot.</summary>
+    internal ExtractResult ExtractFirstRoot(ItemKey what, IRootSink destination, IActionSource source)
+    {
+        var stored = _pages.StoredRoots(what);
+        var changes = new StorageChangeSet();
+        if (!stored.TryPeekFirst(out var root)) return new ExtractResult(0, TransferStep.SourceEmpty, changes);
+
+        var step = RootTransfer.MoveFirst(new SingleRootSource(stored, root), destination, source);
+        long moved;
+        if (step.IsMoved)
+        {
+            moved = root.Units;
+            _view.RecordRemoved(root.Page, _view.SlotAt(root.Page, root.X, root.Y), root.Key, moved, root.Size);
+        }
+        else if (step.Outcome == TransferOutcome.Returned)
+        {
+            if (!stored.TryPeekFirst(out var rest) || rest.Page != root.Page || rest.X != root.X || rest.Y != root.Y ||
+                !ReferenceEquals(rest.PhysicalIdentity, root.PhysicalIdentity) || !rest.Size.Equals(root.Size) ||
+                !rest.Key.Equals(root.Key) || rest.Units > root.Units)
+                return new ExtractResult(0, TransferStep.Unowned, changes);
+
+            moved = root.Units - rest.Units;
+            if (moved > 0) _view.RecordUnitsRemoved(root.Key, moved, root.Size);
+        }
+        else return new ExtractResult(0, step, changes);
+
+        if (moved > 0) changes.Add(root.Key, -moved);
+        return new ExtractResult(moved, step, changes);
+    }
+
     /// <summary>
     /// Moves the one stored root of <paramref name="what"/> whose top-left corner is at <paramref name="page"/>
     /// (<paramref name="x"/>, <paramref name="y"/>) into the destination, through the same atomic transfer as

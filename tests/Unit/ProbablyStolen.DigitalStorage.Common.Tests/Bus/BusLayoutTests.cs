@@ -8,18 +8,18 @@ namespace ProbablyStolen.DigitalStorage.Common.Tests.Bus;
 [TestFixture]
 public sealed class BusLayoutTests
 {
-    private static BusLayoutDefinition ImportBus() => ImportBusLayout.Create();
+    private static BusLayoutDefinition Layout() => IOBusLayout.Create();
 
     [Test]
-    public void ImportBus_HasExpectedSlotCountsPerStage()
+    public void Layout_HasExpectedSlotCountsPerStage()
     {
-        Assert.That(ImportBus().Stages.Select(stage => stage.SlotCount), Is.EqualTo(new[] { 16, 20, 36, 44, 48 }));
+        Assert.That(Layout().Stages.Select(stage => stage.SlotCount), Is.EqualTo(new[] { 16, 20, 36, 44, 48 }));
     }
 
     [Test]
     public void StageZero_IsNumberedClockwiseFromTheFirstTopLeftSlot()
     {
-        var slots = ImportBus().Stages[0].Slots;
+        var slots = Layout().Stages[0].Slots;
 
         Assert.That(slots.Take(5).Select(slot => (slot.X, slot.Y)),
             Is.EqualTo(new[] { (0, -1), (1, -1), (2, -1), (3, -1), (4, 0) }));
@@ -29,7 +29,7 @@ public sealed class BusLayoutTests
     [Test]
     public void LaterStages_KeepEarlierOrdinalsAndNumberNewSlotsInnerRingFirst()
     {
-        var stages = ImportBus().Stages;
+        var stages = Layout().Stages;
 
         for (var index = 1; index < stages.Count; index++)
         {
@@ -47,7 +47,7 @@ public sealed class BusLayoutTests
     [Test]
     public void SameInput_ProducesSameOrdinals()
     {
-        Assert.That(ImportBus().Stages[4].Slots, Is.EqualTo(ImportBus().Stages[4].Slots));
+        Assert.That(Layout().Stages[4].Slots, Is.EqualTo(Layout().Stages[4].Slots));
     }
 
     [TestCase(0, 0)]
@@ -59,7 +59,7 @@ public sealed class BusLayoutTests
     [TestCase(-1, -1)]
     public void LowestStageCovering_FindsTheFirstStageWithTheOrdinal(int ordinal, int stage)
     {
-        Assert.That(ImportBus().LowestStageCovering(ordinal), Is.EqualTo(stage));
+        Assert.That(Layout().LowestStageCovering(ordinal), Is.EqualTo(stage));
     }
 
     [TestCase(-1, 0)]
@@ -68,7 +68,7 @@ public sealed class BusLayoutTests
     [TestCase(9, 4)]
     public void StageFor_ClampsTheModuleCount(int modules, int stage)
     {
-        Assert.That(ImportBus().StageFor(modules).Index, Is.EqualTo(stage));
+        Assert.That(Layout().StageFor(modules).Index, Is.EqualTo(stage));
     }
 
     [Test]
@@ -129,12 +129,12 @@ public sealed class BusLayoutTests
     public void Registry_RejectsDuplicatesAndRegistrationAfterFreeze()
     {
         var registry = new BusLayoutRegistry();
-        registry.Register(ImportBus());
+        registry.Register(Layout());
 
-        Assert.Throws<ArgumentException>(new Action(() => registry.Register(ImportBus())));
+        Assert.Throws<ArgumentException>(new Action(() => registry.Register(Layout())));
         registry.Freeze();
         Assert.Throws<InvalidOperationException>(new Action(() => registry.Register(new BusLayoutDefinition("other", new[] { BusLayoutPattern.Parse(new[] { "#I" }) }))));
-        Assert.That(registry.TryGet(ImportBusLayout.Id, out var found), Is.True);
+        Assert.That(registry.TryGet(IOBusLayout.Id, out var found), Is.True);
         Assert.That(found.MaxStage, Is.EqualTo(4));
         Assert.That(registry.TryGet("missing", out _), Is.False);
     }

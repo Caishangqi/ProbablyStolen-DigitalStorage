@@ -582,9 +582,13 @@ module_slot_expansion_name,槽位拓展模块
 module_slot_expansion_desc,为本模组的设备增加槽位。装进支持它的设备的模块槽，每装一个升一阶；输入总线用它增加连接槽。
 network_power_import_bus_name,输入总线耗电
 network_power_import_bus_desc,每晚结算时，每台接入网络的输入总线消耗的游戏功率单位。默认: 2。
+export_bus_name,输出总线
+export_bus_desc,把存储网络中的物品送进连接的店内格区，只送白名单列出的物品。双击打开连接槽面板，装入槽位拓展模块可增加连接槽。销毁机器前请先取出所有模块。
+network_power_export_bus_name,输出总线耗电
+network_power_export_bus_desc,每晚结算时，每台接入网络的输出总线消耗的游戏功率单位。默认: 2。
 network_card_digital_logistics,物流管理
 network_digital_logistics_starter_title,物流入门
-network_digital_logistics_starter_desc,"立即获得一台输入总线和一个槽位拓展模块。之后数据科学家每次上架时，都会尝试各进一件。"
+network_digital_logistics_starter_desc,"立即获得一台输入总线、一台输出总线和一个槽位拓展模块。之后数据科学家每次上架时，都会尝试各进一件。"
 bus_add_global_tip,添加全局规则，对本槽的所有物品生效
 bus_color_invalid,颜色格式应为 #RGB 或 #RRGGBB
 bus_color_tip,槽的颜色，用于槽标记和目标高亮
@@ -598,7 +602,21 @@ bus_icon_tip,拖入物品设为图标、右键: 恢复默认
 bus_info_no_run,尚未搬运
 bus_info_slots,配置: {0}/{1} 槽
 bus_keep_invalid,保留量应为 0 到 20 的整数
-bus_keep_tip,保留量：每种物品在目标中至少留下几件 (0-{0})，不会拆开一堆物品
+bus_keep_tip,保留量：每种物品在目标中至少留下几件，可填 0 到 {0}，不会拆开一堆物品
+bus_scheduling_button,调度模式：
+bus_scheduling_default,默认
+bus_scheduling_default_desc,先送完第一项，再送下一项
+bus_scheduling_round_robin,轮询
+bus_scheduling_round_robin_desc,每次从上次送过的下一项开始
+bus_scheduling_random,随机
+bus_scheduling_random_desc,每次从随机的一项开始
+bus_info_scheduling,模式: {0}
+bus_slot_export_whitelist,白名单: {0} 条物品规则, {1} 条全局规则, 网络保留 {2}
+bus_whitelist_empty,白名单为空，不会输出任何物品
+bus_loop_warning,同一网络的另一种总线也连着这个目标，物品可能被来回搬运
+bus_state_whitelist_empty,已连接，白名单为空
+bus_export_target_full,目标放不下，物品留在网络中
+bus_export_keep_tip,保留量：网络中每种物品至少留下几件，可填 0 到 {0}，不会拆开一堆物品
 bus_list_blacklist,黑名单：搬运名单以外的物品
 bus_list_full,名单已满
 bus_list_whitelist,白名单：只搬运名单中的物品

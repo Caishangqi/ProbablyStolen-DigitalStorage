@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
-using ProbablyStolen.DigitalStorage.Client.Machines.ImportBus;
+using ProbablyStolen.DigitalStorage.Client.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client.Bus;

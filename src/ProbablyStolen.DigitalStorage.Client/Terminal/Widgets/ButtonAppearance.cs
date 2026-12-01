@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
 
@@ -11,8 +12,13 @@ public sealed class ButtonAppearance
     /// <param name="iconKey">The icon resource key.</param>
     /// <param name="tooltipKey">The key of the tooltip, which may take one argument.</param>
     /// <param name="tooltipArgKey">The key whose text fills the tooltip argument, or null.</param>
-    public ButtonAppearance(string iconKey, string tooltipKey, string? tooltipArgKey = null)
+    /// <param name="detailKeys">
+    /// Keys of lines shown under the tooltip heading, each indented one step further than the line above it.
+    /// </param>
+    public ButtonAppearance(string iconKey, string tooltipKey, string? tooltipArgKey = null,
+        IReadOnlyList<string>? detailKeys = null)
     {
+        DetailKeys = detailKeys ?? Array.Empty<string>();
         IconKey = string.IsNullOrWhiteSpace(iconKey) ? throw new ArgumentException("An icon key is required.", nameof(iconKey)) : iconKey;
         TooltipKey = string.IsNullOrEmpty(tooltipKey) ? throw new ArgumentException("A tooltip key is required.", nameof(tooltipKey)) : tooltipKey;
         TooltipArgKey = tooltipArgKey;
@@ -26,4 +32,7 @@ public sealed class ButtonAppearance
 
     /// <summary>Gets the key whose text fills the tooltip argument, or null.</summary>
     public string? TooltipArgKey { get; }
+
+    /// <summary>Gets the keys of the lines under the tooltip heading, each indented one step further.</summary>
+    public IReadOnlyList<string> DetailKeys { get; }
 }

@@ -30,7 +30,10 @@ public enum StorageGood
     ImportBus,
 
     /// <summary>A slot expansion module that adds connection slots to a bus.</summary>
-    SlotExpansionModule
+    SlotExpansionModule,
+
+    /// <summary>An export bus that moves items from a network into shop grids.</summary>
+    ExportBus
 }
 
 /// <summary>One good offered for sale.</summary>
@@ -67,6 +70,9 @@ public sealed class StorageOffer
     /// <summary>Gets an import bus offer.</summary>
     public static StorageOffer ImportBus { get; } = new(StorageGood.ImportBus, null, ModuleQuality.Common);
 
+    /// <summary>Gets an export bus offer.</summary>
+    public static StorageOffer ExportBus { get; } = new(StorageGood.ExportBus, null, ModuleQuality.Common);
+
     /// <summary>Gets a slot expansion module offer.</summary>
     public static StorageOffer SlotExpansion { get; } = new(StorageGood.SlotExpansionModule, null, ModuleQuality.Common);
 
@@ -84,6 +90,7 @@ public sealed class StorageOffer
         StorageGood.TypeLimitModule => "TypeLimit " + Quality,
         StorageGood.IoPort => "IO Port",
         StorageGood.ImportBus => "Import Bus",
+        StorageGood.ExportBus => "Export Bus",
         StorageGood.SlotExpansionModule => "Slot Expansion",
         _ => Good.ToString()
     };
@@ -139,8 +146,9 @@ public static class DigitalStorageOffers
     public static IReadOnlyList<StorageOffer> ExpertStock() =>
         new[] { StorageOffer.Component(Tier("256k")), StorageOffer.IoPort };
 
-    /// <summary>Gets the bus and slot expansion module offered after the logistics upgrade.</summary>
-    public static IReadOnlyList<StorageOffer> LogisticsStock() => new[] { StorageOffer.ImportBus, StorageOffer.SlotExpansion };
+    /// <summary>Gets the buses and slot expansion module granted by the logistics upgrade and offered after it.</summary>
+    public static IReadOnlyList<StorageOffer> LogisticsStock() =>
+        new[] { StorageOffer.ImportBus, StorageOffer.ExportBus, StorageOffer.SlotExpansion };
 
     /// <summary>
     /// Gets the module and the component Dr. Jackson tries to stock on every visit once the second digital storage

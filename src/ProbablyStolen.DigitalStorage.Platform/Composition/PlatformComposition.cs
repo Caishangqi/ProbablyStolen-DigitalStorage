@@ -63,9 +63,9 @@ public sealed class PlatformComposition : IDisposable
     private readonly DigitalStorageRuntime _runtime;
     private readonly IoPortCoordinator _ioPortCoordinator;
     private IoPortFrameDriver? _ioPortFrames;
-    private readonly ImportBusCoordinator _importBus;
-    private ImportBusFrameDriver? _importBusFrames;
-    private IDisposable? _importBusHooks;
+    private readonly BusTickManagerService _buses;
+    private BusFrameDriver? _busFrames;
+    private IDisposable? _busHooks;
     private readonly CompatibilityDiagnostics _compatibility;
     private readonly IntegrationDecorationCatalog _decorations;
     private IntegrationHost? _integrations;
@@ -87,7 +87,7 @@ public sealed class PlatformComposition : IDisposable
         NativeCustomerCatalog customers,
         TerminalSearchComposition search, CellWorkbenchItem workbench,
         DigitalStorageContentService contentApi, DigitalStorageRuntime runtime, IoPortCoordinator ioPortCoordinator,
-        ImportBusCoordinator importBus, ButtonIcons buttonIcons, SlotMetricsService slotMetrics, CompatibilityDiagnostics compatibility,
+        BusTickManagerService buses, ButtonIcons buttonIcons, SlotMetricsService slotMetrics, CompatibilityDiagnostics compatibility,
         IntegrationDecorationCatalog decorations)
     {
         _slotMetrics = slotMetrics ?? throw new ArgumentNullException(nameof(slotMetrics));
@@ -96,7 +96,7 @@ public sealed class PlatformComposition : IDisposable
         _buttonIcons = buttonIcons;
         _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
         _ioPortCoordinator = ioPortCoordinator ?? throw new ArgumentNullException(nameof(ioPortCoordinator));
-        _importBus = importBus ?? throw new ArgumentNullException(nameof(importBus));
+        _buses = buses ?? throw new ArgumentNullException(nameof(buses));
         _contentApi = contentApi ?? throw new ArgumentNullException(nameof(contentApi));
         _events = events;
         _settings = settings;
@@ -269,14 +269,17 @@ public sealed class PlatformComposition : IDisposable
             _ => IoPortWindow.Create(text, networkPowerSettings, buttonIcons, slotMetrics, coordinator, logs.Ui),
             coordinator, text);
         var busTargets = new BusTargetResolver(text, () => UnityEngine.Time.frameCount);
-        var importBusCoordinator = new ImportBusCoordinator(networkPower, busTargets, BuiltinBusLayouts.Create(), logs.Transfer,
-            networkEvents);
-        var busDisplay = new ImportBusDisplayReader(importBusCoordinator, networkPower, networkScanner);
-        var importBus = new ImportBusItem(appearance, windows, text, importBusCoordinator,
-            _ => ImportBusWindow.Create(text, networkPowerSettings, buttonIcons, slotMetrics, importBusCoordinator, busDisplay, busTargets,
+        var buses = new BusTickManagerService(networkPower, networkScanner, busTargets, BuiltinBusLayouts.Create(),
+            logs.Transfer, networkEvents);
+        var busDisplay = new IOBusDisplayReader(buses, networkPower, networkScanner);
+        var importBus = new IOBusItem(IOBusDefinition.Import, appearance, windows, text, buses,
+            _ => IOBusWindow.Create(IOBusDefinition.Import, text, networkPowerSettings, buttonIcons, slotMetrics, buses, busDisplay, busTargets,
+                logs.Ui));
+        var exportBus = new IOBusItem(IOBusDefinition.Export, appearance, windows, text, buses,
+            _ => IOBusWindow.Create(IOBusDefinition.Export, text, networkPowerSettings, buttonIcons, slotMetrics, buses, busDisplay, busTargets,
                 logs.Ui));
         var content = new StorageContentRegistration(terminal, drive, cell, controller, component, housing, workbench,
-            modules, new TerminalModuleFactory(appearance), ioPort, importBus, new BusModuleFactory(appearance), itemContent,
+            modules, new TerminalModuleFactory(appearance), ioPort, importBus, exportBus, new BusModuleFactory(appearance), itemContent,
             logs.Content);
         var composition = new PlatformComposition(log, logs, statusPresenter, identity!.Id,
             tooltip, cellHandler, appearance, content, itemContent, cellHealth, recovery, migration, eventBus,
@@ -286,7 +289,7 @@ public sealed class PlatformComposition : IDisposable
             customers, search, workbench,
             contentApi,
             new DigitalStorageRuntime(networkPower, networkScanner, slotMetrics, logs.Comp.Sink(LogVerbosity.Warning, "public_api"),
-                () => eventBus.Post(new NetworkChanged(NetworkChangeReason.ContentsChanged))), coordinator, importBusCoordinator,
+                () => eventBus.Post(new NetworkChanged(NetworkChangeReason.ContentsChanged))), coordinator, buses,
             buttonIcons,
             slotMetrics, compatibility, decorations);
         log.Log(statusPresenter.Present(ModuleStartupPhase.Initialized));
@@ -332,11 +335,11 @@ public sealed class PlatformComposition : IDisposable
             ModHook.OnModConfigApplied += OnConfigApplied;
             SceneManager.sceneUnloaded += OnSceneUnloaded;
             ModHook.OnGameLoadedInit += _ioPortCoordinator.EndRun;
-            ModHook.OnGameLoadedInit += _importBus.Clear;
+            ModHook.OnGameLoadedInit += _buses.Clear;
             ModHook.OnGameLoadedInit += _itemContent.BeginLoad;
             ModHook.OnNewGameStarted += _itemContent.NewGame;
             ModHook.OnNewGameStarted += OnIoPortNewGameStarted;
-            ModHook.OnNewGameStarted += OnImportBusNewGameStarted;
+            ModHook.OnNewGameStarted += OnBusNewGameStarted;
             ModHook.OnGameLoadedNormal += OnGameLoaded;
             // Order matters: audit the restored pages, backfill item types, then migrate pending cells.
             ModHook.OnGameLoadedLate += _health.Run;
@@ -345,16 +348,16 @@ public sealed class PlatformComposition : IDisposable
             ModHook.OnGameLoadedLate += _recovery.Run;
             ModHook.OnGameLoadedLate += _itemContent.FinishLoad;
             ModHook.OnGameLoadedLate += StartIoPortRun;
-            ModHook.OnGameLoadedLate += _importBus.QueuePostLoad;
-            ModHook.OnGameLoadedLate += _importBus.NotifyTargetsMayRecover;
-            ModHook.OnWakingUpLate += _importBus.NotifyTargetsMayRecover;
-            ModHook.OnReturningStoreLate += _importBus.NotifyTargetsMayRecover;
+            ModHook.OnGameLoadedLate += _buses.QueuePostLoad;
+            ModHook.OnGameLoadedLate += _buses.NotifyTargetsMayRecover;
+            ModHook.OnWakingUpLate += _buses.NotifyTargetsMayRecover;
+            ModHook.OnReturningStoreLate += _buses.NotifyTargetsMayRecover;
             ModHook.OnNetworkUpgradeUnlocked += OnNetworkUpgradeUnlocked;
             _ioPortFrames = IoPortFrameDriver.Create(_ioPortCoordinator.OnFrame,
                 error => _logs.Transfer.Error("io_port_frame_failed", $"IO Port frame step failed ({error.GetType().Name})."));
-            _importBusFrames = ImportBusFrameDriver.Create(_importBus.OnFrame,
+            _busFrames = BusFrameDriver.Create(_buses.OnFrame,
                 error => _logs.Transfer.Error("import_bus_frame_failed", $"Import bus frame step failed ({error.GetType().Name})."));
-            _importBusHooks = ImportBusHooks.Attach(_importBus);
+            _busHooks = IOBusHooks.Attach(_buses);
             _storedRootChecks = new StoredRootChecks<GameItem, GameItem>(
                 check => ModHelper.RunOnMainThread(_modId, check), StoredItemChanges.StillMatches, CellInventoryCache.ForgetWithRoots,
                 () => _events.Post(new NetworkChanged(NetworkChangeReason.StoredItemChanged)));
@@ -405,11 +408,11 @@ public sealed class PlatformComposition : IDisposable
         ModHook.OnModConfigApplied -= OnConfigApplied;
         SceneManager.sceneUnloaded -= OnSceneUnloaded;
         ModHook.OnGameLoadedInit -= _ioPortCoordinator.EndRun;
-        ModHook.OnGameLoadedInit -= _importBus.Clear;
+        ModHook.OnGameLoadedInit -= _buses.Clear;
         ModHook.OnGameLoadedInit -= _itemContent.BeginLoad;
         ModHook.OnNewGameStarted -= _itemContent.NewGame;
         ModHook.OnNewGameStarted -= OnIoPortNewGameStarted;
-        ModHook.OnNewGameStarted -= OnImportBusNewGameStarted;
+        ModHook.OnNewGameStarted -= OnBusNewGameStarted;
         ModHook.OnGameLoadedNormal -= OnGameLoaded;
         ModHook.OnGameLoadedLate -= _health.Run;
         _health.Detach();
@@ -418,18 +421,18 @@ public sealed class PlatformComposition : IDisposable
         ModHook.OnGameLoadedLate -= _recovery.Run;
         ModHook.OnGameLoadedLate -= _itemContent.FinishLoad;
         ModHook.OnGameLoadedLate -= StartIoPortRun;
-        ModHook.OnGameLoadedLate -= _importBus.QueuePostLoad;
-        ModHook.OnGameLoadedLate -= _importBus.NotifyTargetsMayRecover;
-        ModHook.OnWakingUpLate -= _importBus.NotifyTargetsMayRecover;
-        ModHook.OnReturningStoreLate -= _importBus.NotifyTargetsMayRecover;
+        ModHook.OnGameLoadedLate -= _buses.QueuePostLoad;
+        ModHook.OnGameLoadedLate -= _buses.NotifyTargetsMayRecover;
+        ModHook.OnWakingUpLate -= _buses.NotifyTargetsMayRecover;
+        ModHook.OnReturningStoreLate -= _buses.NotifyTargetsMayRecover;
         ModHook.OnNetworkUpgradeUnlocked -= OnNetworkUpgradeUnlocked;
         _ioPortFrames?.Destroy();
         _ioPortFrames = null;
-        _importBusFrames?.Destroy();
-        _importBusFrames = null;
-        _importBusHooks?.Dispose();
-        _importBusHooks = null;
-        _importBus.Dispose();
+        _busFrames?.Destroy();
+        _busFrames = null;
+        _busHooks?.Dispose();
+        _busHooks = null;
+        _buses.Dispose();
         TerminalWindow.CloseCurrent();
         PartitionWindow.CloseCurrent();
         _buttonIcons.Dispose();
@@ -484,9 +487,9 @@ public sealed class PlatformComposition : IDisposable
 
     private void OnIoPortNewGameStarted(string scenarioId) => StartIoPortRun();
 
-    private void OnImportBusNewGameStarted(string scenarioId) => _importBus.ResetSession();
+    private void OnBusNewGameStarted(string scenarioId) => _buses.ResetSession();
 
-    private void OnNetworkUpgradeUnlocked(string upgradeId) => _importBus.NotifyTargetsMayRecover();
+    private void OnNetworkUpgradeUnlocked(string upgradeId) => _buses.NotifyTargetsMayRecover();
 
     private void StartIoPortRun()
     {
@@ -616,7 +619,8 @@ public sealed class PlatformComposition : IDisposable
             _appearance.EnsureReady(DriveItem.SpriteKey);
             _appearance.EnsureReady(ControllerItem.SpriteKey);
             _appearance.EnsureReady(IoPortItem.SpriteKey);
-            _appearance.EnsureReady(ImportBusItem.SpriteKey);
+            _appearance.EnsureReady(IOBusDefinition.Import.SpriteKey);
+            _appearance.EnsureReady(IOBusDefinition.Export.SpriteKey);
             _appearance.EnsureReady(BusModuleFactory.SlotExpansionSprite);
             _appearance.EnsureReady(MaterialItem.SpriteKey);
             foreach (var tier in StorageCellTier.All)

@@ -20,5 +20,5 @@ internal static class ImportBusOverflowPatch
     private static void Prefix(bool ___transferring, out bool __state) => __state = ___transferring;
 
     private static void Postfix(GameInventory grid, GameItem item, bool __runOriginal, bool __state, ref bool __result) =>
-        __result = ImportBusHooks.AfterNativeOverflow(grid, item, __runOriginal, __state, __result);
+        __result = IOBusHooks.AfterNativeOverflow(grid, item, __runOriginal, __state, __result);
 }

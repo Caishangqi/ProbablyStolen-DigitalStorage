@@ -23,12 +23,12 @@ internal static class BusTargetDiscoveryPatch
 
     private static void DecodeNodesPostfix(GameItem? __result)
     {
-        if (__result != null) ImportBusHooks.OnItemTreeDecoded(__result);
+        if (__result != null) IOBusHooks.OnItemTreeDecoded(__result);
     }
 
     private static void InstantiateElementPostfix(PixelElement? element)
     {
         if (element is GameGridInventory or GameSlotInventory)
-            ImportBusHooks.OnInventoryCreated((GameInventory)element);
+            IOBusHooks.OnInventoryCreated((GameInventory)element);
     }
 }

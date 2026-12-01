@@ -20,7 +20,8 @@ internal sealed class ItemContentSynchronizationTests
             [DriveItem.ItemId] = 350,
             [ControllerItem.ItemId] = 400,
             [IoPortItem.ItemId] = 1600,
-            [ImportBusItem.ItemId] = 600,
+            [IOBusDefinition.ImportItemId] = 600,
+            [IOBusDefinition.ExportItemId] = 600,
             [BusModuleFactory.SlotExpansionId] = 250,
             [MaterialItem.ItemId] = 80,
             [CellWorkbenchItem.ItemId] = 300,
@@ -43,7 +44,8 @@ internal sealed class ItemContentSynchronizationTests
     [TestCase(DriveItem.ItemId, DriveItem.NameKey, DriveItem.DescriptionKey, ItemPrices.Drive)]
     [TestCase(ControllerItem.ItemId, ControllerItem.NameKey, ControllerItem.DescriptionKey, ItemPrices.Controller)]
     [TestCase(IoPortItem.ItemId, "io_port_name", "io_port_desc", 1600L)]
-    [TestCase(ImportBusItem.ItemId, "import_bus_name", "import_bus_desc", 600L)]
+    [TestCase(IOBusDefinition.ImportItemId, "import_bus_name", "import_bus_desc", 600L)]
+    [TestCase(IOBusDefinition.ExportItemId, "export_bus_name", "export_bus_desc", 600L)]
     [TestCase(BusModuleFactory.SlotExpansionId, "module_slot_expansion_name", "module_slot_expansion_desc", 250L)]
     [TestCase(MaterialItem.ItemId, MaterialItem.NameKey, MaterialItem.DescriptionKey, ItemPrices.CellHousing)]
     [TestCase(StorageComponentFactory.ItemId, StorageComponentFactory.NameKey, StorageComponentFactory.DescriptionKey, ItemPrices.Component1K)]

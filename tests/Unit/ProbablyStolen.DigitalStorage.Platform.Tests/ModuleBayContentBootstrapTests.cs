@@ -179,6 +179,7 @@ public sealed class ModuleBayContentBootstrapTests
         ("digital_storage.storage_network_controller", "vanilla_standard", "native_standard", 2),
         ("digital_storage.io_port", "vanilla_standard", "native_standard", 2),
         ("digital_storage.import_bus", "terminal", "native_standard", 10),
+        ("digital_storage.export_bus", "terminal", "native_standard", 10),
         ("digital_storage.item_storage_cell_1k", "vanilla_standard", "cell", 0),
         ("digital_storage.item_storage_cell_4k", "vanilla_standard", "cell", 0),
         ("digital_storage.item_storage_cell_16k", "vanilla_standard", "cell", 1),

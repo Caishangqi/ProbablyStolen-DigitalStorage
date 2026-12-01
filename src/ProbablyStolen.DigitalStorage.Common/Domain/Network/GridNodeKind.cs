@@ -16,6 +16,9 @@ public enum GridNodeKind
     IoPort,
 
     /// <summary>An import bus that moves items from linked shop grids into the network.</summary>
-    ImportBus
+    ImportBus,
+
+    /// <summary>An export bus that moves items from the network into linked shop grids.</summary>
+    ExportBus
 }
 

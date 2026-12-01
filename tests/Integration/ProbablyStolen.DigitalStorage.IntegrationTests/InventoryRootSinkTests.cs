@@ -1,0 +1,142 @@
+using NUnit.Framework;
+using ProbablyStolen.DigitalStorage.Api.Config;
+using ProbablyStolen.DigitalStorage.Api.Networking.Security;
+using ProbablyStolen.DigitalStorage.Api.Stacks;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
+using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
+using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
+using ProbablyStolen.DigitalStorage.Platform.Content;
+using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
+using ProbablyStolen.DigitalStorage.Platform.Storage;
+
+namespace ProbablyStolen.DigitalStorage.IntegrationTests;
+
+[TestFixture]
+public sealed class InventoryRootSinkTests
+{
+    private static readonly RootSnapshot Root = new(0, 0, 0, new BoundingSize(1, 1), new ItemKey("apple"), 1);
+    private static readonly PlayerSource Player = new("tester");
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ClosedOwnedTarget_AllowsAutomaticExportButNotTerminalGridDrop(bool singleSlot)
+    {
+        GameInventory target = singleSlot ? new GameSlotInventory() : new GameGridInventory();
+        target.Owner = new GameItem("container") { uniqueId = 10 };
+
+        Assert.That(ProbeExport(target), Is.EqualTo(TransferStep.Moved));
+        Assert.That(new InventoryRootSink(target).Accept(Root, Actionable.Simulate, Player).Outcome,
+            Is.EqualTo(TransferOutcome.Rejected));
+    }
+
+    [Test]
+    public void AutomaticExport_StillRequiresLiveUnlockedTargetAndOwnedContainerChain()
+    {
+        var inner = new GameItemElement("inner") { uniqueId = 10 };
+        var outer = new GameItem("outer") { uniqueId = 11 };
+        new GameGridInventory { Owner = outer }.Place(inner);
+        var target = new GameGridInventory { Owner = inner };
+
+        target.InsertLocked = true;
+        Assert.That(ProbeExport(target).Outcome, Is.EqualTo(TransferOutcome.Rejected));
+        target.InsertLocked = false;
+
+        outer.Owned = false;
+        Assert.That(ProbeExport(target).Outcome, Is.EqualTo(TransferOutcome.Rejected));
+        outer.Owned = true;
+
+        inner.Destroyed = true;
+        Assert.That(ProbeExport(target).Outcome, Is.EqualTo(TransferOutcome.Rejected));
+        inner.Destroyed = false;
+
+        target.Alive = false;
+        Assert.That(ProbeExport(target).Outcome, Is.EqualTo(TransferOutcome.Rejected));
+        target.Alive = true;
+
+        target.Owner = new GameItem(DriveItem.ItemId) { uniqueId = 12 };
+        Assert.That(ProbeExport(target).Outcome, Is.EqualTo(TransferOutcome.Rejected));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void AutomaticExport_RechecksNativeSlotAndTargetAfterSearch(bool forwarded)
+    {
+        var page = new GameGridInventory();
+        var item = new GameItem(Root.Key.Identifier);
+        page.Place(item);
+        var source = new ItemListSource(new[] { item }, new[] { Root.Key });
+        Assert.That(source.TryPeekFirst(out var root), Is.True);
+        var target = new GameGridInventory { Owner = new GameItem("container") { uniqueId = 10 } };
+        var searches = 0;
+        target.SlotSearch = moving =>
+        {
+            searches++;
+            if (forwarded) return new SlotMarker(new GameSlotInventory(), moving);
+            target.Owner.Owned = false;
+            return new SlotMarker(target, moving);
+        };
+
+        var result = ExportSink(target).Accept(root, Actionable.Modulate, Player);
+
+        Assert.That(searches, Is.EqualTo(1));
+        Assert.That(result.Outcome, Is.EqualTo(TransferOutcome.Rejected));
+        Assert.That(page.childItems, Is.EqualTo(new[] { item }));
+        Assert.That(target.childItems, Is.Empty);
+    }
+
+    [TestCase(true, 9, 3)]
+    [TestCase(true, 2, 2)]
+    [TestCase(false, 9, 0)]
+    public void Export_ClosedOccupiedSingleSlot_UsesNativeAdmissionAndKeepsTheRemainder(bool admitted, int room, int moved)
+    {
+        using var fixture = new IoPortTransferFixture();
+        var terminal = fixture.AddTerminal();
+        var item = new GameItem("apple") { uniqueId = 42, unitCount = 7 };
+        new GameGridInventory().Place(item);
+        Assert.That(fixture.Store(terminal, item).Status, Is.EqualTo(TerminalInsertionStatus.Success));
+        var page = item.parentInventory;
+        var shape = item.modifiedShape;
+        var target = new GameSlotInventory { Owner = new GameItem("machine") { uniqueId = 20 } };
+        var stack = new GameItem("apple") { unitCount = 5 };
+        target.Place(stack);
+        var admissionChecks = 0;
+        target.AdmissionProbe = moving =>
+        {
+            Assert.That(moving, Is.SameAs(item));
+            admissionChecks++;
+            return admitted;
+        };
+        var stackSearches = 0;
+        stack.StackSlotSearch = moving =>
+        {
+            Assert.That(moving.parentInventory, Is.Null);
+            stackSearches++;
+            return new SlotMarker(target, moving, stack, capacity: room);
+        };
+        var operation = new TransferOperation(1, "export_bus", 1);
+        var key = StorageService.Identify(item)!;
+        ExportStep result;
+        using (var session = fixture.Storage.BeginExport(terminal, operation))
+            result = session.Export(key, target, maxPieces: 1, maxUnits: 3);
+
+        Assert.That(result.Units, Is.EqualTo(moved));
+        Assert.That(result.Pieces, Is.EqualTo(moved > 0 ? 1 : 0));
+        Assert.That(result.Stop, Is.EqualTo(admitted ? ExportStop.None : ExportStop.Room));
+        Assert.That(admissionChecks, Is.EqualTo(1));
+        Assert.That(stackSearches, Is.EqualTo(admitted ? 1 : 0));
+        Assert.That(target.childItems, Is.EqualTo(new[] { stack }));
+        Assert.That(stack.unitCount, Is.EqualTo(5 + moved));
+        Assert.That(item.parentInventory, Is.SameAs(page));
+        Assert.That(page.childItems, Is.EqualTo(new[] { item }));
+        Assert.That(item.modifiedShape, Is.EqualTo(shape));
+        Assert.That(item.unitCount, Is.EqualTo(7 - moved));
+        using var remounted = fixture.Storage.BeginExport(terminal, operation);
+        Assert.That(remounted.ReadStock().Get(key), Is.EqualTo(7 - moved));
+    }
+
+    private static TransferStep ProbeExport(GameInventory target) => ExportSink(target).Accept(Root, Actionable.Simulate, Player);
+
+    private static InventoryRootSink ExportSink(GameInventory target) =>
+        new(target, wholeRootOnly: true, useNativeDragSearch: true, exportUnitLimit: 1);
+}

@@ -8,7 +8,7 @@ internal static class BuiltinBusLayouts
     internal static BusLayoutRegistry Create()
     {
         var registry = new BusLayoutRegistry();
-        registry.Register(ImportBusLayout.Create());
+        registry.Register(IOBusLayout.Create());
         registry.Freeze();
         return registry;
     }

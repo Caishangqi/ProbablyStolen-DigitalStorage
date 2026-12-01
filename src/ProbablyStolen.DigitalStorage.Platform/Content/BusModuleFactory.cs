@@ -1,10 +1,11 @@
 using System;
+using System.Linq;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Content;
 
 /// <summary>
 /// Creates slot modules: 2 × 2 modules that add slots to this mod's devices. Each slot expansion module raises a
-/// device that accepts it by one stage of its own slot layout; the Import Bus uses it for connection slots.
+/// device that accepts it by one stage of its own slot layout; both buses use it for connection slots.
 /// </summary>
 internal sealed class BusModuleFactory
 {
@@ -26,6 +27,13 @@ internal sealed class BusModuleFactory
 
     internal BusModuleFactory(ItemAppearance appearance) =>
         _appearance = appearance ?? throw new ArgumentNullException(nameof(appearance));
+
+    /// <summary>Counts the slot expansion modules in a device's module bay; each raises its layout one stage.</summary>
+    internal static int SlotExpansionCount(GameItem device)
+    {
+        var modules = MachineHelper.GetModuleInv(device);
+        return modules == null ? 0 : modules.childItems.Count(item => item?.identifier == SlotExpansionId);
+    }
 
     /// <summary>Creates a slot expansion module.</summary>
     internal GameItem CreateSlotExpansion()

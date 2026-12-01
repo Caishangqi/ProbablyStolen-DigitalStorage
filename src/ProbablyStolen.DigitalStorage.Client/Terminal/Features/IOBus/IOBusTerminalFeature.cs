@@ -1,0 +1,135 @@
+using System;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Modules;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.StorageTerminal;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
+using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
+
+namespace ProbablyStolen.DigitalStorage.Client.Terminal.Features.IOBus;
+
+/// <summary>What a bus window provides to its registry.</summary>
+public interface IIOBusTerminalPlatform
+{
+    /// <summary>Creates the overview for a window.</summary>
+    object CreateView(object window);
+
+    /// <summary>Creates the module page for a window.</summary>
+    ITerminalScreen CreateModulesScreen(object window);
+
+    /// <summary>Gets the list mode of the slot being edited, or null when it cannot be changed.</summary>
+    PartitionMode? ReadMode(TerminalContext context);
+
+    /// <summary>Switches the list mode of the slot being edited.</summary>
+    void ToggleMode(TerminalContext context);
+
+    /// <summary>Gets the bus's scheduling mode, or null when it has none or cannot be changed.</summary>
+    BusSchedulingMode? ReadScheduling(TerminalContext context);
+
+    /// <summary>Moves the bus to the next scheduling mode.</summary>
+    void CycleScheduling(TerminalContext context);
+
+    /// <summary>Opens a new global rule for the slot being edited.</summary>
+    void AddGlobalRule(TerminalContext context);
+
+    /// <summary>Gets the overview's slot actions.</summary>
+    ISlotDockActions Overview { get; }
+
+    /// <summary>Gets the item list's rule actions on the configuration page.</summary>
+    ISlotDockActions List { get; }
+}
+
+/// <summary>
+/// A bus window's registry: the overview with the module button on the left and slot actions on the right, the
+/// configuration page with its global rule button on the left and rule actions on the right, and the rule page. An
+/// import bus adds a list mode button to the configuration page; an export bus, which only has whitelists, adds a
+/// scheduling button to the overview instead. Every page returns through the back button on the left dock.
+/// </summary>
+public static class IOBusTerminalFeature
+{
+    /// <summary>The name of the overview.</summary>
+    public const string TerminalName = "import_bus";
+
+    /// <summary>The configuration page id.</summary>
+    public const string SlotScreenId = "import_bus.slot";
+
+    /// <summary>The rule page id.</summary>
+    public const string RuleScreenId = "import_bus.rule";
+
+    /// <summary>The list mode button id on the configuration page.</summary>
+    public const string ModeActionId = "import_bus.mode";
+
+    /// <summary>The add-global-rule button id on the configuration page.</summary>
+    public const string AddGlobalActionId = "import_bus.add_global";
+
+    /// <summary>The scheduling button id on an export bus overview.</summary>
+    public const string SchedulingActionId = "io_bus.scheduling";
+
+    /// <summary>The id prefix of the overview's slot buttons.</summary>
+    public const string OverviewActionPrefix = "import_bus.overview";
+
+    /// <summary>The id prefix of the item list's rule buttons.</summary>
+    public const string ListActionPrefix = "import_bus.list";
+
+    /// <summary>Creates and freezes the registry of one bus window.</summary>
+    public static TerminalRegistry CreateRegistry(IConfigManager config, Action<string> diagnostic, IIOBusTerminalPlatform platform,
+        IOBusKind kind)
+    {
+        if (!Enum.IsDefined(typeof(IOBusKind), kind)) throw new ArgumentOutOfRangeException(nameof(kind));
+        if (config == null) throw new ArgumentNullException(nameof(config));
+        if (diagnostic == null) throw new ArgumentNullException(nameof(diagnostic));
+        if (platform == null) throw new ArgumentNullException(nameof(platform));
+
+        var registry = new TerminalRegistry(config, diagnostic, TerminalName);
+        registry.AddDock(DockSide.Left, StorageTerminalFeature.LeftDockTitleKey);
+        registry.AddDock(DockSide.Right, StorageTerminalFeature.RightDockTitleKey);
+        registry.AddTerminal(new TerminalDefinition(TerminalName, 0, kind == IOBusKind.Import ? "import_bus_name" : "export_bus_name",
+            _ => true, platform.CreateView));
+        ModulesFeature.Register(registry, platform.CreateModulesScreen);
+        SlotDockActions.Register(registry, OverviewActionPrefix, ActionScope.View(TerminalName), platform.Overview, offersClearLink: true);
+
+        if (kind == IOBusKind.Export)
+            registry.AddAction(new TerminalAction(SchedulingActionId, 1, DockSide.Left, ActionPlacement.Rail,
+                ActionScope.View(TerminalName), context => platform.ReadScheduling(context).HasValue,
+                context => SchedulingAppearance(platform.ReadScheduling(context) ?? BusSchedulingMode.Default),
+                platform.CycleScheduling));
+
+        var slotPage = ActionScope.Screen(SlotScreenId);
+        if (kind == IOBusKind.Import)
+            registry.AddAction(new TerminalAction(ModeActionId, 1, DockSide.Left, ActionPlacement.Rail, slotPage,
+                context => platform.ReadMode(context).HasValue,
+                context => new ButtonAppearance(platform.ReadMode(context) == PartitionMode.Blacklist ? "button_blacklist" : "button_whitelist",
+                    "bus_mode_button", platform.ReadMode(context) == PartitionMode.Blacklist ? "bus_mode_blacklist" : "bus_mode_whitelist"),
+                platform.ToggleMode));
+        var addGlobal = new ButtonAppearance("button_add_global", "bus_add_global_tip");
+        registry.AddAction(new TerminalAction(AddGlobalActionId, 2, DockSide.Left, ActionPlacement.Rail, slotPage,
+            context => platform.ReadMode(context).HasValue, _ => addGlobal, platform.AddGlobalRule));
+        SlotDockActions.Register(registry, ListActionPrefix, slotPage, platform.List, offersClearLink: false);
+
+        ScreenBackButton.Register(registry, ModulesFeature.ScreenId, StorageTerminalFeature.RightDockTitleKey);
+        ScreenBackButton.Register(registry, SlotScreenId, StorageTerminalFeature.RightDockTitleKey);
+        ScreenBackButton.Register(registry, RuleScreenId, StorageTerminalFeature.RightDockTitleKey);
+        registry.Freeze();
+        return registry;
+    }
+
+    /// <summary>Gets the next scheduling mode in the button's cycle.</summary>
+    public static BusSchedulingMode NextScheduling(BusSchedulingMode mode) => mode switch
+    {
+        BusSchedulingMode.Default => BusSchedulingMode.RoundRobin,
+        BusSchedulingMode.RoundRobin => BusSchedulingMode.Random,
+        _ => BusSchedulingMode.Default,
+    };
+
+    /// <summary>Uses the mode's icon and tooltip on the scheduling button.</summary>
+    public static ButtonAppearance SchedulingAppearance(BusSchedulingMode mode)
+    {
+        var (icon, name) = mode switch
+        {
+            BusSchedulingMode.RoundRobin => ("button_bus_schedule_round_robin", "bus_scheduling_round_robin"),
+            BusSchedulingMode.Random => ("button_bus_schedule_random", "bus_scheduling_random"),
+            _ => ("button_bus_schedule_sequential", "bus_scheduling_default"),
+        };
+        return new ButtonAppearance(icon, "bus_scheduling_button", detailKeys: new[] { name, name + "_desc" });
+    }
+}

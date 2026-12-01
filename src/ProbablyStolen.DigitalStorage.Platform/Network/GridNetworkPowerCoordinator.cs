@@ -38,6 +38,10 @@ internal sealed class GridNetworkPowerCoordinator
 
     internal IReadOnlyList<CellBayReference> ListCellBays(GameItem terminal) => _storage.ListCellBays(terminal);
 
+    /// <summary>Mounts the network of a bus for one export run.</summary>
+    internal StorageService.ExportSession BeginExport(GameItem bus, TransferOperation operation) =>
+        _storage.BeginExport(bus, operation);
+
     internal TerminalInsertionResult StoreSelected(GameItem terminal, IReadOnlyList<GameItem> items,
         TransferOperation operation) => _storage.Store(terminal, items, operation);
 

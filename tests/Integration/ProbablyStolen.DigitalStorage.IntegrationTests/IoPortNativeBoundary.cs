@@ -15,11 +15,20 @@ internal sealed class EmporiumEntry
 #nullable disable annotations
     internal readonly GameGridInventory backInvinvElement = null;
 #nullable restore annotations
-    internal readonly GraphNodeStorage? frontInvinvElement = null;
-    internal readonly GraphNodeStorage? docInvElement = null;
+    internal readonly GameInventory? frontInvinvElement = null;
+    internal readonly GameSlotInventory? docInvElement = null;
     internal GraphNodeStorage? showcaseElement = null;
     internal GameItem? selectedBackpack = null;
-    internal readonly GraphNodeStorage? trashInvElement = null;
+    internal readonly GameSlotInventory? trashInvElement = null;
+    internal readonly GameSlotInventory? cassettePlayerElement = null;
+    internal readonly GameInventory? swapBufferElement = null;
+    internal readonly GameInventory? soldElement = null;
+    internal readonly GameInventory? bazarLeftinvElement = null;
+    internal readonly GameInventory? backInvinvElementCounter = null;
+    internal readonly GameInventory? responseInventory = null;
+    internal readonly GameInventory? responseInventoryClosable = null;
+    internal readonly GameInventory? drainInvElement = null;
+    internal readonly GameInventory? faucetElement = null;
     internal readonly GraphNodeStorage? hiddenElement = null;
     internal readonly GraphNodeStorage? afterhourWindow = null;
     internal readonly GraphNodeStorage? vendingFountainElement = null;
@@ -48,6 +57,7 @@ internal sealed class StoreStation
 internal static class MachineHelper
 {
     internal static GameSlotInventory? GetBatterySlot(GameItem controller) => controller.BatterySlot;
+    internal static GameInventory? GetModuleInv(GameItem machine) => null;
     internal static GraphNodeStorage? GetBodyStorage(GameItem machine, int index) => null;
     internal static MachineryPanel Panel(string label, MachineryTabs tabs, string role)
     {
@@ -124,13 +134,27 @@ internal sealed class GridShapeBuilder
 
 internal sealed class SlotMarker
 {
-    internal SlotMarker(GameInventory owner) => inventory = owner;
+    internal SlotMarker(GameInventory owner, GameItem? source = null, GameItem? stack = null, int capacity = 1) =>
+        (inventory, item, targetItem, numTransfer) = (owner, source, stack, capacity);
     internal readonly GameInventory inventory;
-    internal readonly GameItem? targetItem = null;
-    internal readonly GameItem? item = null;
-    internal int numTransfer => 1;
+    internal readonly GameItem? targetItem;
+    internal readonly GameItem? item;
+    internal readonly int numTransfer;
     internal GridShape itemGridShape => new(0, 0);
-    internal int TryAcceptOnce(int requested) => throw new InvalidOperationException("unexpected native drag acceptance");
+
+    internal int TryAcceptOnce(int requested)
+    {
+        if (item == null || item.parentInventory != null) throw new InvalidOperationException("expected a detached root");
+        var accepted = Math.Min(requested, Math.Min(numTransfer, item.unitCount));
+        if (targetItem != null)
+        {
+            targetItem.unitCount += accepted;
+            item.unitCount -= accepted;
+        }
+        else if (accepted == item.unitCount) inventory.UncheckedAccept(item);
+        else throw new InvalidOperationException("unexpected split into an empty slot");
+        return accepted;
+    }
 }
 
 namespace ProbablyStolen.DigitalStorage.Platform.Identity
@@ -168,7 +192,8 @@ namespace ProbablyStolen.DigitalStorage.Platform.Storage
         internal void RecordPlacement(string phase, GridShape? shape = null, int? center = null, SlotMarker? slot = null,
             int requestedUnits = 0, int moved = 0) => throw Unsupported();
         internal static bool IsSupportedItemInventory(GameInventory inventory, IReadOnlyList<GameInventory> all) => throw Unsupported();
-        internal static bool IsUsable(GameInventory inventory, GameItemElement? item) => throw Unsupported();
+        internal static bool IsUsable(GameInventory inventory, GameItemElement? item) =>
+            inventory.Visible && !inventory.IsInsertLocked() && GeneralHelper.MayPlayerInsertInto(inventory);
         internal static bool IsItemTargetUsable(GameItemElement item, IReadOnlyList<GameInventory> all) => throw Unsupported();
     }
 }

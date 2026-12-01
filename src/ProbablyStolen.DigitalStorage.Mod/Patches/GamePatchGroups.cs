@@ -26,7 +26,7 @@ internal static class GamePatchGroups
         TypeLimitModuleTooltipPatch.Group(),
         WorkbenchModuleHighlightPatch.Group(),
         HighlightTintPatch.Group(),
-        ImportBusNightWindowPatch.Group(),
+        BusNightWindowPatch.Group(),
         ImportBusOverflowPatch.Group(),
         BusTargetDiscoveryPatch.Group(),
         LocaleSelectionPatch.Group(),

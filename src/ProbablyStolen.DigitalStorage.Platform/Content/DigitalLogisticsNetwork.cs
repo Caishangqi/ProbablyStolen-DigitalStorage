@@ -7,8 +7,9 @@ using ProbablyStolen.DigitalStorage.Platform.Storage;
 namespace ProbablyStolen.DigitalStorage.Platform.Content;
 
 /// <summary>
-/// The logistics card in the digital storage tab of Wild's network. Its first upgrade grants an import bus and a slot
-/// expansion module, and from then on the data scientist also stocks both.
+/// The logistics card in the digital storage tab of Wild's network. Its first upgrade grants an import bus, an export
+/// bus and a slot expansion module, and from then on the data scientist also stocks all three. Buying it earlier does
+/// not grant the export bus afterwards.
 /// </summary>
 internal sealed class DigitalLogisticsNetwork
 {

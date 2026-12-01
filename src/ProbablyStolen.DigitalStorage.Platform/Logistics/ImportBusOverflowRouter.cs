@@ -13,7 +13,7 @@ internal static class ImportBusOverflowRouter
 
     internal static bool StopsFallback(OverflowOutcome outcome) => outcome != OverflowOutcome.PendingFallback;
 
-    internal static bool LinksSource<TInventory>(ImportBusSlotConfig slot, TInventory source, Func<BusTargetKey, TInventory?> resolve)
+    internal static bool LinksSource<TInventory>(BusSlotConfig slot, TInventory source, Func<BusTargetKey, TInventory?> resolve)
         where TInventory : class => slot.Target is { } target && ReferenceEquals(resolve(target), source);
 
     internal static OverflowOutcome Route<TBus>(IEnumerable<TBus> buses, Func<TBus, int> uniqueId,

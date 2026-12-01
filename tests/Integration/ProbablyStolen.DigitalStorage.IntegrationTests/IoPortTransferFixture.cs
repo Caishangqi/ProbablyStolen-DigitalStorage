@@ -98,6 +98,12 @@ internal sealed class IoPortTransferFixture : IDisposable
         public int RootsPerSecond { get; set; } = 64;
         public int RootsPerFee { get; set; } = 100;
     }
+    internal StorageService Storage => _storage;
+
+    internal NativeNetworkEvents NetworkEvents => new(_events);
+
+    internal NativeNetworkScanner Scanner => _scanner;
+
     internal GameGridInventory Grid { get; }
     internal GameItem Controller { get; }
     internal GameItem Machine { get; }

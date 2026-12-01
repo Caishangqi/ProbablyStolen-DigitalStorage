@@ -1,0 +1,228 @@
+using System;
+using System.Linq;
+using NUnit.Framework;
+using ProbablyStolen.DigitalStorage.Api.Stacks;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
+using ProbablyStolen.DigitalStorage.Common.Application.Events;
+using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
+using ProbablyStolen.DigitalStorage.Common.Diagnostics;
+using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
+using ProbablyStolen.DigitalStorage.Platform.Content;
+using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
+using ProbablyStolen.DigitalStorage.Platform.Logistics;
+using ProbablyStolen.DigitalStorage.Platform.Network;
+
+namespace ProbablyStolen.DigitalStorage.IntegrationTests;
+
+[TestFixture]
+public sealed class BusTickManagerServiceTests
+{
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ConfirmedTerminalOrOverflowStore_WakesItemsAndRoomOnlyInItsOwnNetwork(bool overflow)
+    {
+        using var fixture = new IoPortTransferFixture();
+        var targets = new BusTargetResolver();
+        using var buses = Create(fixture, targets);
+        using var hooks = IOBusHooks.Attach(buses);
+        var terminal = fixture.AddTerminal();
+        var source = new GameGridInventory();
+        Attach(buses, targets, fixture, IOBusDefinition.Import, 50, source, terminal, "apple", "pear");
+        var roomTarget = SmallItemTarget();
+        var room = Attach(buses, targets, fixture, IOBusDefinition.Export, 20, roomTarget, terminal, "crate", "apple");
+        var itemTarget = SmallItemTarget();
+        var items = Attach(buses, targets, fixture, IOBusDefinition.Export, 30, itemTarget, terminal, "pear");
+        var disconnected = Attach(buses, targets, fixture, IOBusDefinition.Export, 40, SmallItemTarget(), null, "apple");
+        // Put the unrelated bus on the same floor; the connected component, not the floor, determines what wakes.
+        var large = Put(terminal, fixture, "crate", width: 2);
+        buses.MarkAll(room.Bus);
+        buses.MarkAll(items.Bus);
+        buses.MarkAll(disconnected.Bus);
+        buses.OnFrame();
+        Assert.That(room.Results[0].Wait, Is.EqualTo(BusWait.Room));
+        Assert.That(items.Results[0].Wait, Is.EqualTo(BusWait.Items));
+        Assert.That(disconnected.Results[0].Wait, Is.EqualTo(BusWait.Items));
+        var disconnectedRuns = 0;
+        targets.Resolving = key =>
+        {
+            if (key.Equals(BusTargetKey.NamedInventory("target-40"))) disconnectedRuns++;
+        };
+
+        var notifications = 0;
+        fixture.Storage.Stored += (snapshot, grid) =>
+        {
+            Assert.That(grid, Is.SameAs(snapshot.FindGrid(room.Bus)));
+            Assert.That(grid, Is.Not.SameAs(snapshot.FindGrid(disconnected.Bus)));
+            notifications++;
+        };
+        var rejected = new GameItem("apple") { Owned = false };
+        Offer(rejected, accepted: false);
+        buses.OnFrame();
+        Assert.That(notifications, Is.Zero);
+        Assert.That(roomTarget.childItems, Is.Empty);
+        Assert.That(itemTarget.childItems, Is.Empty);
+
+        var apple = new GameItem("apple") { uniqueId = 100 };
+        var pear = new GameItem("pear") { uniqueId = 101 };
+        Offer(apple, accepted: true);
+        Offer(pear, accepted: true);
+        Assert.That(notifications, Is.EqualTo(2));
+        Assert.That(fixture.Roots(fixture.DriveCell!), Does.Contain(apple).And.Contain(pear));
+        Assert.That(roomTarget.childItems, Is.Empty);
+        Assert.That(itemTarget.childItems, Is.Empty);
+
+        buses.OnFrame();
+
+        Assert.That(roomTarget.childItems, Is.EqualTo(new[] { apple }));
+        Assert.That(room.Results[0].MovedUnits, Is.EqualTo(1));
+        Assert.That(room.Results[0].Wait, Is.EqualTo(BusWait.Room));
+        Assert.That(itemTarget.childItems, Is.EqualTo(new[] { pear }));
+        Assert.That(items.Results[0].MovedUnits, Is.EqualTo(1));
+        Assert.That(fixture.Roots(fixture.DriveCell!), Is.EqualTo(new[] { large }));
+        Assert.That(disconnectedRuns, Is.Zero);
+
+        void Offer(GameItem item, bool accepted)
+        {
+            if (overflow)
+                Assert.That(IOBusHooks.AfterNativeOverflow(source, item, ranNative: true, nativeReentry: false, nativeHandled: false),
+                    Is.EqualTo(accepted));
+            else
+            {
+                source.Place(item);
+                Assert.That(fixture.Store(terminal, item).Status,
+                    Is.EqualTo(accepted ? TerminalInsertionStatus.Success : TerminalInsertionStatus.Rejected));
+            }
+        }
+    }
+
+    [Test]
+    public void LastNightWindow_ImportWakesRoomAndSendsTheNewSmallerItem()
+    {
+        using var fixture = new IoPortTransferFixture();
+        var targets = new BusTargetResolver();
+        using var buses = Create(fixture, targets);
+        var terminal = fixture.AddTerminal();
+        var source = new GameGridInventory();
+        Attach(buses, targets, fixture, IOBusDefinition.Import, 50, source, terminal, "apple");
+        var target = SmallItemTarget();
+        var export = Attach(buses, targets, fixture, IOBusDefinition.Export, 20, target, terminal, "crate", "apple");
+        var large = Put(terminal, fixture, "crate", width: 2);
+        var apple = new GameItem("apple") { uniqueId = 100, RemovalProbe = () => true };
+        source.Place(apple);
+
+        buses.OnNightWindow(1);
+        Assert.That(export.Results[0].Wait, Is.EqualTo(BusWait.Room));
+        Assert.That(apple.parentInventory, Is.SameAs(source));
+
+        buses.OnNightWindow(3);
+
+        Assert.That(target.childItems, Is.EqualTo(new[] { apple }));
+        Assert.That(fixture.Roots(fixture.DriveCell!), Is.EqualTo(new[] { large }));
+    }
+
+    [Test]
+    public void DaytimeExport_WakesStuckImportsOnlyInItsOwnNetwork()
+    {
+        using var fixture = new IoPortTransferFixture();
+        var targets = new BusTargetResolver();
+        using var buses = Create(fixture, targets);
+        var terminal = fixture.AddTerminal();
+        var stock = Put(terminal, fixture, "apple");
+        var target = SmallItemTarget();
+        var export = Attach(buses, targets, fixture, IOBusDefinition.Export, 20, target, terminal, "apple");
+        var (linked, linkedRoot) = StuckImport(30, terminal);
+        var (disconnected, disconnectedRoot) = StuckImport(40, null);
+        buses.OnFrame();
+        Assert.That(linked.Results[0].HasStuck, Is.True);
+        Assert.That(disconnected.Results[0].HasStuck, Is.True);
+        linkedRoot.Owned = disconnectedRoot.Owned = true;
+        var disconnectedProbes = 0;
+        disconnectedRoot.RemovalProbe = () => { disconnectedProbes++; return true; };
+
+        buses.MarkAll(export.Bus);
+        buses.OnFrame();
+
+        Assert.That(target.childItems, Is.EqualTo(new[] { stock }));
+        Assert.That(fixture.Roots(fixture.DriveCell!), Is.EqualTo(new[] { linkedRoot }));
+        Assert.That(disconnectedProbes, Is.Zero);
+
+        (IOBusPart, GameItem) StuckImport(int id, GameItem? adjacent)
+        {
+            var source = new GameGridInventory();
+            var root = new GameItem("pear") { uniqueId = id + 100, Owned = false, RemovalProbe = () => true };
+            source.Place(root);
+            var part = Attach(buses, targets, fixture, IOBusDefinition.Import, id, source, adjacent, "pear");
+            buses.MarkAll(part.Bus);
+            return (part, root);
+        }
+    }
+
+    [Test]
+    public void OnFrame_LaterNetworkChangeWakesTheSlotThatExportedItsLastItem()
+    {
+        using var fixture = new IoPortTransferFixture();
+        var targets = new BusTargetResolver();
+        using var buses = Create(fixture, targets);
+        var terminal = fixture.AddTerminal();
+        var target = SmallItemTarget();
+        var export = Attach(buses, targets, fixture, IOBusDefinition.Export, 20, target, terminal, "apple");
+        var apple = Put(terminal, fixture, "apple");
+        buses.MarkAll(export.Bus);
+        buses.OnFrame();
+        buses.OnFrame();
+        Assert.That(target.childItems, Is.EqualTo(new[] { apple }));
+        Assert.That(export.Results[0].MovedUnits, Is.EqualTo(1));
+        Assert.That(export.Results[0].Wait, Is.EqualTo(BusWait.Items));
+
+        fixture.NetworkEvents.Post(NetworkChangeReason.ContentsChanged);
+        buses.OnFrame();
+
+        Assert.That(export.Results[0].MovedUnits, Is.Zero);
+        Assert.That(export.Results[0].Wait, Is.EqualTo(BusWait.Items));
+    }
+
+    private static GameGridInventory SmallItemTarget()
+    {
+        var target = new GameGridInventory();
+        target.SlotSearch = item => item.modifiedShape.globalWidth == 1 ? new SlotMarker(target, item) : null;
+        return target;
+    }
+
+    private static GameItem Put(GameItem terminal, IoPortTransferFixture fixture, string id, int width = 1)
+    {
+        var item = new GameItem(id) { modifiedShape = new GridShape(0, 0, globalWidth: width) };
+        new GameGridInventory().Place(item);
+        Assert.That(fixture.Store(terminal, item).Status, Is.EqualTo(TerminalInsertionStatus.Success));
+        return item;
+    }
+
+    private static BusTickManagerService Create(IoPortTransferFixture fixture, BusTargetResolver targets)
+    {
+        var categories = new LogCategories();
+        var category = categories.Register("log_bus_test", null, "bus test", LogVerbosity.Warning, true);
+        categories.Freeze();
+        var logger = new DiagnosticLogger(categories,
+            _ => new LogCategorySettings(true, LogVerbosity.Warning), (_, line) => Assert.Fail(line));
+        return new BusTickManagerService(new GridNetworkPowerCoordinator { Storage = fixture.Storage }, fixture.Scanner, targets,
+            BuiltinBusLayouts.Create(), new CategoryLog(logger, category), fixture.NetworkEvents, TimeSpan.FromMinutes(1));
+    }
+
+    private static IOBusPart Attach(BusTickManagerService buses, BusTargetResolver targets, IoPortTransferFixture fixture,
+        IOBusDefinition definition, int id, GameInventory inventory, GameItem? adjacent, params string[] itemIds)
+    {
+        var bus = new GameItem(definition.ItemId) { uniqueId = id };
+        fixture.Grid.Place(bus);
+        if (adjacent != null) fixture.Grid.Touch(adjacent, bus);
+        var target = BusTargetKey.NamedInventory($"target-{id}");
+        targets.Targets.Add(target, inventory);
+        var rules = itemIds.Select((item, position) => PartitionRule.ForSample(item, position, new ItemKey(item)));
+        var slot = BusSlotConfig.New(0).With(target: target, itemRules: rules);
+        var format = definition.Kind == IOBusKind.Import ? (IBusTagFormat)ImportBusTagFormat.Instance : ExportBusTagFormat.Instance;
+        bus.ModifyTag(format.DataTag, tag => tag.SetString(format.Encode(BusConfig.Of(new[] { slot }))).Enable());
+        SaveManager.IsDecoding = true;
+        try { buses.Attach(bus, definition); }
+        finally { SaveManager.IsDecoding = false; }
+        return buses.Find(bus)!;
+    }
+}

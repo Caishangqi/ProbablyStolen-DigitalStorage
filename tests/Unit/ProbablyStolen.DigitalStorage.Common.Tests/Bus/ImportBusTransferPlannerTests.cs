@@ -12,7 +12,7 @@ namespace ProbablyStolen.DigitalStorage.Common.Tests.Bus;
 [TestFixture]
 public sealed class ImportBusTransferPlannerTests
 {
-    private static readonly BusFilter All = new(ImportBusSlotConfig.New(0), CanonicalAttributeSource.Instance);
+    private static readonly BusFilter All = new(IOBusKind.Import, BusSlotConfig.New(0), CanonicalAttributeSource.Instance);
 
     private static readonly Func<string, string?> Eligible = _ => null;
 
@@ -59,7 +59,7 @@ public sealed class ImportBusTransferPlannerTests
     [Test]
     public void ItemsWithoutIdentityOrFilteredOut_AreSkippedAndDoNotCountTowardKeep()
     {
-        var applesOnly = new BusFilter(ImportBusSlotConfig.New(0).With(itemRules: new[] { PartitionRule.ForSample("r", 0, new ItemKey("apple")) }),
+        var applesOnly = new BusFilter(IOBusKind.Import, BusSlotConfig.New(0).With(itemRules: new[] { PartitionRule.ForSample("r", 0, new ItemKey("apple")) }),
             CanonicalAttributeSource.Instance);
 
         var plan = ImportBusTransferPlanner.Plan(new[]
@@ -76,7 +76,7 @@ public sealed class ImportBusTransferPlannerTests
     [Test]
     public void Refusal_IsAskedOnlyAboutAdmittedItems()
     {
-        var applesOnly = new BusFilter(ImportBusSlotConfig.New(0).With(itemRules: new[] { PartitionRule.ForSample("r", 0, new ItemKey("apple")) }),
+        var applesOnly = new BusFilter(IOBusKind.Import, BusSlotConfig.New(0).With(itemRules: new[] { PartitionRule.ForSample("r", 0, new ItemKey("apple")) }),
             CanonicalAttributeSource.Instance);
         var asked = new List<string>();
 

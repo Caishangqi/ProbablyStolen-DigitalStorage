@@ -68,10 +68,18 @@ namespace ProbablyStolen.DigitalStorage.Platform.Localization
 
 namespace ProbablyStolen.DigitalStorage.Platform.Network
 {
+    using System.Collections.Generic;
+    using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
     using ProbablyStolen.DigitalStorage.Common.Domain.Network;
+    using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 
     internal sealed class GridNetworkPowerCoordinator
     {
+        internal Storage.StorageService Storage { get; init; } = null!;
+        internal TerminalInsertionResult StoreSelected(GameItem bus, IReadOnlyList<GameItem> items, TransferOperation operation) =>
+            Storage.Store(bus, items, operation);
+        internal Storage.StorageService.ExportSession BeginExport(GameItem bus, TransferOperation operation) =>
+            Storage.BeginExport(bus, operation);
         internal int Calls { get; private set; }
         internal bool Powered { get; set; }
         internal bool IsPowered(NativeGridSnapshot snapshot, Grid grid)

@@ -14,6 +14,7 @@ using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Common.Ports;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Identity;
+using ProbablyStolen.DigitalStorage.Platform.Logistics;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 
@@ -315,6 +316,7 @@ internal sealed class InventoryRootSink : IRootSink
 {
     private readonly GameInventory _destination;
     private readonly bool _wholeRootOnly;
+    private readonly long? _exportUnitLimit;
     private readonly InventoryDropTarget? _pointPlacement;
     private readonly bool _useNativeDragSearch;
     private readonly GameItemElement? _containerTarget;
@@ -332,12 +334,18 @@ internal sealed class InventoryRootSink : IRootSink
     /// <param name="containerTarget">The visible container icon authorizing insertion while its window is closed.</param>
     /// <param name="itemInventories">The supported inventories owned by <paramref name="containerTarget"/> before commit.</param>
     /// <param name="operation">Collects native move failures for the terminal operation, when present.</param>
+    /// <param name="exportUnitLimit">
+    /// Caps an export to the units available above its keep amount. Only a merge into an existing stack can take
+    /// fewer units than the entire root, because a merge creates no new item.
+    /// </param>
     internal InventoryRootSink(GameInventory destination, bool wholeRootOnly = false,
         InventoryDropTarget? pointPlacement = null, bool useNativeDragSearch = false,
-        GameItemElement? containerTarget = null, IReadOnlyList<GameInventory>? itemInventories = null, TransferOperation? operation = null)
+        GameItemElement? containerTarget = null, IReadOnlyList<GameInventory>? itemInventories = null, TransferOperation? operation = null,
+        long? exportUnitLimit = null)
     {
         _destination = destination ?? throw new ArgumentNullException(nameof(destination));
         _wholeRootOnly = wholeRootOnly;
+        _exportUnitLimit = exportUnitLimit;
         _pointPlacement = pointPlacement;
         _useNativeDragSearch = useNativeDragSearch;
         _containerTarget = containerTarget;
@@ -376,9 +384,15 @@ internal sealed class InventoryRootSink : IRootSink
         }
 
         var requested = item.unitCount;
+        if (_exportUnitLimit.HasValue && requested != root.Units)
+            throw new RootTransferNotStartedException("The export root quantity changed before extraction.");
         var moved = 0;
+        var limited = false;
         SlotMarker? slot = null;
+        GameItem? mergeTarget = null;
+        var targetUnitsBefore = 0;
         Exception? error = null;
+        ItemMoveResult recovery = default;
         try
         {
             if (requested <= 0) return TransferStep.Rejected(StoreRejection.PhysicalLimit);
@@ -386,11 +400,11 @@ internal sealed class InventoryRootSink : IRootSink
             if (!page.Expel(item))
             {
                 _pointPlacement?.RecordPlacement("source_expel_rejected", original, requestedUnits: requested);
-                return Owns(page, item) ? TransferStep.Rejected(StoreRejection.PhysicalLimit) : TransferStep.Unowned;
+                if (!_exportUnitLimit.HasValue)
+                    return Owns(page, item) ? TransferStep.Rejected(StoreRejection.PhysicalLimit) : TransferStep.Unowned;
             }
-
             // The target can change between the initial qualification and the actual native move.
-            if (IsTargetUsable())
+            else if (IsTargetUsable())
             {
                 var shape = item.modifiedShape;
                 var pointCenter = _pointPlacement?.CenterFor(shape);
@@ -406,15 +420,42 @@ internal sealed class InventoryRootSink : IRootSink
                 }
                 else
                 {
-                    slot = pointCenter is { } center
-                        ? _destination.TryInventorySlot(item, requested, center, shape, item.modifiedState)
-                        : _destination is GameGridInventory grid
-                            ? grid.TryFindOneValidInventorySlot(item, keepOrientation: !_useNativeDragSearch)
-                            : _destination.TryInventorySlot(item, requested, shape, item.modifiedState);
-                    // Native search may return a slot inside an item in the grid. Drag targets name one inventory.
-                    if (slot != null && (!_useNativeDragSearch || slot.inventory == _destination) &&
-                        (!_wholeRootOnly || AcceptsWhole(slot.numTransfer, requested)))
-                        moved = slot.TryAcceptOnce(requested);
+                    if (_exportUnitLimit.HasValue && _destination is GameSlotInventory { childItem: { } stack } single)
+                        slot = FindOccupiedSlotMerge(single, stack, item);
+                    else
+                        slot = pointCenter is { } center
+                            ? _destination.TryInventorySlot(item, requested, center, shape, item.modifiedState)
+                            : _destination is GameGridInventory grid
+                                ? grid.TryFindOneValidInventorySlot(item, keepOrientation: !_useNativeDragSearch)
+                                : _destination.TryInventorySlot(item, requested, shape, item.modifiedState);
+                    // Native search may offer a slot inside a child item instead of the linked or hovered inventory.
+                    if (slot != null && (!_useNativeDragSearch || ReferenceEquals(slot.inventory, _destination)) &&
+                        (!_exportUnitLimit.HasValue || IsTargetUsable()))
+                    {
+                        if (_exportUnitLimit is { } allowance)
+                        {
+                            if (!ReferenceEquals(slot.item, item) || item.parentInventory != null || item.unitCount != requested)
+                                throw new InvalidOperationException("The export root changed during slot search.");
+
+                            mergeTarget = slot.targetItem;
+                            if (mergeTarget != null)
+                            {
+                                if (ReferenceEquals(mergeTarget, item) || !Owns(_destination, mergeTarget) ||
+                                    mergeTarget.unitCount <= 0 || !NativeItemMove.IsSafe(mergeTarget))
+                                    throw new InvalidOperationException("The export merge target changed during slot search.");
+                                targetUnitsBefore = mergeTarget.unitCount;
+                            }
+
+                            var capped = ExportStackLimit.Request(requested, allowance, mergeTarget != null);
+                            limited = capped == 0;
+                            if (capped > 0 && (mergeTarget != null || AcceptsWhole(slot.numTransfer, requested)))
+                                moved = slot.TryAcceptOnce(capped);
+                        }
+                        else if (!_wholeRootOnly || AcceptsWhole(slot.numTransfer, requested))
+                        {
+                            moved = slot.TryAcceptOnce(requested);
+                        }
+                    }
                 }
                 _pointPlacement?.RecordPlacement("native_slot", shape, pointCenter, slot, requested, moved);
             }
@@ -429,8 +470,41 @@ internal sealed class InventoryRootSink : IRootSink
         }
         finally
         {
-            var result = ItemMove.Recover(NativeItemMove.ReturnTo(item, page, original), error);
-            NativeItemMove.Report(result, item, "extract", _operation);
+            recovery = ItemMove.Recover(NativeItemMove.ReturnTo(item, page, original), error);
+            NativeItemMove.Report(recovery, item, "extract", _operation);
+        }
+
+        if (_exportUnitLimit.HasValue)
+        {
+            if (recovery.Error != null || recovery.Outcome == ItemMoveOutcome.Unowned) return TransferStep.Unowned;
+            if (mergeTarget != null)
+            {
+                if (!Owns(_destination, mergeTarget) || !NativeItemMove.IsSafe(mergeTarget) ||
+                    (long)mergeTarget.unitCount - targetUnitsBefore != moved)
+                    return TransferStep.Unowned;
+                if (moved == requested && item.unitCount == 0 && item.parentInventory == null && !page.childItems.Contains(item))
+                {
+                    MovedUnits += moved;
+                    return TransferStep.Moved;
+                }
+            }
+            else if (moved > 0)
+            {
+                if (moved != requested || !ReferenceEquals(slot!.item, item) || item.unitCount != requested ||
+                    !Owns(_destination, item) || !NativeItemMove.IsSafe(item) || page.childItems.Contains(item))
+                    return TransferStep.Unowned;
+                MovedUnits += moved;
+                return TransferStep.Moved;
+            }
+
+            if (!Owns(page, item) || !NativeItemMove.IsSafe(item) || item.unitCount != requested - moved ||
+                item.modifiedShape.minX != original.minX || item.modifiedShape.minY != original.minY ||
+                !root.Size.Equals(CellPages.SizeOf(item)) || !root.Key.Equals(StorageService.Identify(item)))
+                return TransferStep.Unowned;
+            if (moved == 0) return TransferStep.Rejected(limited ? StoreRejection.RequestFilled : StoreRejection.PhysicalLimit);
+
+            MovedUnits += moved;
+            return TransferStep.Returned;
         }
 
         var targetOwnsAcceptedItem = moved > 0 && OwnsTarget(slot, item);
@@ -459,12 +533,25 @@ internal sealed class InventoryRootSink : IRootSink
             InventoryDropTarget.IsUsable(slot.inventory, _containerTarget);
     }
 
-    private bool IsTargetUsable() => _containerTarget == null
-        ? InventoryDropTarget.IsUsable(_destination, null)
-        : InventoryDropTarget.IsItemTargetUsable(_containerTarget, _itemInventories);
+    private bool IsTargetUsable()
+    {
+        if (_exportUnitLimit.HasValue) return BusInventoryEligibility.CanReceiveExport(_destination);
+        return _containerTarget == null
+            ? InventoryDropTarget.IsUsable(_destination, null)
+            : InventoryDropTarget.IsItemTargetUsable(_containerTarget, _itemInventories);
+    }
+
+    private static SlotMarker? FindOccupiedSlotMerge(GameSlotInventory slot, GameItem stack, GameItem item)
+    {
+        // Dragging onto the existing root uses GetStackSlot. Keep the inventory's own admission checks as well.
+        if (!slot.MayHaveValidInventorySlot(item) || !Owns(slot, stack) || stack.unitCount <= 0 || !NativeItemMove.IsSafe(stack))
+            return null;
+        return stack.GetStackSlot(item);
+    }
 
     private static bool Owns(GameInventory inventory, GameItem item) =>
-        item.parentInventory == inventory && inventory.childItems.Contains(item);
+        item.parentInventory == inventory && inventory.childItems.Contains(item) &&
+        (inventory is not GameSlotInventory single || ReferenceEquals(single.childItem, item));
 
     private bool OwnsTarget(SlotMarker? slot, GameItem item)
     {

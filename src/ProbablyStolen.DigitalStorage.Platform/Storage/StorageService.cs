@@ -30,7 +30,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 /// cell's contents are kept between calls by <see cref="CellInventoryCache"/>: an operation that ends with every move
 /// accounted for keeps them, any other ending drops them so the next read starts over.
 /// </summary>
-internal sealed class StorageService
+internal sealed partial class StorageService
 {
     private const string UnavailableKey = "terminal_storage_unavailable";
     private const string RestoreUnavailableKey = "storage_restore_unavailable";
@@ -64,6 +64,9 @@ internal sealed class StorageService
     private static readonly ConditionalWeakTable<GameItem, ItemKey> FallbackKeys = new();
     private static readonly Dictionary<ItemKey, FallbackReason> FallbackReasons = new();
     private readonly HashSet<(string, FallbackReason)> _reportedFallbacks = new();
+
+    /// <summary>Raised after a confirmed store. Listeners may only queue work for its mounted component.</summary>
+    internal event Action<NativeGridSnapshot, Grid>? Stored;
 
     /// <summary>
     /// Raised after an extraction moved items out of the network, freeing room that refused stores may now use.
@@ -382,33 +385,43 @@ internal sealed class StorageService
         _contentsUncertain = false;
         _viewsStale = false;
         long stored = 0;
+        var storedOnMount = false;
         var candidates = 0;
         string? firstRejection = null;
-        foreach (var item in items.Where(item => item != null).Distinct())
+        try
         {
-            candidates++;
-            var units = item.unitCount;
-            if (_viewsStale)
+            foreach (var item in items.Where(item => item != null).Distinct())
             {
-                Settle(mounted);
-                mounted = GetInventory(terminal, migratePending: false, operation);
-            }
+                candidates++;
+                var units = item.unitCount;
+                if (_viewsStale)
+                {
+                    var previous = mounted;
+                    var notify = storedOnMount;
+                    storedOnMount = false;
+                    SettleStore(previous, notify);
+                    mounted = GetInventory(terminal, migratePending: false, operation);
+                }
 
-            var rejection = TryStore(mounted, item, Actionable.Modulate, operation);
-            if (rejection == null)
-            {
-                stored += units;
-            }
-            else
-            {
-                firstRejection ??= rejection;
-                if (operation == null)
-                    _nativeLog($"Digital Storage: store rejected item={item.identifier} units={item.unitCount} " +
-                        $"size={CellPages.SizeOf(item)} reason={rejection}");
+                var rejection = TryStore(mounted, item, Actionable.Modulate, operation);
+                if (rejection == null)
+                {
+                    stored += units;
+                    storedOnMount = true;
+                }
+                else
+                {
+                    firstRejection ??= rejection;
+                    if (operation == null)
+                        _nativeLog($"Digital Storage: store rejected item={item.identifier} units={item.unitCount} " +
+                            $"size={CellPages.SizeOf(item)} reason={rejection}");
+                }
             }
         }
-
-        Settle(mounted);
+        finally
+        {
+            SettleStore(mounted, storedOnMount);
+        }
 
         if (candidates == 0)
         {
@@ -446,7 +459,7 @@ internal sealed class StorageService
 
         var outcome = root.Observe();
         if (root.Error != null || outcome == OverflowOutcome.StoppedUnsafe) _viewsStale = true;
-        try { Settle(mounted); }
+        try { SettleStore(mounted, outcome == OverflowOutcome.Stored); }
         catch (Exception error) { root.Record(error); }
         return outcome;
     }
@@ -643,6 +656,15 @@ internal sealed class StorageService
         return TerminalExtractionResult.Create(status, requested, moved, message);
     }
 
+    private void SettleStore(MountedNetwork mounted, bool stored)
+    {
+        try { Settle(mounted); }
+        finally
+        {
+            if (stored) Stored?.Invoke(mounted.Network.Snapshot, mounted.Network.Grid);
+        }
+    }
+
     /// <summary>Stores or simulates one item; returns the rejection text key, or null when it went in.</summary>
     private string? TryStore(MountedNetwork mounted, GameItem item, Actionable mode, TransferOperation? operation = null)
     {
@@ -728,7 +750,7 @@ internal sealed class StorageService
         var status = new GridStorage(grid, _isPowered(snapshot, grid)).GetStatus();
         if (status != GridStorageStatus.Online)
         {
-            return new Network(false, false, Array.Empty<GameItem>());
+            return new Network(snapshot, grid, false, false, Array.Empty<GameItem>());
         }
 
         var all = grid.Nodes.Where(node => node.Kind == GridNodeKind.Drive)
@@ -736,7 +758,7 @@ internal sealed class StorageService
             .Where(cell => CellPages.Tabs(cell) != null)
             .ToArray();
         var available = all.Where(cell => CellHealth.Get(cell).IsMountable).ToArray();
-        return new Network(true, available.Length < all.Length, available);
+        return new Network(snapshot, grid, true, available.Length < all.Length, available);
     }
 
     private static TerminalEntry Entry(ItemKey key, long pieces, long units, GameItem sample)
@@ -761,12 +783,18 @@ internal sealed class StorageService
 
     internal readonly struct Network
     {
-        internal Network(bool online, bool storageUnavailable, IReadOnlyList<GameItem> cells)
+        internal Network(NativeGridSnapshot snapshot, Grid grid, bool online, bool storageUnavailable, IReadOnlyList<GameItem> cells)
         {
+            Snapshot = snapshot;
+            Grid = grid;
             Online = online;
             StorageUnavailable = storageUnavailable;
             Cells = cells;
         }
+
+        internal NativeGridSnapshot Snapshot { get; }
+
+        internal Grid Grid { get; }
 
         internal bool Online { get; }
 

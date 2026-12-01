@@ -26,7 +26,7 @@ internal sealed class StorageContentRegistration : IDisposable
     internal StorageContentRegistration(TerminalItem terminal, DriveItem drive, StorageCellItem cell,
         ControllerItem controller, StorageComponentFactory component, MaterialItem housing,
         CellWorkbenchItem workbench, CellModuleFactory modules, TerminalModuleFactory terminalModules, IoPortItem ioPort,
-        ImportBusItem importBus, BusModuleFactory busModules, ItemContentService service, CategoryLog log)
+        IOBusItem importBus, IOBusItem exportBus, BusModuleFactory busModules, ItemContentService service, CategoryLog log)
     {
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _service = service ?? throw new ArgumentNullException(nameof(service));
@@ -55,8 +55,9 @@ internal sealed class StorageContentRegistration : IDisposable
             Add(tier.CellId, () => Create(() => cell.Create(tier, createComponent)));
         }
         Add(IoPortItem.ItemId, () => Create(ioPort.Create));
-        Add(ImportBusItem.ItemId, () => Create(importBus.Create));
+        Add(IOBusDefinition.ImportItemId, () => Create(importBus.Create));
         Add(BusModuleFactory.SlotExpansionId, () => Create(busModules.CreateSlotExpansion));
+        Add(IOBusDefinition.ExportItemId, () => Create(exportBus.Create));
         _manager.CreateRegistries();
         _manager.RegisterEntries();
         _manager.Freeze();

@@ -157,6 +157,9 @@ public class GameItem
     internal void ValidateShapeState() => throw new InvalidOperationException("unexpected native shape validation");
     public bool MayRemove() => RemovalProbe?.Invoke() ?? throw new InvalidOperationException("unexpected removal probe");
     public int MaxNumRemove() => MayRemove() ? unitCount : 0;
+    internal Func<GameItem, SlotMarker?>? StackSlotSearch { get; set; }
+    internal SlotMarker? GetStackSlot(GameItem item) =>
+        (StackSlotSearch ?? throw new InvalidOperationException("unexpected stack search"))(item);
     internal readonly List<GameItem> Children = new();
 
     internal bool IsTag(string tag) => tag == "CONTAINER_TAG" || tag == "CONTAINER_TOOLTIP_TAG"
@@ -212,14 +215,18 @@ public class GameInventory : GraphNodeStorage
     });
 #nullable restore annotations
 
-    internal Action<GameItem, GameInventory, object?>? onSlotAddItemEndFunc;
-    internal Action<GameItem, GameInventory, object?>? onSlotRemoveItemEndFunc;
+    internal Action<GameItem, GameInventory, SlotMarker?>? onSlotAddItemEndFunc;
+    internal Action<GameItem, GameInventory, SlotMarker?>? onSlotRemoveItemEndFunc;
+    internal Action<GameItem, GameInventory, SlotMarker?>? onSlotChangeAmountItemFunc;
     internal Action<GameItem, GameInventory, object?>? onSlotAddItemFunc = null;
     internal Action<GameItem>? AfterExpel = null;
     internal Action<GameItem>? BeforeAccept = null;
     internal Action<GameItem>? AfterAccept = null;
     internal bool IsRemoveLocked() => false;
-    internal bool IsInsertLocked() => false;
+    internal bool InsertLocked { get; set; }
+    internal bool Visible { get; set; }
+    internal bool Alive { get; set; } = true;
+    internal bool IsInsertLocked() => InsertLocked;
 
     internal void Place(GameItem item)
     {
@@ -281,8 +288,9 @@ public sealed class GameGridInventory : GameInventory
     internal bool CheckShapePlacement(GameItem item, GridShape shape, List<GameItem> ignored) =>
         PlacementProbe?.Invoke(item) != false && childItems.All(root => ReferenceEquals(root, item) ||
             root.modifiedShape.minX != shape.minX || root.modifiedShape.minY != shape.minY);
+    internal Func<GameItem, SlotMarker?>? SlotSearch { get; set; }
     internal SlotMarker? TryFindOneValidInventorySlot(GameItem item, bool keepOrientation) =>
-        throw new InvalidOperationException("unexpected native grid search");
+        (SlotSearch ?? throw new InvalidOperationException("unexpected native grid search"))(item);
     private readonly List<(GameItem First, GameItem Second)> _contacts = new();
 
     internal void Touch(GameItem first, GameItem second) => _contacts.Add((first, second));
@@ -309,6 +317,9 @@ public sealed class GameGridInventory : GameInventory
 internal sealed class GameSlotInventory : GameInventory
 {
     internal GameItem? childItem;
+    internal Func<GameItem, bool>? AdmissionProbe { get; set; }
+    internal bool MayHaveValidInventorySlot(GameItem item) =>
+        (AdmissionProbe ?? throw new InvalidOperationException("unexpected single-slot admission probe"))(item);
     internal SlotMarker? TryFindOneValidInventorySlot(GameItem item) => childItem == null ? new SlotMarker(this) : null;
 }
 
@@ -319,6 +330,7 @@ internal static class GeneralHelper
     internal static bool IsDisplayOnly(GameItem item) => item.IsTag("DISPLAY_ONLY_TAG");
     internal static bool IsItemLocked(GameItem item) => item.IsTag("LOCKED_TAG");
     internal static bool MayOwnershipAcceptItem(GameItem item, GameInventory inventory) => item.Owned;
+    internal static bool MayPlayerInsertInto(GameInventory inventory) => inventory.GetParentItem()?.Owned != false;
 }
 
 internal static class GraphUtils

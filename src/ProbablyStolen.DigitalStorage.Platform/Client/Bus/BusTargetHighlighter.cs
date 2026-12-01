@@ -12,14 +12,14 @@ namespace ProbablyStolen.DigitalStorage.Platform.Client.Bus;
 /// </summary>
 internal sealed class BusTargetHighlighter : IDisposable
 {
-    private readonly ImportBusWindow _owner;
+    private readonly IOBusWindow _owner;
     private readonly NativeHighlightView _view = new();
-    private ImportBusSlotConfig? _shown;
+    private BusSlotConfig? _shown;
 
-    internal BusTargetHighlighter(ImportBusWindow owner) => _owner = owner ?? throw new ArgumentNullException(nameof(owner));
+    internal BusTargetHighlighter(IOBusWindow owner) => _owner = owner ?? throw new ArgumentNullException(nameof(owner));
 
     /// <summary>Highlights a slot's target, or hides the highlight for an empty, unlinked or lost slot.</summary>
-    internal void ShowSlot(ImportBusSlotConfig? slot)
+    internal void ShowSlot(BusSlotConfig? slot)
     {
         if (ReferenceEquals(slot, _shown))
         {

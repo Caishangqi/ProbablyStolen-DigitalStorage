@@ -1,0 +1,146 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
+
+namespace ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
+
+/// <summary>Why saved bus configuration cannot be read.</summary>
+public enum BusConfigFailure
+{
+    /// <summary>The configuration was read.</summary>
+    None,
+    /// <summary>The schema tag names a version this build does not know.</summary>
+    UnknownSchema,
+    /// <summary>Only one of the schema and data tags is present.</summary>
+    MissingTag,
+    /// <summary>The data text starts with an unknown format version.</summary>
+    UnknownVersion,
+    /// <summary>A line does not have the expected fields or a field cannot be decoded.</summary>
+    MalformedLine,
+    /// <summary>Two lines name the same slot.</summary>
+    DuplicateOrdinal,
+    /// <summary>A value is outside its allowed range.</summary>
+    ValueOutOfRange,
+    /// <summary>Embedded rule text cannot be decoded.</summary>
+    InvalidRules,
+}
+
+/// <summary>
+/// Encodes one configured slot as a line shared by both bus formats:
+/// <c>ordinal TAB target TAB path TAB mode TAB keep TAB color TAB icon TAB name TAB itemRules TAB globalRules</c>.
+/// Text fields are Base64 of UTF-8 and <c>-</c> stands for an absent value. Rule lists embed the partition rule text.
+/// </summary>
+internal static class BusSlotLineCodec
+{
+    private const string Absent = "-";
+    private const int FieldCount = 10;
+    private static readonly UTF8Encoding Utf8 = new(false, true);
+
+    /// <summary>Appends a newline and the slot line.</summary>
+    internal static void Append(StringBuilder builder, BusSlotConfig slot)
+    {
+        builder.Append('\n')
+            .Append(slot.Ordinal.ToString(CultureInfo.InvariantCulture)).Append('\t')
+            .Append(slot.Target?.ToText() ?? Absent).Append('\t')
+            .Append(Optional(slot.LastPath)).Append('\t')
+            .Append(slot.Mode == PartitionMode.Whitelist ? 'W' : 'B').Append('\t')
+            .Append(slot.Keep.ToString(CultureInfo.InvariantCulture)).Append('\t')
+            .Append(slot.Color.ToHex()).Append('\t')
+            .Append(slot.Appearance?.Field ?? slot.OpaqueAppearance ?? Absent).Append('\t')
+            .Append(Optional(slot.Name)).Append('\t')
+            .Append(Text(PartitionRuleCodec.Encode(slot.ItemRules))).Append('\t')
+            .Append(Text(PartitionRuleCodec.Encode(slot.GlobalRules)));
+    }
+
+    /// <summary>Decodes the slot lines from <paramref name="first"/> on; any bad line or repeated ordinal fails the whole text.</summary>
+    internal static BusConfigFailure DecodeSlots(string[] lines, int first, out List<BusSlotConfig> slots)
+    {
+        slots = new List<BusSlotConfig>(Math.Max(0, lines.Length - first));
+        var seen = new HashSet<int>();
+        for (var index = first; index < lines.Length; index++)
+        {
+            var failure = Decode(lines[index], out var slot);
+            if (failure != BusConfigFailure.None) return failure;
+            if (!seen.Add(slot!.Ordinal)) return BusConfigFailure.DuplicateOrdinal;
+            slots.Add(slot);
+        }
+
+        return BusConfigFailure.None;
+    }
+
+    /// <summary>Decodes one slot line.</summary>
+    internal static BusConfigFailure Decode(string line, out BusSlotConfig? slot)
+    {
+        slot = null;
+        var fields = line.Split('\t');
+        if (fields.Length != FieldCount) return BusConfigFailure.MalformedLine;
+        try
+        {
+            if (!TryStrictInt(fields[0], out var ordinal)) return BusConfigFailure.MalformedLine;
+            BusTargetKey? target = null;
+            if (fields[1] != Absent)
+            {
+                if (!BusTargetKey.TryParse(fields[1], out var key))
+                    return BusConfigFailure.MalformedLine;
+                target = key;
+            }
+
+            var path = DecodeOptional(fields[2]);
+            PartitionMode mode;
+            switch (fields[3])
+            {
+                case "W":
+                    mode = PartitionMode.Whitelist;
+                    break;
+                case "B":
+                    mode = PartitionMode.Blacklist;
+                    break;
+                default:
+                    return BusConfigFailure.MalformedLine;
+            }
+
+            if (!TryStrictInt(fields[4], out var keep)) return BusConfigFailure.MalformedLine;
+            if (keep > BusSlotConfig.MaximumKeep) return BusConfigFailure.ValueOutOfRange;
+            if (!BusSlotColor.TryParseHex(fields[5], out var color)) return BusConfigFailure.MalformedLine;
+            var name = DecodeOptional(fields[7]);
+            var field = fields[6];
+            var appearance = field != Absent ? BusSlotAppearance.Decode(field) : null;
+            if (!PartitionRuleCodec.TryDecode(DecodeText(fields[8]), out var itemRules) ||
+                !PartitionRuleCodec.TryDecode(DecodeText(fields[9]), out var globalRules))
+                return BusConfigFailure.InvalidRules;
+            if (itemRules.Count > BusSlotConfig.ItemRuleCapacity) return BusConfigFailure.ValueOutOfRange;
+
+            slot = new BusSlotConfig(ordinal, target, path, mode, keep, color, appearance, name, itemRules, globalRules,
+                field != Absent && appearance == null ? field : null);
+            return BusConfigFailure.None;
+        }
+        catch (Exception error) when (error is FormatException or DecoderFallbackException)
+        {
+            return BusConfigFailure.MalformedLine;
+        }
+        catch (ArgumentException)
+        {
+            return BusConfigFailure.ValueOutOfRange;
+        }
+    }
+
+    private static string Optional(string? value) => value == null ? Absent : Text(value);
+
+    private static string? DecodeOptional(string token) => token == Absent ? null : DecodeText(token);
+
+    // Rejects signs and leading zeros so every accepted line re-encodes to the same text.
+    private static bool TryStrictInt(string text, out int value)
+    {
+        value = 0;
+        if (text.Length == 0 || (text.Length > 1 && text[0] == '0')) return false;
+        foreach (var ch in text)
+            if (ch < '0' || ch > '9') return false;
+        return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value);
+    }
+
+    private static string Text(string value) => Convert.ToBase64String(Utf8.GetBytes(value));
+
+    private static string DecodeText(string token) => Utf8.GetString(Convert.FromBase64String(token));
+}

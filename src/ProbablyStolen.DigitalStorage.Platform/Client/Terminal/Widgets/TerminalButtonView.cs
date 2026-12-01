@@ -10,6 +10,9 @@ namespace ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Widgets;
 
 internal static class TerminalButtonView
 {
+    // The same step as an indented panel line.
+    private const int DetailIndent = 4;
+
     /// <summary>Adds a dock button at the dock button size of <paramref name="slots"/>.</summary>
     internal static CustomUIElement Add(CustomUIBuilder builder, ModText text, ButtonIcons icons, SlotMetrics slots,
         ButtonState state, Action onClick)
@@ -18,9 +21,12 @@ internal static class TerminalButtonView
         var button = AddIcon(builder, icons, state.Appearance.IconKey, state.Selected, onClick, side, side,
             TerminalWindowMetrics.GetDockIcon(slots));
         var appearance = state.Appearance;
-        TerminalTooltipPresenter.SetButtonText(button, appearance.TooltipArgKey == null
+        var tooltip = appearance.TooltipArgKey == null
             ? text.Get(appearance.TooltipKey)
-            : text.Get(appearance.TooltipKey, text.Get(appearance.TooltipArgKey)));
+            : text.Get(appearance.TooltipKey, text.Get(appearance.TooltipArgKey));
+        for (var depth = 0; depth < appearance.DetailKeys.Count; depth++)
+            tooltip += "\n" + new string(' ', DetailIndent * (depth + 1)) + text.Get(appearance.DetailKeys[depth]);
+        TerminalTooltipPresenter.SetButtonText(button, tooltip);
         return button;
     }
 

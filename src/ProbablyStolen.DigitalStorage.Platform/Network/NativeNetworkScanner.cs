@@ -103,7 +103,8 @@ internal sealed class NativeNetworkScanner
         DriveItem.ItemId => GridNodeKind.Drive,
         TerminalItem.ItemId => GridNodeKind.Terminal,
         IoPortItem.ItemId => GridNodeKind.IoPort,
-        ImportBusItem.ItemId => GridNodeKind.ImportBus,
+        IOBusDefinition.ImportItemId => GridNodeKind.ImportBus,
+        IOBusDefinition.ExportItemId => GridNodeKind.ExportBus,
         _ => null
     };
 

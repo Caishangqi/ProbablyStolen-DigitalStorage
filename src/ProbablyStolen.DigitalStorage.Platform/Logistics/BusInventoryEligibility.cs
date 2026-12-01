@@ -81,6 +81,10 @@ internal static class BusInventoryEligibility
         return true;
     }
 
+    /// <summary>Checks whether a linked target can receive automatic output even when its window is closed.</summary>
+    internal static bool CanReceiveExport(GameInventory target) => TryValidate(target, out _, out _) &&
+        !target.IsInsertLocked() && GeneralHelper.MayPlayerInsertInto(target);
+
     // Only direct GameGridInventory and GameSlotInventory instances are genuine item storage containers; derived
     // subclasses (such as scene fixture mounts, drop-forwarding surfaces, and scrollable catalogs) are excluded
     // without runtime reflection so the assembly stays free of reflection-external capabilities.

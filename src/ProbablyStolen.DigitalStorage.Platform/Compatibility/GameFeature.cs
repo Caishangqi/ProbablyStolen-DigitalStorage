@@ -66,8 +66,8 @@ public enum GameFeature
     /// <summary>Tints native grid highlights with an import bus slot color.</summary>
     HighlightTint,
 
-    /// <summary>Runs import buses at the end of the night after the native item callbacks.</summary>
-    ImportBusNight,
+    /// <summary>Runs buses at the native hopper windows of the night.</summary>
+    BusNightWindow,
 
     /// <summary>Tracks newly decoded item trees and constructed inventories for import bus target recovery.</summary>
     BusTargetDiscovery,
