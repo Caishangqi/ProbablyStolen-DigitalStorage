@@ -201,17 +201,17 @@ terminal_extract_counter_first,"Try the back counter first, then the warehouse i
 terminal_slot_size_name,Slot size
 terminal_slot_size_desc,"How large item slots are in the terminal and the cell partition window. If the window does not fit your screen at this size, the largest size that fits is used. You can also change it on the terminal settings page."
 terminal_drag_badge_offset_x_name,Drag count horizontal offset
-terminal_drag_badge_offset_x_desc,Set the distance from the pointer to the near edge of the count box. Smaller values bring it closer. The distance stays between 8 and 64.
+terminal_drag_badge_offset_x_desc,Distance from the pointer to the nearest edge of the count box (8 to 64). Lower values bring the box closer.
 terminal_drag_badge_offset_y_name,Drag count vertical offset
-terminal_drag_badge_offset_y_desc,Positive values move the count box up. The offset stays between -32 and 48.
+terminal_drag_badge_offset_y_desc,Vertical offset for the count box (-32 to 48). Positive values move it up.
 terminal_drag_badge_size_percent_name,Drag count text size
-terminal_drag_badge_size_percent_desc,Use 100 to match the slot count's text size. The text stays between 75% and 250% of that size.
-terminal_drag_badge_pulse_percent_name,Drag count zoom amount
-terminal_drag_badge_pulse_percent_desc,The number briefly grows when the count changes. It can grow by up to 75%. Enter 0 to turn off the animation.
+terminal_drag_badge_size_percent_desc,Text size relative to the slot count (75% to 250%). Enter 100 to match it.
+terminal_drag_badge_pulse_percent_name,Drag count animation size
+terminal_drag_badge_pulse_percent_desc,How much the number grows when the count changes (up to 75%). Enter 0 to turn off the animation.
 terminal_drag_badge_text_color_name,Drag count text color
-terminal_drag_badge_text_color_desc,Enter #RRGGBB for an opaque color or #RRGGBBAA to set opacity. The last two digits set opacity from 00 to FF. If the code is invalid the text appears in opaque white.
+terminal_drag_badge_text_color_desc,Use #RRGGBB for an opaque color. In #RRGGBBAA the last two digits set opacity (00 to FF). Invalid codes use opaque white.
 terminal_drag_badge_background_color_name,Drag count background color
-terminal_drag_badge_background_color_desc,Enter #RRGGBB for an opaque color or #RRGGBBAA to set opacity. The last two digits set opacity from 00 to FF. If the code is invalid the background appears in translucent black.
+terminal_drag_badge_background_color_desc,Use #RRGGBB for an opaque color. In #RRGGBBAA the last two digits set opacity (00 to FF). Invalid codes use translucent black.
 terminal_icon_margin_name,Item icon margin
 terminal_icon_margin_desc,"Space between each item picture and the edge of its slot. A smaller margin makes pictures larger and keeps the window the same width."
 terminal_dock_button_size_name,Side button size
@@ -359,7 +359,7 @@ partition_condition_count,{0} items
 partition_remove_condition_tip,Remove this condition
 partition_search_value,Search…
 partition_add_condition,Add condition
-partition_copy_details_tip,"Copy details. Choose sample properties such as stolen status or tags to add them to the rule. Hold Shift while dropping a sample to add the suggested conditions"
+partition_copy_details_tip,"Choose sample attributes, such as stolen status or tags, to add as conditions. Hold Shift while dropping a sample to add the suggested conditions right away."
 partition_copy_details_confirm,Add {0} conditions
 partition_attribute_search_tip,Search by attribute name or tag key
 partition_condition_label,{0}: {1}
@@ -587,12 +587,12 @@ module_slot_expansion_desc,Adds slots to a Digital Storage device. Install it in
 network_power_import_bus_name,Import Bus power draw
 network_power_import_bus_desc,Game power units used by each connected Import Bus each night. Default: 2.
 export_bus_name,Export Bus
-export_bus_desc,"Sends items from the storage network into linked shop grids, only the items its whitelists name. Double-click to open its connection slots; slot expansion modules add more. Remove all modules before destroying the machine."
+export_bus_desc,Restocks linked shop inventories with items that match each slot's whitelist. Double-click to configure links. Use Slot Expansion Modules to add slots. Remove all modules before destroying the bus.
 network_power_export_bus_name,Export Bus power draw
-network_power_export_bus_desc,Game power units used by each connected Export Bus each night. Default: 2.
+network_power_export_bus_desc,Nightly power use per connected Export Bus. Default: 2.
 network_card_digital_logistics,Logistics
 network_digital_logistics_starter_title,Logistics Basics
-network_digital_logistics_starter_desc,"Get an Import Bus, an Export Bus and a Slot Expansion Module. From then on, the data scientist tries to stock one of each on every visit."
+network_digital_logistics_starter_desc,"Get an Import Bus, an Export Bus, and a Slot Expansion Module. The Data Scientist then tries to stock one of each on every visit."
 bus_add_global_tip,Add a global rule that applies to every item in this slot
 bus_color_invalid,Use #RGB or #RRGGBB for the color
 bus_color_tip,Slot color, used for the slot mark and the target highlight
@@ -606,21 +606,21 @@ bus_icon_tip,Drop an item to use it as the icon; right click: reset
 bus_info_no_run,Nothing moved yet
 bus_info_slots,Configured: {0}/{1} slots
 bus_keep_invalid,Keep must be a whole number from 0 to 20
-bus_keep_tip,"Keep: how many of each item stay in the target, from 0 to {0}; stacks are never split"
-bus_scheduling_button,Scheduling Mode:
+bus_keep_tip,Minimum to leave in the linked inventory per item type (0 to {0}). The Import Bus moves whole stacks.
+bus_scheduling_button,Scheduling mode:
 bus_scheduling_default,Default
-bus_scheduling_default_desc,"Send the first entry until the network runs out of it, then the next"
+bus_scheduling_default_desc,Start with the first entry and send as much as possible before trying the next.
 bus_scheduling_round_robin,Round Robin
-bus_scheduling_round_robin_desc,Start after the last entry that sent something
+bus_scheduling_round_robin_desc,Start after the last entry that moved items.
 bus_scheduling_random,Random
-bus_scheduling_random_desc,Start at a random entry
+bus_scheduling_random_desc,Start at a random entry each time.
 bus_info_scheduling,Mode: {0}
-bus_slot_export_whitelist,"Whitelist: {0} item rules, {1} global rules, network keeps {2}"
-bus_whitelist_empty,The whitelist is empty; nothing will be sent
-bus_loop_warning,A bus of the other kind on this network also links this target; items may go back and forth
+bus_slot_export_whitelist,"Whitelist: {0} item rules, {1} global rules. Keep in network: {2}"
+bus_whitelist_empty,Add a whitelist rule to start exporting.
+bus_loop_warning,An Import Bus and an Export Bus on this network link to the same inventory. Items may move back and forth.
 bus_state_whitelist_empty,"Connected, empty whitelist"
-bus_export_target_full,The target is full; the items stay in the network
-bus_export_keep_tip,"Keep: how many of each item stay in the network, from 0 to {0}; stacks are never split"
+bus_export_target_full,No room at the destination. Items stay in the network.
+bus_export_keep_tip,Minimum to keep in the network per item type (0 to {0}). The bus can top up an existing stack. Empty slots take whole stacks.
 bus_list_blacklist,Blacklist: moves items not listed
 bus_list_full,The list is full
 bus_list_whitelist,Whitelist: moves only listed items
