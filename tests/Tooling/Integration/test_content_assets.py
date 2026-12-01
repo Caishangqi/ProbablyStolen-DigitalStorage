@@ -295,6 +295,14 @@ class ContentContractTests(unittest.TestCase):
         self.assertIn("mod.Manifest.ID != _modId", callback)
         self.assertIn("_search.MarkAssetsReady()", callback)
 
+    def test_terminal_display_registers_tall_and_compact_defaults(self):
+        settings = (REPOSITORY / "src" / self.platform.name / "Composition/DigitalStorageSettings.cs").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("config.DefineEnum(SizeKey, TerminalSize.Tall, view,", settings)
+        self.assertIn("config.DefineEnum(IconMarginKey, IconMarginTier.Compact, view,", settings)
+        self.assertIn("config.DefineEnum(PartitionSizeKey, TerminalSize.Medium, view,", settings)
+
     def test_pinyin_mode_settings_and_localized_dropdown_preserve_native_indices(self):
         original = REPOSITORY / "src" / self.platform.name
         settings = (original / "Composition/DigitalStorageSettings.cs").read_text(encoding="utf-8")

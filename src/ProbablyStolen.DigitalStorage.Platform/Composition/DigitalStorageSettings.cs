@@ -176,13 +176,13 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
             () => text.Get("terminal_keep_open_name"), tooltip: () => text.Get("terminal_keep_open_desc"));
         _extractionPriority = config.DefineEnum(ExtractionPriorityKey, ExtractionPriority.WarehouseFirst, view,
             () => text.Get("terminal_extract_destination_name"), () => text.Get("terminal_extract_destination_desc"));
-        _size = config.DefineEnum(SizeKey, TerminalSize.Small, view,
+        _size = config.DefineEnum(SizeKey, TerminalSize.Tall, view,
             () => text.Get("terminal_view_size_name"), () => text.Get("terminal_view_size_desc"));
         _partitionSize = config.DefineEnum(PartitionSizeKey, TerminalSize.Medium, view,
             () => text.Get("partition_view_size_name"), () => text.Get("partition_view_size_desc"));
         _slotSize = config.DefineEnum(SlotSizeKey, SizeTier.Default, view,
             () => text.Get("terminal_slot_size_name"), () => text.Get("terminal_slot_size_desc"));
-        _iconMargin = config.DefineEnum(IconMarginKey, IconMarginTier.Standard, view,
+        _iconMargin = config.DefineEnum(IconMarginKey, IconMarginTier.Compact, view,
             () => text.Get("terminal_icon_margin_name"), () => text.Get("terminal_icon_margin_desc"));
         _dockButtonSize = config.DefineEnum(DockButtonSizeKey, SizeTier.Default, view,
             () => text.Get("terminal_dock_button_size_name"), () => text.Get("terminal_dock_button_size_desc"));
