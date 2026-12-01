@@ -1,9 +1,7 @@
-0.9.0
+0.9.1
 
-The new Export Bus restocks linked shop inventories from a powered storage network.
+When you open the terminal, it loads inventory in batches before showing the item list.
 
-- Buy Logistics Basics to get an Import Bus, an Export Bus, and a Slot Expansion Module. The Data Scientist tries to stock all three on future visits. If you already bought the upgrade, buy the Export Bus from the scientist.
-- Export Bus slots send only items that match their whitelist. Set how much of each item to leave in the network, and choose Default, Round Robin, or Random to control the order. The bus can top up a stack already at the destination. Empty slots take whole stacks.
-- Import and Export Bus rule lists support box selection and batch deletion. Bus and partition rule editors now use the stacking editor's layout, with search by attribute name or tag key. Copy conditions from a sample, or hold Shift when dropping it to add the suggested conditions. Bus rule icons keep the sample's appearance.
-- The Import Bus overview now fits its status messages to the grid. Partition selection and side buttons work like their terminal counterparts, and window frames no longer let item clicks pass through.
-- In mod settings, adjust the drag count's position, text size, animation, and colors.
+- A progress bar shows while inventory loads. You can still move or close the window.
+- Inventory changes update the affected entries without rereading the whole network.
+- The terminal now defaults to Tall with Compact item icon margins. Your saved settings stay as they are.
