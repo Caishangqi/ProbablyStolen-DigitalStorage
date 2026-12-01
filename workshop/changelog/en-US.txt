@@ -1,10 +1,9 @@
-0.8.1
+0.9.0
 
-The Import Bus can now link to more inventory slots and collect overflow from linked outputs.
+The new Export Bus restocks linked shop inventories from a powered storage network.
 
-- Link to more base-game slots and inventories from other mods. Links to standalone slots without an identifier last only for the current game session.
-- If a linked output has no room for an item, native hoppers get the first chance to take it. An Import Bus slot can send the remaining stack to a powered network if it passes the filter. The keep amount applies only to items already in the linked inventory.
-- Slot icons made from items can now keep the original layered appearance.
-- Fixed accidental rule selection when dragging the partition window.
-- Fixed DS Stocking Helper treating eligible items in digital storage as machine supplies and skipping them during one-click stocking.
-- Reconfigure links and rules on Import Buses with v1 or v2 settings. The first edit replaces the old settings. Existing v3 settings and slot icons carry forward.
+- Buy Logistics Basics to get an Import Bus, an Export Bus, and a Slot Expansion Module. The Data Scientist tries to stock all three on future visits. If you already bought the upgrade, buy the Export Bus from the scientist.
+- Export Bus slots send only items that match their whitelist. Set how much of each item to leave in the network, and choose Default, Round Robin, or Random to control the order. The bus can top up a stack already at the destination. Empty slots take whole stacks.
+- Import and Export Bus rule lists support box selection and batch deletion. Bus and partition rule editors now use the stacking editor's layout, with search by attribute name or tag key. Copy conditions from a sample, or hold Shift when dropping it to add the suggested conditions. Bus rule icons keep the sample's appearance.
+- The Import Bus overview now fits its status messages to the grid. Partition selection and side buttons work like their terminal counterparts, and window frames no longer let item clicks pass through.
+- In mod settings, adjust the drag count's position, text size, animation, and colors.

@@ -11,7 +11,7 @@ Advanced Data Management provides a Cell Workbench and starter modules for item 
 
 Expert Data Management grants an IO Port. Both merchants then try to stock IO Ports and components.
 
-Logistics Basics on Wild's Logistics card grants an Input Bus and a Slot Expansion Module. The Data Scientist tries to stock both on future visits.
+Buy Logistics Basics from Wild's Logistics card to get an Import Bus, an Export Bus, and a Slot Expansion Module. The Data Scientist tries to stock all three on future visits. Already bought the upgrade? Look for the Export Bus in the scientist's stock.
 
 [h2]Machines and setup[/h2]
 [list]
@@ -19,19 +19,20 @@ Logistics Basics on Wild's Logistics card grants an Input Bus and a Slot Expansi
 [*]Drive: holds storage cells.
 [*]Terminal: searches, sorts, stores, and retrieves network items.
 [*]Cell Workbench: configures partitions and cell modules. It needs no power or network connection.
-[*]Input Bus: links shop inventories and moves items into the network.
+[*]Import Bus: moves items from linked inventories into the network.
+[*]Export Bus: restocks linked inventories from the network.
 [/list]
 
 Put a component in an Item Cell Housing to assemble a cell of the same tier. Load it into a drive and connect the drive and terminal to a powered controller. The workbench takes usable, assembled cells you own in a valid format. Cells in the workbench stay outside the network.
 
-[h2]Input Bus[/h2]
-Place the Input Bus beside a connected network machine and double-click it to open its panel. Slot Expansion Modules add connection slots. Double-click a slot to configure it, then drag its target button onto a shop, back room, showcase, or an open container grid.
+[h2]Import and Export Buses[/h2]
+Place the bus next to a machine on a powered network. Double-click the bus, then a connection slot. Drag its target button onto a shop inventory or an open container. The front counter and grids inside Digital Storage machines cannot be linked. Use Slot Expansion Modules for more links. Remove modules before destroying a bus.
 
-Each slot has its own whitelist or blacklist, item rules, global rules, and keep amount. An empty list moves every item that meets the storage rules. Clear a link from the overview. Hover a linked slot to see its target path and highlight the target or its nearest visible container.
+The Import Bus takes items from the linked inventory. Set a whitelist or blacklist and how much of each item to leave there. An empty list takes any item the network can store.
 
-The bus runs when placed, when items enter a target, after configuration is saved, and during the nightly cycle. If the network is offline, lacks power, or cannot accept an item, that item stays in its original grid and the panel reports moved and stuck counts.
+The Export Bus restocks the linked inventory as space opens up. Items must match the slot's whitelist; an empty list sends nothing. Set how much stock to keep in the network and choose Default, Round Robin, or Random for the order. The bus can top up an existing stack. Empty slots take whole stacks.
 
-The front counter and grids inside Digital Storage network machines cannot be linked. The Input Bus moves items into the network; it does not move them back out.
+Hover a slot to highlight its destination. Clear links from the overview, and check the panel for moved or stuck items. If both bus types link to the same inventory on one network, items may move back and forth.
 
 [h2]IO Port[/h2]
 Connect the IO Port to a powered network and load cells on the left. Choose a transfer direction and when to eject: empty, full, or work complete. Collect processed cells on the right. Transfers use network power and follow the destination's partition and capacity limits. Remove cells and modules before destroying the port.
