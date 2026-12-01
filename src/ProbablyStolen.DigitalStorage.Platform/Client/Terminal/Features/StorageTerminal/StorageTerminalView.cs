@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using ProbablyStolen.DigitalStorage.Platform.Client.Highlight;
@@ -31,22 +30,21 @@ namespace ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Storag
 /// items into native storage. One instance serves one window; the search text lives in
 /// <see cref="StorageTerminalServices.SearchText"/>, so it survives reopening.
 /// </summary>
-internal sealed class StorageTerminalView : ITerminalView
+internal sealed partial class StorageTerminalView : ITerminalView
 {
     private const int Columns = TerminalWindowMetrics.Columns;
     private const float PreviewRefreshInterval = 0.2f;
     private const float Gap = 4f;
-    private static readonly char[] LineBreaks = { (char)13, (char)10 };
 
     private readonly StorageTerminalServices _services;
     private readonly ITerminalViewHost _host;
-    private readonly StorageScreen _screen;
+    private StorageScreen _screen;
     private readonly ItemPictureCapture _pictureCapture;
     private readonly TerminalSnapshotCache<ItemPicture> _pictures;
     private readonly ItemSlotGrid _grid;
     private readonly SlotDecorationLayer _decorations;
     private readonly TerminalDecorationRefresh _decorationRefresh;
-    private readonly StorageMenu _menu = new();
+    private StorageMenu _menu = new();
     private readonly TerminalPotentialTargetHighlightView _potentialTargetHighlight;
     private const int MaxDumpedMembers = 4;
     private readonly EntryAttributeReader _attributes;
@@ -61,10 +59,6 @@ internal sealed class StorageTerminalView : ITerminalView
     private ITooltip? _hoverTooltip;
     private IReadOnlyList<PanelText>? _submittedPanels;
     private ItemKey? _submittedPanelSource;
-    // Pages are locked to players, so outside the terminal's own operations contents only change when cells,
-    // machines, batteries or controller power change, or when the public API moves items (another mod or an
-    // integration plugin); those raise NetworkChanged and the next frame rereads.
-    private readonly TerminalInventoryMonitor _inventoryMonitor = new();
     private RectTransform? _container;
     private TMP_InputField? _searchInput;
     private TerminalInputHighlighter? _inputHighlighter;
@@ -114,15 +108,14 @@ internal sealed class StorageTerminalView : ITerminalView
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _hoverTooltip = TerminalTooltipPresenter.Service?.CreateTooltip(this);
         _screen = new StorageScreen(Columns, TerminalWindowMetrics.Rows, services.Search);
-        _pictureCapture = new ItemPictureCapture(new PictureSourceChain<GameItem>(services.FindSample),
+        _pictureCapture = new ItemPictureCapture(new PictureSourceChain<GameItem>(FindPresentationSample),
             message => services.WriteWarning(message), "terminal");
         _pictures = new TerminalSnapshotCache<ItemPicture>(entry => _pictureCapture.Capture(entry.Key, entry.SpriteKey),
             (entry, error) => _pictureCapture.Failed(entry.Key, entry.SpriteKey, error));
         _grid = new ItemSlotGrid(_pictureCapture, showBadge: true, host.SlotMetrics);
         _decorations = new SlotDecorationLayer(_grid, key => _host.Icons.Overlay(key), services.WriteDiagnostic);
         _potentialTargetHighlight = new TerminalPotentialTargetHighlightView(services.WriteDiagnostic);
-        _attributes = new EntryAttributeReader(services.AttributeCaptures, services.FindSample, services.WriteDiagnostic);
-        _menu.SetProjection(Project);
+        _attributes = new EntryAttributeReader(services.AttributeCaptures, FindPresentationSample, services.WriteDiagnostic);
         _decorationRefresh = new TerminalDecorationRefresh(services.Decorations, ScheduleDecorationRefresh,
             DrawDecorations, _decorations.Clear);
     }
@@ -151,6 +144,7 @@ internal sealed class StorageTerminalView : ITerminalView
         builder.AddInput(text.Get("terminal_storage_search_placeholder"), _services.SearchText,
             onTyping: query =>
             {
+                if (!AcceptsContentInput()) return;
                 _services.SearchText = query ?? string.Empty;
                 CancelDrag();
                 _screen.SetSearchText(query);
@@ -159,7 +153,7 @@ internal sealed class StorageTerminalView : ITerminalView
         SearchInputs.Attach(builder.Last, text, "terminal_search_tip_title", _services.Search, syntax: true);
         _searchInput = builder.Last.input;
         _inputHighlighter = _searchInput == null ? null : new TerminalInputHighlighter(_searchInput, _services.Search,
-            _screen.HasSearchResults);
+            query => _ready && _screen.HasSearchResults(query));
         TerminalControls.SetSize(builder.Last, gridWidth, TerminalWindowMetrics.GetSearchHeight(slots));
         TerminalControls.GrowText(builder.Last, TerminalWindowMetrics.TextStep(slots));
 
@@ -182,6 +176,7 @@ internal sealed class StorageTerminalView : ITerminalView
         _scrollbar = TerminalScrollbar.Create(builder.CurrentContainer, TerminalWindowMetrics.ScrollbarWidth,
             gridHeight, TerminalWindowMetrics.ScrollbarHandle, row =>
             {
+                if (!AcceptsContentInput()) return;
                 // A band in progress and a kept selection both span rows, so scrolling keeps them.
                 if (_dragController?.Phase is not (TerminalDragPhase.Selecting or TerminalDragPhase.Selected)) CancelDrag();
                 _screen.SetScroll(row);
@@ -202,18 +197,21 @@ internal sealed class StorageTerminalView : ITerminalView
 
         builder.End();
 
+        _loadOverlay = new TerminalLoadOverlay(container, Window, text);
+        SetContentInput(false);
         _dropHighlight = _grid.CreateDropHighlight(gridWidth, gridHeight);
         // The drop handler sits on the window root: its raycast treats every hit under that root as the terminal or
         // its frame. It answers only while this view is shown.
         _dropInput = Window.root.AddComponent<TerminalDropInputHandler>();
-        _dropInput.Initialize(Window, () => !_suspended && _host.IsCurrentSession(), StoreSelection, Diagnostics,
-            ShowDragHint, StoreSingle, _services.StoreRefusals, SetDropHighlight, IsPointerOverSlots);
+        _dropInput.Initialize(Window, AcceptsContentInput, StoreSelection, Diagnostics,
+            ShowDragHint, StoreSingle, _services.StoreRefusals, SetDropHighlight, IsPointerOverSlots,
+            IsLoadingContent, BlocksIdleContentInput);
         var dragLayer = Window.root.transform as RectTransform ?? throw new InvalidOperationException(
             "The terminal window root must be a RectTransform.");
         _dragGhost = new DragGhostView(dragLayer, _pictureCapture, slots);
         _dragAmountBadge = new DragAmountBadgeView(dragLayer, slots, _services.ReadDragBadgeStyle);
         _selectionBand = new TerminalSelectionBandView(dragLayer);
-        _dragTargetResolver = new TerminalDragTargetResolver(Window, () => !_suspended && _host.IsCurrentSession(),
+        _dragTargetResolver = new TerminalDragTargetResolver(Window, AcceptsContentInput,
             _dragGhostTransform(), _selectionBandTransform(), Diagnostics);
         _dragController = new TerminalDragController(() => IsDragSessionCurrent(),
             CurrentDragPage, () => _host.Pipeline.Revision,
@@ -223,7 +221,7 @@ internal sealed class StorageTerminalView : ITerminalView
         _dropInput.SetGestureHandler(HandleDragGesture, () => _dragController?.AllowsPrimaryClick == true);
         // On the root as well, so the per-frame session check keeps running while the view is hidden.
         _refreshHandler = Window.root.AddComponent<TerminalInventoryRefreshHandler>();
-        _refreshHandler.Initialize(PollSnapshot, ShowDecorations, _decorationRefresh.Hide);
+        _refreshHandler.Initialize(PollInventory, ContentShown, ContentHidden);
     }
 
     /// <inheritdoc />
@@ -231,28 +229,27 @@ internal sealed class StorageTerminalView : ITerminalView
     {
         if (_container == null) return;
         CancelDrag();
+        if (_ready) _loadScrollRow = _screen.ScrollRow;
         _suspended = false;
-        _menu.SetSort(_services.Settings.SortOrder, _services.Settings.SortDirection);
         _networkSubscription?.Dispose();
         _networkSubscription = _services.SubscribeNetwork(change =>
         {
-            // The settings panel can change the sort while this window is open; a size change applies on reopen.
-            if (change.Reason == NetworkChangeReason.ConfigChanged && _host.IsCurrentSession()) ApplySort();
-            _inventoryMonitor.MarkDirty();
+            if (!_host.IsCurrentSession()) return;
+            if (change.Reason is NetworkChangeReason.ConfigChanged or NetworkChangeReason.ItemMetadataChanged)
+            {
+                _inventoryRevision++;
+                _resetInventory = true;
+            }
+            else _checkNetwork = true;
         });
-        _inventoryMonitor.Reset(Time.unscaledTime);
-        // A fresh view starts at row 0 either way; a resumed one keeps its row.
-        Refresh(ReadSnapshot(), preserveView: true);
-        // A page such as the stacking rules may have changed how entries group while this view was hidden.
-        Regroup();
-        ShowDecorations();
+        BeginFirstLoad();
     }
 
     /// <inheritdoc />
     public void Suspend()
     {
         _suspended = true;
-        _decorationRefresh.Hide();
+        ContentHidden();
         CancelDrag();
         _hoverTooltip?.Dispose();
         _hoverTooltip = null;
@@ -273,7 +270,7 @@ internal sealed class StorageTerminalView : ITerminalView
         get
         {
             var controller = _dragController;
-            if (_suspended || controller == null || controller.Phase != TerminalDragPhase.Selected)
+            if (!_ready || _suspended || controller == null || controller.Phase != TerminalDragPhase.Selected)
                 return Array.Empty<DisplayEntry>();
             var selected = new HashSet<string>(controller.SelectedIds, StringComparer.Ordinal);
             return _screen.GetPage().Entries.Where(group => selected.Contains(group.Id)).ToArray();
@@ -284,7 +281,7 @@ internal sealed class StorageTerminalView : ITerminalView
     public void ClearSelection() => CancelDrag();
 
     /// <inheritdoc />
-    public object? StoreState() => new StorageTerminalViewState(_screen.GetPage().SearchText, _screen.ScrollRow);
+    public object? StoreState() => new StorageTerminalViewState(_services.SearchText, _ready ? _screen.ScrollRow : _loadScrollRow);
 
     /// <inheritdoc />
     public void RestoreState(object? state)
@@ -294,14 +291,18 @@ internal sealed class StorageTerminalView : ITerminalView
         _services.SearchText = stored.SearchText;
         _screen.SetSearchText(stored.SearchText);
         _searchInput?.SetTextWithoutNotify(stored.SearchText);
-        _screen.SetScroll(stored.ScrollRow);
-        Refresh();
+        _loadScrollRow = stored.ScrollRow;
+        if (_ready)
+        {
+            _screen.SetScroll(stored.ScrollRow);
+            Refresh();
+        }
     }
 
     /// <inheritdoc />
     public void SettingChanged(string settingName)
     {
-        if (settingName == StorageTerminalFeature.SortByName || settingName == StorageTerminalFeature.SortDirectionName)
+        if (_ready && (settingName == StorageTerminalFeature.SortByName || settingName == StorageTerminalFeature.SortDirectionName))
             ApplySort();
     }
 
@@ -310,14 +311,14 @@ internal sealed class StorageTerminalView : ITerminalView
     {
         _messageKey = textKey;
         _messageAmount = 0;
-        Refresh();
+        if (_ready) Refresh();
     }
 
     /// <inheritdoc />
     public void Dispose()
     {
         _suspended = true;
-        _decorationRefresh.Hide();
+        ContentHidden();
         CancelDrag();
         _hoverTooltip?.Dispose();
         _hoverTooltip = null;
@@ -351,12 +352,12 @@ internal sealed class StorageTerminalView : ITerminalView
         _inputHighlighter?.Dispose();
         _inputHighlighter = null;
         _searchInput = null;
+        _loadOverlay = null;
         _pictures.Clear();
         _pictureCapture.ResetDiagnostics();
         _dropHighlight = null;
         _status = null;
         _scrollbar = null;
-        _inventoryMonitor.Reset();
         _menu.Reset();
         _storageUnavailable = false;
         _grid.Reset();
@@ -393,7 +394,7 @@ internal sealed class StorageTerminalView : ITerminalView
     private bool HandleDragGesture(PointerGesture gesture, float? nativeThreshold)
     {
         var controller = _dragController;
-        if (controller == null || !gesture.IsValid) return false;
+        if (!AcceptsContentInput() || controller == null || !gesture.IsValid) return false;
         switch (gesture.Phase)
         {
             case PointerGesturePhase.Press when gesture.Button == GestureButton.Primary:
@@ -420,13 +421,23 @@ internal sealed class StorageTerminalView : ITerminalView
                 controller.Wheel(gesture.WheelSteps, gesture.Position);
                 return controller.OwnsGesture;
             case PointerGesturePhase.Release when gesture.Button == GestureButton.Primary:
+                if (!AcceptsContentCommit())
+                {
+                    controller.Cancel();
+                    NotifySelectionChanged();
+                    return true;
+                }
                 if (controller.Phase is TerminalDragPhase.DraggingSingle or TerminalDragPhase.DraggingSelection &&
                     TerminalSampleSinks.Find(gesture.Position) is { } sink)
                 {
                     controller.CancelAndCommitSample(() =>
                     {
                         var samples = DraggedSamples().Select(key => new TerminalRuleSample(key, _pictures.Get(key))).ToArray();
-                        return sink.PrepareCommit(gesture.Position, samples, _dragRepresentative);
+                        var commit = sink.PrepareCommit(gesture.Position, samples, _dragRepresentative);
+                        return commit == null ? null : () =>
+                        {
+                            if (AcceptsContentCommit()) commit();
+                        };
                     });
                     NotifySelectionChanged();
                     return true;
@@ -525,7 +536,7 @@ internal sealed class StorageTerminalView : ITerminalView
             _messageKey = result.MessageKey;
             _messageAmount = result.ExtractedAmount;
         }
-        Refresh(ReadSnapshot(), preserveView: true);
+        ShowOperationResult();
     }
 
     private void HighlightGroups(IReadOnlyList<string> selectedIds)
@@ -651,7 +662,7 @@ internal sealed class StorageTerminalView : ITerminalView
         {
             var batch = controller.CreatePreviewBatch();
             var source = batch?.Steps.FirstOrDefault().Key;
-            if (source != null && _services.FindPreviewSample(source) is { } root) _potentialTargetHighlight.Show(root);
+            if (source != null && FindPreviewSample(source) is { } root) _potentialTargetHighlight.Show(root);
             _potentialTargetsPrepared = true;
         }
         var singleGroup = _screen.GetPage().Slots.Select(slot => slot.Group)
@@ -774,7 +785,7 @@ internal sealed class StorageTerminalView : ITerminalView
         root = null;
         try
         {
-            root = _services.FindPreviewSample(key);
+            root = FindPreviewSample(key);
             if (root == null) return null;
             return single ? target.PreviewWholeAcceptance(root, useAnchor) : target.MayAccept(root);
         }
@@ -820,8 +831,8 @@ internal sealed class StorageTerminalView : ITerminalView
         if (overlay != null && ReferenceEquals(overlay, OverlayHandler.current)) overlay.HideTooltip();
     }
 
-    private bool IsDragSessionCurrent() => !_suspended && Application.isFocused && _host.IsCurrentSession() &&
-        Window.IsVisible && (NativeWindowLayer.IsFocused(Window) || NativeWindowLayer.IsPressedOnTop(Window));
+    private bool IsDragSessionCurrent() => AcceptsContentInput() && Application.isFocused &&
+        (NativeWindowLayer.IsFocused(Window) || NativeWindowLayer.IsPressedOnTop(Window));
 
     private bool IsDragPointCurrent(PointerPoint point) => IsDragSessionCurrent() &&
         RectTransformUtility.RectangleContainsScreenPoint(Window.Rect, new Vector2(point.X, point.Y), EventCamera());
@@ -853,7 +864,7 @@ internal sealed class StorageTerminalView : ITerminalView
 
     private void SyncSlotPicture(int index, TerminalEntry? entry)
     {
-        _grid.ShowPicture(index, entry == null ? null : _pictures.Get(entry.Key), entry != null);
+        _grid.ShowPicture(index, entry == null ? null : _pictures.GetOrCapture(entry), entry != null);
     }
 
     /// <summary>
@@ -882,32 +893,26 @@ internal sealed class StorageTerminalView : ITerminalView
 
     private void StoreSelection(IReadOnlyList<GameItem> items)
     {
-        if (!_host.IsCurrentSession())
-        {
-            return;
-        }
+        if (!AcceptsContentCommit()) return;
 
         var operation = _services.Transfers.Begin("store_selection", items.Count);
         var result = Store(operation, () => _menu.HandleInsertion(() => _services.StoreSelection(items, operation)));
-        RefreshAfterStore(result, operation, items.Count);
+        ShowStoreResult(result);
     }
 
     private void StoreSingle(GameItem item, int amount)
     {
-        if (!_host.IsCurrentSession()) return;
+        if (!AcceptsContentCommit()) return;
         var operation = _services.Transfers.Begin("store_single", 1);
         var result = Store(operation, () => _menu.HandleInsertion(() => _services.StoreSingle(item, amount, operation)));
-        RefreshAfterStore(result, operation, 1);
+        ShowStoreResult(result);
     }
 
-    private void RefreshAfterStore(TerminalInsertionResult result, TransferOperation operation, int selectedCount)
+    private void ShowStoreResult(TerminalInsertionResult result)
     {
         _messageKey = result.MessageKey;
         _messageAmount = result.StoredAmount;
-        var startedAt = Stopwatch.GetTimestamp();
-        Refresh(ReadSnapshot(), preserveView: true);
-        Diagnostics?.Record("store_refresh",
-            $"operation_id={operation.Id} selected={selectedCount} elapsed_ms={TransferOperation.ElapsedMillisecondsSince(startedAt)}");
+        ShowOperationResult();
     }
 
     private TerminalInsertionResult Store(TransferOperation operation, Func<TerminalInsertionResult> store)
@@ -926,44 +931,30 @@ internal sealed class StorageTerminalView : ITerminalView
         }
     }
 
-    private TerminalInventorySnapshot ReadSnapshot()
+    private void ShowOperationResult()
     {
-        try
-        {
-            return _services.ReadSnapshot();
-        }
-        catch (Exception error)
-        {
-            // Identity failures carry their failure code. Other messages come from native code and are not
-            // controlled here, so only the first line is kept, capped at 120 characters.
-            Diagnostics?.Record("inventory_read_failed",
-                $"entries_cleared=true error={error.GetType().Name} detail={DescribeReadFailure(error)}");
-            return new TerminalInventorySnapshot(false, Array.Empty<TerminalEntry>());
-        }
+        DrawPageControls(_screen.GetPage(), _storageUnavailable, _screen.PageSize);
     }
 
-    private static string DescribeReadFailure(Exception error)
+    private GameItem? FindPreviewSample(ItemKey key) => _inventory?.FindPreviewSample(key);
+
+    private void PollInventory()
     {
-        switch (error)
+        if (_container == null || !_host.IsCurrentSession() || _suspended || !Window.IsVisible) return;
+        CheckNetwork();
+        if (_resetInventory)
         {
-            case NativeItemIdentityReader.UnsupportedIdentityException unsupported:
-                return unsupported.Failure.ToString();
-            case NativeItemIdentityReader.StaleIdentityException stale:
-                return stale.Failure.ToString();
+            if (_ready) _loadScrollRow = _screen.ScrollRow;
+            CancelDrag();
+            BeginFirstLoad();
         }
-
-        var message = error.Message ?? string.Empty;
-        var end = message.IndexOfAny(LineBreaks);
-        if (end >= 0) message = message.Substring(0, end);
-        return message.Length <= 120 ? message : message.Substring(0, 120);
-    }
-
-    private void PollSnapshot()
-    {
-        if (_container == null) return;
+        if (!_ready)
+        {
+            StepFirstLoad();
+            return;
+        }
         if (_dragController?.Phase != TerminalDragPhase.Idle && !IsDragSessionCurrent()) CancelDrag();
         NotifySelectionChanged();
-        if (!_host.IsCurrentSession() || _suspended) return;
         _dragAmountBadge?.Tick(Time.unscaledTimeAsDouble);
         _targetHover.RetryIncompleteHighlight();
         var search = _services.Search;
@@ -977,29 +968,32 @@ internal sealed class StorageTerminalView : ITerminalView
         ApplyWheel();
         // Releasing Shift during a drag must not reorder its source slot.
         var viewChanged = _menu.SetPaused(IsShiftHeld() || _dragController?.PausesResort == true);
-        var reason = _inventoryMonitor.BeginRefresh(Time.unscaledTime, Window.IsVisible, _services.Log.IsEnabled(LogVerbosity.Verbose));
-        if (reason == TerminalRefreshReason.None)
+        try
         {
+            if (_inventory == null || !_inventory.TryDrain(out var changes))
+            {
+                _resetInventory = true;
+                return;
+            }
+            CheckNetwork();
+            if (!AcceptsContentInput()) return;
+            var inventoryChanged = ApplyInventoryChanges(changes, out var samplesChanged);
+            CheckNetwork();
+            if (!AcceptsContentInput()) return;
             if (viewChanged) ApplyMenuView(preserveView: true);
+            else if (inventoryChanged || samplesChanged)
+            {
+                if (!inventoryChanged) _decorationRefresh.SamplesChanged();
+                _screen.ApplyInventoryChanges(_menu.GetEntries());
+                Refresh();
+            }
             UpdateHoverTooltip();
-            return;
         }
-
-        var snapshot = ReadSnapshot();
-        if (!_inventoryMonitor.HasChanged(snapshot))
+        catch (Exception error)
         {
-            // A fresh inventory read can replace preview samples without changing the display snapshot.
-            _decorationRefresh.SamplesChanged();
-            if (viewChanged) ApplyMenuView(preserveView: true);
-            UpdateHoverTooltip();
-            return;
+            _resetInventory = true;
+            _services.WriteWarning($"terminal_inventory_update failed={error.GetType().Name}");
         }
-        // An audit runs only with no pending event, so a change seen here came from an unsignalled source.
-        if (reason == TerminalRefreshReason.Audit)
-            Diagnostics?.Record("missed_network_event", $"online={snapshot.Online} entries={snapshot.Entries.Count}");
-        Diagnostics?.Record("inventory_refresh",
-            $"online={snapshot.Online} unavailable={snapshot.StorageUnavailable} entries={snapshot.Entries.Count}");
-        Refresh(snapshot, preserveView: true);
     }
 
     /// <summary>
@@ -1026,29 +1020,34 @@ internal sealed class StorageTerminalView : ITerminalView
         }
     }
 
-    private void Refresh(TerminalInventorySnapshot snapshot, bool preserveView = false)
+    private bool ApplyInventoryChanges(IReadOnlyList<StorageService.TerminalInventoryRead.Change> changes, out bool samplesChanged)
     {
-        // Stored items may have moved; the next hover reads a fresh sample.
-        _hoverKey = null;
-        _hoverSample = null;
-        var observedSnapshot = snapshot;
-        _inventoryMonitor.ApplySnapshot(observedSnapshot, () =>
+        samplesChanged = false;
+        if (changes.Count == 0) return false;
+        var entries = new TerminalEntry[changes.Count];
+        for (var index = 0; index < changes.Count; index++)
         {
-            // A refresh can keep the same display group while its captured appraisals change.
-            _attributes.Clear();
-            _hoverPanels = null;
-            var entries = snapshot.Entries.Select(entry => new TerminalEntry(entry.Key, entry.Amount, entry.DisplayName,
-                entry.SpriteKey, entry.SpriteWidth, entry.SpriteHeight, entry.Serial,
-                Prepared(entry.Document), entry.TotalUnits)).ToArray();
-            snapshot = new TerminalInventorySnapshot(snapshot.Online, entries, snapshot.StorageUnavailable);
-            _pictures.Accept(snapshot.Entries);
-            _menu.BroadcastChanges(snapshot);
-            _storageUnavailable = snapshot.StorageUnavailable;
-            ApplyMenuView(preserveView, refresh: false);
-            Refresh();
-            if (_host.IsCurrentSession()) UpdateHoverTooltip();
-            else HideHoverTooltip();
-        });
+            var change = changes[index];
+            var entry = change.Entry;
+            if (change.SampleChanged)
+            {
+                samplesChanged = true;
+                _pictures.Forget(entry.Key);
+                _attributes.Forget(entry.Key);
+            }
+            if (entry.Key.Equals(_hoverKey))
+            {
+                _hoverKey = null;
+                _hoverSample = null;
+                _hoverPanels = null;
+            }
+            entries[index] = new TerminalEntry(entry.Key, entry.Amount, entry.DisplayName, entry.SpriteKey,
+                entry.SpriteWidth, entry.SpriteHeight, entry.Serial, Prepared(entry.Document), entry.TotalUnits);
+        }
+        var updated = _menu.ApplyChanges(entries);
+        if (updated || !samplesChanged || _host.Pipeline.ActiveProjector(_host.Context) == null) return updated;
+        _menu.Reproject();
+        return true;
     }
 
     private SearchDocument Prepared(SearchDocument document)
@@ -1076,6 +1075,7 @@ internal sealed class StorageTerminalView : ITerminalView
     /// <summary>Takes from a slot: left click one piece, right click half of its pieces, Shift + left click all.</summary>
     private void Extract(int index, TerminalClick click)
     {
+        if (!AcceptsContentCommit()) return;
         var suppressed = click == TerminalClick.Half
             ? _dropInput?.SuppressesViewInput
             : _dropInput?.SuppressesPrimaryClick;
@@ -1108,7 +1108,7 @@ internal sealed class StorageTerminalView : ITerminalView
         _services.Transfers.Extracted(operation, result);
         _messageKey = result.MessageKey;
         _messageAmount = result.ExtractedAmount;
-        Refresh(ReadSnapshot(), preserveView: true);
+        ShowOperationResult();
     }
 
     // With the item identity log on, writes the full identity of the clicked slot's members before they move, so the
@@ -1122,6 +1122,7 @@ internal sealed class StorageTerminalView : ITerminalView
 
     private IReadOnlyList<ProjectedGroup> Project(IReadOnlyList<TerminalEntry> entries)
     {
+        if (entries.Count == 0) return Array.Empty<ProjectedGroup>();
         var context = _host.Context;
         var projector = _host.Pipeline.ActiveProjector(context);
         var attributes = projector == null ? EntryAttributes.Empty : _attributes.Read(entries, projector.RequiredAttributes);
@@ -1136,7 +1137,7 @@ internal sealed class StorageTerminalView : ITerminalView
         _pipelineRevision = _host.Pipeline.Revision;
         _attributes.Clear();
         _hoverPanels = null;
-        _menu.SetProjection(Project);
+        _menu.SetProjection(_host.Pipeline.ActiveProjector(_host.Context) == null ? null : Project);
         _screen.InvalidatePage();
         ApplyMenuView(preserveView: true);
     }
@@ -1164,7 +1165,7 @@ internal sealed class StorageTerminalView : ITerminalView
         if (!entry.Key.Equals(_hoverKey))
         {
             _hoverKey = entry.Key;
-            _hoverSample = _services.FindSample(entry.Key) as GameItemElement;
+            _hoverSample = FindPresentationSample(entry.Key) as GameItemElement;
         }
 
         var overlay = OverlayHandler.current;
@@ -1195,7 +1196,7 @@ internal sealed class StorageTerminalView : ITerminalView
     {
         slotIndex = -1;
         // A hidden grid keeps its geometry, so its slots must not answer hovers while the view is suspended.
-        if (!Window.IsVisible || _host.Shield == null || _suspended ||
+        if (!_ready || !Window.IsVisible || _host.Shield == null || _suspended ||
             !SampleDropHandler.IsPointerOverWindow(Window, _host.Shield))
         {
             return null;
@@ -1369,7 +1370,7 @@ internal sealed class StorageTerminalView : ITerminalView
         if (CanShowDecorations()) _decorationRefresh.Show();
     }
 
-    private bool CanShowDecorations() => !_suspended && _container != null && _refreshHandler != null &&
+    private bool CanShowDecorations() => _ready && !_suspended && _container != null && _refreshHandler != null &&
         _refreshHandler.isActiveAndEnabled && _host.IsCurrentSession();
 
     private Action? ScheduleDecorationRefresh(Action refresh)
@@ -1400,33 +1401,52 @@ internal sealed class StorageTerminalView : ITerminalView
 
     private GameItem? FindOwnedPreviewSample(ItemKey key)
     {
-        var sample = _services.FindPreviewSample(key);
+        var sample = FindPreviewSample(key);
         return sample != null && GeneralHelper.IsItemOwned(sample) ? sample : null;
     }
 
     private void Refresh()
     {
         if (_container == null) return;
-
-        var text = _services.Text;
         var page = _screen.GetPage();
         for (var index = 0; index < page.Slots.Count; index++)
         {
             var slot = page.Slots[index];
-            if (slot.Entry == null)
-            {
-                _grid.SetEmpty(index);
-                continue;
-            }
-
-            // The native item tooltip replaces the plain name hint (see UpdateHoverTooltip).
-            var available = slot.Amount > 0;
-            _grid.SetEntry(index, available ? _pictures.Get(slot.Entry.Key) : null, available, available, slot.QuantityBadge);
+            var previous = _drawnPage != null && index < _drawnPage.Slots.Count ? _drawnPage.Slots[index] : null;
+            if (previous != null && SameSlot(previous, slot) &&
+                (slot.Amount == 0 || _pictures.Get(slot.Entry!.Key) != null)) continue;
+            DrawSlot(index, slot, slot.Entry == null ? null : _pictures.GetOrCapture(slot.Entry));
         }
+        _drawnPage = page;
+        FinishPage(page);
+    }
 
+    private static bool SameSlot(TerminalSlotView left, TerminalSlotView right) =>
+        left.Amount == right.Amount && Equals(left.Entry?.Key, right.Entry?.Key) && left.Group?.Id == right.Group?.Id;
+
+    private void DrawSlot(int index, TerminalSlotView slot, ItemPicture? picture)
+    {
+        if (slot.Entry == null) _grid.SetEmpty(index);
+        else
+        {
+            var available = slot.Amount > 0;
+            _grid.SetEntry(index, available ? picture : null, available, available, slot.QuantityBadge);
+        }
+    }
+
+    private void FinishPage(StorageScreenPage page)
+    {
         _decorationRefresh.SetDisplayedPage(page, !_storageUnavailable);
         _dragController?.SynchronizePage();
-        _status?.SetText(_messageKey == null && _storageUnavailable
+        DrawPageControls(page, _storageUnavailable, _screen.PageSize);
+        _messageKey = null;
+        _inputHighlighter?.Refresh();
+    }
+
+    private void DrawPageControls(StorageScreenPage page, bool storageUnavailable, int pageSize)
+    {
+        var text = _services.Text;
+        _status?.SetText(_messageKey == null && storageUnavailable
             ? text.Get("terminal_storage_unavailable")
             : _messageKey == null ? page.State switch
             {
@@ -1441,9 +1461,7 @@ internal sealed class StorageTerminalView : ITerminalView
             TerminalTooltipPresenter.SetText(_status, _status.GetText());
         }
 
-        _messageKey = null;
-        _scrollbar?.SetRange(page.MaxScroll, _screen.PageSize, page.ScrollRow);
-        _inputHighlighter?.Refresh();
+        _scrollbar?.SetRange(page.MaxScroll, pageSize, page.ScrollRow);
     }
 }
 

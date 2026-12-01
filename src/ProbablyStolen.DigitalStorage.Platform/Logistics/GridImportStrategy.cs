@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using ProbablyStolen.DigitalStorage.Common.Application.Events;
 using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
@@ -62,7 +61,7 @@ internal sealed class GridImportStrategy
             var moved = (int)Math.Min(int.MaxValue, Math.Max(0, result.StoredAmount));
             var stuck = plan.RefusedUnits + Math.Max(0, units - moved);
             var reason = moved < units ? result.MessageKey : plan.FirstRefusalKey;
-            if (moved > 0) ContentsChanged();
+            if (moved > 0) RetryTransfers();
             _transfers.Verbose("bus_run", $"Import bus slot {slot.Ordinal} stored {moved} of {units} units ({result.Status}).");
             return (new BusRunResult(moved, stuck, reason), moved > 0 && plan.Candidates.Count > batch.Count);
         }
@@ -71,7 +70,7 @@ internal sealed class GridImportStrategy
             // A fault in native or other mod code must not stop the other slots. Storage commits per item and recovers
             // on failure, so anything not confirmed stays in the target grid; items confirmed before the fault did move.
             _transfers.Error("bus_run_failed", $"Import bus slot {slot.Ordinal} run failed ({error.GetType().Name}).");
-            ContentsChanged();
+            RetryTransfers();
             return (new BusRunResult(0, 0, "bus_run_failed"), false);
         }
     }
@@ -82,7 +81,7 @@ internal sealed class GridImportStrategy
         using (_scope.Enter(IOBusKind.Import)) outcome = _power.Storage.StoreOverflow(bus, root);
         if (outcome == OverflowOutcome.Stored)
         {
-            try { ContentsChanged(); }
+            try { RetryTransfers(); }
             catch (Exception error) { root.Record(error); }
             return root.Observe();
         }
@@ -91,10 +90,9 @@ internal sealed class GridImportStrategy
 
     private static string? Refusal(GameItem root) => BusItemExtractionGuard.Refusal(root);
 
-    private void ContentsChanged()
+    private void RetryTransfers()
     {
         _resolver.Invalidate();
-        // Open terminals redraw on this signal; storing through the bus changes the network like a terminal store.
-        _events.Post(NetworkChangeReason.ContentsChanged);
+        _events.PostTransferRetry();
     }
 }

@@ -81,8 +81,17 @@ public sealed class StoredItemChanges
             return;
         }
 
-        StoredRootKeys.Forget(located.Root);
-        active._checks.Mark(located.Cell, located.Root);
+        active.CheckChangedRoot(located.Cell, located.Root);
+    }
+
+    internal static bool HasPendingCheck(GameItem cell) => _active?._checks.HasPending(cell) == true;
+
+    private void CheckChangedRoot(GameItem cell, GameItem root)
+    {
+        // An unpublished read may have recorded the old type even when the deferred check has no cache to evict.
+        CellPages.QueueInventoryChange(cell);
+        StoredRootKeys.Forget(root);
+        _checks.Mark(cell, root);
     }
 
     /// <summary>
@@ -186,8 +195,8 @@ public sealed class StoredItemChanges
             }
 
             if (!Unrestorable && restored) return;
-            StoredRootKeys.Forget(Root);
-            if (_active == _owner) _owner._checks.Mark(_cell!, Root);
+            if (_active == _owner) _owner.CheckChangedRoot(_cell!, Root);
+            else StoredRootKeys.Forget(Root);
         }
 
         private sealed class Nothing : IDisposable

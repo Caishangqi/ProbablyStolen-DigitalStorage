@@ -55,6 +55,14 @@ terminal_search_identifiers_desc,搜索物品标识符.
 terminal_search_highlighting_name,搜索语法高亮
 terminal_search_highlighting_desc,为搜索语法着色，输入内容保持原样。
 terminal_storage_loading,正在加载库存...
+terminal_load_connect,正在检查网络
+terminal_load_cells,正在读取存储元件
+terminal_load_entries,正在整理库存条目
+terminal_load_layout,正在分组和排序
+terminal_load_icons,正在准备当前页图标
+terminal_load_validate,正在核对库存变更
+terminal_load_count,{0}：{1} / {2}
+terminal_load_failed,无法读取库存。请重新打开终端重试。
 terminal_storage_offline,网络离线
 terminal_storage_empty,没有匹配物品
 terminal_storage_invalid_amount,请输入正整数数量.
@@ -519,6 +527,7 @@ stacking_global_add,添加全局规则
 stacking_global_switch_tip,开启或关闭这条规则，关闭时保留设置。
 stacking_global_delete_tip,删除这条全局规则，对所有物品生效。
 stacking_draft_hint,点击「应用」后保存，返回则放弃修改。
+stacking_fields_unverified,无法核验全部库存。请在存储可用后重试。
 stacking_rules_empty,暂无规则。
 stacking_apply,应用
 stacking_item_search,搜索物品名称、物品 ID 或标签键...

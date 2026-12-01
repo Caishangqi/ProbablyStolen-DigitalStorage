@@ -21,21 +21,21 @@ internal sealed class DigitalStorageRuntime : IDigitalStorageRuntime
     /// <param name="scanner">The network scanner.</param>
     /// <param name="slotMetrics">The slot measurements of the terminal and the partition editor.</param>
     /// <param name="log">Writes a warning.</param>
-    /// <param name="contentsChanged">Tells open views that stored items moved through the API.</param>
+    /// <param name="retryTransfers">Lets logistics retry after the API moves an item.</param>
     internal DigitalStorageRuntime(GridNetworkPowerCoordinator networkPower, NativeNetworkScanner scanner,
-        SlotMetricsService slotMetrics, Action<string> log, Action contentsChanged)
+        SlotMetricsService slotMetrics, Action<string> log, Action retryTransfers)
     {
         _slotMetrics = slotMetrics ?? throw new ArgumentNullException(nameof(slotMetrics));
         if (networkPower == null) throw new ArgumentNullException(nameof(networkPower));
         if (scanner == null) throw new ArgumentNullException(nameof(scanner));
         if (log == null) throw new ArgumentNullException(nameof(log));
-        if (contentsChanged == null) throw new ArgumentNullException(nameof(contentsChanged));
+        if (retryTransfers == null) throw new ArgumentNullException(nameof(retryTransfers));
 
         var thread = new ApiThread();
         _access = new ExternalAccessScope(root => CellPages.CellOfStored(root, out _), IsCellOnline, networkPower.Storage.Compact,
             () => UnityEngine.Time.frameCount, () => thread.IsMain, log);
         _grids = new GridHelper(scanner, networkPower.IsPowered,
-            machine => new NetworkStorageFacade(networkPower.Storage, machine, _access, thread, log, contentsChanged));
+            machine => new NetworkStorageFacade(networkPower.Storage, machine, _access, thread, log, retryTransfers));
     }
 
     /// <inheritdoc />

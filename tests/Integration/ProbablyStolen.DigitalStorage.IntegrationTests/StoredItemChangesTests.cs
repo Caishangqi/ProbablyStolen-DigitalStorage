@@ -51,6 +51,7 @@ internal sealed class StoredItemChangesTests
     {
         var kept = Feature(_root, "quality", owner: 7);
         _root.shortDescription = "Short";
+        var version = CellInventoryCache.MutationVersion(_cell);
 
         using (StoredItemChanges.Read(_root))
         {
@@ -63,6 +64,23 @@ internal sealed class StoredItemChangesTests
         Assert.That(kept.parentItemUniqueId, Is.EqualTo(7));
         Assert.That(_root.shortDescription, Is.EqualTo("Short"));
         Assert.That(_scheduled, Is.Empty);
+        Assert.That(CellInventoryCache.MutationVersion(_cell), Is.EqualTo(version));
+    }
+
+    [Test]
+    public void Read_RestoreThrows_ChangesVersionBeforeDeferredCheck()
+    {
+        var version = CellInventoryCache.MutationVersion(_cell);
+        using (StoredItemChanges.Read(_root))
+        {
+            // A malformed feature makes restoring the captured feature list throw.
+            Change(_root, item => item.itemFeatures.Add(null!));
+            Assert.That(CellInventoryCache.MutationVersion(_cell), Is.EqualTo(version));
+        }
+
+        Assert.That(CellInventoryCache.MutationVersion(_cell), Is.Not.EqualTo(version));
+        Assert.That(_scheduled, Has.Count.EqualTo(1));
+        Assert.That(_checked, Is.Empty);
     }
 
     [Test]

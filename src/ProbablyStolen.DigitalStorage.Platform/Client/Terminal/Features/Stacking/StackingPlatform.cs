@@ -24,8 +24,9 @@ internal sealed class StackingPlatform : IStackingPlatform
     /// <summary>Reads fresh values, since the storage view reads none while no rule is active.</summary>
     public EntryAttributes ReadAttributes(object window, IReadOnlyList<TerminalEntry> entries)
     {
-        var storage = ((TerminalWindow)window).Storage;
-        return new EntryAttributeReader(storage.AttributeCaptures, storage.FindSample, storage.WriteDiagnostic)
+        var terminal = (TerminalWindow)window;
+        var storage = terminal.Storage;
+        return new EntryAttributeReader(storage.AttributeCaptures, terminal.FindDisplayedSample, storage.WriteDiagnostic)
             .Read(entries, StackingProjector.AttributeNames);
     }
 

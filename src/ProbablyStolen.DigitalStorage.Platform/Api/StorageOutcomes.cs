@@ -39,10 +39,9 @@ internal static class StorageOutcomes
     }
 
     /// <summary>
-    /// Whether a call changed what the network stores, so open views must reread it: only a performed call that moved
-    /// units. Simulations and refused calls change nothing.
+    /// A performed move can unblock waiting logistics. Simulations and refusals do not request a retry.
     /// </summary>
-    internal static bool ChangedContents(bool simulated, long movedUnits) => !simulated && movedUnits > 0;
+    internal static bool ShouldRetryTransfers(bool simulated, long movedUnits) => !simulated && movedUnits > 0;
 
     /// <summary>The result of storing a whole root: all of it or nothing.</summary>
     internal static StorageResult Inserted(long inserted, int units) =>

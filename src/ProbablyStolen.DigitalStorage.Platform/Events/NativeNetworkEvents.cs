@@ -20,6 +20,13 @@ internal sealed class NativeNetworkEvents
     /// <summary>Exposes subscription only, so views cannot post network signals.</summary>
     internal IDisposable Subscribe(Action<NetworkChanged> handler) => _bus.Subscribe(handler);
 
+    internal IDisposable SubscribeTransferRetry(Action retry) => _bus.Subscribe<TransferRetry>(_ => retry());
+
+    internal void PostTransferRetry()
+    {
+        if (!SaveManager.IsDecoding) _bus.Post(new TransferRetry());
+    }
+
     /// <summary>Signals a machine entering or leaving any inventory, including moves inside one grid.</summary>
     internal void AttachMachine(GameItem machine)
     {

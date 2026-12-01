@@ -108,17 +108,24 @@ public sealed class BusTickManagerServiceTests
         var target = SmallItemTarget();
         var export = Attach(buses, targets, fixture, IOBusDefinition.Export, 20, target, terminal, "crate", "apple");
         var large = Put(terminal, fixture, "crate", width: 2);
+        using var read = fixture.Storage.BeginTerminalRead(terminal);
+        foreach (var _ in read.Read()) { }
+        Assert.That(read.TryPublish(), Is.True);
         var apple = new GameItem("apple") { uniqueId = 100, RemovalProbe = () => true };
         source.Place(apple);
 
         buses.OnNightWindow(1);
         Assert.That(export.Results[0].Wait, Is.EqualTo(BusWait.Room));
         Assert.That(apple.parentInventory, Is.SameAs(source));
+        Assert.That(read.TryDrain(out var waiting), Is.True);
+        Assert.That(waiting, Is.Empty);
 
         buses.OnNightWindow(3);
 
         Assert.That(target.childItems, Is.EqualTo(new[] { apple }));
         Assert.That(fixture.Roots(fixture.DriveCell!), Is.EqualTo(new[] { large }));
+        Assert.That(read.TryDrain(out var settled), Is.True);
+        Assert.That(settled, Is.Empty, "The import and export of the same root settle before publication.");
     }
 
     [Test]
@@ -159,7 +166,7 @@ public sealed class BusTickManagerServiceTests
     }
 
     [Test]
-    public void OnFrame_LaterNetworkChangeWakesTheSlotThatExportedItsLastItem()
+    public void OnFrame_LaterTransferRetryWakesTheSlotThatExportedItsLastItem()
     {
         using var fixture = new IoPortTransferFixture();
         var targets = new BusTargetResolver();
@@ -168,16 +175,26 @@ public sealed class BusTickManagerServiceTests
         var target = SmallItemTarget();
         var export = Attach(buses, targets, fixture, IOBusDefinition.Export, 20, target, terminal, "apple");
         var apple = Put(terminal, fixture, "apple");
+        using var read = fixture.Storage.BeginTerminalRead(terminal);
+        foreach (var _ in read.Read()) { }
+        Assert.That(read.TryPublish(), Is.True);
         buses.MarkAll(export.Bus);
         buses.OnFrame();
         buses.OnFrame();
         Assert.That(target.childItems, Is.EqualTo(new[] { apple }));
         Assert.That(export.Results[0].MovedUnits, Is.EqualTo(1));
         Assert.That(export.Results[0].Wait, Is.EqualTo(BusWait.Items));
+        Assert.That(read.TryDrain(out var removed), Is.True);
+        Assert.That(removed.Single().Entry.Amount, Is.Zero);
 
-        fixture.NetworkEvents.Post(NetworkChangeReason.ContentsChanged);
+        var terminalEvents = 0;
+        using var terminalSubscription = fixture.NetworkEvents.Subscribe(_ => terminalEvents++);
+        fixture.NetworkEvents.PostTransferRetry();
         buses.OnFrame();
 
+        Assert.That(terminalEvents, Is.Zero);
+        Assert.That(read.TryDrain(out var unchanged), Is.True);
+        Assert.That(unchanged, Is.Empty);
         Assert.That(export.Results[0].MovedUnits, Is.Zero);
         Assert.That(export.Results[0].Wait, Is.EqualTo(BusWait.Items));
     }

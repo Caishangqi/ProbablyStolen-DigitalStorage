@@ -43,7 +43,7 @@ internal sealed class IoPortTransferFixture : IDisposable
         _cellDiagnostics = new CellDiagnostics(logger, cellCategory);
         _events = new StorageEventBus(error => Assert.Fail(error));
         _scanner = new NativeNetworkScanner(new PowerSettings(), storageCellResolver: NativeCellResolver.Get);
-        _storage = new StorageService(_scanner, (_, _) => true, _ => { }, _ => true, _cellDiagnostics);
+        _storage = new StorageService(_scanner, (_, _) => Powered, _ => { }, _ => true, _cellDiagnostics);
 
         Grid = new GameGridInventory();
         var entry = new EmporiumEntry(Grid);
@@ -104,6 +104,7 @@ internal sealed class IoPortTransferFixture : IDisposable
 
     internal NativeNetworkScanner Scanner => _scanner;
 
+    internal bool Powered { get; set; } = true;
     internal GameGridInventory Grid { get; }
     internal GameItem Controller { get; }
     internal GameItem Machine { get; }

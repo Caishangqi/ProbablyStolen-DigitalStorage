@@ -48,7 +48,7 @@ internal sealed class NativeItemMove : IItemMovePort
     public bool Detach()
     {
         using var quiet = StoredItemChanges.Silence();
-        return _source == null || _source.Expel(_item);
+        return Mutate(_source, () => _source == null || _source.Expel(_item));
     }
 
     public bool CanAttach() => _checkedPlacement == null || (_checkedShape = _checkedPlacement()) != null;
@@ -58,7 +58,7 @@ internal sealed class NativeItemMove : IItemMovePort
         if (_target == null || (_checkedShape ?? _targetShape) is not { } shape) return;
         using var quiet = StoredItemChanges.Silence();
         _item.modifiedShape = shape;
-        _target.UncheckedAccept(_item);
+        Mutate(_target, () => _target.UncheckedAccept(_item));
     }
 
     public bool IsAtTarget() => _target != null && IsOwnedBy(_item, _target);
@@ -93,7 +93,19 @@ internal sealed class NativeItemMove : IItemMovePort
         else return;
         using var quiet = StoredItemChanges.Silence();
         _item.modifiedShape = shape;
-        _source.UncheckedAccept(_item);
+        Mutate(_source, () => _source.UncheckedAccept(_item));
+    }
+
+    internal static bool Mutate(GameInventory? inventory, Func<bool> move)
+    {
+        var cell = CellPages.OwnerOfPage(inventory);
+        try { return move(); }
+        catch (Exception)
+        {
+            // An item callback can throw after the native list changed but before the page's End callback runs.
+            if (cell != null) CellPages.QueueInventoryChange(cell);
+            throw;
+        }
     }
 
     /// <summary>Logs a move that did not end cleanly; identifiers and counts only.</summary>

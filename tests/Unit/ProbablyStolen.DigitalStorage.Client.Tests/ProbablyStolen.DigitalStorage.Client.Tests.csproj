@@ -17,6 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\Terminal\Features\StorageTerminal\TerminalFirstLayout.cs" Link="Terminal\Presentation\TerminalFirstLayout.cs" />
     <None Include="..\..\..\packaging\resources\Search\pinyin-dictionary.txt" Link="Resources\pinyin-dictionary.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -40,6 +40,7 @@ internal sealed class IoPortCoordinator : IDisposable
     // Every IO Port callback of one frame shares this budget, so many machines never add up to a visible hitch.
     private readonly long _frameBudgetTicks;
     private readonly IDisposable _networkEvents;
+    private readonly IDisposable _transferRetry;
     private readonly IoPortTransferService _transfer = new();
     private readonly ConditionalWeakTable<GameItem, IoPortBanks> _banks = new();
     private readonly Dictionary<GameItem, Runtime> _runtime = new();
@@ -61,6 +62,7 @@ internal sealed class IoPortCoordinator : IDisposable
         _frameCount = frameCount ?? throw new ArgumentNullException(nameof(frameCount));
         _tuning = tuning ?? throw new ArgumentNullException(nameof(tuning));
         _networkEvents = events.Subscribe(OnNetworkChanged);
+        _transferRetry = events.SubscribeTransferRetry(RouseWaiting);
         CellUpgradeInventory.ModulesChanged += OnCellSettingsChanged;
         CellPartitionTags.Committed += OnCellSettingsChanged;
         CellPages.UsageChanged += OnCellPagesChanged;
@@ -86,6 +88,7 @@ internal sealed class IoPortCoordinator : IDisposable
         if (_disposed) return;
         _disposed = true;
         _networkEvents.Dispose();
+        _transferRetry.Dispose();
         CellUpgradeInventory.ModulesChanged -= OnCellSettingsChanged;
         CellPartitionTags.Committed -= OnCellSettingsChanged;
         CellPages.UsageChanged -= OnCellPagesChanged;
@@ -367,7 +370,7 @@ internal sealed class IoPortCoordinator : IDisposable
         ReportEnd(machine, banks, session, ending, session.Moved > 0 ? IoPortRuntimeStatus.Working : session.Status);
         End(runtime, new IoPortDisplaySnapshot(session.Moved > 0 ? IoPortRuntimeStatus.Working : session.Status,
             session.Settings, runtime.Progress), retrySeconds);
-        if (session.Moved > 0) _events.Post(NetworkChangeReason.ContentsChanged);
+        if (session.Moved > 0) _events.PostTransferRetry();
     }
 
     private void Close(GameItem machine, IoPortBanks banks, Runtime runtime, Session session, IoPortNativeState state)
@@ -414,7 +417,7 @@ internal sealed class IoPortCoordinator : IDisposable
 
         ReportEnd(machine, banks, session, "closed", status, slots, ejected);
         runtime.Session = null;
-        if (session.Moved > 0) _events.Post(NetworkChangeReason.ContentsChanged);
+        if (session.Moved > 0) _events.PostTransferRetry();
         // Finished: every input cell has gone to the output bank. The machine pauses until the player starts it again.
         if (ejected > 0 && banks.Left.All(slot => slot.childItem == null) &&
             IoPortNativeState.TryWrite(machine, state, state.WithSettings(settings.WithRunning(false))))
@@ -617,14 +620,15 @@ internal sealed class IoPortCoordinator : IDisposable
 
     private void OnNetworkChanged(NetworkChanged change)
     {
-        // A contents change is caught by the cell versions; the network's shape or power changing is not.
-        var reshaped = change.Reason is not (NetworkChangeReason.ContentsChanged or NetworkChangeReason.StoredItemChanged
-            or NetworkChangeReason.PowerCycle);
-        foreach (var runtime in _runtime.Values)
-        {
-            if (reshaped) runtime.Wake();
-            else runtime.Rouse();
-        }
+        if (change.Reason is NetworkChangeReason.PowerCycle or NetworkChangeReason.ItemMetadataChanged)
+            RouseWaiting();
+        else
+            foreach (var runtime in _runtime.Values) runtime.Wake();
+    }
+
+    private void RouseWaiting()
+    {
+        foreach (var runtime in _runtime.Values) runtime.Rouse();
     }
 
     // Our own moves report the cells they changed; a change by anything else makes a held view stale.

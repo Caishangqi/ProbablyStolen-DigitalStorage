@@ -34,6 +34,21 @@ public sealed class TerminalSnapshotCache<T> where T : class
         _values = values;
     }
 
+    internal void Forget(ItemKey key) => _values.Remove(key);
+
+    internal void Adopt(Dictionary<ItemKey, T> values) => _values = values;
+
+    internal T? GetOrCapture(TerminalEntry entry)
+    {
+        if (entry.Amount <= 0) return null;
+        if (_values.TryGetValue(entry.Key, out var kept)) return kept;
+        T value;
+        try { value = _capture(entry); }
+        catch (Exception error) when (_fallback != null) { value = _fallback(entry, error); }
+        _values.Add(entry.Key, value);
+        return value;
+    }
+
     /// <summary>Reads captured data without invoking the capture port on a cache miss.</summary>
     public T? Get(ItemKey key) => _values.TryGetValue(key, out var value) ? value : null;
 

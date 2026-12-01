@@ -5,6 +5,7 @@ using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Common.Domain.Terminal.Stacking;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.StorageTerminal;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
+using ProbablyStolen.DigitalStorage.Platform.Storage;
 using UnityEngine;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Stacking;
@@ -55,15 +56,24 @@ internal static class StackingPageText
     /// <summary>Reads the stored identities, or none when the inventory cannot be read.</summary>
     internal static IReadOnlyList<ItemKey> StoredKeys(TerminalWindowHost window, StorageTerminalServices storage)
     {
+        using var read = ReadInventory(window, storage);
+        return read?.Snapshot?.Entries.Select(entry => entry.Key).ToArray() ?? Array.Empty<ItemKey>();
+    }
+
+    internal static StorageService.TerminalInventoryRead? ReadInventory(TerminalWindowHost window, StorageTerminalServices storage)
+    {
+        var read = storage.BeginRead();
         try
         {
-            return storage.ReadSnapshot().Entries.Select(entry => entry.Key).ToArray();
+            foreach (var _ in read.Read()) { }
+            if (read.TryPublish()) return read;
         }
         catch (Exception error)
         {
             window.WriteWarning($"stacking_page failed=read_inventory error={error.GetType().Name}");
-            return Array.Empty<ItemKey>();
         }
+        read.Dispose();
+        return null;
     }
 }
 
@@ -79,11 +89,13 @@ internal sealed class StackingItemNames
     {
         try
         {
-            foreach (var entry in storage.ReadSnapshot().Entries)
+            using var read = StackingPageText.ReadInventory(window, storage);
+            if (read?.Snapshot is not { } snapshot) return;
+            foreach (var entry in snapshot.Entries)
             {
                 var id = entry.Key.Identifier;
                 if (_names.ContainsKey(id)) continue;
-                var name = storage.FindSample(entry.Key)?.GetDisplayName(preferCustomName: false);
+                var name = read.FindSample(entry.Key)?.GetDisplayName(preferCustomName: false);
                 _names[id] = !string.IsNullOrEmpty(name) ? name! : !string.IsNullOrEmpty(entry.DisplayName) ? entry.DisplayName : id;
             }
         }

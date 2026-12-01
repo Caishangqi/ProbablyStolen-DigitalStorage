@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Search;
 
 namespace ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
@@ -149,6 +150,8 @@ public sealed class StorageScreen
     private bool _filterDirty = true;
     private string? _filterText;
     private long _filterConfigurationRevision = -1;
+    private ConditionalWeakTable<SearchDocument, SearchMatch> _matches = new();
+    private Func<SearchDocument, bool>? _predicate;
     private long _viewRevision;
     private long _contentRevision;
     private long _presentationRevision;
@@ -252,14 +255,25 @@ public sealed class StorageScreen
     /// <summary>Replaces groups in the caller's ordering while keeping the first visible row valid.</summary>
     public void UpdateEntriesInOrder(IEnumerable<DisplayEntry> entries)
     {
+        UpdateGroups(entries, reuseSearch: false);
+    }
+
+    internal void ApplyInventoryChanges(IReadOnlyList<DisplayEntry> entries) =>
+        UpdateGroups(entries, reuseSearch: _search.CanReusePredicate(_searchText));
+
+    private void UpdateGroups(IEnumerable<DisplayEntry> entries, bool reuseSearch)
+    {
         if (entries == null) throw new ArgumentNullException(nameof(entries));
         var next = entries.Where(entry => entry != null).ToArray();
         var mappingChanged = !SameDisplayMapping(_entries, next);
+        var previousFiltered = !mappingChanged && !reuseSearch && !_filterDirty &&
+            _filterConfigurationRevision == _search.ConfigurationRevision && _filterText == _searchText ? _filteredEntries : null;
         _entries.Clear();
         _entries.AddRange(next);
         _baseState = TerminalDisplayState.Ready;
-        InvalidateEntries(mappingChanged);
+        InvalidateEntries(mappingChanged, reuseSearch);
         ClampScroll();
+        if (previousFiltered != null && !SameDisplayMapping(previousFiltered, _filteredEntries)) BumpViewRevision();
     }
 
     /// <summary>Marks the view offline and clears stale entries.</summary>
@@ -341,9 +355,16 @@ public sealed class StorageScreen
             BumpViewRevision();
         }
 
-        var predicate = _search.CreatePredicate(query);
+        if (_predicate == null || _filterConfigurationRevision != _search.ConfigurationRevision ||
+            !string.Equals(_filterText, query, StringComparison.Ordinal))
+        {
+            _matches = new ConditionalWeakTable<SearchDocument, SearchMatch>();
+            _predicate = _search.CreatePredicate(query);
+        }
         // Each member is matched on its own, so the parts of an AND or a negation never come from different members.
-        var filtered = _entries.Where(group => group.Members.Any(member => predicate(member.Document))).ToArray();
+        var predicate = _predicate;
+        var filtered = _entries.Where(group => group.Members.Any(member =>
+            _matches.GetValue(member.Document, document => new SearchMatch(predicate(document))).Matches)).ToArray();
         _filteredEntries = filtered;
         _filterText = query;
         _filterConfigurationRevision = _search.ConfigurationRevision;
@@ -352,8 +373,15 @@ public sealed class StorageScreen
         return filtered;
     }
 
-    private void InvalidateEntries(bool mappingChanged = true)
+    private sealed class SearchMatch
     {
+        internal SearchMatch(bool matches) => Matches = matches;
+        internal bool Matches { get; }
+    }
+
+    private void InvalidateEntries(bool mappingChanged = true, bool reuseSearch = false)
+    {
+        if (!reuseSearch) _predicate = null;
         _filterDirty = true;
         _filteredEntries = Array.Empty<DisplayEntry>();
         if (mappingChanged) BumpViewRevision();
@@ -394,17 +422,8 @@ public sealed class StorageScreen
         left.SpriteWidth == right.SpriteWidth && left.SpriteHeight == right.SpriteHeight &&
         left.Document.HasSameContent(right.Document);
 
-    private static TerminalSearchService CreateDefaultSearch()
-    {
-        var registry = new SearchMatcherRegistry();
-        registry.RegisterField(new SearchFieldProvider("tags", document => document.TagNames, configuration => configuration.Tags));
-        registry.RegisterField(new SearchFieldProvider("types", document => document.ItemTypes, configuration => configuration.ItemTypes));
-        registry.RegisterField(new SearchFieldProvider("descriptions", document => document.Descriptions, configuration => configuration.Descriptions));
-        registry.RegisterField(new SearchFieldProvider("identifier", document => new[] { document.Identifier }, configuration => configuration.Identifiers));
-        registry.RegisterPrefix('#', "tags"); registry.RegisterPrefix('@', "types");
-        registry.RegisterPrefix('$', "descriptions"); registry.RegisterPrefix('&', "identifier");
-        return new TerminalSearchService(registry, new SearchConfiguration());
-    }
+    private static TerminalSearchService CreateDefaultSearch() =>
+        new(SearchMatcherRegistry.CreateWithBuiltInFields(), new SearchConfiguration());
 
     private void ClampScroll()
     {

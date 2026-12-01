@@ -24,13 +24,8 @@ public enum NetworkChangeReason
     /// <summary>The mod configuration, such as machine power usage, was applied.</summary>
     ConfigChanged,
 
-    /// <summary>
-    /// Stored items moved through the public API (another mod or an integration plugin), outside any terminal.
-    /// </summary>
-    ContentsChanged,
-
-    /// <summary>Game code or another mod changed a stored item so that its type no longer matches its slot.</summary>
-    StoredItemChanged
+    /// <summary>Item content metadata used by presentation and lookup was synchronized.</summary>
+    ItemMetadataChanged
 }
 
 /// <summary>

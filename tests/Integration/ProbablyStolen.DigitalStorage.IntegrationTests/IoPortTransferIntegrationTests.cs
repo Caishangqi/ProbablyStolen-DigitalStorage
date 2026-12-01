@@ -157,7 +157,7 @@ public sealed class IoPortTransferIntegrationTests
     }
 
     [Test]
-    public void NothingToMove_WaitsBeforeRetryingAndWakesOnAnEvent()
+    public void TransferRetry_WakesWaitingPortWithoutPostingNetworkChange()
     {
         using var fixture = new IoPortTransferFixture(IoPortDirection.Forward, completion: IoPortCompletionMode.Full);
         var source = fixture.Left[0].childItem!;
@@ -167,9 +167,12 @@ public sealed class IoPortTransferIntegrationTests
         fixture.Callback();
         Assert.That(fixture.Roots(source), Is.EqualTo(new[] { root }), "The machine waits before trying again.");
 
-        fixture.Coordinator.Wake(fixture.Machine);
+        var networkChanges = 0;
+        using var listener = fixture.NetworkEvents.Subscribe(_ => networkChanges++);
+        fixture.NetworkEvents.PostTransferRetry();
         fixture.Callback();
 
+        Assert.That(networkChanges, Is.Zero);
         Assert.That(fixture.Roots(fixture.DriveCell!), Is.EqualTo(new[] { root }));
     }
 

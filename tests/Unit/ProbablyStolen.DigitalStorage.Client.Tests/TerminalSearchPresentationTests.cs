@@ -175,37 +175,13 @@ public sealed class TerminalSearchPresentationTests
         });
         var entries = new[] { Entry("broken", "Broken", "a"), Entry("good", "Good", "b") };
         var snapshot = new TerminalInventorySnapshot(true, entries);
-        var monitor = new TerminalInventoryMonitor();
         var menu = new StorageMenu();
-        monitor.ApplySnapshot(snapshot, () =>
-        {
-            cache.Accept(entries);
-            menu.BroadcastChanges(snapshot);
-        });
+        cache.Accept(entries);
+        menu.BroadcastChanges(snapshot);
         Assert.That(cache.Get(entries[0].Key), Is.EqualTo("fallback"));
         Assert.That(cache.Get(entries[1].Key), Is.EqualTo("picture"));
         Assert.That(menu.GetEntries().Count, Is.EqualTo(2));
-        Assert.That(monitor.HasChanged(snapshot), Is.False);
         Assert.That(failures, Is.EqualTo(1));
-    }
-
-    [Test]
-    public void FailedDisplayUpdate_RetainsOldBaselineAndRequestsRetry()
-    {
-        var monitor = new TerminalInventoryMonitor();
-        var old = new TerminalInventorySnapshot(true, new[] { Entry("old", "Old", "a") });
-        var next = new TerminalInventorySnapshot(true, new[] { Entry("next", "Next", "b") });
-        monitor.Accept(old);
-        monitor.MarkDirty();
-        Assert.That(monitor.BeginRefresh(0, true, false), Is.EqualTo(TerminalRefreshReason.Dirty));
-        Action apply = () => monitor.ApplySnapshot(next, () => throw new InvalidOperationException("synthetic display failure"));
-        Assert.Throws<InvalidOperationException>(apply);
-        Assert.That(monitor.HasChanged(old), Is.False);
-        Assert.That(monitor.HasChanged(next), Is.True);
-        Assert.That(monitor.BeginRefresh(1, true, false), Is.EqualTo(TerminalRefreshReason.Dirty));
-        monitor.ApplySnapshot(next, () => { });
-        Assert.That(monitor.HasChanged(next), Is.False);
-        Assert.That(monitor.BeginRefresh(2, true, false), Is.EqualTo(TerminalRefreshReason.None));
     }
 
     [TestCase(63)]

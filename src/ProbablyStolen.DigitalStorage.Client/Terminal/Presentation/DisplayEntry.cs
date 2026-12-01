@@ -86,10 +86,16 @@ public static class IdentityProjection
     public static string IdOf(TerminalEntry entry) => "k:" + entry.GetIdentitySortKey();
 
     /// <summary>Groups each entry alone.</summary>
-    public static IReadOnlyList<ProjectedGroup> Project(IReadOnlyList<TerminalEntry> entries)
+    public static IReadOnlyList<ProjectedGroup> Project(IReadOnlyList<TerminalEntry> entries) => Project(entries, null);
+
+    internal static IReadOnlyList<ProjectedGroup> Project(IReadOnlyList<TerminalEntry> entries, Action? checkCancellation)
     {
         if (entries == null) throw new ArgumentNullException(nameof(entries));
-        return entries.Select(entry => new ProjectedGroup(IdOf(entry), new[] { entry })).ToArray();
+        return entries.Select(entry =>
+        {
+            checkCancellation?.Invoke();
+            return new ProjectedGroup(IdOf(entry), new[] { entry });
+        }).ToArray();
     }
 }
 

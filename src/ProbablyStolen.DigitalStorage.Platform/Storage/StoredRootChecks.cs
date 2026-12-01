@@ -32,6 +32,8 @@ internal sealed class StoredRootChecks<TCell, TRoot> where TCell : class where T
         _changed = changed ?? throw new ArgumentNullException(nameof(changed));
     }
 
+    internal bool HasPending(TCell cell) => _pending.ContainsKey(cell);
+
     internal void Mark(TCell cell, TRoot root)
     {
         if (_closed) return;

@@ -32,6 +32,7 @@ internal sealed class BusTickManagerService : IDisposable
     private readonly BusConfigCache _exportConfigs = new(ExportBusTagFormat.Instance, IOBusKind.Export);
     private readonly StorageEvents _storage;
     private readonly IDisposable _networkEvents;
+    private readonly IDisposable _transferRetry;
     private readonly long _budgetTicks;
     private readonly Dictionary<GameItem, IOBusPart> _parts = new();
     private readonly BusWorkQueue<IOBusPart> _dirty = new();
@@ -60,11 +61,8 @@ internal sealed class BusTickManagerService : IDisposable
         Subscriptions = new BusTargetSubscriptions(MarkDirty, Scope);
         _storage = new StorageEvents(power.Storage, OnNetworkChanged, OnStored);
 
-        _networkEvents = events.Subscribe(_ =>
-        {
-            OnNetworkChanged();
-            NotifyTargetsMayRecover();
-        });
+        _networkEvents = events.Subscribe(_ => RetryTransfers());
+        _transferRetry = events.SubscribeTransferRetry(RetryTransfers);
     }
 
     /// <summary>
@@ -174,6 +172,7 @@ internal sealed class BusTickManagerService : IDisposable
         if (_disposed) return;
         _disposed = true;
         _networkEvents.Dispose();
+        _transferRetry.Dispose();
         _storage.Dispose();
         Clear();
     }
@@ -346,6 +345,12 @@ internal sealed class BusTickManagerService : IDisposable
         // Queue only: an in-flight import can wake exports without running them inside the store or overflow call.
         foreach (var part in PartsIn(snapshot, grid))
             if (part is ExportBusPart export) export.OnStockAdded();
+    }
+
+    private void RetryTransfers()
+    {
+        OnNetworkChanged();
+        NotifyTargetsMayRecover();
     }
 
     private void OnNetworkChanged()

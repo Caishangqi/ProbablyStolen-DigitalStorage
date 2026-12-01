@@ -39,6 +39,8 @@ internal sealed class EntryAttributeReader
     /// <summary>Forgets read values, for example after a refresh where values may have changed.</summary>
     internal void Clear() => _cache.Clear();
 
+    internal void Forget(ItemKey key) => _cache.Remove(key);
+
     /// <summary>Reads the requested attributes of every entry.</summary>
     internal EntryAttributes Read(IEnumerable<TerminalEntry> entries, IReadOnlyCollection<string> names)
     {

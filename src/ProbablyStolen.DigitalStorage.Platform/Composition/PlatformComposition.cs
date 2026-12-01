@@ -219,7 +219,7 @@ public sealed class PlatformComposition : IDisposable
         // Entry names and search text depend on the language and settings; both changes are posted as ConfigChanged.
         eventBus.Subscribe<NetworkChanged>(change =>
         {
-            if (change.Reason == NetworkChangeReason.ConfigChanged) networkPower.Storage.ForgetEntryTexts();
+            if (change.Reason is NetworkChangeReason.ConfigChanged or NetworkChangeReason.ItemMetadataChanged) networkPower.Storage.ForgetEntryTexts();
         });
         var contentApi = new DigitalStorageContentService(logs.Content.Sink(LogVerbosity.Warning, "content_api"), diagnostics);
         var windows = new MachineContentWindow(text, networkPower, networkEvents);
@@ -230,7 +230,7 @@ public sealed class PlatformComposition : IDisposable
         {
             search.Service.UpdateConfiguration(search.Service.Configuration);
             PartitionWindow.InvalidateSamples();
-            eventBus.Post(new NetworkChanged(NetworkChangeReason.ContentsChanged));
+            eventBus.Post(new NetworkChanged(NetworkChangeReason.ItemMetadataChanged));
         }, logs.Content.Sink(LogVerbosity.Error, "item_content_failed"), diagnostics);
         var component = new StorageComponentFactory(appearance, componentDefinition, recipe);
         var cell = new StorageCellItem(text, appearance, recipe, logs.Storage, networkPowerSettings.GetShowCellPages,
@@ -289,7 +289,7 @@ public sealed class PlatformComposition : IDisposable
             customers, search, workbench,
             contentApi,
             new DigitalStorageRuntime(networkPower, networkScanner, slotMetrics, logs.Comp.Sink(LogVerbosity.Warning, "public_api"),
-                () => eventBus.Post(new NetworkChanged(NetworkChangeReason.ContentsChanged))), coordinator, buses,
+                () => eventBus.Post(new TransferRetry())), coordinator, buses,
             buttonIcons,
             slotMetrics, compatibility, decorations);
         log.Log(statusPresenter.Present(ModuleStartupPhase.Initialized));
@@ -360,7 +360,7 @@ public sealed class PlatformComposition : IDisposable
             _busHooks = IOBusHooks.Attach(_buses);
             _storedRootChecks = new StoredRootChecks<GameItem, GameItem>(
                 check => ModHelper.RunOnMainThread(_modId, check), StoredItemChanges.StillMatches, CellInventoryCache.ForgetWithRoots,
-                () => _events.Post(new NetworkChanged(NetworkChangeReason.StoredItemChanged)));
+                () => _events.Post(new TransferRetry()));
             StoredItemChanges.Activate(new StoredItemChanges(StoredItemChanges.Locate, () => SaveManager.IsDecoding,
                 _storedRootChecks));
             ExposeRuntime(_runtime);

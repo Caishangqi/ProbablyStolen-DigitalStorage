@@ -120,6 +120,109 @@ public sealed class TerminalSearchCachingTests
     }
 
     [Test]
+    public void ApplyInventoryChanges_QuantityChangesReuseSearchAndUnchangedGroups()
+    {
+        var calls = 0;
+        var registry = SearchMatcherRegistry.CreateWithBuiltInFields();
+        registry.RegisterMatcher("test", (_, _) => { calls++; return true; }, changesWithConfigurationOnly: true);
+        var service = new TerminalSearchService(registry, new SearchConfiguration());
+        var screen = new StorageScreen(columns: 1, rows: 2, search: service);
+        var menu = new StorageMenu();
+        var apple = Entry("apple", "Apple", amount: 1);
+        var pear = Entry("pear", "Pear", amount: 2);
+        menu.SetSort(TerminalSortOrder.Amount, TerminalSortDirection.Ascending);
+        menu.BroadcastChanges(new TerminalInventorySnapshot(true, new[] { apple, pear }));
+        screen.SetEntriesInOrder(menu.GetEntries());
+        screen.SetSearchText("alias");
+        var first = screen.GetPage();
+        var serial = menu.GetSerial(apple.Key);
+        var initialCalls = calls;
+
+        Assert.That(menu.ApplyChanges(new[] { apple.WithAmount(3) }), Is.True);
+        screen.ApplyInventoryChanges(menu.GetEntries());
+        var second = screen.GetPage();
+        Assert.That(calls, Is.EqualTo(initialCalls));
+        Assert.That(second.Entries[0], Is.SameAs(first.Entries[1]));
+        Assert.That(second.Slots[1].Entry!.Serial, Is.EqualTo(serial));
+        Assert.That(second.Slots[1].QuantityBadge, Is.EqualTo("3"));
+        Assert.That(menu.ApplyChanges(new[] { apple.WithAmount(3) }), Is.False);
+
+        menu.SetPaused(true);
+        menu.ApplyChanges(new[] { pear.WithAmount(0) });
+        Assert.That(menu.GetEntries()[0].Total, Is.Zero);
+        menu.SetPaused(false);
+        Assert.That(menu.GetEntries().Single().Representative.Key, Is.EqualTo(apple.Key));
+    }
+
+    [Test]
+    public void ApplyInventoryChanges_SameDocumentRechecksStatefulMatcherAndKeepsPausedSort()
+    {
+        var aliasMatches = false;
+        var service = Service((source, query) => aliasMatches && source == "Apple" && query == "orchard");
+        var screen = new StorageScreen(columns: 1, rows: 2, search: service);
+        var menu = new StorageMenu();
+        var apple = Entry("apple", "Apple", amount: 1);
+        var pear = Entry("pear", "Pear", amount: 2);
+        menu.SetSort(TerminalSortOrder.Amount, TerminalSortDirection.Ascending);
+        menu.BroadcastChanges(new TerminalInventorySnapshot(true, new[] { apple, pear }));
+        screen.SetEntriesInOrder(menu.GetEntries());
+        screen.SetSearchText("orchard | Pear");
+        var first = screen.GetPage();
+        Assert.That(first.Entries.Single().Representative.Key, Is.EqualTo(pear.Key));
+
+        menu.SetPaused(true);
+        aliasMatches = true;
+        Assert.That(menu.ApplyChanges(new[] { apple.WithAmount(3) }), Is.True);
+        Assert.That(menu.GetEntries()[0].Representative.Document, Is.SameAs(apple.Document));
+        screen.ApplyInventoryChanges(menu.GetEntries());
+        var updated = screen.GetPage();
+        Assert.That(updated.SearchText, Is.EqualTo(first.SearchText));
+        Assert.That(updated.ContentRevision, Is.GreaterThan(first.ContentRevision));
+        Assert.That(updated.Entries.Select(group => group.Representative.Key), Is.EqualTo(new[] { apple.Key, pear.Key }));
+        Assert.That(updated.Slots[0].Amount, Is.EqualTo(3));
+
+        menu.SetPaused(false);
+        screen.UpdateEntriesInOrder(menu.GetEntries());
+        Assert.That(screen.GetPage().Entries.Select(group => group.Representative.Key), Is.EqualTo(new[] { pear.Key, apple.Key }));
+        aliasMatches = false;
+        Assert.That(menu.ApplyChanges(new[] { apple.WithAmount(4) }), Is.True);
+        screen.ApplyInventoryChanges(menu.GetEntries());
+        Assert.That(screen.GetPage().Entries.Single().Representative.Key, Is.EqualTo(pear.Key));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ApplyInventoryChanges_SameDocumentRechecksRegisteredFieldValuesAndPrefixModes(bool capturedField)
+    {
+        var mode = SearchMode.Disabled;
+        var value = "needle";
+        var registry = SearchMatcherRegistry.CreateWithBuiltInFields();
+        const string field = "test";
+        if (capturedField) registry.RegisterDocumentField(field, _ => new[] { value }, _ => mode);
+        else registry.RegisterField(new SearchFieldProvider(field, _ => new[] { value }, _ => mode));
+        registry.RegisterPrefix('%', field);
+        var service = new TerminalSearchService(registry, new SearchConfiguration());
+        var screen = new StorageScreen(search: service);
+        var apple = new TerminalEntry(new ItemKey("apple"), 1, "Apple", "atlas|item",
+            document: service.PrepareDocument(new SearchDocument("Apple")));
+        screen.SetEntriesInOrder(new[] { apple });
+        screen.SetSearchText("%needle");
+        Assert.That(screen.GetPage().State, Is.EqualTo(TerminalDisplayState.Empty));
+
+        mode = SearchMode.RequirePrefix;
+        screen.ApplyInventoryChanges(new[] { DisplayEntry.Single(apple.WithAmount(2)) });
+        Assert.That(screen.GetPage().State, Is.EqualTo(TerminalDisplayState.Ready));
+        Assert.That(service.GetColorSpans("%needle", matched: true).First().Kind, Is.EqualTo(SearchColorKind.Prefix));
+
+        value = "changed";
+        screen.ApplyInventoryChanges(new[] { DisplayEntry.Single(apple.WithAmount(3)) });
+        Assert.That(screen.GetPage().State, Is.EqualTo(capturedField ? TerminalDisplayState.Ready : TerminalDisplayState.Empty));
+        mode = SearchMode.Disabled;
+        screen.ApplyInventoryChanges(new[] { DisplayEntry.Single(apple.WithAmount(4)) });
+        Assert.That(screen.GetPage().State, Is.EqualTo(TerminalDisplayState.Empty));
+    }
+
+    [Test]
     public void FilterMemoization_DoesNotPersistExternalAddonStateAcrossSnapshots()
     {
         var matches = false;

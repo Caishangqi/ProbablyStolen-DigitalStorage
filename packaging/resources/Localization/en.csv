@@ -55,6 +55,14 @@ terminal_search_identifiers_desc,Search item identifiers.
 terminal_search_highlighting_name,Search syntax highlighting
 terminal_search_highlighting_desc,Color search syntax while keeping your input unchanged.
 terminal_storage_loading,Loading inventory...
+terminal_load_connect,Checking network
+terminal_load_cells,Reading storage cells
+terminal_load_entries,Preparing inventory entries
+terminal_load_layout,Grouping and sorting
+terminal_load_icons,Preparing visible icons
+terminal_load_validate,Checking for changes
+terminal_load_count,{0}: {1} / {2}
+terminal_load_failed,Could not load inventory. Reopen the terminal to retry.
 terminal_storage_offline,Network offline
 terminal_storage_empty,No matching items
 terminal_storage_invalid_amount,Enter a positive whole number.
@@ -519,6 +527,7 @@ stacking_global_add,Add global rule
 stacking_global_switch_tip,Turn this rule on or off without deleting it.
 stacking_global_delete_tip,Delete this global rule for all items.
 stacking_draft_hint,Changes are saved when you apply them. Going back discards them.
+stacking_fields_unverified,Could not verify all stored items. Try again when storage is available.
 stacking_rules_empty,No rules yet.
 stacking_apply,Apply
 stacking_item_search,"Search item names, item IDs or tag keys..."

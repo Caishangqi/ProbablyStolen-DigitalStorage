@@ -88,7 +88,18 @@ internal static partial class CellPages
 
     private static bool IsLinked(GameItem cell, MachineryTabs tabs, LayoutDescriptor layout, out string? failure)
     {
+        foreach (var issue in CheckLinks(cell, tabs, layout))
+        {
+            if (issue == null) continue;
+            failure = issue;
+            return false;
+        }
         failure = null;
+        return true;
+    }
+
+    internal static IEnumerable<string?> CheckLinks(GameItem cell, MachineryTabs tabs, LayoutDescriptor layout)
+    {
         var row = cell.contentWindow?.childElement as MachineryPanelRow;
         var panel = row?.GetPanel(PanelRole);
         var count = layout.Pages.Count;
@@ -96,9 +107,9 @@ internal static partial class CellPages
             !((PixelElement)tabs).IsRenderingChildOf(panel) || !ReferenceEquals(tabs.owner, panel.owner) ||
             tabs.count != count)
         {
-            failure = StorageDiagnostics.Context(() =>
+            yield return StorageDiagnostics.Context(() =>
                 $"reason=panel_link_or_page_count expected_pages={count} actual_pages={tabs.count} decoding={SaveManager.IsDecoding}");
-            return false;
+            yield break;
         }
         // The native children getter collects every panel once; GetBodyStorage would recollect for every page.
         // Save order is component slot, pages, then the module bay (CellContentWindow), so the bay is last.
@@ -107,37 +118,36 @@ internal static partial class CellPages
             slot.identifier != Client.CellContentWindow.SlotId || !slot.parents.Contains(panel.owner) ||
             storage[count + 1] is not GameGridInventory { identifier: CellUpgradeInventory.BayId })
         {
-            failure = StorageDiagnostics.Context(() =>
+            yield return StorageDiagnostics.Context(() =>
                 $"reason=storage_order expected_children={count + 2} actual_children={storage.Count}");
-            return false;
+            yield break;
         }
         for (var index = 0; index < count; index++)
         {
             var geometry = layout.Pages[index];
             if (tabs.GetTabInventory(index) is not GameGridInventory page)
             {
-                failure = $"reason=page_missing page={index}";
-                return false;
+                yield return $"reason=page_missing page={index}";
+                yield break;
             }
             if (!ReferenceEquals(storage[index + 1], page))
             {
-                failure = $"reason=page_order page={index}";
-                return false;
+                yield return $"reason=page_order page={index}";
+                yield break;
             }
             if (page.inventoryShape.width != geometry.Width || page.inventoryShape.height != geometry.Height)
             {
-                failure = StorageDiagnostics.Context(() =>
+                yield return StorageDiagnostics.Context(() =>
                     $"reason=page_size page={index} expected={geometry.Width}x{geometry.Height} actual={page.inventoryShape.width}x{page.inventoryShape.height}");
-                return false;
+                yield break;
             }
             if (!page.parents.Contains(panel.owner))
             {
-                failure = $"reason=page_owner page={index}";
-                return false;
+                yield return $"reason=page_owner page={index}";
+                yield break;
             }
+            yield return null;
         }
-
-        return true;
     }
 
     /// <summary>Gets whether no page holds an item.</summary>
@@ -212,7 +222,14 @@ internal static partial class CellPages
     /// <exception cref="InvalidOperationException">As for <see cref="Read"/>, when the pages must be read again.</exception>
     internal static CellView ReadCached(GameItem cell, CellWriteState writeState)
     {
-        if (CellInventoryCache.TryGet(cell, out var pages, out var usage)) return ViewOf(cell, pages, usage, writeState);
+        var footprint = CellInventoryCache.KeptFootprint(cell, out var pages, out var usage);
+        if (footprint != null)
+        {
+            if (footprint.Matches(cell)) return ViewOf(cell, pages, usage, writeState);
+            // A native write can change the footprint without a page callback, even if the reread fails.
+            CellInventoryCache.Forget(cell);
+            QueueInventoryChange(cell);
+        }
         var view = Read(cell, StoredRootKeys.Identify, writeState);
         CellInventoryCache.Remember(cell, view);
         return view;
@@ -220,6 +237,14 @@ internal static partial class CellPages
 
     // Reads every root on the pages, with its type; the slow part of a read.
     private static (IReadOnlyList<PageView> Pages, CellUsage Usage) ReadContent(GameItem cell, Func<GameItem, ItemKey?> identify)
+    {
+        (IReadOnlyList<PageView>, CellUsage) result = default;
+        foreach (var _ in ReadContentSteps(cell, identify, (pages, usage) => result = (pages, usage))) { }
+        return result;
+    }
+
+    internal static IEnumerable<int> ReadContentSteps(GameItem cell, Func<GameItem, ItemKey?> identify,
+        Action<IReadOnlyList<PageView>, CellUsage> complete, CellInventoryCache.Footprint? footprint = null)
     {
         _ = StorageCellTier.FromCellId(cell.identifier) ?? throw new InvalidOperationException("Unknown storage cell tier.");
         if (!CellTags.TryReadLayout(cell, out var layout)) throw new InvalidOperationException("The cell layout cannot be read.");
@@ -233,14 +258,19 @@ internal static partial class CellPages
         for (var index = 0; index < pages.Count; index++)
         {
             var geometry = layout.Pages[index];
-            var roots = pages[index].childItems.ToArray();
+            var nativePage = pages[index];
+            var roots = nativePage.childItems.ToArray();
+            footprint?.StartPage(index, nativePage, roots.Length);
             var slots = new List<(int Slot, ItemKey? Key)>();
             var accepted = new List<(ItemKey Key, int Units, BoundingSize Size)>();
             var protectedPage = false;
-            foreach (var root in roots)
+            for (var at = 0; at < roots.Length; at++)
             {
-                if (root == null || !seenRoots.Add(root) || !ReferenceEquals(root.parentInventory, pages[index]))
+                var root = roots[at];
+                if (root == null || !seenRoots.Add(root) || !ReferenceEquals(root.parentInventory, nativePage) ||
+                    root is GameItemElement element && element.IsDestroyed())
                     throw new InvalidOperationException($"A root has uncertain page ownership. page={index}");
+                footprint?.CaptureRoot(index, at, root);
                 var size = SizeOf(root);
                 var slot = -1;
                 if (geometry.Kind == PageKind.Strip)
@@ -249,34 +279,35 @@ internal static partial class CellPages
                     if (!size.Equals(geometry.SlotSize) || slot < 0 || slots.Any(existing => existing.Slot == slot))
                     {
                         protectedPage = true;
+                        yield return index;
                         continue;
                     }
                 }
 
                 var key = identify(root);
                 if (key == null || root.unitCount <= 0)
-                {
                     protectedPage = true;
-                    continue;
+                else
+                {
+                    if (geometry.Kind == PageKind.Strip) slots.Add((slot, key));
+                    accepted.Add((key, root.unitCount, size));
                 }
-                if (geometry.Kind == PageKind.Strip) slots.Add((slot, key));
-                accepted.Add((key, root.unitCount, size));
+                yield return index;
             }
 
-            if (protectedPage)
+            if (protectedPage) views.Add(PageView.Protected(geometry, roots.Length));
+            else
             {
-                views.Add(PageView.Protected(geometry, roots.Length));
-                continue;
+                foreach (var item in accepted)
+                    usage.Add(item.Key, item.Units, CellUsage.AreaOf(item.Size, item.Units));
+                views.Add(geometry.Kind == PageKind.Strip
+                    ? PageView.Strip(geometry, slots)
+                    : PageView.Unslotted(geometry, roots.Length));
             }
-
-            foreach (var item in accepted)
-                usage.Add(item.Key, item.Units, CellUsage.AreaOf(item.Size, item.Units));
-            views.Add(geometry.Kind == PageKind.Strip
-                ? PageView.Strip(geometry, slots)
-                : PageView.Unslotted(geometry, roots.Length));
+            yield return index + 1;
         }
 
-        return (views, usage);
+        complete(views, usage);
     }
 
     /// <summary>

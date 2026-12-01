@@ -14,8 +14,6 @@ namespace ProbablyStolen.DigitalStorage.Platform.Api;
 /// The public <see cref="IStorage"/> of one network, addressed by one of its machines. Every call mounts the live
 /// network again, exactly like a terminal call, and moves roots only through the cell transfer and
 /// <see cref="InventoryRootSink"/>/<see cref="ItemListSource"/>, so the pages stay the only record of what is stored.
-/// Terminals only reread when told: a performed call that moved units reports it through the contents-changed callback,
-/// as terminal operations refresh their own window.
 /// </summary>
 internal sealed class NetworkStorageFacade : IStorage, IWholeRootExtraction
 {
@@ -24,12 +22,12 @@ internal sealed class NetworkStorageFacade : IStorage, IWholeRootExtraction
     private readonly ExternalAccessScope _access;
     private readonly ApiThread _thread;
     private readonly Action<string> _log;
-    private readonly Action _contentsChanged;
+    private readonly Action _retryTransfers;
 
     internal NetworkStorageFacade(StorageService storage, GameItem machine, ExternalAccessScope access, ApiThread thread,
-        Action<string> log, Action contentsChanged)
+        Action<string> log, Action retryTransfers)
     {
-        _contentsChanged = contentsChanged ?? throw new ArgumentNullException(nameof(contentsChanged));
+        _retryTransfers = retryTransfers ?? throw new ArgumentNullException(nameof(retryTransfers));
         _storage = storage ?? throw new ArgumentNullException(nameof(storage));
         _machine = machine ?? throw new ArgumentNullException(nameof(machine));
         _access = access ?? throw new ArgumentNullException(nameof(access));
@@ -212,15 +210,15 @@ internal sealed class NetworkStorageFacade : IStorage, IWholeRootExtraction
 
     private StorageResult Report(Actionable mode, StorageResult result)
     {
-        if (!StorageOutcomes.ChangedContents(mode == Actionable.Simulate, result.Units)) return result;
+        if (!StorageOutcomes.ShouldRetryTransfers(mode == Actionable.Simulate, result.Units)) return result;
         try
         {
-            _contentsChanged();
+            _retryTransfers();
         }
         catch (Exception error)
         {
             // The move already happened; a failing listener must not turn it into a reported failure.
-            _log($"Digital Storage: contents change notification failed ({error.GetType().Name}).");
+            _log($"Digital Storage: transfer retry notification failed ({error.GetType().Name}).");
         }
 
         return result;

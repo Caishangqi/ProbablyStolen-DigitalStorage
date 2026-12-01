@@ -22,17 +22,10 @@ internal sealed class TerminalSearchComposition : IDisposable
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _modId = modId;
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
-        var registry = new SearchMatcherRegistry();
-        registry.RegisterField(new SearchFieldProvider("tags", document => document.TagNames, config => config.Tags));
-        registry.RegisterField(new SearchFieldProvider("types", document => document.ItemTypes, config => config.ItemTypes));
-        registry.RegisterField(new SearchFieldProvider("descriptions", document => document.Descriptions, config => config.Descriptions));
-        registry.RegisterField(new SearchFieldProvider("identifier", document => new[] { document.Identifier }, config => config.Identifiers));
-        registry.RegisterPrefix('#', "tags");
-        registry.RegisterPrefix('@', "types");
-        registry.RegisterPrefix('$', "descriptions");
-        registry.RegisterPrefix('&', "identifier");
+        var registry = SearchMatcherRegistry.CreateWithBuiltInFields();
         _pinyin = new PinyinSearchAddon(configuration);
-        registry.RegisterMatcher("pinyin", _pinyin.Matches);
+        // Dictionary load and option changes both advance the service's configuration revision.
+        registry.RegisterMatcher("pinyin", _pinyin.Matches, changesWithConfigurationOnly: true);
         _dictionaryGate = new DictionaryLoadGate(ReadDictionary);
         _dictionaryGate.Update(configuration.PinyinEnabled);
 

@@ -1,0 +1,188 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading;
+using NUnit.Framework;
+using ProbablyStolen.DigitalStorage.Api.Stacks;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Search;
+using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.StorageTerminal;
+
+namespace ProbablyStolen.DigitalStorage.Client.Tests;
+
+[TestFixture, NonParallelizable]
+internal sealed class TerminalFirstLayoutTests
+{
+    [TestCase(TerminalSortOrder.Name, TerminalSortDirection.Ascending)]
+    [TestCase(TerminalSortOrder.Name, TerminalSortDirection.Descending)]
+    [TestCase(TerminalSortOrder.Amount, TerminalSortDirection.Ascending)]
+    [TestCase(TerminalSortOrder.Amount, TerminalSortDirection.Descending)]
+    public void TryFinish_IdentityBuild_MatchesMainProjectionAndKeepsRefreshState(TerminalSortOrder order,
+        TerminalSortDirection direction)
+    {
+        var entries = Enumerable.Range(0, TerminalFirstLayout.MinimumEntries).Select(index => Entry(index)).Reverse().ToArray();
+        var main = new StorageMenu();
+        main.SetSort(order, direction);
+        var mainUsesGroups = false;
+        main.SetProjection(items => Project(items, mainUsesGroups));
+        main.BroadcastChanges(new TerminalInventorySnapshot(true, entries));
+        Action<CancellationToken>? run = null;
+        using var job = Start(entries, (_, work) => { run = work; return true; }, order, direction);
+        entries[0] = Entry(300);
+        run!(default);
+        Assert.That(job!.TryFinish(0, out var result), Is.True);
+        var menu = result!.Menu!;
+        Assert.That(menu, Is.Not.Null);
+
+        var liveCalls = 0;
+        var usesGroups = false;
+        IReadOnlyList<ProjectedGroup> Live(IReadOnlyList<TerminalEntry> items)
+        {
+            liveCalls++;
+            return Project(items, usesGroups);
+        }
+
+        Assert.That(liveCalls, Is.Zero);
+        AssertEquivalent(main, menu);
+        var mainPage = Page(main);
+        var page = Page(menu);
+        Assert.That(page.ScrollRow, Is.EqualTo(2));
+        Assert.That(page.ScrollRow, Is.EqualTo(mainPage.ScrollRow));
+        Assert.That(page.MaxScroll, Is.EqualTo(mainPage.MaxScroll));
+        Assert.That(page.Slots.Select(slot => slot.Group?.Id), Is.EqualTo(mainPage.Slots.Select(slot => slot.Group?.Id)));
+        Assert.That(page.Entries.Select(group => group.Id), Is.EqualTo(mainPage.Entries.Select(group => group.Id)));
+
+        var refreshed = new TerminalInventorySnapshot(true, new[] { Entry(2, 19), Entry(4), Entry(300) });
+        main.BroadcastChanges(refreshed);
+        menu.BroadcastChanges(refreshed);
+        Assert.That(liveCalls, Is.Zero);
+        AssertEquivalent(main, menu);
+
+        mainUsesGroups = usesGroups = true;
+        main.SetProjection(items => Project(items, mainUsesGroups));
+        menu.SetProjection(Live);
+        Assert.That(liveCalls, Is.EqualTo(1));
+        Assert.That(menu.GetEntries().Single().IsMixed, Is.True);
+        AssertEquivalent(main, menu);
+        Assert.That(job.TryFinish(0, out result), Is.True);
+        Assert.That(result, Is.Null);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void TryStart_QueueRejectionOrException_LeavesMainPathAvailable(bool throws)
+    {
+        using var refused = Start(new[] { Entry(0) }, (_, _) => throws
+            ? throw new InvalidOperationException("Queue unavailable.") : false);
+        Assert.That(refused, Is.Null);
+        using var next = Start(new[] { Entry(1) }, (_, work) => { work(default); return true; });
+        Assert.That(next, Is.Not.Null);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void TryFinish_MissingDelegateOrDisposedAttempt_DiscardsLateWork(bool disposed)
+    {
+        Action<CancellationToken>? run = null;
+        using var job = Start(new[] { Entry(0) }, (_, work) => { run = work; return true; });
+        try
+        {
+            Assert.That(job!.TryFinish(0, out _), Is.False);
+            if (disposed) job.Dispose();
+            Assert.That(job.TryFinish(disposed ? 0 : Stopwatch.Frequency, out var result), Is.True);
+            Assert.That(result, Is.Null);
+            var submissions = 0;
+            using var blocked = Start(new[] { Entry(1) }, (_, _) => { submissions++; return false; });
+            Assert.That(submissions, Is.Zero);
+            Assert.That(blocked, Is.Null);
+        }
+        finally { run!(default); }
+
+        Assert.That(job!.TryFinish(0, out var late), Is.True);
+        Assert.That(late, Is.Null);
+        using var next = Start(new[] { Entry(1) }, (_, work) => { work(default); return true; });
+        Assert.That(next, Is.Not.Null);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void TryFinish_CancelledModToken_RejectsResult(bool cancelledBeforeWork)
+    {
+        using var cancellation = new CancellationTokenSource();
+        if (cancelledBeforeWork) cancellation.Cancel();
+        using var job = Start(new[] { Entry(0) }, (_, work) => { work(cancellation.Token); return true; });
+        Assert.That(job!.TryFinish(0, out var result), Is.True);
+        Assert.That(result!.IsCancelled, Is.EqualTo(cancelledBeforeWork));
+        if (!cancelledBeforeWork) Assert.That(result.Menu, Is.Not.Null);
+        cancellation.Cancel();
+        Assert.That(result.IsCancelled, Is.True);
+        Assert.That(result.Menu, Is.Null);
+    }
+
+    [Test]
+    public void TryFinish_FailedBuild_DoesNotExposePartialMenu()
+    {
+        using var job = Start(new[] { Entry(0), Entry(0) }, (_, work) => { work(default); return true; });
+        Assert.That(job!.TryFinish(0, out var result), Is.True);
+        Assert.That(result!.IsCancelled, Is.False);
+        Assert.That(result.Menu, Is.Null);
+    }
+
+    [Test]
+    public void BuildIdentitySnapshot_CancellationCheckpoint_DoesNotReturnPartialMenu()
+    {
+        var entries = new[] { Entry(0), Entry(1) };
+        var checks = 0;
+        Action build = () => StorageMenu.BuildIdentitySnapshot(new TerminalInventorySnapshot(true, entries), TerminalSortOrder.Name,
+            TerminalSortDirection.Ascending, () => { if (++checks == 8) throw new OperationCanceledException(); });
+        Assert.That(build, Throws.TypeOf<OperationCanceledException>());
+    }
+
+    private static TerminalFirstLayout? Start(IReadOnlyList<TerminalEntry> entries,
+        Func<string, Action<CancellationToken>, bool> schedule, TerminalSortOrder order = TerminalSortOrder.Name,
+        TerminalSortDirection direction = TerminalSortDirection.Ascending) =>
+        TerminalFirstLayout.TryStart(entries, false, order, direction, 0, "test", schedule);
+
+    private static TerminalEntry Entry(int index, long? amount = null)
+    {
+        var key = ItemKey.Of("sample", "index", index.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var name = index % 3 == 0 ? "SAMPLE" : "sample";
+        var total = amount ?? index % 5 + 1;
+        var tags = new[] { index % 2 == 0 ? "visible" : "hidden" };
+        var entry = new TerminalEntry(key, total, name, "sprite", document: new SearchDocument(name, key.Identifier, tags), totalUnits: total * 4);
+        tags[0] = "changed";
+        return entry;
+    }
+
+    private static IReadOnlyList<ProjectedGroup> Project(IReadOnlyList<TerminalEntry> entries, bool mixed) =>
+        mixed && entries.Count > 0 ? new[] { new ProjectedGroup("merged", entries) } : IdentityProjection.Project(entries);
+
+    private static StorageScreenPage Page(StorageMenu menu)
+    {
+        var screen = new StorageScreen(columns: 4, rows: 2);
+        screen.SetSearchText("#visible");
+        screen.SetEntriesInOrder(menu.GetEntries());
+        screen.SetScroll(2);
+        return screen.GetPage();
+    }
+
+    private static void AssertEquivalent(StorageMenu expected, StorageMenu actual)
+    {
+        Assert.That(actual.GetLinkState(), Is.EqualTo(expected.GetLinkState()));
+        var expectedGroups = expected.GetEntries();
+        var actualGroups = actual.GetEntries();
+        Assert.That(actualGroups.Select(group => (group.Id, group.Total, group.TotalUnits)),
+            Is.EqualTo(expectedGroups.Select(group => (group.Id, group.Total, group.TotalUnits))));
+        for (var i = 0; i < expectedGroups.Count; i++)
+        {
+            Assert.That(actualGroups[i].Members.Select(member => (member.Key, member.Serial, member.Amount, member.TotalUnits)),
+                Is.EqualTo(expectedGroups[i].Members.Select(member => (member.Key, member.Serial, member.Amount, member.TotalUnits))));
+            foreach (var member in expectedGroups[i].Members)
+            {
+                Assert.That(actual.GetSerial(member.Key), Is.EqualTo(expected.GetSerial(member.Key)));
+                Assert.That(actual.GetStackBySerial(member.Serial), Is.EqualTo(member.Key));
+            }
+        }
+    }
+}

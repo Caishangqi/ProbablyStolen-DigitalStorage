@@ -221,6 +221,7 @@ internal sealed class CellRootSource : INativeRootSource, IRootLookup
         var reason = StoredRootIdentityMismatch.Classify(root.Key, actual, nativeId, failure != NativeItemIdentityFailure.None);
         if (reason == null) return item;
         CellInventoryCache.ForgetWithRoots(_cell);
+        CellPages.QueueInventoryChange(_cell);
         var slot = _view == null ? -1 : StripLayout.SlotIndexAt(_view.Pages[root.Page].Geometry, root.X, root.Y);
         throw new StoredRootIdentityMismatch(reason, root.Key.Identifier, nativeId, _cell.uniqueId, root.Page, slot);
     }
@@ -397,7 +398,7 @@ internal sealed class InventoryRootSink : IRootSink
         {
             if (requested <= 0) return TransferStep.Rejected(StoreRejection.PhysicalLimit);
             using var quiet = StoredItemChanges.Silence();
-            if (!page.Expel(item))
+            if (!NativeItemMove.Mutate(page, () => page.Expel(item)))
             {
                 _pointPlacement?.RecordPlacement("source_expel_rejected", original, requestedUnits: requested);
                 if (!_exportUnitLimit.HasValue)
@@ -416,7 +417,7 @@ internal sealed class InventoryRootSink : IRootSink
                         slot = _containerTarget.TryFindOneValidInventorySlot(item);
                     if (slot != null && IsValidItemSlot(slot) &&
                         (!_wholeRootOnly || AcceptsWhole(slot.numTransfer, requested)))
-                        moved = slot.TryAcceptOnce(requested);
+                        moved = AcceptIntoSlot(slot, requested);
                 }
                 else
                 {
@@ -449,11 +450,11 @@ internal sealed class InventoryRootSink : IRootSink
                             var capped = ExportStackLimit.Request(requested, allowance, mergeTarget != null);
                             limited = capped == 0;
                             if (capped > 0 && (mergeTarget != null || AcceptsWhole(slot.numTransfer, requested)))
-                                moved = slot.TryAcceptOnce(capped);
+                                moved = AcceptIntoSlot(slot, capped);
                         }
                         else if (!_wholeRootOnly || AcceptsWhole(slot.numTransfer, requested))
                         {
-                            moved = slot.TryAcceptOnce(requested);
+                            moved = AcceptIntoSlot(slot, requested);
                         }
                     }
                 }
@@ -523,6 +524,23 @@ internal sealed class InventoryRootSink : IRootSink
         if (targetOwnsAcceptedItem) MovedUnits += moved;
         if (!home) return TransferStep.Unowned;
         return moved == 0 ? TransferStep.Rejected(StoreRejection.PhysicalLimit) : TransferStep.Returned;
+    }
+
+    private static int AcceptIntoSlot(SlotMarker slot, int requested)
+    {
+        var stack = slot.targetItem;
+        var cell = CellPages.OwnerOfPage(slot.inventory);
+        var before = stack?.unitCount;
+        try { return slot.TryAcceptOnce(requested); }
+        catch (Exception)
+        {
+            if (cell != null && (stack == null || stack.unitCount != before))
+            {
+                StoredRootKeys.Forget(stack);
+                CellPages.QueueInventoryChange(cell);
+            }
+            throw;
+        }
     }
 
     private bool IsValidItemSlot(SlotMarker slot)

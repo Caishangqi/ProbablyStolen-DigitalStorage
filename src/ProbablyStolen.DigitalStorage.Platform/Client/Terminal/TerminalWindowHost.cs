@@ -174,6 +174,9 @@ internal class TerminalWindowHost : ITerminalHostView, ITerminalViewHost
     protected virtual bool SessionIsCurrent() => _session != null &&
         ReferenceEquals(_session, PlayerStore.Instance) && !SaveManager.IsDecoding;
 
+    internal GameItem? FindDisplayedSample(ProbablyStolen.DigitalStorage.Api.Stacks.ItemKey key) =>
+        (_currentView as StorageTerminalView)?.FindPresentationSample(key);
+
     internal virtual ITerminalView CreateStorageView() => throw new InvalidOperationException("This window has no storage view.");
 
     /// <summary>Opens a page above the view or the top page.</summary>

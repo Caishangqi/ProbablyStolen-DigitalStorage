@@ -74,6 +74,7 @@ internal sealed class CellPartitionTags : ICellPartitionStore
         {
             reportPresentationFailure($"Digital Storage: partition saved but native presentation refresh failed ({error.GetType().Name}).");
         }
+        CellInventoryCache.NoteMutation(_cell);
         Committed?.Invoke(_cell);
     }
 

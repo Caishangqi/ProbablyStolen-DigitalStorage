@@ -123,6 +123,7 @@ public class GameItem
     internal bool ContainerTooltip = false;
     internal bool Owned = true;
     internal Func<bool>? RemovalProbe;
+    internal Func<string>? ReadIdentityComponent;
     internal Func<GameItem, GameItem, bool>? mayStackItemFunc;
     internal Func<GameItem, GameItem, int, int>? maxSlotAmountItemFunc;
     internal int TagWrites;
@@ -240,11 +241,12 @@ public class GameInventory : GraphNodeStorage
     {
         if (!ReferenceEquals(item.parentInventory, this) || !childItems.Contains(item)) return false;
         Remove(item);
+        onSlotRemoveItemEndFunc?.Invoke(item, this, null);
         AfterExpel?.Invoke(item);
         return true;
     }
 
-    internal void UncheckedAccept(GameItem item)
+    internal bool UncheckedAccept(GameItem item)
     {
         if (item.parentInventory != null || childItems.Contains(item) || this is GameSlotInventory { childItem: not null })
             throw new InvalidOperationException("test inventory requires a detached item and a free slot");
@@ -254,7 +256,9 @@ public class GameInventory : GraphNodeStorage
         if (item.parentInventory == null) item.parentInventory = this;
         if (this is GameSlotInventory slot && slot.childItem == null) slot.childItem = item;
         item.onSlotAddItemFunc?.Invoke(item, this, null);
+        onSlotAddItemEndFunc?.Invoke(item, this, null);
         AfterAccept?.Invoke(item);
+        return true;
     }
 
     internal SlotMarker? TryInventorySlot(GameItem item, int count, GridShape shape, TagSystem tags) =>
@@ -292,6 +296,7 @@ public sealed class GameGridInventory : GameInventory
     internal SlotMarker? TryFindOneValidInventorySlot(GameItem item, bool keepOrientation) =>
         (SlotSearch ?? throw new InvalidOperationException("unexpected native grid search"))(item);
     private readonly List<(GameItem First, GameItem Second)> _contacts = new();
+    internal int NeighborScans { get; private set; }
 
     internal void Touch(GameItem first, GameItem second) => _contacts.Add((first, second));
 
@@ -300,6 +305,7 @@ public sealed class GameGridInventory : GameInventory
 
     internal IEnumerable<GameItem> Neighbors(GameItem item)
     {
+        NeighborScans++;
         foreach (var (first, second) in _contacts)
         {
             if (ReferenceEquals(first, item))

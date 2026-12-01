@@ -13,55 +13,112 @@ public sealed class ItemRepository : IItemRepository
 {
     private readonly Dictionary<long, InventoryEntryUpdate> _entries = new();
     private readonly List<DisplayEntry> _view = new();
-    private Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>> _project = IdentityProjection.Project;
+    private readonly Dictionary<long, TerminalEntry> _display = new();
+    private readonly Dictionary<string, DisplayEntry> _exactGroups = new(StringComparer.Ordinal);
+    private Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? _project;
     private bool _paused;
     private TerminalSortOrder _sortOrder = TerminalSortOrder.Name;
     private TerminalSortDirection _sortDirection = TerminalSortDirection.Ascending;
 
     /// <inheritdoc />
-    public void HandleUpdate(bool fullUpdate, IReadOnlyList<InventoryEntryUpdate> entries)
+    public void HandleUpdate(bool fullUpdate, IReadOnlyList<InventoryEntryUpdate> entries) =>
+        HandleUpdate(fullUpdate, entries, null);
+
+    internal void HandleUpdate(bool fullUpdate, IReadOnlyList<InventoryEntryUpdate> entries, Action? checkCancellation)
     {
         if (fullUpdate) Clear();
-        foreach (var update in entries) HandleUpdate(update);
-        UpdateView();
+        var addedWhilePaused = !fullUpdate && _paused && _project == null ? new List<DisplayEntry>() : null;
+        foreach (var update in entries)
+        {
+            checkCancellation?.Invoke();
+            _display.TryGetValue(update.Serial, out var old);
+            ApplyEntry(update);
+            _display.TryGetValue(update.Serial, out var current);
+            if (!fullUpdate && _project == null) ApplyExactGroup(old, current, addedWhilePaused);
+        }
+        if (addedWhilePaused != null) _view.AddRange(Sort(addedWhilePaused));
+        if (fullUpdate || _project != null) UpdateView(checkCancellation);
     }
 
-    private void HandleUpdate(InventoryEntryUpdate update)
+    private void ApplyEntry(InventoryEntryUpdate update)
     {
         if (!_entries.TryGetValue(update.Serial, out var current))
         {
-            if (update.What != null && update.IsMeaningful()) _entries[update.Serial] = update;
+            if (update.What != null && update.IsMeaningful()) Keep(update);
             return;
         }
 
         if (!update.IsMeaningful())
         {
             _entries.Remove(update.Serial);
+            _display.Remove(update.Serial);
             return;
         }
 
-        _entries[update.Serial] = update.What == null
+        Keep(update.What == null
             ? new InventoryEntryUpdate(current.Serial, current.What, update.StoredAmount, update.RequestableAmount,
                 update.Craftable, current.DisplayName, current.SpriteKey, current.SpriteWidth, current.SpriteHeight,
                 current.SearchDocument, update.TotalUnits)
-            : update;
+            : update);
+    }
+
+    private void Keep(InventoryEntryUpdate entry)
+    {
+        _entries[entry.Serial] = entry;
+        _display[entry.Serial] = entry.ToTerminalEntry();
+    }
+
+    private void ApplyExactGroup(TerminalEntry? old, TerminalEntry? current, List<DisplayEntry>? addedWhilePaused)
+    {
+        if (old == null && current == null) return;
+        if (old != null && current != null && !old.Key.Equals(current.Key))
+        {
+            ApplyExactGroup(old, null, addedWhilePaused);
+            ApplyExactGroup(null, current, addedWhilePaused);
+            return;
+        }
+        var id = IdentityProjection.IdOf(old ?? current!);
+        _exactGroups.TryGetValue(id, out var shown);
+        var group = current != null ? DisplayEntry.Single(current) : null;
+        if (addedWhilePaused != null)
+        {
+            if (shown != null)
+            {
+                var index = _view.IndexOf(shown);
+                group ??= Placeholder(shown);
+                if (index >= 0) _view[index] = group;
+                else addedWhilePaused[addedWhilePaused.IndexOf(shown)] = group;
+            }
+            else if (group != null) addedWhilePaused.Add(group);
+        }
+        else
+        {
+            if (shown != null) _view.RemoveAt(_view.BinarySearch(shown, Comparer<DisplayEntry>.Create(CompareGroups)));
+            if (group != null)
+                _view.Insert(~_view.BinarySearch(group, Comparer<DisplayEntry>.Create(CompareGroups)), group);
+        }
+        if (group == null) _exactGroups.Remove(id);
+        else _exactGroups[id] = group;
     }
 
     /// <summary>
     /// Replaces the projection and rebuilds the view, even while paused: groups of another projection have other
     /// identifiers, so kept positions would only leave empty duplicates.
     /// </summary>
-    public void SetProjection(Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>> project)
+    public void SetProjection(Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? project)
     {
-        _project = project ?? throw new ArgumentNullException(nameof(project));
+        _project = project;
         _view.Clear();
-        _view.AddRange(Sort(BuildGroups()));
+        UpdateView();
     }
 
     /// <summary>Rebuilds the grouped, sorted view; while paused, shown groups keep their positions.</summary>
-    public void UpdateView()
+    public void UpdateView() => UpdateView(null);
+
+    private void UpdateView(Action? checkCancellation)
     {
-        var groups = BuildGroups();
+        var groups = BuildGroups(checkCancellation);
+        _exactGroups.Clear();
         if (_paused)
         {
             var current = groups.ToDictionary(group => group.Id, StringComparer.Ordinal);
@@ -75,12 +132,14 @@ public sealed class ItemRepository : IItemRepository
 
             // A group that comes back keeps its identifier, so it already took its old slot above.
             _view.AddRange(Sort(groups.Where(group => !shownIds.Contains(group.Id))));
-
-            return;
         }
-
-        _view.Clear();
-        _view.AddRange(Sort(groups));
+        else
+        {
+            _view.Clear();
+            _view.AddRange(Sort(groups));
+        }
+        if (_project == null)
+            foreach (var group in _view) _exactGroups.Add(group.Id, group);
     }
 
     /// <inheritdoc cref="SetSort" />
@@ -96,6 +155,8 @@ public sealed class ItemRepository : IItemRepository
     public void Clear()
     {
         _entries.Clear();
+        _display.Clear();
+        _exactGroups.Clear();
         _view.Clear();
     }
 
@@ -113,12 +174,20 @@ public sealed class ItemRepository : IItemRepository
     /// <summary>Gets the groups in view order, placeholders included while paused.</summary>
     public IReadOnlyList<DisplayEntry> GetView() => _view.ToArray();
 
-    private IReadOnlyList<DisplayEntry> BuildGroups()
+    private IReadOnlyList<DisplayEntry> BuildGroups(Action? checkCancellation)
     {
-        var entries = _entries.Values.Where(entry => entry.What != null && entry.IsMeaningful())
-            .Select(entry => entry.ToTerminalEntry()).ToArray();
-        var groups = _project(entries);
-        return groups.Select(group => new DisplayEntry(group.Id, OrderMembers(group.Members))).ToArray();
+        if (_project == null)
+            return _display.Values.Select(entry =>
+            {
+                checkCancellation?.Invoke();
+                return DisplayEntry.Single(entry);
+            }).ToArray();
+        var groups = _project(_display.Values.ToArray());
+        return groups.Select(group =>
+        {
+            checkCancellation?.Invoke();
+            return new DisplayEntry(group.Id, OrderMembers(group.Members));
+        }).ToArray();
     }
 
     private IEnumerable<TerminalEntry> OrderMembers(IEnumerable<TerminalEntry> members)
@@ -133,17 +202,17 @@ public sealed class ItemRepository : IItemRepository
         return ordered.ThenBy(member => member.GetIdentitySortKey(), StringComparer.Ordinal);
     }
 
-    private IEnumerable<DisplayEntry> Sort(IEnumerable<DisplayEntry> groups)
+    private IEnumerable<DisplayEntry> Sort(IEnumerable<DisplayEntry> groups) =>
+        groups.OrderBy(group => group, Comparer<DisplayEntry>.Create(CompareGroups));
+
+    private int CompareGroups(DisplayEntry left, DisplayEntry right)
     {
-        var descending = _sortDirection == TerminalSortDirection.Descending;
-        var ordered = _sortOrder == TerminalSortOrder.Amount
-            ? descending ? groups.OrderByDescending(group => group.Total) : groups.OrderBy(group => group.Total)
-            : descending
-                ? groups.OrderByDescending(group => group.Representative.DisplayName, StringComparer.OrdinalIgnoreCase)
-                : groups.OrderBy(group => group.Representative.DisplayName, StringComparer.OrdinalIgnoreCase);
-        // Ties fall back to a fixed name then key order so equal amounts never swap between refreshes.
-        return ordered.ThenBy(group => group.Representative.DisplayName, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(group => group.Representative.Key).ThenBy(group => group.Id, StringComparer.Ordinal);
+        var byName = StringComparer.OrdinalIgnoreCase.Compare(left.Representative.DisplayName, right.Representative.DisplayName);
+        var primary = _sortOrder == TerminalSortOrder.Amount ? left.Total.CompareTo(right.Total) : byName;
+        if (primary != 0) return _sortDirection == TerminalSortDirection.Descending ? -primary : primary;
+        if (byName != 0) return byName;
+        var byKey = left.Representative.Key.CompareTo(right.Representative.Key);
+        return byKey != 0 ? byKey : StringComparer.Ordinal.Compare(left.Id, right.Id);
     }
 
     private static DisplayEntry Placeholder(DisplayEntry shown) =>

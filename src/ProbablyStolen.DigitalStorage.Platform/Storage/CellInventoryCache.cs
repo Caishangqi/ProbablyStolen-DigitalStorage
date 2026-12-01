@@ -71,6 +71,31 @@ internal static class CellInventoryCache
     }
 
     private static readonly ConditionalWeakTable<GameItem, Counter> Versions = new();
+    private static readonly ConditionalWeakTable<GameItem, Counter> MutationVersions = new();
+
+    internal static long MutationVersion(GameItem cell) => MutationVersions.GetValue(cell, _ => new Counter()).Value;
+
+    internal static void NoteMutation(GameItem cell) => MutationVersions.GetValue(cell, _ => new Counter()).Value++;
+
+    internal static Footprint? KeptFootprint(GameItem cell, out IReadOnlyList<PageView> pages, out CellUsage usage)
+    {
+        if (Entries.TryGetValue(cell, out var entry))
+        {
+            pages = entry.Pages;
+            usage = entry.Usage;
+            return entry.Footprint;
+        }
+        pages = Array.Empty<PageView>();
+        usage = null!;
+        return null;
+    }
+
+    internal static void RememberValidated(GameItem cell, CellView view, Footprint footprint)
+    {
+        Entries.Remove(cell);
+        Entries.Add(cell, new Entry(view.Pages, view.Usage, footprint));
+        Bump(cell);
+    }
 
     private static void Bump(GameItem cell) => Versions.GetValue(cell, _ => new Counter()).Value++;
 
@@ -96,78 +121,65 @@ internal static class CellInventoryCache
     }
 
     // What the pages held, without reading any root's type: cheap enough to compare on every read.
-    private sealed class Footprint
+    internal sealed class Footprint
     {
         private readonly GameGridInventory[] _pages;
-        private readonly int[] _widths;
-        private readonly int[] _heights;
+        private readonly LayoutDescriptor _descriptor;
         private readonly Mark[][] _roots;
         private readonly bool _hasSchema;
         private readonly int _schema;
+        private readonly bool _hasLayout;
         private readonly string? _layout;
         private readonly bool _hasPageCount;
         private readonly int _pageCount;
 
-        private Footprint(GameGridInventory[] pages, int[] widths, int[] heights, Mark[][] roots, bool hasSchema,
-            int schema, string? layout, bool hasPageCount, int pageCount)
+        internal Footprint(GameItem cell, int? pageCount = null)
         {
-            _pages = pages;
-            _widths = widths;
-            _heights = heights;
-            _roots = roots;
-            _hasSchema = hasSchema;
-            _schema = schema;
-            _layout = layout;
-            _hasPageCount = hasPageCount;
-            _pageCount = pageCount;
+            if (!CellTags.TryReadLayout(cell, out var layout))
+                throw new InvalidOperationException("The cell layout cannot be read for cache tracking.");
+            _descriptor = layout!;
+            _pages = new GameGridInventory[pageCount ?? _descriptor.Pages.Count];
+            _roots = new Mark[_pages.Length][];
+            _hasSchema = cell.IsTag(CellTags.SchemaTag);
+            _schema = _hasSchema ? cell.GetTagReadonly(CellTags.SchemaTag).GetInt() : 0;
+            _hasLayout = cell.IsTag(CellTags.LayoutTag);
+            _layout = _hasLayout ? cell.GetTagReadonly(CellTags.LayoutTag).GetString() : null;
+            _hasPageCount = cell.IsTag(CellTags.PageCountTag);
+            _pageCount = _hasPageCount ? cell.GetTagReadonly(CellTags.PageCountTag).GetInt() : 0;
         }
+
+        internal int PageCount => _pages.Length;
+        internal GameGridInventory Page(int index) => _pages[index];
+        internal int RootCount(int index) => _roots[index].Length;
+        internal GameItem Root(int index, int root) => _roots[index][root].Item;
+        internal bool RootMatches(int index, int root, GameItem item) => _roots[index][root].Matches(item, _pages[index]);
+
+        internal void StartPage(int index, GameGridInventory page, int rootCount)
+        {
+            _pages[index] = page;
+            _roots[index] = new Mark[rootCount];
+        }
+
+        internal void CaptureRoot(int index, int root, GameItem item) => _roots[index][root] = Mark.Of(item);
 
         internal static Footprint Of(GameItem cell)
         {
-            var pages = CellPages.Pages(cell).ToArray();
-            if (!CellTags.TryReadLayout(cell, out var layout))
-                throw new InvalidOperationException("The cell layout cannot be read for cache tracking.");
-            var hasSchema = cell.IsTag(CellTags.SchemaTag);
-            var hasPageCount = cell.IsTag(CellTags.PageCountTag);
-            return new Footprint(pages, layout!.Pages.Select(page => page.Width).ToArray(),
-                layout.Pages.Select(page => page.Height).ToArray(),
-                pages.Select(page => page.childItems.Select(Mark.Of).ToArray()).ToArray(), hasSchema,
-                hasSchema ? cell.GetTagReadonly(CellTags.SchemaTag).GetInt() : 0,
-                cell.IsTag(CellTags.LayoutTag) ? cell.GetTagReadonly(CellTags.LayoutTag).GetString() : null,
-                hasPageCount, hasPageCount ? cell.GetTagReadonly(CellTags.PageCountTag).GetInt() : 0);
+            var pages = CellPages.Pages(cell);
+            var result = new Footprint(cell, pages.Count);
+            for (var index = 0; index < pages.Count; index++)
+            {
+                var items = pages[index].childItems;
+                result.StartPage(index, pages[index], items.Count);
+                for (var root = 0; root < items.Count; root++) result.CaptureRoot(index, root, items[root]);
+            }
+            return result;
         }
 
         internal bool Matches(GameItem cell)
         {
             try
             {
-                if (cell.IsTag(CellTags.SchemaTag) != _hasSchema ||
-                    (_hasSchema && cell.GetTagReadonly(CellTags.SchemaTag).GetInt() != _schema) ||
-                    (cell.IsTag(CellTags.LayoutTag) ? cell.GetTagReadonly(CellTags.LayoutTag).GetString() : null) != _layout ||
-                    cell.IsTag(CellTags.PageCountTag) != _hasPageCount ||
-                    (_hasPageCount && cell.GetTagReadonly(CellTags.PageCountTag).GetInt() != _pageCount) ||
-                    !CellPages.IsComplete(cell)) return false;
-                var tabs = CellPages.Tabs(cell);
-                if (tabs == null) return false;
-                var panel = (cell.contentWindow?.childElement as MachineryPanelRow)?.GetPanel(CellPages.PanelRole);
-                if (panel == null || !ReferenceEquals(tabs.owner, panel.owner) ||
-                    !((PixelElement)tabs).IsRenderingChildOf(panel)) return false;
-                var pages = CellPages.Pages(cell);
-                if (pages.Count != _pages.Length) return false;
-                for (var index = 0; index < pages.Count; index++)
-                {
-                    if (!ReferenceEquals(pages[index], _pages[index]) ||
-                        !ReferenceEquals(pages[index].GetParentItem(), cell) ||
-                        pages[index].inventoryShape.width != _widths[index] ||
-                        pages[index].inventoryShape.height != _heights[index] ||
-                        !pages[index].parents.Contains(panel.owner)) return false;
-                    var items = pages[index].childItems;
-                    var marks = _roots[index];
-                    if (items.Count != marks.Length) return false;
-                    for (var root = 0; root < marks.Length; root++)
-                        if (!marks[root].Matches(items[root], pages[index])) return false;
-                }
-
+                foreach (var pageMatches in MatchPages(cell)) if (!pageMatches) return false;
                 return true;
             }
             catch (Exception)
@@ -176,6 +188,50 @@ internal static class CellInventoryCache
             }
         }
 
+        internal IEnumerable<bool> MatchPages(GameItem cell)
+        {
+            var tabs = CellPages.Tabs(cell);
+            if (tabs == null || _pages.Length != _descriptor.Pages.Count || cell.IsTag(CellTags.SchemaTag) != _hasSchema ||
+                (_hasSchema && cell.GetTagReadonly(CellTags.SchemaTag).GetInt() != _schema) ||
+                cell.IsTag(CellTags.LayoutTag) != _hasLayout ||
+                (_hasLayout && cell.GetTagReadonly(CellTags.LayoutTag).GetString() != _layout) ||
+                cell.IsTag(CellTags.PageCountTag) != _hasPageCount ||
+                (_hasPageCount && cell.GetTagReadonly(CellTags.PageCountTag).GetInt() != _pageCount))
+            {
+                yield return false;
+                yield break;
+            }
+
+            foreach (var issue in CellPages.CheckLinks(cell, tabs, _descriptor))
+            {
+                yield return issue == null;
+                if (issue != null) yield break;
+            }
+
+            var panel = (cell.contentWindow?.childElement as MachineryPanelRow)?.GetPanel(CellPages.PanelRole);
+            if (panel == null || !ReferenceEquals(tabs.owner, panel.owner) ||
+                !((PixelElement)tabs).IsRenderingChildOf(panel))
+            {
+                yield return false;
+                yield break;
+            }
+            for (var index = 0; index < _pages.Length; index++)
+            {
+                var page = _pages[index];
+                if (page == null || !ReferenceEquals(tabs.GetTabInventory(index), page) ||
+                    !ReferenceEquals(page.GetParentItem(), cell) || !page.parents.Contains(panel.owner))
+                {
+                    yield return false;
+                    yield break;
+                }
+                var items = page.childItems;
+                var marks = _roots[index];
+                var valid = items.Count == marks.Length;
+                for (var root = 0; valid && root < marks.Length; root++) valid = marks[root].Matches(items[root], page);
+                yield return valid;
+                if (!valid) yield break;
+            }
+        }
     }
 
     private readonly struct Mark
@@ -194,6 +250,8 @@ internal static class CellInventoryCache
             _y = y;
             _size = size;
         }
+
+        internal GameItem Item => _item;
 
         internal static Mark Of(GameItem item) =>
             new(item, item.unitCount, item.modifiedShape.minX, item.modifiedShape.minY, CellPages.SizeOf(item));

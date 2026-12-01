@@ -45,10 +45,10 @@ internal sealed partial class StorageService
     private bool _viewsStale;
     // Set when a move ended without being accounted for: a failed native move or an exception during an operation.
     private bool _contentsUncertain;
-    private readonly ConditionalWeakTable<GameItem, Dictionary<ItemKey, GameItem>> _terminalSamples = new();
     // Name, picture and search text per type. They follow from the stored state, which the key encodes, and from the
     // language; only the amounts change between reads.
     private Dictionary<ItemKey, TerminalEntry> _entryTexts = new();
+    private long _entryTextRevision;
     private bool? _restoreApplied;
 
     internal StorageService(NativeNetworkScanner scanner, Func<NativeGridSnapshot, Grid, bool> isPowered,
@@ -115,69 +115,20 @@ internal sealed partial class StorageService
     internal static bool TryGetFallbackReason(ItemKey key, out FallbackReason reason) =>
         FallbackReasons.TryGetValue(key, out reason);
 
-    /// <summary>
-    /// Reads the aggregated contents of every available cell on the terminal's network: amounts from each cell's
-    /// usage per type, and one stored root per type as the entry's sample.
-    /// </summary>
-    internal TerminalInventorySnapshot GetCachedInventory(GameItem terminal)
+    private TerminalEntry ReadEntryText(ItemKey key, GameItem sample)
     {
-        var samples = _terminalSamples.GetOrCreateValue(terminal);
-        samples.Clear();
-        var mounted = GetInventory(terminal, migratePending: false);
-        if (!mounted.Network.Online)
-        {
-            return new TerminalInventorySnapshot(false, Array.Empty<TerminalEntry>(), mounted.Network.StorageUnavailable);
-        }
-
-        // A cell that could not be mounted, such as while a save is decoding, is unavailable, never empty.
-        var unavailable = mounted.Network.StorageUnavailable || mounted.Inventories.Count < mounted.Network.Cells.Count ||
-            mounted.Inventories.Any(entry => entry.Item2.View.Pages.Any(page => page.IsProtected));
-
-        var totals = new Dictionary<ItemKey, (long Pieces, long Units)>();
-        foreach (var (_, inventory) in mounted.Inventories)
-        {
-            foreach (var type in inventory.View.Usage.Types)
-            {
-                totals[type.Key] = totals.TryGetValue(type.Key, out var total)
-                    ? (total.Pieces + type.Value.Pieces, total.Units + type.Value.Units)
-                    : (type.Value.Pieces, type.Value.Units);
-            }
-        }
-
-        foreach (var (cell, inventory) in mounted.Inventories)
-        {
-            foreach (var (key, root) in RootsByType(cell, inventory.View))
-            {
-                if (!samples.ContainsKey(key)) samples[key] = root;
-            }
-        }
-
-        var texts = new Dictionary<ItemKey, TerminalEntry>();
-        var entries = new List<TerminalEntry>(totals.Count);
-        foreach (var pair in totals)
-        {
-            if (!samples.TryGetValue(pair.Key, out var sample)) continue;
-            // A fallback key is unique to its item, so such items never share an entry; the reason is logged once.
-            if (_diagnostics.IsEnabled(LogVerbosity.Info) && FallbackReasons.TryGetValue(pair.Key, out var reason) && _reportedFallbacks.Add((sample.identifier, reason)))
-                _diagnostics.Write(LogVerbosity.Info, "identity_fallback", "Stored item identity uses a fallback.",
-                    () => reason.Rule == null
-                        ? new[] { LogField.Of("item_id", sample.identifier), LogField.Of("reason", reason.Failure.ToString()) }
-                        : new[]
-                        {
-                            LogField.Of("item_id", sample.identifier), LogField.Of("reason", reason.Failure.ToString()),
-                            LogField.Of("rule", reason.Rule), LogField.Of("at", reason.At ?? "")
-                        });
-            ReportAnomalies(pair.Key, sample.identifier);
-            if (!_entryTexts.TryGetValue(pair.Key, out var text)) text = Entry(pair.Key, 0, 0, sample);
-            texts[pair.Key] = text;
-            entries.Add(new TerminalEntry(pair.Key, pair.Value.Pieces, text.DisplayName, text.SpriteKey, text.SpriteWidth,
-                text.SpriteHeight, document: text.Document, totalUnits: pair.Value.Units));
-        }
-
-        // Only types still stored keep their texts and stay marked as checked for anomalies.
-        _entryTexts = texts;
-        _anomalyChecked.IntersectWith(totals.Keys);
-        return new TerminalInventorySnapshot(true, entries, unavailable);
+        if (_diagnostics.IsEnabled(LogVerbosity.Info) && FallbackReasons.TryGetValue(key, out var reason) &&
+            _reportedFallbacks.Add((sample.identifier, reason)))
+            _diagnostics.Write(LogVerbosity.Info, "identity_fallback", "Stored item identity uses a fallback.",
+                () => reason.Rule == null
+                    ? new[] { LogField.Of("item_id", sample.identifier), LogField.Of("reason", reason.Failure.ToString()) }
+                    : new[]
+                    {
+                        LogField.Of("item_id", sample.identifier), LogField.Of("reason", reason.Failure.ToString()),
+                        LogField.Of("rule", reason.Rule), LogField.Of("at", reason.At ?? "")
+                    });
+        ReportAnomalies(key, sample.identifier);
+        return Entry(key, 0, 0, sample);
     }
 
     // Values other mods wrote that the game would not, such as NaN or a lone surrogate, are kept in the type as they
@@ -195,65 +146,21 @@ internal sealed partial class StorageService
     }
 
     /// <summary>Drops the kept entry texts, so the next read builds them again in the current language.</summary>
-    internal void ForgetEntryTexts() => _entryTexts = new Dictionary<ItemKey, TerminalEntry>();
-
-    /// <summary>
-    /// Finds an actual root of a type in the terminal's storage, used for native tooltips and item pictures. The root
-    /// remains in its locked page; this method never creates a display clone. The last read's root is reused while it
-    /// still sits on a storage page; otherwise the cells are searched by their recorded slot types.
-    /// </summary>
-    internal GameItem? FindSample(GameItem terminal, ItemKey key)
+    internal void ForgetEntryTexts()
     {
-        if (FindPreviewSample(terminal, key) is { } cached) return cached;
-
-        var mounted = GetInventory(terminal, migratePending: false);
-        foreach (var (cell, inventory) in mounted.Inventories)
-        {
-            if (!inventory.View.Contains(key)) continue;
-            foreach (var (type, root) in RootsByType(cell, inventory.View))
-            {
-                if (key.Equals(type)) return root;
-            }
-        }
-
-        return null;
+        _entryTextRevision++;
+        _entryTexts = new Dictionary<ItemKey, TerminalEntry>();
     }
 
-    // Hover uses the terminal's last snapshot and treats a missing sample as unknown without mounting the network.
-    internal GameItem? FindPreviewSample(GameItem terminal, ItemKey key)
-    {
-        if (!_terminalSamples.TryGetValue(terminal, out var samples) || !samples.TryGetValue(key, out var root) ||
-            !IsStored(root) || root.parentInventory is not GameGridInventory page) return null;
-        var cell = page.GetParentItem();
-        return cell != null && CellHealth.Get(cell).Status != CellHealthStatus.Protected ? root : null;
-    }
-
-    // Each stored root with its type: a strip root's type is its slot record; anchor and legacy roots are read.
-    private static IEnumerable<(ItemKey Key, GameItem Root)> RootsByType(GameItem cell, CellView view)
-    {
-        var pages = CellPages.Pages(cell);
-        for (var index = 0; index < pages.Count && index < view.Pages.Count; index++)
-        {
-            var page = view.Pages[index];
-            if (page.IsProtected) continue;
-            foreach (var root in pages[index].childItems)
-            {
-                var key = (page.Kind == PageKind.Strip
-                    ? view.KeyAt(index, StripLayout.SlotIndexAt(page.Geometry, root.modifiedShape.minX, root.modifiedShape.minY))
-                    : null) ?? Identify(root);
-                if (key != null) yield return (key, root);
-            }
-        }
-    }
+    private static ItemKey? RootType(PageView page, GameItem root) =>
+        (page.Kind == PageKind.Strip
+            ? page.KeyAt(StripLayout.SlotIndexAt(page.Geometry, root.modifiedShape.minX, root.modifiedShape.minY))
+            : null) ?? Identify(root);
 
     // Only storage page grids have insertion locked by this mod (CellPages.AddPage).
     private static bool IsStoredIn(GameItem item, IReadOnlyList<GameItem> cells) =>
         !(item is GameItemElement element && element.IsDestroyed()) && item.parentInventory is GameGridInventory page &&
         cells.Any(cell => CellPages.Pages(cell).Contains(page));
-
-    private static bool IsStored(GameItem item) =>
-        !(item is GameItemElement element && element.IsDestroyed()) &&
-        item.parentInventory is GameGridInventory page && page.overrideLockInsert;
 
     /// <summary>
     /// Mounts every usable cell of the terminal's network. Pending schema 1

@@ -56,9 +56,9 @@ public sealed class StorageOutcomesTests
     [TestCase(false, 3, true)]
     [TestCase(false, 0, false)]
     [TestCase(true, 3, false)]
-    public void ChangedContents_OnlyForPerformedMoves(bool simulated, long moved, bool expected)
+    public void ShouldRetryTransfers_OnlyForPerformedMoves(bool simulated, long moved, bool expected)
     {
-        Assert.That(StorageOutcomes.ChangedContents(simulated, moved), Is.EqualTo(expected));
+        Assert.That(StorageOutcomes.ShouldRetryTransfers(simulated, moved), Is.EqualTo(expected));
     }
 
     [TestCase(5, 5, StorageStatus.Done, 5)]

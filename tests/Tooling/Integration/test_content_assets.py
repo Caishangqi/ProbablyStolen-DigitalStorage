@@ -281,10 +281,13 @@ class ContentContractTests(unittest.TestCase):
         constructor = source[source.index("internal TerminalSearchComposition("):
                              source.index("internal TerminalSearchService Service")]
         self.assertNotIn("ReadModFileText", constructor)
-        self.assertIn('registry.RegisterMatcher("pinyin", _pinyin.Matches)', constructor)
+        self.assertIn('registry.RegisterMatcher("pinyin", _pinyin.Matches, changesWithConfigurationOnly: true)', constructor)
         load = source[source.index("internal void MarkAssetsReady()"):
                       source.index("    internal void Update(")]
-        self.assertIn("_dictionaryGate.MarkAssetsReady()", load)
+        self.assertIn("_dictionaryGate.MarkAssetsReady() && !_disposed) _service.UpdateConfiguration(_configuration)", load)
+        configure = source[source.index("internal void Update("):source.index("private void ReadDictionary()")]
+        self.assertLess(configure.index("_pinyin.Configure(configuration)"),
+                        configure.index("_service.UpdateConfiguration(configuration)"))
         dictionary_path = next(entry["path"] for entry in self.resource_entries
                                if Path(entry["path"]).suffix == ".txt" and Path(entry["path"]).parent.name == "Search")
         self.assertIn(f'ReadModFileText(_modId, "{dictionary_path}")', source)

@@ -42,7 +42,9 @@ internal static class CellUpgradeInventory
     /// <summary>Decoding adds existing modules again, so this notification must not change their state.</summary>
     internal static void RaiseModulesChanged(GameItem cell)
     {
-        if (!SaveManager.IsDecoding) ModulesChanged?.Invoke(cell);
+        if (SaveManager.IsDecoding) return;
+        CellInventoryCache.NoteMutation(cell);
+        ModulesChanged?.Invoke(cell);
     }
 
     private static readonly ConditionalWeakTable<GameSlotInventory, Action<GameItem, ModuleChangeCheck>> RefusalListeners = new();

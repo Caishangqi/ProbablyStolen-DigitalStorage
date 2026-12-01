@@ -8,11 +8,12 @@ namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 internal static partial class CellPages
 {
     /// <summary>Builds a cell view over page contents, reading the cell's current settings.</summary>
-    private static CellView ViewOf(GameItem cell, IReadOnlyList<PageView> pages, CellUsage usage, CellWriteState writeState)
+    internal static CellView ViewOf(GameItem cell, IReadOnlyList<PageView> pages, CellUsage usage, CellWriteState writeState,
+        bool recordProtection = true)
     {
         if (pages.Any(page => page.IsProtected))
         {
-            if (CellHealth.Get(cell).Status == CellHealthStatus.Available)
+            if (recordProtection && CellHealth.Get(cell).Status == CellHealthStatus.Available)
                 CellHealth.Set(cell, new CellHealthState(CellHealthStatus.Protected));
             writeState = CellWriteState.ExtractOnly;
         }

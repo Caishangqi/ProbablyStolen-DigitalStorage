@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using ProbablyStolen.DigitalStorage.Common.Application.Events;
 using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
@@ -52,7 +51,7 @@ internal sealed class GridExportStrategy
                     (ordinal, key, pieces, units) => session.Export(key, targets[ordinal], pieces, units));
             }
 
-            if (run.DidWork) ContentsChanged();
+            if (run.DidWork) RetryTransfers();
             _transfers.Verbose("bus_run", $"Export bus sent {run.Results.Values.Sum(result => result.MovedUnits)} units.");
             return run;
         }
@@ -61,7 +60,7 @@ internal sealed class GridExportStrategy
             // A fault in native or other mod code must not stop the other buses. Every root that was not confirmed
             // went back to its page; roots confirmed before the fault did move.
             _transfers.Error("bus_run_failed", $"Export bus run failed ({error.GetType().Name}).");
-            ContentsChanged();
+            RetryTransfers();
             return new ExportBusRun(slots.ToDictionary(slot => slot.Ordinal,
                 _ => new BusRunResult(0, 0, ExportBusWork.FailedReason, BusWait.Fault)), context.HasDoneWork, false);
         }
@@ -70,10 +69,9 @@ internal sealed class GridExportStrategy
     private static ExportBusRun Offline(IReadOnlyList<ExportSlotInput> slots) =>
         new(slots.ToDictionary(slot => slot.Ordinal, _ => new BusRunResult(0, 0, "terminal_storage_unavailable", BusWait.Items)), false, false);
 
-    private void ContentsChanged()
+    private void RetryTransfers()
     {
         _resolver.Invalidate();
-        // Open terminals redraw on this signal; sending through the bus changes the network like a terminal extraction.
-        _events.Post(NetworkChangeReason.ContentsChanged);
+        _events.PostTransferRetry();
     }
 }

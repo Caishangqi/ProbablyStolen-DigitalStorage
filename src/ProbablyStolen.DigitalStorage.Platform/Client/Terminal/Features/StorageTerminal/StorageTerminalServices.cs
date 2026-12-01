@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Search;
 using ProbablyStolen.DigitalStorage.Client.Ui;
@@ -21,13 +20,14 @@ internal sealed class StorageTerminalServices
     private readonly CategoryLog _identityLog;
 
     internal StorageTerminalServices(ModText text, ITerminalViewSettings settings,
-        Func<TerminalInventorySnapshot> readSnapshot, Func<TerminalEntry, long, TransferOperation, TerminalExtractionResult> extract,
+        Func<StorageService.TerminalInventoryRead> beginRead,
+        Func<TerminalEntry, long, TransferOperation, TerminalExtractionResult> extract,
         Func<TerminalDragBatch, InventoryDropTarget, TransferOperation, TerminalExtractionResult> extractBatch,
         IReadOnlyList<IEntryAttributeCapture> attributeCaptures,
         Func<IReadOnlyList<GameItem>, TransferOperation, TerminalInsertionResult> storeSelection,
         Func<GameItem, int, TransferOperation, TerminalInsertionResult> storeSingle,
-        Func<IReadOnlyList<GameItem>, int?, IReadOnlyList<string?>> storeRefusals, Func<ItemKey, GameItem?> findSample,
-        Func<ItemKey, GameItem?> findPreviewSample, Func<GameItemElement, RichText> renderStoredTooltip,
+        Func<IReadOnlyList<GameItem>, int?, IReadOnlyList<string?>> storeRefusals,
+        Func<GameItemElement, RichText> renderStoredTooltip,
         CategoryLog log, Func<bool> identityLogEnabled, CategoryLog identityLog,
         Func<Action<NetworkChanged>, IDisposable> subscribeNetwork, TerminalSearchService search, TransferDiagnostics transfers,
         IntegrationDecorationCatalog decorations, string modId, Func<DragAmountBadgeStyle> readDragBadgeStyle)
@@ -37,15 +37,13 @@ internal sealed class StorageTerminalServices
         Transfers = transfers;
         Text = text ?? throw new ArgumentNullException(nameof(text));
         Settings = settings ?? throw new ArgumentNullException(nameof(settings));
-        ReadSnapshot = readSnapshot ?? throw new ArgumentNullException(nameof(readSnapshot));
+        BeginRead = beginRead ?? throw new ArgumentNullException(nameof(beginRead));
         Extract = extract ?? throw new ArgumentNullException(nameof(extract));
         ExtractBatch = extractBatch ?? throw new ArgumentNullException(nameof(extractBatch));
         AttributeCaptures = attributeCaptures ?? throw new ArgumentNullException(nameof(attributeCaptures));
         StoreSelection = storeSelection ?? throw new ArgumentNullException(nameof(storeSelection));
         StoreSingle = storeSingle ?? throw new ArgumentNullException(nameof(storeSingle));
         StoreRefusals = storeRefusals ?? throw new ArgumentNullException(nameof(storeRefusals));
-        FindSample = findSample ?? throw new ArgumentNullException(nameof(findSample));
-        FindPreviewSample = findPreviewSample ?? throw new ArgumentNullException(nameof(findPreviewSample));
         RenderStoredTooltip = renderStoredTooltip ?? throw new ArgumentNullException(nameof(renderStoredTooltip));
         Log = log ?? throw new ArgumentNullException(nameof(log));
         IdentityLogEnabled = identityLogEnabled ?? throw new ArgumentNullException(nameof(identityLogEnabled));
@@ -60,7 +58,7 @@ internal sealed class StorageTerminalServices
     internal ModText Text { get; }
     internal ITerminalViewSettings Settings { get; }
     internal Func<DragAmountBadgeStyle> ReadDragBadgeStyle { get; }
-    internal Func<TerminalInventorySnapshot> ReadSnapshot { get; }
+    internal Func<StorageService.TerminalInventoryRead> BeginRead { get; }
     /// <summary>Takes up to the given pieces of one entry into the player's inventory.</summary>
     internal Func<TerminalEntry, long, TransferOperation, TerminalExtractionResult> Extract { get; }
     /// <summary>Moves a validated display batch to its target after release-time checks.</summary>
@@ -74,8 +72,6 @@ internal sealed class StorageTerminalServices
     /// The amount is the single drag's quantity; null for a group drag, which moves whole stacks.
     /// </summary>
     internal Func<IReadOnlyList<GameItem>, int?, IReadOnlyList<string?>> StoreRefusals { get; }
-    internal Func<ItemKey, GameItem?> FindSample { get; }
-    internal Func<ItemKey, GameItem?> FindPreviewSample { get; }
     internal Func<GameItemElement, RichText> RenderStoredTooltip { get; }
     /// <summary>Gets the interface log the terminal windows write to.</summary>
     internal CategoryLog Log { get; }

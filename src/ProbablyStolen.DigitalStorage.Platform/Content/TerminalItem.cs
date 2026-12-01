@@ -95,7 +95,7 @@ internal sealed class TerminalItem
             _appearance.Apply(item, SpriteKey, Width, Height);
             _windows.Attach(item, moduleTypes: ModuleTypes);
             var storage = new StorageTerminalServices(_text, _view,
-                () => _networkPower.ReadTerminalInventory(item),
+                () => _networkPower.BeginTerminalRead(item),
                 (entry, pieces, operation) =>
                     _networkPower.ExtractPiecesToPlayer(item, entry.Key, pieces, _view.ExtractionPriority, operation),
                 (batch, target, operation) => _networkPower.ExtractBatch(item, batch, target, operation),
@@ -103,8 +103,7 @@ internal sealed class TerminalItem
                 (items, diagnostic) => _networkPower.StoreSelected(item, items, diagnostic),
                 (source, amount, diagnostic) => _networkPower.StoreSingle(item, source, amount, diagnostic),
                 (sources, amount) => _networkPower.StoreRefusals(item, sources, amount),
-                key => _networkPower.FindStoredSample(item, key),
-                key => _networkPower.Storage.FindPreviewSample(item, key), RenderStoredTooltip,
+                RenderStoredTooltip,
                 _logs.Ui, _identityLogEnabled, _logs.Storage, _events.Subscribe, _search, _transfers,
                 _decorations, _modId, _readDragBadgeStyle);
             new TerminalWindow(_registry, storage, _view, _testViewEnabled, _icons, _slotMetrics).Attach(item);

@@ -17,7 +17,20 @@ public sealed class StorageMenu
     private bool _paused;
 
     /// <summary>Refreshes link state and sends only changed keys to the client repository model.</summary>
-    public void BroadcastChanges(TerminalInventorySnapshot snapshot)
+    public void BroadcastChanges(TerminalInventorySnapshot snapshot) => BroadcastChanges(snapshot, null);
+
+    internal static StorageMenu BuildIdentitySnapshot(TerminalInventorySnapshot snapshot, TerminalSortOrder order,
+        TerminalSortDirection direction, Action checkCancellation)
+    {
+        checkCancellation();
+        var menu = new StorageMenu();
+        menu.SetSort(order, direction);
+        menu.BroadcastChanges(snapshot, checkCancellation);
+        checkCancellation();
+        return menu;
+    }
+
+    private void BroadcastChanges(TerminalInventorySnapshot snapshot, Action? checkCancellation)
     {
         if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
         var nextLinkState = snapshot.Online ? LinkState.Connected() :
@@ -27,7 +40,11 @@ public sealed class StorageMenu
         if (fullUpdate) _updateTracker.Clear();
 
         var current = snapshot.Online
-            ? snapshot.Entries.ToDictionary(entry => entry.Key)
+            ? snapshot.Entries.ToDictionary(entry =>
+            {
+                checkCancellation?.Invoke();
+                return entry.Key;
+            })
             : new Dictionary<ItemKey, TerminalEntry>();
         var updates = new List<InventoryEntryUpdate>();
         var removedKeys = new List<ItemKey>();
@@ -40,6 +57,7 @@ public sealed class StorageMenu
             }
             foreach (var entry in current.Values)
             {
+                checkCancellation?.Invoke();
                 var key = entry.Key;
                 var serial = _updateTracker.GetOrAssignSerial(key);
                 _updateTracker.AddChange(key);
@@ -70,7 +88,7 @@ public sealed class StorageMenu
 
         if (_updateTracker.HasChanges())
         {
-            _repository.HandleUpdate(fullUpdate || _updateTracker.IsFullUpdate(), updates);
+            _repository.HandleUpdate(fullUpdate || _updateTracker.IsFullUpdate(), updates, checkCancellation);
             _updateTracker.CommitChanges();
             foreach (var key in removedKeys) _updateTracker.RemoveSerial(key);
         }
@@ -78,6 +96,32 @@ public sealed class StorageMenu
         _previous = current;
         _linkState = nextLinkState;
         _hasSnapshot = true;
+    }
+
+    /// <summary>Applies absolute amounts for the supplied keys without replacing the inventory baseline.</summary>
+    public bool ApplyChanges(IReadOnlyList<TerminalEntry> changes)
+    {
+        if (!_hasSnapshot || !_linkState.IsConnected || changes.Count == 0) return false;
+        var updates = new List<InventoryEntryUpdate>(changes.Count);
+        foreach (var entry in changes)
+        {
+            var key = entry.Key;
+            if (entry.Amount == 0)
+            {
+                if (!_previous.Remove(key) || _updateTracker.GetSerial(key) is not { } serial) continue;
+                updates.Add(new InventoryEntryUpdate(serial, null, 0));
+                _updateTracker.RemoveSerial(key);
+            }
+            else
+            {
+                if (_previous.TryGetValue(key, out var old) && Equivalent(old, entry)) continue;
+                _previous[key] = entry;
+                updates.Add(CreateEntry(_updateTracker.GetOrAssignSerial(key), entry));
+            }
+        }
+        if (updates.Count == 0) return false;
+        _repository.HandleUpdate(false, updates);
+        return true;
     }
 
     /// <summary>Resets transient client repository state when the native terminal window closes.</summary>
@@ -117,8 +161,10 @@ public sealed class StorageMenu
     public void SetSort(TerminalSortOrder order, TerminalSortDirection direction) => _repository.SetSort(order, direction);
 
     /// <summary>Replaces how entries are grouped; the view is rebuilt unless paused.</summary>
-    public void SetProjection(Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>> project) =>
+    public void SetProjection(Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? project) =>
         _repository.SetProjection(project);
+
+    internal void Reproject() => _repository.UpdateView();
 
     /// <summary>Returns the current display groups in view order, placeholders included while paused.</summary>
     public IReadOnlyList<DisplayEntry> GetEntries() => _repository.GetView();

@@ -47,9 +47,11 @@ internal sealed class CellHealth
     /// <summary>Records a new state; an unavailable cell never becomes available again this session.</summary>
     internal static void Set(GameItem cell, CellHealthState state)
     {
-        if (IsUnavailable(cell)) return;
+        var previous = Get(cell).Status;
+        if (previous == CellHealthStatus.Unavailable) return;
         if (state.Status == CellHealthStatus.Available) States.Remove(cell);
         else States[cell] = state;
+        if (previous != state.Status) CellPages.QueueInventoryChange(cell);
     }
 
     /// <summary>Checks every cell reachable from the store's inventories after a save loaded.</summary>

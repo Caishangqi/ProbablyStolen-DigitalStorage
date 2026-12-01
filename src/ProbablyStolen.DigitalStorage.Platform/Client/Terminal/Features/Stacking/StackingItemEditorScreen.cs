@@ -1,12 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Stacking;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Client.Tooltips;
+using ProbablyStolen.DigitalStorage.Common.Application.Events;
 using ProbablyStolen.DigitalStorage.Common.Domain.Terminal.Stacking;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.StorageTerminal;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Widgets;
+using ProbablyStolen.DigitalStorage.Platform.Storage;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -30,9 +33,13 @@ internal sealed class StackingItemEditorScreen : SubScreen
     private readonly StackingItemDraft _draft;
     private readonly string _itemName;
     private PopupDropdown? _dropdown;
+    private CustomUIElement? _status;
     private TerminalInventoryRefreshHandler? _frame;
     private IDisposable? _networkSubscription;
-    private bool _visibilityDirty;
+    private StorageService.TerminalInventoryRead? _inventory;
+    private readonly HashSet<ItemKey> _keys = new();
+    private bool _checkNetwork;
+    private bool _visibilityDirty = true;
     private RectTransform? _cardHost;
     private ScrollRect? _ruleScroll;
     private int? _revealedPosition;
@@ -67,11 +74,17 @@ internal sealed class StackingItemEditorScreen : SubScreen
         {
             _frame = Window.CustomWindow.root.AddComponent<TerminalInventoryRefreshHandler>();
             _frame.Initialize(Tick);
-            _networkSubscription = _storage.SubscribeNetwork(_ => _visibilityDirty = true);
+            _networkSubscription = _storage.SubscribeNetwork(change =>
+            {
+                if (change.Reason is NetworkChangeReason.ConfigChanged or NetworkChangeReason.ItemMetadataChanged)
+                    _visibilityDirty = true;
+                _checkNetwork = true;
+            });
         }
 
         _cardHost = null;
         _ruleScroll = null;
+        _status = null;
         builder.AddHeader(_itemName);
         RuleCardWidgets.FixWidth(builder.Last.root, BodyWidth);
         RuleCardWidgets.Ellipsis(builder.Last);
@@ -107,7 +120,8 @@ internal sealed class StackingItemEditorScreen : SubScreen
         builder.End();
         BuildButtons(builder);
         builder.AddLabel(text.Get(_editor.LastError ?? "stacking_draft_hint"));
-        StackingPageText.Muted(builder.Last);
+        _status = builder.Last;
+        StackingPageText.Muted(_status);
         return true;
     }
 
@@ -118,16 +132,39 @@ internal sealed class StackingItemEditorScreen : SubScreen
         return true;
     }
 
-    internal override void OnCovered() => _dropdown?.Close();
+    internal override void OnCovered()
+    {
+        _dropdown?.Close();
+        ReleaseInventory();
+    }
+
+    private void ReleaseInventory()
+    {
+        _inventory?.Dispose();
+        _inventory = null;
+        _keys.Clear();
+        _visibilityDirty = true;
+    }
+
+    private void ReadInventory()
+    {
+        ReleaseInventory();
+        _inventory = StackingPageText.ReadInventory(Window, _storage);
+        if (_inventory?.Snapshot is not { } snapshot) return;
+        foreach (var entry in snapshot.Entries) _keys.Add(entry.Key);
+        _visibilityDirty = false;
+    }
 
     internal override void Dispose()
     {
         _dropdown?.Close();
         _dropdown = null;
+        _status = null;
         _cardHost = null;
         _ruleScroll = null;
         _networkSubscription?.Dispose();
         _networkSubscription = null;
+        ReleaseInventory();
         _frame?.Detach();
         if (_frame != null) UnityEngine.Object.Destroy(_frame);
         _frame = null;
@@ -158,9 +195,9 @@ internal sealed class StackingItemEditorScreen : SubScreen
         CustomUIBuilder.ClearContainer(_cardHost);
         _ruleScroll = null;
         _revealedPosition = null;
-        _visibilityDirty = false;
+        if (_visibilityDirty && !_editor.Config.Advanced) ReadInventory();
         _visibleFieldIds = _editor.Config.Advanced ? null : new HashSet<string>(
-            _draft.MenuOptions(StackingPageText.StoredKeys(Window, _storage), includeHidden: false)
+            _draft.MenuOptions(_keys, includeHidden: false)
                 .Select(option => option.Field.Id), StringComparer.Ordinal);
         var rows = StackingRulesEditor.FindRows(_draft.Rules, _ruleQuery, FieldName, _storage.Search.MatchesText,
             _revealedFieldId, ShowsIdentifier);
@@ -271,7 +308,15 @@ internal sealed class StackingItemEditorScreen : SubScreen
         }
 
         var text = Window.Text;
-        var options = _draft.MenuOptions(StackingPageText.StoredKeys(Window, _storage), _editor.Config.Advanced);
+        using var inventory = StackingPageText.ReadInventory(Window, _storage);
+        if (inventory?.Snapshot is not { Online: true, StorageUnavailable: false } snapshot)
+        {
+            _dropdown.Close();
+            _status?.SetText(text.Get("stacking_fields_unverified"));
+            return;
+        }
+        _status?.SetText(text.Get(_editor.LastError ?? "stacking_draft_hint"));
+        var options = _draft.MenuOptions(snapshot.Entries.Select(entry => entry.Key), _editor.Config.Advanced);
         var absence = text.Get("stacking_field_absent");
         var hidden = text.Get("stacking_field_hidden");
         var names = options.Select(option => StackingPageText.FieldName(text, option.Field.Id)).ToArray();
@@ -316,8 +361,8 @@ internal sealed class StackingItemEditorScreen : SubScreen
     private void Tick()
     {
         _dropdown?.CloseOnOutsidePress();
-        if (_visibilityDirty && _cardHost != null && Window.IsTopScreen(this) && !_editor.Config.Advanced &&
-            ((ITerminalViewHost)Window).IsCurrentSession())
+        if (_cardHost != null && Window.IsTopScreen(this) && !_editor.Config.Advanced &&
+            ((ITerminalViewHost)Window).IsCurrentSession() && InventoryKeysChanged())
         {
             var currentOffset = _ruleScroll?.content?.anchoredPosition.y ?? 0f;
             RebuildCards();
@@ -328,6 +373,30 @@ internal sealed class StackingItemEditorScreen : SubScreen
         if (_pendingScroll is not { } offset) return;
         _pendingScroll = null;
         RestoreRuleScroll(offset, reveal: false);
+    }
+
+    private bool InventoryKeysChanged()
+    {
+        var checkNetwork = _checkNetwork;
+        _checkNetwork = false;
+        if (_visibilityDirty) return checkNetwork;
+        if (_inventory == null) return false;
+        try
+        {
+            if ((!checkNetwork || !_inventory.HasNetworkChanged()) && _inventory.TryDrain(out var changes))
+            {
+                var changed = false;
+                foreach (var change in changes)
+                    changed |= change.Entry.Amount > 0 ? _keys.Add(change.Entry.Key) : _keys.Remove(change.Entry.Key);
+                return changed;
+            }
+        }
+        catch (Exception error)
+        {
+            Window.WriteWarning($"stacking_page failed=inventory_update error={error.GetType().Name}");
+        }
+        ReleaseInventory();
+        return true;
     }
 
     private void RestoreRuleScroll(float offset, bool reveal)

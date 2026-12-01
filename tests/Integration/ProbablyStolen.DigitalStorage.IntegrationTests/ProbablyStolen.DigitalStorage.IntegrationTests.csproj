@@ -61,6 +61,7 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\IoPortCoordinator.cs" Link="NativeNetwork\IoPortCoordinator.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\IIoPortTuning.cs" Link="NativeNetwork\IIoPortTuning.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Events\NativeNetworkEvents.cs" Link="Events\NativeNetworkEvents.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Events\TransferRetry.cs" Link="Events\TransferRetry.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Energy\NativeTransferEnergyPort.cs" Link="Energy\NativeTransferEnergyPort.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Energy\NativeTransferEnergyReservation.cs" Link="Energy\NativeTransferEnergyReservation.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Diagnostics\CellDiagnostics.cs" Link="Diagnostics\CellDiagnostics.cs" />
@@ -74,6 +75,11 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellRootPort.cs" Link="Storage\CellRootPort.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StorageService.cs" Link="Storage\StorageService.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StorageService.Export.cs" Link="Storage\StorageService.Export.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StorageService.TerminalInventoryRead.cs" Link="Storage\StorageService.TerminalInventoryRead.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StorageService.TerminalInventoryChanges.cs" Link="Storage\StorageService.TerminalInventoryChanges.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\TerminalLoadProgress.cs" Link="Storage\TerminalLoadProgress.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\Terminal\Features\StorageTerminal\TerminalFirstLoad.cs" Link="Client\TerminalFirstLoad.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\TerminalDropRelease.cs" Link="Client\TerminalDropRelease.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\DetachedOverflowRoot.cs" Link="Storage\DetachedOverflowRoot.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\ImportBusOverflowRouter.cs" Link="Logistics\ImportBusOverflowRouter.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Content\BusNativeState.cs" Link="Content\BusNativeState.cs" />
@@ -116,6 +122,8 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\TerminalSearchMetadata.cs" Link="Storage\TerminalSearchMetadata.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\ExternalAccessScope.cs" Link="Storage\ExternalAccessScope.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Api\StorageOutcomes.cs" Link="Api\StorageOutcomes.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Api\NetworkStorageFacade.cs" Link="Api\NetworkStorageFacade.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Api\ApiThread.cs" Link="Api\ApiThread.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoreAdmission.cs" Link="Storage\StoreAdmission.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Storage\IExternalAccess.cs" Link="Api\IExternalAccess.cs" />
 

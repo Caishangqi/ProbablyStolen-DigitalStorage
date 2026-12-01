@@ -187,6 +187,8 @@ public sealed class SearchMatcherRegistry
     private readonly Registry<(int Order, SearchFieldProvider Provider)> _fields = new(Identifier.Parse("digital_storage:search_fields"));
     private readonly Dictionary<char, string> _prefixes = new();
     internal Func<string, string, bool>? Matcher { get; private set; }
+    internal bool HasDynamicMatchers { get; private set; }
+    internal bool HasDynamicFields { get; private set; }
     internal IEnumerable<SearchFieldProvider> Fields => _fields.Entries.OrderBy(entry => entry.Value.Order)
         .Select(entry => entry.Value.Provider);
     internal bool TryGetField(string id, out SearchFieldProvider provider)
@@ -198,6 +200,21 @@ public sealed class SearchMatcherRegistry
     internal IReadOnlyDictionary<char, string> Prefixes => _prefixes;
     private readonly Registry<(int Order, string Id, Func<SearchDocument, IEnumerable<string>> Capture)> _documentFields = new(Identifier.Parse("digital_storage:search_document_fields"));
     private bool _sealed;
+
+    internal static SearchMatcherRegistry CreateWithBuiltInFields()
+    {
+        var registry = new SearchMatcherRegistry();
+        registry.RegisterField(new SearchFieldProvider("tags", document => document.TagNames, config => config.Tags));
+        registry.RegisterField(new SearchFieldProvider("types", document => document.ItemTypes, config => config.ItemTypes));
+        registry.RegisterField(new SearchFieldProvider("descriptions", document => document.Descriptions, config => config.Descriptions));
+        registry.RegisterField(new SearchFieldProvider("identifier", document => new[] { document.Identifier }, config => config.Identifiers));
+        registry.RegisterPrefix('#', "tags");
+        registry.RegisterPrefix('@', "types");
+        registry.RegisterPrefix('$', "descriptions");
+        registry.RegisterPrefix('&', "identifier");
+        registry.HasDynamicFields = false;
+        return registry;
+    }
 
     internal void Seal()
     {
@@ -235,7 +252,10 @@ public sealed class SearchMatcherRegistry
     }
 
     /// <summary>Registers a matcher id, rejecting duplicate ids.</summary>
-    public void RegisterMatcher(string id, Func<string, string, bool> matcher)
+    public void RegisterMatcher(string id, Func<string, string, bool> matcher) =>
+        RegisterMatcher(id, matcher, changesWithConfigurationOnly: false);
+
+    internal void RegisterMatcher(string id, Func<string, string, bool> matcher, bool changesWithConfigurationOnly)
     {
         EnsureOpen();
         if (string.IsNullOrWhiteSpace(id)) throw new ArgumentException("Matcher id is required.", nameof(id));
@@ -243,6 +263,7 @@ public sealed class SearchMatcherRegistry
         var key = RegistryKey.For(id);
         if (_matchers.TryGetValue(key, out _)) throw new InvalidOperationException("Duplicate search matcher id: " + id);
         _matchers.Register(key, (_matchers.Count, matcher));
+        HasDynamicMatchers |= !changesWithConfigurationOnly;
         Matcher = (source, query) => _matchers.Entries.OrderBy(entry => entry.Value.Order).Any(candidate => candidate.Value.Match(source, query));
     }
 
@@ -254,6 +275,7 @@ public sealed class SearchMatcherRegistry
         var key = RegistryKey.For(provider.Id);
         if (_fields.TryGetValue(key, out _)) throw new InvalidOperationException("Duplicate search field id: " + provider.Id);
         _fields.Register(key, (_fields.Count, provider));
+        HasDynamicFields = true;
     }
 
     /// <summary>Associates a punctuation prefix with a previously registered field.</summary>
@@ -323,10 +345,13 @@ public sealed class TerminalSearchService
         return Matches(document, ParseQuery(query ?? string.Empty), MatchText);
     }
 
-    // Keep memoization within one filter pass: external addons may change between accepted snapshots.
+    internal bool CanReusePredicate(string query) => string.IsNullOrWhiteSpace(query) ||
+        (!_registry.HasDynamicMatchers && !_registry.HasDynamicFields);
+
+    // Addon matchers and fields may change independently of the document and configuration.
     internal Func<SearchDocument, bool> CreatePredicate(string query)
     {
-        var parsed = ParseQuery(query);
+        var parsed = ParseQuery(query, refreshPrefixes: _registry.HasDynamicFields && query.Length != 0);
         var cache = new Dictionary<(string Source, string Query), bool>();
         var order = new Queue<(string Source, string Query)>();
         bool MatchCached(string source, string term)
@@ -366,9 +391,9 @@ public sealed class TerminalSearchService
         return ParseQuery(text).Spans;
     }
 
-    private ParsedSearchQuery ParseQuery(string text)
+    private ParsedSearchQuery ParseQuery(string text, bool refreshPrefixes = false)
     {
-        if (_parsedQuery == null || !string.Equals(_queryText, text, StringComparison.Ordinal))
+        if (refreshPrefixes || _parsedQuery == null || !string.Equals(_queryText, text, StringComparison.Ordinal))
         {
             _parsedQuery = SearchQuery.Parse(text, ActivePrefixes());
             _queryText = text;

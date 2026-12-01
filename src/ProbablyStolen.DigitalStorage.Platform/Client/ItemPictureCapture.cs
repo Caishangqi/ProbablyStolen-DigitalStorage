@@ -45,7 +45,13 @@ internal sealed class ItemPictureCapture
     /// <summary>Captures the picture of a key; spriteKey is <c>atlas|sprite</c>.</summary>
     internal ItemPicture Capture(ItemKey key, string spriteKey)
     {
-        var sample = _samples.Find(key) as GameItemElement;
+        var sample = _samples.Find(key);
+        return CaptureSample(sample, spriteKey);
+    }
+
+    internal static ItemPicture CaptureSample(GameItem? item, string spriteKey)
+    {
+        var sample = item as GameItemElement;
         NativeItemView.Picture? layers = null;
         if (sample != null && !sample.IsDestroyed())
         {

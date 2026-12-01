@@ -97,6 +97,8 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
     private GameItem[] _groupItems = Array.Empty<GameItem>();
     private Action<TerminalDropHighlight>? _setHighlight;
     private Func<bool>? _isOverDropArea;
+    private Func<bool>? _isLoadingContent;
+    private Func<bool>? _blocksIdleContentInput;
     private TerminalDiagnostics? _diagnostics;
     private Action<int, GameItem?, string?, bool>? _showHint;
     private bool _hintVisible;
@@ -140,7 +142,7 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
         Action<IReadOnlyList<GameItem>> storeSelection, TerminalDiagnostics? diagnostics = null,
         Action<int, GameItem?, string?, bool>? showHint = null, Action<GameItem, int>? storeSingle = null,
         Func<IReadOnlyList<GameItem>, int?, IReadOnlyList<string?>>? storeRefusals = null, Action<TerminalDropHighlight>? setHighlight = null,
-        Func<bool>? isOverDropArea = null)
+        Func<bool>? isOverDropArea = null, Func<bool>? isLoadingContent = null, Func<bool>? blocksIdleContentInput = null)
     {
         ResetPreview();
         _window = window;
@@ -150,6 +152,8 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
         _storeRefusals = storeRefusals;
         _setHighlight = setHighlight;
         _isOverDropArea = isOverDropArea;
+        _isLoadingContent = isLoadingContent;
+        _blocksIdleContentInput = blocksIdleContentInput;
         _diagnostics = diagnostics;
         _showHint = showHint;
         _diagnostics?.Record("input_created", "awaiting_registration=true");
@@ -288,6 +292,12 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
 
     protected override void OnEventRelease(ISet<KeyCode> keysReleased)
     {
+        if (!IsCurrent)
+        {
+            CancelGesture();
+            if (_isLoadingContent?.Invoke() == true) CancelLoadingRelease(keysReleased);
+            return;
+        }
         if (_ownsGesture && keysReleased.Contains(_gestureKey))
         {
             _releaseFrame = Time.frameCount;
@@ -299,9 +309,9 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
             if (_consumedRelease) _consumedGestureFrame = Time.frameCount;
             return;
         }
-        var items = DraggedItems(out var groupDrag, out var amount);
         var group = ItemMultiSelectHandler.current;
         var single = ItemMouseDragHandler.current;
+        var items = DraggedItems(out var groupDrag, out var amount);
         var key = groupDrag ? group!.key : single?.key ?? group?.key ?? KeyCode.Mouse0;
         if (!keysReleased.Contains(key)) return;
 
@@ -309,7 +319,7 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
         var target = PointerTarget(items);
         _diagnostics?.Record("release",
             $"mode={(groupDrag ? "group" : items.Length > 0 ? "single" : "idle")} selected={items.Length} amount={amount} target={target} current={IsCurrent} hit={_hitDetails}");
-        if (!IsCurrent || items.Length == 0 || target != "terminal" && target != "frame") return;
+        if (!IsCurrent || items.Length == 0 || !TerminalDropRelease.IsOwned(target)) return;
 
         _consumedRelease = true;
         ClearHint();
@@ -328,6 +338,30 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
         {
             // Do not let a failed terminal release fall through into a second native placement.
             _diagnostics?.Record("drop_failed", "native_fallback=false");
+        }
+    }
+
+    private void CancelLoadingRelease(ISet<KeyCode> keysReleased)
+    {
+        var group = ItemMultiSelectHandler.current;
+        var single = ItemMouseDragHandler.current;
+        try
+        {
+            if (group?.IsGroupDragging == true && keysReleased.Contains(group.key))
+            {
+                var target = PointerTarget(NativeTerminalDragAccess.GetGroupItems(group));
+                TerminalDropRelease.CancelOwned(target, group.Cancel, ref _consumedRelease);
+            }
+            else if (single?.IsDraggingItem == true && keysReleased.Contains(single.key))
+            {
+                var dragged = single.GetCurrentItem() is GameItem item ? new[] { item } : Array.Empty<GameItem>();
+                TerminalDropRelease.CancelOwned(PointerTarget(dragged),
+                    () => NativeTerminalDragAccess.CancelWithoutPlacement(single), ref _consumedRelease);
+            }
+        }
+        catch (Exception error)
+        {
+            _diagnostics?.Record("blocked_drop_cancel_failed", $"error={error.GetType().Name}");
         }
     }
 
@@ -498,13 +532,14 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
             return true;
         }
 
+        if (!IsCurrent) return _blocksIdleContentInput?.Invoke() == true &&
+            ItemMouseDragHandler.current?.GetCurrentItem() == null && ItemMultiSelectHandler.current?.HasSelection != true;
         if (_ownsGesture) return true;
 
         // Unity controls use EventSystem independently. Suppress idle native clicks/hover behind this window.
         // Active native drags keep their updates so their ghosts, rotation and quantity controls still work.
         var activeDrag = DraggedItems(out _, out _).Length > 0 ||
             ItemMouseDragHandler.current?.GetCurrentItem() != null || ItemMultiSelectHandler.current?.HasSelection == true;
-        if (!IsCurrent) return false;
         var pointerTarget = PointerTarget(Array.Empty<GameItem>());
         if (!activeDrag && !_hintVisible && (pointerTarget is "terminal" or "frame"))
         {
