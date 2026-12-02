@@ -72,14 +72,16 @@ public sealed class IoPortTransferServiceTests
     }
 
     [Test]
-    public void Transfer_SpentTimeSliceMovesNothingAndIsNotCompletion()
+    public void Transfer_SpentTimeSliceStillMovesTheFirstRootAndIsNotCompletion()
     {
         var source = NewCell(2);
+        var before = source.GetStoredItemCount();
 
         var result = Run(new IoPortTransferJob(), source, NewCell(0), new Energy(10), maxRoots: 10, hasTime: () => false);
 
-        Assert.That((result.MovedRoots, result.Status, result.Settled), Is.EqualTo((0, IoPortRuntimeStatus.Working, false)));
-        Assert.That(source.GetStoredItemCount(), Is.EqualTo(2));
+        Assert.That((result.MovedRoots, result.Status, result.Settled), Is.EqualTo((1, IoPortRuntimeStatus.Working, false)));
+        Assert.That(source.GetStoredItemCount(), Is.LessThan(before));
+        Assert.That(source.GetStoredItemCount(), Is.GreaterThan(0));
         Assert.That(_service.IsCompletionSatisfied(IoPortCompletionMode.WorkComplete, source, result), Is.False);
     }
 

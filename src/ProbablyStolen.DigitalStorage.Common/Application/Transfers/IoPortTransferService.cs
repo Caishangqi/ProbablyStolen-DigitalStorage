@@ -43,7 +43,10 @@ public sealed class IoPortTransferService
     /// <param name="energy">Reserves the fee of each block of roots.</param>
     /// <param name="powerBlock">The read-only fee check for an amount, including the network's base load.</param>
     /// <param name="maxRoots">The most roots this batch may move.</param>
-    /// <param name="hasTime">False once the caller's time slice is spent; checked before each root.</param>
+    /// <param name="hasTime">
+    /// False once the caller's time slice is spent; checked before each root after the first, so every batch with work
+    /// moves at least one root.
+    /// </param>
     /// <param name="cursor">
     /// Where a previous batch over the same, otherwise unchanged source and target stopped; null starts over. A batch
     /// resumes at the type it stopped on and never retries a type that already ran out or was refused.
@@ -154,7 +157,9 @@ public sealed class IoPortTransferService
             if (Stop != null) return Halt();
             if (mode == Actionable.Simulate)
             {
-                if (Moved >= _maxRoots || !_hasTime()) return Halt(IoPortRuntimeStatus.Working);
+                // The first root of a batch ignores the time slice: finding it can cost more than a whole slice on a
+                // slow frame, and a batch that never moves its first root would never move at all.
+                if (Moved >= _maxRoots || Moved > 0 && !_hasTime()) return Halt(IoPortRuntimeStatus.Working);
                 if (_job.CommittedRootCount == long.MaxValue) return Halt(IoPortRuntimeStatus.Faulted, IoPortTransferFault.RootCountOverflow);
                 if (_powerBlock(_job.NextOperationFee) is { } blocked) return Halt(blocked);
                 return _inner.Accept(root, mode, source);

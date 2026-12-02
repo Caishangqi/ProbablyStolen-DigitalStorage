@@ -80,6 +80,20 @@ public sealed class IoPortTransferIntegrationTests
     }
 
     [Test]
+    public void Forward_SliceSpentBeforeTheFirstRoot_StillMovesOneRootPerStep()
+    {
+        using var fixture = new IoPortTransferFixture(IoPortDirection.Forward, frameBudget: TimeSpan.FromTicks(1));
+        var source = fixture.Left[0].childItem!;
+        fixture.AddRoot(source, 151);
+        fixture.AddRoot(source, 152);
+        fixture.AddRoot(source, 153);
+
+        fixture.Callback();
+
+        Assert.That(fixture.Roots(fixture.DriveCell!), Is.Not.Empty, "A slow first root must not stall the machine.");
+    }
+
+    [Test]
     public void WorkComplete_EjectsAfterASecondThatMovesNothingAndEndsTheJob()
     {
         using var fixture = new IoPortTransferFixture(IoPortDirection.Forward);
