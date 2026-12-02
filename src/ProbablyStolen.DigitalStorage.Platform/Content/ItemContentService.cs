@@ -41,6 +41,9 @@ internal sealed class ItemContentService : IDisposable
 
     internal void SetModulePresenter(Action<GameItem> presenter) => _presentModule = presenter;
 
+    /// <summary>Stops tracking the items of a game that was left; their native windows are destroyed with it.</summary>
+    internal void EndGame() => _coordinator.Reset();
+
     internal void BeginLoad()
     {
         _coordinator.Reset();

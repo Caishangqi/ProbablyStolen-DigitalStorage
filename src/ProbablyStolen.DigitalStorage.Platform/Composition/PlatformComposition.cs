@@ -531,6 +531,7 @@ public sealed class PlatformComposition : IDisposable
     {
         if (scene.name != "InventoryScene") return;
         _ioPortCoordinator.EndRun();
+        _itemContent.EndGame();
         _integrations?.OnGameUnloaded();
     }
 
