@@ -65,6 +65,21 @@ public sealed class IoPortTransferIntegrationTests
     }
 
     [Test]
+    public void Reverse_NetworkLargerThanTheCell_ProgressFollowsTheCellsRoom()
+    {
+        using var fixture = new IoPortTransferFixture(IoPortDirection.Reverse);
+        for (var id = 141; id < 145; id++) fixture.AddRoot(fixture.DriveCell!, id).unitCount = 2000;
+        fixture.Tuning.RootsPerSecond = 1;
+
+        var first = fixture.Callback();
+        var second = fixture.Callback();
+
+        // A 1k cell takes 8176 area units of one type; each root is 2000 units of a 1x2 item, 4000 area units.
+        Assert.That(first.Progress.Value, Is.EqualTo(4000d / 8176d).Within(1e-9));
+        Assert.That(second.Progress.Value, Is.EqualTo(8000d / 8176d).Within(1e-9));
+    }
+
+    [Test]
     public void WorkComplete_EjectsAfterASecondThatMovesNothingAndEndsTheJob()
     {
         using var fixture = new IoPortTransferFixture(IoPortDirection.Forward);

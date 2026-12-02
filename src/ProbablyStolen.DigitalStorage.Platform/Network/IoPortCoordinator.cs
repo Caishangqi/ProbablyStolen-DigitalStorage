@@ -360,8 +360,7 @@ internal sealed class IoPortCoordinator : IDisposable
         // The session still has work, so it is working unless something more serious than waiting stopped a slot.
         runtime.Display = new IoPortDisplaySnapshot(session.Moved > 0 ? IoPortRuntimeStatus.Working
                 : Prefer(session.Status, IoPortRuntimeStatus.Working),
-            session.Settings, session.Settings.Direction == IoPortDirection.Forward
-                ? Tally(banks, session, state).Progress : runtime.Progress);
+            session.Settings, Tally(banks, session, state, session.NetworkArea, session.StoredAtOpen).Progress);
     }
 
     // Ends a session without using its views again. Cells it changed were kept or dropped at its last checkpoint.
@@ -376,7 +375,7 @@ internal sealed class IoPortCoordinator : IDisposable
     private void Close(GameItem machine, IoPortBanks banks, Runtime runtime, Session session, IoPortNativeState state)
     {
         var settings = session.Settings;
-        var (progress, done) = Tally(banks, session, state, NetworkPieces(session));
+        var (progress, done) = Tally(banks, session, state, NetworkArea(session));
 
         var settled = Stopwatch.GetTimestamp();
         _storage.Settle(session.Mounted!, session.Local);
@@ -510,18 +509,22 @@ internal sealed class IoPortCoordinator : IDisposable
         runtime.Retry(display, retrySeconds);
     }
 
-    // What the network holds, by type, for the progress of filling cells from it; read once when a session closes.
-    private static IReadOnlyDictionary<ItemKey, long>? NetworkPieces(Session session)
+    // The area units the network holds, by type, for the progress of filling cells from it. Read from the mounted
+    // cells' contents when a session opens and when it closes.
+    private static IReadOnlyDictionary<ItemKey, long>? NetworkArea(Session session)
     {
         if (session.Settings.Direction != IoPortDirection.Reverse || session.Mounted == null) return null;
-        var pieces = new KeyCounter();
-        session.Mounted.Storage.GetAvailablePieces(pieces);
-        return pieces.Snapshot();
+        var area = new Dictionary<ItemKey, long>();
+        foreach (var (_, inventory) in session.Mounted.Inventories)
+            foreach (var pair in inventory.View.Usage.Types)
+                area[pair.Key] = area.TryGetValue(pair.Key, out var sum) ? checked(sum + pair.Value.AreaUnits) : pair.Value.AreaUnits;
+        return area;
     }
 
-    // The session's progress over its input cells, and the slots whose cells meet the completion condition.
+    // The session's progress over its input cells, and the slots whose cells meet the completion condition. Between
+    // reads of the network, what a cell gained since the session opened is taken off the network it can still draw on.
     private (IoPortProgress Progress, List<int> Done) Tally(IoPortBanks banks, Session session, IoPortNativeState state,
-        IReadOnlyDictionary<ItemKey, long>? network = null)
+        IReadOnlyDictionary<ItemKey, long>? network, IReadOnlyDictionary<GameItem, long>? storedAtOpen = null)
     {
         var done = new List<int>();
         var progress = new ProgressTally(session.Settings.Direction);
@@ -529,7 +532,9 @@ internal sealed class IoPortCoordinator : IDisposable
         {
             if (banks.Left[slot].childItem is not { } cell || !TryFindLocal(session.Local, cell, out var inventory) ||
                 !TryCellId(cell, out var cellId)) continue;
-            progress.Add(state.CommittedRoots(slot, cellId), inventory, network);
+            var gained = storedAtOpen != null && storedAtOpen.TryGetValue(cell, out var opened)
+                ? Math.Max(0, inventory.GetStoredItemCount() - opened) : 0;
+            progress.Add(state.CommittedRoots(slot, cellId), inventory, network, gained);
             if (_transfer.IsCompletionSatisfied(session.Settings.CompletionMode, inventory, session.Last[slot])) done.Add(slot);
         }
         return (progress.Result, done);
@@ -750,6 +755,9 @@ internal sealed class IoPortCoordinator : IDisposable
         internal int Credits { get; set; }
         internal int FirstSlot { get; }
         internal MountedNetwork? Mounted { get; private set; }
+        // Reverse sessions only: the network's area by type and each input cell's stored area when the session opened.
+        internal IReadOnlyDictionary<ItemKey, long>? NetworkArea { get; private set; }
+        internal IReadOnlyDictionary<GameItem, long> StoredAtOpen { get; private set; } = new Dictionary<GameItem, long>();
         internal IReadOnlyList<(GameItem Cell, BasicCellInventory Inventory)> Local { get; private set; } =
             Array.Empty<(GameItem, BasicCellInventory)>();
         internal NativeTransferEnergyPort? Energy { get; private set; }
@@ -776,6 +784,8 @@ internal sealed class IoPortCoordinator : IDisposable
             (Mounted, Local, Energy, MountTicks) = (mounted, local, energy, mountTicks);
             foreach (var (cell, inventory) in mounted.Inventories) Cells[cell] = inventory;
             foreach (var (cell, inventory) in local) Cells[cell] = inventory;
+            NetworkArea = IoPortCoordinator.NetworkArea(this);
+            StoredAtOpen = local.ToDictionary(pair => pair.Cell, pair => pair.Inventory.GetStoredItemCount());
             TransferProfile.Reset();
             RecordVersions();
         }
@@ -810,34 +820,45 @@ internal sealed class IoPortCoordinator : IDisposable
             Enumerable.Range(0, SlotCount).All(slot => Finished[slot] || banks.Left[slot].childItem == null);
     }
 
-    // Forward: roots moved against roots still in the input cells. Reverse: roots moved against the network roots the
-    // input cells' partitions still accept. Each cell's moved count is its job's verified total.
+    // Forward: roots moved against roots still in the input cells; each cell's moved count is its job's verified total.
+    // Reverse: how full the input cells are, in area units, against what they can still take: the smaller of their
+    // free capacity and the network area their partition accepts. A cell with no room for a new type only counts the
+    // types it already holds.
     private sealed class ProgressTally
     {
         private readonly IoPortDirection _direction;
-        private long _moved;
+        private long _done;
         private long _remaining;
+        private bool _unknown;
 
         internal ProgressTally(IoPortDirection direction) => _direction = direction;
 
-        internal void Add(long moved, BasicCellInventory cell, IReadOnlyDictionary<ItemKey, long>? network)
+        internal void Add(long moved, BasicCellInventory cell, IReadOnlyDictionary<ItemKey, long>? network, long gained)
         {
-            _moved += moved;
             if (_direction == IoPortDirection.Forward)
             {
+                _done += moved;
                 var pieces = new KeyCounter();
                 cell.GetAvailablePieces(pieces);
                 _remaining += pieces.Snapshot().Values.Sum();
+                return;
             }
-            else if (network != null)
+            if (network == null)
             {
-                var partition = cell.View.Partition;
-                foreach (var pair in network)
-                    if (partition.Rejection(pair.Key) == null) _remaining += pair.Value;
+                _unknown = true;
+                return;
             }
+            var partition = cell.View.Partition;
+            var newTypes = cell.CanHoldNewItem();
+            long accepted = 0;
+            foreach (var pair in network)
+                if ((newTypes || cell.View.Contains(pair.Key)) && partition.Rejection(pair.Key) == null)
+                    accepted = checked(accepted + pair.Value);
+            _done = checked(_done + cell.GetStoredItemCount());
+            _remaining = checked(_remaining + Math.Min(cell.GetRemainingItemCount(), Math.Max(0, accepted - gained)));
         }
 
-        internal IoPortProgress Result => IoPortProgress.FromRoots(_moved, _remaining);
+        internal IoPortProgress Result => _unknown ? IoPortProgress.Unknown : IoPortProgress.FromAmounts(_done, _remaining);
     }
 }
 

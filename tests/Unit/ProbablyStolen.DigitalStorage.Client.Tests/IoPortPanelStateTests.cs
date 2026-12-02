@@ -32,7 +32,7 @@ public sealed class IoPortPanelStateTests
     public void From_PausedAndUnknownSettings()
     {
         var paused = IoPortPanelState.From(new IoPortDisplaySnapshot(IoPortRuntimeStatus.Paused,
-            IoPortSettings.Default.WithRunning(false), IoPortProgress.FromRoots(1, 3)));
+            IoPortSettings.Default.WithRunning(false), IoPortProgress.FromAmounts(1, 3)));
         var unknown = IoPortPanelState.From(IoPortDisplaySnapshot.SettingsUnavailable);
 
         Assert.That((paused.Running, paused.StatusTextKey, paused.Progress), Is.EqualTo((false, "io_status_paused", (double?)0.25d)));

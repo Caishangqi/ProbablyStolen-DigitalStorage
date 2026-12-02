@@ -13,12 +13,15 @@ public sealed class IoPortProgress
     /// <summary>Gets the completed fraction from 0 to 1, or null when unknown.</summary>
     public double? Value { get; }
 
-    /// <summary>Progress as roots moved against roots still to move: moved / (moved + remaining).</summary>
-    public static IoPortProgress FromRoots(long moved, long remaining)
+    /// <summary>
+    /// Progress as an amount done against the amount still to do: done / (done + remaining). Nothing done and nothing
+    /// left is complete.
+    /// </summary>
+    public static IoPortProgress FromAmounts(long done, long remaining)
     {
-        if (moved < 0) throw new ArgumentOutOfRangeException(nameof(moved));
+        if (done < 0) throw new ArgumentOutOfRangeException(nameof(done));
         if (remaining < 0) throw new ArgumentOutOfRangeException(nameof(remaining));
-        var total = moved + remaining;
-        return new IoPortProgress(total == 0 ? 1d : (double)moved / total);
+        var total = checked(done + remaining);
+        return new IoPortProgress(total == 0 ? 1d : (double)done / total);
     }
 }
