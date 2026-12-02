@@ -95,7 +95,7 @@ internal static class MachineryHelper
     }
 }
 
-public class GameItem
+public class GameItem : GraphNodeStorage
 {
     internal GameItem(string id)
     {
@@ -114,6 +114,7 @@ public class GameItem
 #nullable disable annotations
     internal GameInventory parentInventory;
 #nullable restore annotations
+    public override List<GraphNodeStorage> parents => parentInventory == null ? new() : new() { parentInventory };
     internal PixelWindow? contentWindow;
     internal readonly List<GameSlotInventory> Slots = new();
     internal int unitCount = 1;
@@ -187,6 +188,7 @@ public class ItemFeature
 /// <summary>Stands in for the native graph node base type.</summary>
 public class GraphNodeStorage
 {
+    public virtual List<GraphNodeStorage> parents { get; } = new();
 }
 
 internal sealed class InventoryRoots : List<GameItem>
@@ -206,7 +208,6 @@ public class GameInventory : GraphNodeStorage
     internal GameItem? Owner;
     internal GraphNodeStorage? parent;
     internal readonly InventoryRoots childItems = new();
-    internal readonly List<object> parents = new();
 #nullable disable annotations
     internal GameItem GetParentItem() => Owner ?? (parent switch
     {

@@ -59,5 +59,8 @@ public sealed class CodeInstruction
 
 internal static class PatchProcessor
 {
-    internal static IEnumerable<KeyValuePair<OpCode, object>> ReadMethodBody(MethodBase method) => throw new NotSupportedException();
+    internal static Func<MethodBase, IEnumerable<KeyValuePair<OpCode, object>>>? MethodBody { get; set; }
+
+    internal static IEnumerable<KeyValuePair<OpCode, object>> ReadMethodBody(MethodBase method) =>
+        (MethodBody ?? throw new NotSupportedException())(method);
 }

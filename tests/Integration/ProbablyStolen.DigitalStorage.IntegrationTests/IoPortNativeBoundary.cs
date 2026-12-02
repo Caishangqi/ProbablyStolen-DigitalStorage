@@ -10,6 +10,8 @@ internal sealed class EmporiumEntry
     internal static EmporiumEntry Instance { get; set; }
 #nullable restore annotations
     internal readonly GameGridInventory invElement;
+    internal readonly GameGridInventory afterhourInventory = new();
+    internal readonly GameSlotInventory afterhourPocketSlotInvBackpack = new();
     internal EmporiumEntry(GameGridInventory inventory) => invElement = inventory;
     internal IEnumerable<GameItem> GetAllItems() => throw new InvalidOperationException("unexpected load audit");
 #nullable disable annotations
