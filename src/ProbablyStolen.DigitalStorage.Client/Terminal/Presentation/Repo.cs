@@ -9,9 +9,9 @@ namespace ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 /// sorted by group. Members inside a group follow the same sort, so the first member is the piece a click takes.
 /// While paused (Shift held), shown groups keep their slots and groups that disappeared leave empty placeholders.
 /// </summary>
-public sealed class ItemRepository : IItemRepository
+public sealed class Repo
 {
-    private readonly Dictionary<long, InventoryEntryUpdate> _entries = new();
+    private readonly Dictionary<long, GridInventoryEntry> _entries = new();
     private readonly List<DisplayEntry> _view = new();
     private readonly Dictionary<long, TerminalEntry> _display = new();
     private readonly Dictionary<string, DisplayEntry> _exactGroups = new(StringComparer.Ordinal);
@@ -21,10 +21,10 @@ public sealed class ItemRepository : IItemRepository
     private TerminalSortDirection _sortDirection = TerminalSortDirection.Ascending;
 
     /// <inheritdoc />
-    public void HandleUpdate(bool fullUpdate, IReadOnlyList<InventoryEntryUpdate> entries) =>
+    public void HandleUpdate(bool fullUpdate, IReadOnlyList<GridInventoryEntry> entries) =>
         HandleUpdate(fullUpdate, entries, null);
 
-    internal void HandleUpdate(bool fullUpdate, IReadOnlyList<InventoryEntryUpdate> entries, Action? checkCancellation)
+    internal void HandleUpdate(bool fullUpdate, IReadOnlyList<GridInventoryEntry> entries, Action? checkCancellation)
     {
         if (fullUpdate) Clear();
         var addedWhilePaused = !fullUpdate && _paused && _project == null ? new List<DisplayEntry>() : null;
@@ -40,7 +40,7 @@ public sealed class ItemRepository : IItemRepository
         if (fullUpdate || _project != null) UpdateView(checkCancellation);
     }
 
-    private void ApplyEntry(InventoryEntryUpdate update)
+    private void ApplyEntry(GridInventoryEntry update)
     {
         if (!_entries.TryGetValue(update.Serial, out var current))
         {
@@ -56,13 +56,13 @@ public sealed class ItemRepository : IItemRepository
         }
 
         Keep(update.What == null
-            ? new InventoryEntryUpdate(current.Serial, current.What, update.StoredAmount, update.RequestableAmount,
+            ? new GridInventoryEntry(current.Serial, current.What, update.StoredAmount, update.RequestableAmount,
                 update.Craftable, current.DisplayName, current.SpriteKey, current.SpriteWidth, current.SpriteHeight,
                 current.SearchDocument, update.TotalUnits)
             : update);
     }
 
-    private void Keep(InventoryEntryUpdate entry)
+    private void Keep(GridInventoryEntry entry)
     {
         _entries[entry.Serial] = entry;
         _display[entry.Serial] = entry.ToTerminalEntry();
@@ -169,7 +169,7 @@ public sealed class ItemRepository : IItemRepository
     }
 
     /// <inheritdoc />
-    public IReadOnlyCollection<InventoryEntryUpdate> GetAllEntries() => _entries.Values.ToArray();
+    public IReadOnlyCollection<GridInventoryEntry> GetAllEntries() => _entries.Values.ToArray();
 
     /// <summary>Gets the groups in view order, placeholders included while paused.</summary>
     public IReadOnlyList<DisplayEntry> GetView() => _view.ToArray();

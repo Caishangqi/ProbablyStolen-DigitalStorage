@@ -9,8 +9,8 @@ namespace ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 /// <summary>Maps current local grid snapshots to the terminal link and incremental repository models.</summary>
 public sealed class StorageMenu
 {
-    private readonly IncrementalUpdateTracker _updateTracker = new();
-    private readonly ItemRepository _repository = new();
+    private readonly IncrementalUpdateHelper _updateHelper = new();
+    private readonly Repo _repository = new();
     private Dictionary<ItemKey, TerminalEntry> _previous = new();
     private LinkState _linkState = LinkState.Disconnected();
     private bool _hasSnapshot;
@@ -37,7 +37,7 @@ public sealed class StorageMenu
             LinkState.Disconnected(snapshot.StorageUnavailable ? "terminal_storage_unavailable" : "terminal_storage_offline");
         var linkChanged = !Equals(_linkState, nextLinkState);
         var fullUpdate = !_hasSnapshot || linkChanged;
-        if (fullUpdate) _updateTracker.Clear();
+        if (fullUpdate) _updateHelper.Clear();
 
         var current = snapshot.Online
             ? snapshot.Entries.ToDictionary(entry =>
@@ -46,7 +46,7 @@ public sealed class StorageMenu
                 return entry.Key;
             })
             : new Dictionary<ItemKey, TerminalEntry>();
-        var updates = new List<InventoryEntryUpdate>();
+        var updates = new List<GridInventoryEntry>();
         var removedKeys = new List<ItemKey>();
 
         if (fullUpdate)
@@ -59,8 +59,8 @@ public sealed class StorageMenu
             {
                 checkCancellation?.Invoke();
                 var key = entry.Key;
-                var serial = _updateTracker.GetOrAssignSerial(key);
-                _updateTracker.AddChange(key);
+                var serial = _updateHelper.GetOrAssignSerial(key);
+                _updateHelper.AddChange(key);
                 updates.Add(CreateEntry(serial, entry));
             }
         }
@@ -69,10 +69,10 @@ public sealed class StorageMenu
             foreach (var previous in _previous)
             {
                 if (current.ContainsKey(previous.Key)) continue;
-                var serial = _updateTracker.GetSerial(previous.Key);
+                var serial = _updateHelper.GetSerial(previous.Key);
                 if (!serial.HasValue) continue;
-                _updateTracker.AddChange(previous.Key);
-                updates.Add(new InventoryEntryUpdate(serial.Value, null, 0));
+                _updateHelper.AddChange(previous.Key);
+                updates.Add(new GridInventoryEntry(serial.Value, null, 0));
                 removedKeys.Add(previous.Key);
             }
 
@@ -80,17 +80,17 @@ public sealed class StorageMenu
             {
                 var key = entry.Key;
                 if (_previous.TryGetValue(key, out var old) && Equivalent(old, entry)) continue;
-                var serial = _updateTracker.GetOrAssignSerial(key);
-                _updateTracker.AddChange(key);
+                var serial = _updateHelper.GetOrAssignSerial(key);
+                _updateHelper.AddChange(key);
                 updates.Add(CreateEntry(serial, entry));
             }
         }
 
-        if (_updateTracker.HasChanges())
+        if (_updateHelper.HasChanges())
         {
-            _repository.HandleUpdate(fullUpdate || _updateTracker.IsFullUpdate(), updates, checkCancellation);
-            _updateTracker.CommitChanges();
-            foreach (var key in removedKeys) _updateTracker.RemoveSerial(key);
+            _repository.HandleUpdate(fullUpdate || _updateHelper.IsFullUpdate(), updates, checkCancellation);
+            _updateHelper.CommitChanges();
+            foreach (var key in removedKeys) _updateHelper.RemoveSerial(key);
         }
 
         _previous = current;
@@ -102,21 +102,21 @@ public sealed class StorageMenu
     public bool ApplyChanges(IReadOnlyList<TerminalEntry> changes)
     {
         if (!_hasSnapshot || !_linkState.IsConnected || changes.Count == 0) return false;
-        var updates = new List<InventoryEntryUpdate>(changes.Count);
+        var updates = new List<GridInventoryEntry>(changes.Count);
         foreach (var entry in changes)
         {
             var key = entry.Key;
             if (entry.Amount == 0)
             {
-                if (!_previous.Remove(key) || _updateTracker.GetSerial(key) is not { } serial) continue;
-                updates.Add(new InventoryEntryUpdate(serial, null, 0));
-                _updateTracker.RemoveSerial(key);
+                if (!_previous.Remove(key) || _updateHelper.GetSerial(key) is not { } serial) continue;
+                updates.Add(new GridInventoryEntry(serial, null, 0));
+                _updateHelper.RemoveSerial(key);
             }
             else
             {
                 if (_previous.TryGetValue(key, out var old) && Equivalent(old, entry)) continue;
                 _previous[key] = entry;
-                updates.Add(CreateEntry(_updateTracker.GetOrAssignSerial(key), entry));
+                updates.Add(CreateEntry(_updateHelper.GetOrAssignSerial(key), entry));
             }
         }
         if (updates.Count == 0) return false;
@@ -127,7 +127,7 @@ public sealed class StorageMenu
     /// <summary>Resets transient client repository state when the native terminal window closes.</summary>
     public void Reset()
     {
-        _updateTracker.Reset();
+        _updateHelper.Reset();
         _repository.Clear();
         _repository.SetPaused(false);
         _previous.Clear();
@@ -137,16 +137,16 @@ public sealed class StorageMenu
     }
 
     /// <summary>Finds the stable serial currently assigned to a key.</summary>
-    public long? GetSerial(ItemKey key) => _updateTracker.GetSerial(key);
+    public long? GetSerial(ItemKey key) => _updateHelper.GetSerial(key);
 
     /// <summary>Finds the current key represented by a terminal entry serial.</summary>
-    public ItemKey? GetStackBySerial(long serial) => _updateTracker.GetBySerial(serial);
+    public ItemKey? GetStackBySerial(long serial) => _updateHelper.GetBySerial(serial);
 
     /// <summary>Returns the current link state. Operation handlers still revalidate the live grid.</summary>
     public LinkState GetLinkState() => _linkState;
 
     /// <summary>Returns the client-side repository that holds display snapshots only.</summary>
-    public IItemRepository GetRepository() => _repository;
+    public Repo GetRepository() => _repository;
 
     /// <summary>Pauses view resorting while the user holds Shift, preserving item positions.</summary>
     public bool SetPaused(bool paused)
@@ -289,7 +289,7 @@ public sealed class StorageMenu
                 _linkState.StatusDescription ?? "terminal_storage_offline");
     }
 
-    private static InventoryEntryUpdate CreateEntry(long serial, TerminalEntry entry) =>
+    private static GridInventoryEntry CreateEntry(long serial, TerminalEntry entry) =>
         new(serial, entry.Key, entry.Amount, displayName: entry.DisplayName, spriteKey: entry.SpriteKey,
             spriteWidth: entry.SpriteWidth, spriteHeight: entry.SpriteHeight, searchDocument: entry.Document,
             totalUnits: entry.TotalUnits);

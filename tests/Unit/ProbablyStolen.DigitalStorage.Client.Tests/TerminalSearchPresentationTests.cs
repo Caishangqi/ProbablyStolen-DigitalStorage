@@ -93,7 +93,7 @@ public sealed class TerminalSearchPresentationTests
         screen.SetEntriesInOrder(menu.GetEntries());
         screen.SetSearchText("#fruit");
         var serial = menu.GetEntries().Single().Representative.Serial;
-        menu.GetRepository().HandleUpdate(false, new[] { new InventoryEntryUpdate(serial, null, 3) });
+        menu.GetRepository().HandleUpdate(false, new[] { new GridInventoryEntry(serial, null, 3) });
         screen.UpdateEntriesInOrder(menu.GetEntries());
         Assert.That(screen.GetPage().Slots[0].Entry!.Amount, Is.EqualTo(3));
         menu.SetPaused(true);

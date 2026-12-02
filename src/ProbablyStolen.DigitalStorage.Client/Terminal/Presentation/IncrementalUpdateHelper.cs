@@ -5,7 +5,7 @@ using ProbablyStolen.DigitalStorage.Api.Stacks;
 namespace ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 
 /// <summary>Assigns stable client serials and collects key changes for one inventory update batch.</summary>
-public sealed class IncrementalUpdateTracker
+public sealed class IncrementalUpdateHelper
 {
     private readonly Dictionary<ItemKey, long> _serials = new();
     private readonly Dictionary<long, ItemKey> _keys = new();

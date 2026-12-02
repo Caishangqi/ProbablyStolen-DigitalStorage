@@ -5,10 +5,10 @@ using ProbablyStolen.DigitalStorage.Client.Terminal.Search;
 namespace ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 
 /// <summary>One serial-addressed update for a key in the terminal's known network inventory.</summary>
-public sealed class InventoryEntryUpdate
+public sealed class GridInventoryEntry
 {
     /// <summary>Creates a complete entry or an incremental update for a previous serial.</summary>
-    public InventoryEntryUpdate(long serial, ItemKey? what, long storedAmount, long requestableAmount = 0,
+    public GridInventoryEntry(long serial, ItemKey? what, long storedAmount, long requestableAmount = 0,
         bool craftable = false, string? displayName = null, string? spriteKey = null, int spriteWidth = 1,
         int spriteHeight = 1, SearchDocument? searchDocument = null, long totalUnits = -1)
     {

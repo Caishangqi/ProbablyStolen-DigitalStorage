@@ -47,7 +47,7 @@ public sealed class StorageMenuTests
         var menu = new StorageMenu();
         menu.BroadcastChanges(new TerminalInventorySnapshot(true, new[] { entry }));
         var serial = Entries(menu).Single().Serial;
-        menu.GetRepository().HandleUpdate(false, new[] { new InventoryEntryUpdate(serial, null, 3) });
+        menu.GetRepository().HandleUpdate(false, new[] { new GridInventoryEntry(serial, null, 3) });
         Assert.That(Entries(menu).Single().Document, Is.SameAs(document));
         menu.SetPaused(true);
         menu.BroadcastChanges(new TerminalInventorySnapshot(true, System.Array.Empty<TerminalEntry>()));
@@ -192,10 +192,10 @@ public sealed class StorageMenuTests
     [Test]
     public void RepositoryPause_KeepsExistingPositionsAndMarksRemovedEntriesEmptyUntilResume()
     {
-        var repository = new ItemRepository();
+        var repository = new Repo();
         repository.HandleUpdate(true, new[] { Update(1, "apple", 2), Update(2, "banana", 3) });
         repository.SetPaused(true);
-        repository.HandleUpdate(false, new[] { new InventoryEntryUpdate(1, null, 0) });
+        repository.HandleUpdate(false, new[] { new GridInventoryEntry(1, null, 0) });
         Assert.That(repository.GetView()[0].Representative.Key.GetPrimaryKey(), Is.EqualTo("apple"));
         Assert.That(repository.GetView()[0].Total, Is.Zero);
         Assert.That(repository.GetAllEntries().Select(entry => entry.What!.GetPrimaryKey()),
@@ -312,10 +312,10 @@ public sealed class StorageMenuTests
         Assert.That(Entries(menu).Select(entry => entry.Key.Identifier), Is.EqualTo(new[] { "banana", "apple" }));
     }
 
-    private static InventoryEntryUpdate Entry(StorageMenu menu, string id) =>
+    private static GridInventoryEntry Entry(StorageMenu menu, string id) =>
         menu.GetRepository().GetAllEntries().Single(entry => entry.What?.GetPrimaryKey() == id);
 
-    private static InventoryEntryUpdate Update(long serial, string id, long amount) =>
+    private static GridInventoryEntry Update(long serial, string id, long amount) =>
         new(serial, new ItemKey(id), amount, displayName: id, spriteKey: "items|unknown");
 
     private static TerminalEntry Item(string id, long amount) =>
