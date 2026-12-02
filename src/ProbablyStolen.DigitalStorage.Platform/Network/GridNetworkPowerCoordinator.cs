@@ -32,7 +32,7 @@ internal sealed class GridNetworkPowerCoordinator
     /// <summary>Gets the storage operations shared by terminals and the public API.</summary>
     internal StorageService Storage => _storage;
 
-    internal StorageService.TerminalInventoryRead BeginTerminalRead(GameItem terminal) => _storage.BeginTerminalRead(terminal);
+    internal StorageService.SupplierStorage BeginTerminalRead(GameItem terminal) => _storage.BeginTerminalRead(terminal);
 
     internal IReadOnlyList<CellBayReference> ListCellBays(GameItem terminal) => _storage.ListCellBays(terminal);
 

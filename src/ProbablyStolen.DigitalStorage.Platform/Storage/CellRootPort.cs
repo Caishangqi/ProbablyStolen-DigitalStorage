@@ -34,7 +34,6 @@ internal sealed class CellRootPort : ICellPagesPort
     private readonly GameItem _cell;
     private readonly Func<GameItem, ItemKey?> _identify;
     private readonly CellView? _view;
-    private readonly Action? _storedIdentityChanged;
     private readonly TransferOperation? _operation;
 
     /// <param name="cell">The cell whose pages this port moves roots on.</param>
@@ -42,15 +41,13 @@ internal sealed class CellRootPort : ICellPagesPort
     /// <param name="view">
     /// The view whose slot types locate roots of one type; without one, every root's type is read.
     /// </param>
-    /// <param name="storedIdentityChanged">Marks the mounted views stale if native move callbacks change the key of a stored root.</param>
     /// <param name="operation">Collects native move failures for the operation, when present.</param>
     internal CellRootPort(GameItem cell, Func<GameItem, ItemKey?> identify, CellView? view = null,
-        Action? storedIdentityChanged = null, TransferOperation? operation = null)
+        TransferOperation? operation = null)
     {
         _cell = cell ?? throw new ArgumentNullException(nameof(cell));
         _identify = identify ?? throw new ArgumentNullException(nameof(identify));
         _view = view;
-        _storedIdentityChanged = storedIdentityChanged;
         _operation = operation;
     }
 
@@ -102,18 +99,8 @@ internal sealed class CellRootPort : ICellPagesPort
                 return TransferStep.Unowned;
 
             // Native detach and attach callbacks can change a root's features without changing its slot or units.
-            if (_storedIdentityChanged != null)
-            {
-                if (root.Key.Equals(_identify(item)))
-                {
-                    StoredRootKeys.Remember(item, root.Key);
-                }
-                else
-                {
-                    CellInventoryCache.Forget(_cell);
-                    _storedIdentityChanged();
-                }
-            }
+            if (root.Key.Equals(_identify(item))) StoredRootKeys.Remember(item, root.Key);
+            else BasicCellHandler.Invalidate(_cell);
             return TransferStep.Moved;
         }
 
@@ -204,7 +191,7 @@ internal sealed class CellRootSource : INativeRootSource, IRootLookup
         .ToArray();
 
     /// <exception cref="InvalidOperationException">
-    /// The root's own type is not the one its slot records; the cell's kept contents are dropped, and nothing moves.
+    /// The root's own type is not the one its slot records; the cell's loaded contents are dropped, and nothing moves.
     /// </exception>
     public GameItem? Resolve(RootSnapshot root)
     {
@@ -220,7 +207,7 @@ internal sealed class CellRootSource : INativeRootSource, IRootLookup
         var nativeId = item.identifier;
         var reason = StoredRootIdentityMismatch.Classify(root.Key, actual, nativeId, failure != NativeItemIdentityFailure.None);
         if (reason == null) return item;
-        CellInventoryCache.ForgetWithRoots(_cell);
+        BasicCellHandler.InvalidateWithRoots(_cell);
         CellPages.QueueInventoryChange(_cell);
         var slot = _view == null ? -1 : StripLayout.SlotIndexAt(_view.Pages[root.Page].Geometry, root.X, root.Y);
         throw new StoredRootIdentityMismatch(reason, root.Key.Identifier, nativeId, _cell.uniqueId, root.Page, slot);

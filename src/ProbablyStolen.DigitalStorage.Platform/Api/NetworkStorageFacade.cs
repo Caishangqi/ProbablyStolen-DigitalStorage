@@ -164,8 +164,8 @@ internal sealed class NetworkStorageFacade : IStorage, IWholeRootExtraction
             if (mode == Actionable.Modulate)
             {
                 // This cell's inventory, not the mounted one, made the move; its view is the one that is current.
-                if (settled) CellInventoryCache.Remember(cell, inventory.View);
-                else CellInventoryCache.Forget(cell);
+                if (settled) BasicCellHandler.Keep(cell, inventory.View);
+                else BasicCellHandler.Invalidate(cell);
                 _access.Touched(cell);
             }
         }

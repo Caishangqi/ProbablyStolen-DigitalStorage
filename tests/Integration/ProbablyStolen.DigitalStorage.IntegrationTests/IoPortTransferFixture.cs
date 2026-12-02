@@ -181,7 +181,7 @@ internal sealed class IoPortTransferFixture : IDisposable
     internal GameGridInventory[] Pages(GameItem cell) => CellInventoryFixture.Tabs(cell).Inventories.ToArray();
     internal GameItem[] Roots(GameItem cell) => Pages(cell).SelectMany(page => page.childItems).ToArray();
 
-    // Reads every root live, so assertions never see kept contents or kept root types.
+    // Reads every root live, so assertions never see loaded contents or kept root types.
     internal CellView ReadCell(GameItem cell) => CellPages.Read(cell, StorageService.Identify, CellWriteState.Writable);
 
     internal GameItem AddCellToSlot(GameSlotInventory slot, int id)
@@ -205,7 +205,10 @@ internal sealed class IoPortTransferFixture : IDisposable
             shape = new GameItemShape { width = 1, height = 2 },
             modifiedShape = new GridShape(Pages(cell)[1].childItems.Count, 0)
         };
-        Pages(cell)[1].Place(root);
+        var page = Pages(cell)[1];
+        page.Place(root);
+        // A native placement ends with the page's End callback, as any outside change to a cell does.
+        page.onSlotAddItemEndFunc?.Invoke(root, page, null);
         return root;
     }
 
@@ -214,7 +217,7 @@ internal sealed class IoPortTransferFixture : IDisposable
         _coordinator.Dispose();
         _events.Dispose();
         foreach (var cell in Grid.childItems.SelectMany(item => item.Slots).Select(slot => slot.childItem)
-                     .Where(item => item != null).Cast<GameItem>()) CellInventoryCache.Forget(cell);
+                     .Where(item => item != null).Cast<GameItem>()) BasicCellHandler.Invalidate(cell);
         EmporiumEntry.Instance = null;
         PlayerStore.Instance = null;
     }

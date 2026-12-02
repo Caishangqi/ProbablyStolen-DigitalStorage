@@ -5,6 +5,7 @@ using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Common.Diagnostics;
 using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Platform.Network;
 using ProbablyStolen.DigitalStorage.Platform.Content;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
@@ -286,23 +287,24 @@ public sealed class IoPortTransferIntegrationTests
     }
 
     [Test]
-    public void CellVersion_ChangesOnlyWhenTheKeptContentsChange()
+    public void CellVersion_ChangesWhenThePagesChangeNotWhenTheContentsAreReused()
     {
         using var fixture = new IoPortTransferFixture(IoPortDirection.Forward);
         var cell = fixture.Left[0].childItem!;
-        CellInventoryCache.Remember(cell, fixture.ReadCell(cell));
-        var kept = CellInventoryCache.Version(cell);
+        BasicCellHandler.LoadView(cell, CellWriteState.Writable);
+        var kept = BasicCellHandler.Version(cell);
 
-        CellInventoryCache.Remember(cell, fixture.ReadCell(cell));
-        Assert.That(CellInventoryCache.Version(cell), Is.EqualTo(kept), "Keeping the same pages again is not a change.");
+        BasicCellHandler.LoadView(cell, CellWriteState.Writable);
+        Assert.That(BasicCellHandler.Version(cell), Is.EqualTo(kept), "Using the loaded contents again is not a change.");
 
         fixture.AddRoot(cell, 120);
-        CellInventoryCache.Remember(cell, fixture.ReadCell(cell));
-        var changed = CellInventoryCache.Version(cell);
+        var changed = BasicCellHandler.Version(cell);
         Assert.That(changed, Is.Not.EqualTo(kept));
+        Assert.That(BasicCellHandler.IsLoaded(cell), Is.False, "An outside page change drops the contents.");
 
-        CellInventoryCache.Forget(cell);
-        Assert.That(CellInventoryCache.Version(cell), Is.Not.EqualTo(changed));
+        BasicCellHandler.LoadView(cell, CellWriteState.Writable);
+        BasicCellHandler.Invalidate(cell);
+        Assert.That(BasicCellHandler.Version(cell), Is.Not.EqualTo(changed));
     }
 
     [Test]
@@ -325,7 +327,7 @@ public sealed class IoPortTransferIntegrationTests
     }
 
     [Test]
-    public void TerminalStore_WarmedDriveWithInvalidPageLayoutRejectsTheItem()
+    public void TerminalStore_ReloadedDriveWithInvalidPageLayoutRejectsTheItem()
     {
         using var fixture = new IoPortTransferFixture(IoPortDirection.Forward);
         var terminal = fixture.AddTerminal();
@@ -336,8 +338,9 @@ public sealed class IoPortTransferIntegrationTests
         external.Place(resident);
         Assert.That(fixture.Store(terminal, resident).Status, Is.EqualTo(TerminalInsertionStatus.Success));
         Assert.That(resident.parentInventory, Is.SameAs(page));
-        Assert.That(CellInventoryCache.TryGet(cell, out _, out _), Is.True);
+        Assert.That(BasicCellHandler.IsLoaded(cell), Is.True);
         page.inventoryShape.width--;
+        BasicCellHandler.Invalidate(cell);
         var candidate = new GameItem("test.candidate");
         external.Place(candidate);
 

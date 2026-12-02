@@ -60,13 +60,13 @@ internal static class StackingPageText
         return read?.Snapshot?.Entries.Select(entry => entry.Key).ToArray() ?? Array.Empty<ItemKey>();
     }
 
-    internal static StorageService.TerminalInventoryRead? ReadInventory(TerminalWindowHost window, StorageTerminalServices storage)
+    internal static StorageService.SupplierStorage? ReadInventory(TerminalWindowHost window, StorageTerminalServices storage)
     {
         var read = storage.BeginRead();
         try
         {
-            foreach (var _ in read.Read()) { }
-            if (read.TryPublish()) return read;
+            foreach (var _ in read.Load()) { }
+            if (read.TryCommit()) return read;
         }
         catch (Exception error)
         {

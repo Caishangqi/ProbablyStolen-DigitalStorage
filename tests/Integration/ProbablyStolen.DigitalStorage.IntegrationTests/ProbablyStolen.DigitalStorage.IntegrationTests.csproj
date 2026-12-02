@@ -77,8 +77,7 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellRootPort.cs" Link="Storage\CellRootPort.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StorageService.cs" Link="Storage\StorageService.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StorageService.Export.cs" Link="Storage\StorageService.Export.cs" />
-    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StorageService.TerminalInventoryRead.cs" Link="Storage\StorageService.TerminalInventoryRead.cs" />
-    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StorageService.TerminalInventoryChanges.cs" Link="Storage\StorageService.TerminalInventoryChanges.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StorageService.SupplierStorage.cs" Link="Storage\StorageService.SupplierStorage.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\TerminalLoadProgress.cs" Link="Storage\TerminalLoadProgress.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\Terminal\Features\StorageTerminal\TerminalFirstLoad.cs" Link="Client\TerminalFirstLoad.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\TerminalDropRelease.cs" Link="Client\TerminalDropRelease.cs" />
@@ -103,11 +102,11 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\BusTransferScope.cs" Link="Logistics\BusTransferScope.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\BusLinkIndex.cs" Link="Logistics\BusLinkIndex.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Content\IoPortNativeState.cs" Link="Content\IoPortNativeState.cs" />
-    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellInventoryCache.cs" Link="Storage\CellInventoryCache.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\NativeGridSnapshot.cs" Link="NativeNetwork\NativeGridSnapshot.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\NativeCellResolver.cs" Link="NativeNetwork\NativeCellResolver.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\BasicCellHandler.cs" Link="Storage\BasicCellHandler.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\BasicCellHandler.Native.cs" Link="Storage\BasicCellHandler.Native.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\BasicCellHandler.Contents.cs" Link="Storage\BasicCellHandler.Contents.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellPages.cs" Link="Storage\CellPages.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellHealth.cs" Link="Storage\CellHealth.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Diagnostics\CellLogFields.cs" Link="Diagnostics\CellLogFields.cs" />

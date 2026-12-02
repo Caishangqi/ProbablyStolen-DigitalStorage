@@ -20,8 +20,8 @@ internal sealed class StoredRootChecks<TCell, TRoot> where TCell : class where T
     private bool _closed;
 
     /// <param name="schedule">Runs the check on a later main-thread turn.</param>
-    /// <param name="stillMatches">Whether the root still has the type its cell's kept contents record.</param>
-    /// <param name="forget">Drops the kept contents of a cell whose root no longer matches.</param>
+    /// <param name="stillMatches">Whether the root still has the type its cell's loaded contents record.</param>
+    /// <param name="forget">Drops the loaded contents of a cell whose root no longer matches.</param>
     /// <param name="changed">Runs once after a check dropped any cell's contents.</param>
     internal StoredRootChecks(Action<Action> schedule, Func<TCell, TRoot, bool> stillMatches, Action<TCell> forget,
         Action changed)

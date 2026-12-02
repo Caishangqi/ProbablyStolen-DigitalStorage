@@ -249,7 +249,7 @@ internal sealed class IoPortCoordinator : IDisposable
             _diagnostics.IoPortFault(-1, IoPortTransferFault.PreflightFailed);
             // Nothing is known about the session's cells after an unexpected failure; read them again next time.
             _storage.Checkpoint(Array.Empty<(GameItem, BasicCellInventory)>());
-            foreach (var cell in session.Cells.Keys) CellInventoryCache.Forget(cell);
+            foreach (var cell in session.Cells.Keys) BasicCellHandler.Invalidate(cell);
             runtime.Session = null;
             ReportEnd(machine, null, session, "failed", IoPortRuntimeStatus.Faulted);
             runtime.Retry(new IoPortDisplaySnapshot(IoPortRuntimeStatus.Faulted, session.Settings, IoPortProgress.Unknown), RetrySeconds);
@@ -800,10 +800,11 @@ internal sealed class IoPortCoordinator : IDisposable
 
         internal void RecordVersions()
         {
-            foreach (var cell in Cells.Keys) _versions[cell] = CellInventoryCache.Version(cell);
+            foreach (var cell in Cells.Keys) _versions[cell] = BasicCellHandler.Version(cell);
         }
 
-        internal bool ViewsAreCurrent() => _versions.All(pair => CellInventoryCache.Version(pair.Key) == pair.Value);
+        internal bool ViewsAreCurrent() => _versions.All(pair => BasicCellHandler.Version(pair.Key) == pair.Value) &&
+            Cells.All(pair => BasicCellHandler.IsCurrent(pair.Key, pair.Value.View));
 
         internal bool IsFinished(IoPortBanks banks) => Credits <= 0 ||
             Enumerable.Range(0, SlotCount).All(slot => Finished[slot] || banks.Left[slot].childItem == null);

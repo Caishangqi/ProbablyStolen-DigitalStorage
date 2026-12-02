@@ -8,7 +8,11 @@ internal static partial class CellPages
     internal static event Action<GameItem>? UsageChanged;
     internal static event Action<GameItem>? InventoryChanged;
 
-    internal static void NotifyLayoutWritten(GameItem cell) => NotifyUsageChanged(cell);
+    internal static void NotifyLayoutWritten(GameItem cell, bool contentsFollow)
+    {
+        if (!contentsFollow) BasicCellHandler.Invalidate(cell);
+        NotifyUsageChanged(cell);
+    }
 
     internal static GameItem? OwnerOfPage(GameInventory? page) => page is GameGridInventory
     {
@@ -18,7 +22,7 @@ internal static partial class CellPages
 
     internal static void QueueInventoryChange(GameItem cell)
     {
-        CellInventoryCache.NoteMutation(cell);
+        BasicCellHandler.NoteChange(cell);
         if (InventoryChanged is not { } handlers) return;
         foreach (Action<GameItem> handler in handlers.GetInvocationList())
         {
@@ -44,10 +48,13 @@ internal static partial class CellPages
     internal static void ObserveRootChanges(GameGridInventory page)
     {
         // The grid's end callbacks run after it updates the root list and ownership. Defer reading until the move ends.
+        // This mod's own moves update the loaded contents themselves; any other change leaves them behind the pages.
         void NotifyRootChange(GameItem item)
         {
             StoredRootKeys.Forget(item);
-            if (OwnerOfPage(page) is { } cell) NotifyUsageChanged(cell);
+            if (OwnerOfPage(page) is not { } cell) return;
+            if (!NativeItemMove.IsMoving(cell)) BasicCellHandler.Invalidate(cell);
+            NotifyUsageChanged(cell);
         }
 
         page.onSlotAddItemEndFunc += (item, _, _) => NotifyRootChange(item);
@@ -56,6 +63,7 @@ internal static partial class CellPages
         {
             if (OwnerOfPage(page) is not { } cell) return;
             StoredRootKeys.Forget(item);
+            if (!NativeItemMove.IsMoving(cell)) BasicCellHandler.Invalidate(cell);
             QueueInventoryChange(cell);
         };
     }

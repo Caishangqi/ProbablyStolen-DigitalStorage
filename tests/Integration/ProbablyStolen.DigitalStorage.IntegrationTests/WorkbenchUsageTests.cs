@@ -63,14 +63,14 @@ internal sealed class WorkbenchUsageTests
         var bench = fixture.Workbench(129);
         var row = bench.Cell.contentWindow!.childElement!;
         var before = row.ModulePanelReads;
-        var withModule = CellPages.ReadCached(bench.Cell, CellWriteState.Writable);
+        var withModule = BasicCellHandler.LoadView(bench.Cell, CellWriteState.Writable);
         Assert.That((withModule.StorageTypeLimit, withModule.PartitionRuleLimit), Is.EqualTo((352, 142)));
         Assert.That(withModule.Upgrades.GetInstalledUpgrades(CellModuleKind.TypeLimit), Is.EqualTo(1));
         Assert.That(row.ModulePanelReads - before, Is.EqualTo(1));
 
         bench.Bay.childItems.Clear();
         before = row.ModulePanelReads;
-        var withoutModule = CellPages.ReadCached(bench.Cell, CellWriteState.Writable);
+        var withoutModule = BasicCellHandler.LoadView(bench.Cell, CellWriteState.Writable);
         Assert.That((withoutModule.StorageTypeLimit, withoutModule.PartitionRuleLimit), Is.EqualTo((256, 128)));
         Assert.That(withoutModule.Upgrades.GetInstalledUpgrades(CellModuleKind.TypeLimit), Is.Zero);
         Assert.That(withoutModule.Usage, Is.SameAs(withModule.Usage));
@@ -110,30 +110,28 @@ internal sealed class WorkbenchUsageTests
         other.Refresh.Refresh();
         var page = CellInventoryFixture.Tabs(bench.Cell).GetTabInventory(1)!;
         var root = new GameItem("temporary_root");
-        var oldSeatedVersion = CellInventoryCache.Version(bench.Cell);
-        var otherVersion = CellInventoryCache.Version(other.Cell);
+        var oldSeatedVersion = BasicCellHandler.Version(bench.Cell);
+        var otherVersion = BasicCellHandler.Version(other.Cell);
 
         page.Place(root);
         page.onSlotAddItemEndFunc?.Invoke(root, page, null);
-        var addedVersion = CellInventoryCache.Version(bench.Cell);
+        var addedVersion = BasicCellHandler.Version(bench.Cell);
         Assert.That(addedVersion, Is.Not.EqualTo(oldSeatedVersion));
         Assert.That(fixture.Lines(bench.Module), Is.Empty);
         Assert.That(fixture.Usage.Find(bench.Cell)?.Status, Is.EqualTo(CellModuleUsage.ReadStatus.Pending));
         Assert.That(fixture.Lines(other.Module), Is.EqualTo(new[] { "module_refusal_typesexceedlimit:4" }));
         Assert.That(page.Expel(root), Is.True);
         page.onSlotRemoveItemEndFunc?.Invoke(root, page, null);
-        var removedVersion = CellInventoryCache.Version(bench.Cell);
+        var removedVersion = BasicCellHandler.Version(bench.Cell);
         Assert.That(removedVersion, Is.Not.EqualTo(addedVersion));
         bench.SetContents(268);
-        CellPages.NotifyLayoutWritten(bench.Cell);
-        Assert.That(CellInventoryCache.Version(bench.Cell), Is.Not.EqualTo(removedVersion));
+        CellPages.NotifyLayoutWritten(bench.Cell, contentsFollow: false);
+        Assert.That(BasicCellHandler.Version(bench.Cell), Is.Not.EqualTo(removedVersion));
         var unseated = new GameItem(StorageCellTier.All[0].CellId) { parentInventory = bench.Inventory };
-        var unseatedVersion = CellInventoryCache.Version(unseated);
-        CellPages.NotifyLayoutWritten(unseated);
+        CellPages.NotifyLayoutWritten(unseated, contentsFollow: false);
 
         Assert.That((bench.LayoutChecks, bench.RootReads), Is.EqualTo((1, 1)));
-        Assert.That(CellInventoryCache.Version(unseated), Is.EqualTo(unseatedVersion));
-        Assert.That(CellInventoryCache.Version(other.Cell), Is.EqualTo(otherVersion));
+        Assert.That(BasicCellHandler.Version(other.Cell), Is.EqualTo(otherVersion));
         Assert.That(bench.Refresh.Refresh(), Is.True);
         Assert.That(bench.Refresh.Refresh(), Is.False);
         Assert.That(other.Refresh.Refresh(), Is.False);
@@ -210,7 +208,7 @@ internal sealed class WorkbenchUsageTests
         Assert.That(fixture.Lines(bench.Module), Is.Empty);
         Assert.That(bench.Refresh.Refresh(), Is.True);
         bench.SeatNewCell(265);
-        CellPages.NotifyLayoutWritten(bench.Cell);
+        CellPages.NotifyLayoutWritten(bench.Cell, contentsFollow: false);
         Assert.That(bench.Refresh.Refresh(), Is.False);
         Assert.That(fixture.Lines(bench.Module), Is.Empty);
         Assert.That(bench.RootReads, Is.Zero);
@@ -230,7 +228,7 @@ internal sealed class WorkbenchUsageTests
         var equal = new GameItem(CellUpgradeInventory.EqualDistributionId);
         bench.Bay.Place(equal);
         bench.Refresh.Refresh();
-        CellPages.NotifyLayoutWritten(bench.Cell);
+        CellPages.NotifyLayoutWritten(bench.Cell, contentsFollow: false);
         Assert.That(fixture.Lines(equal), Is.Empty);
         Assert.That(fixture.Lines(bench.Module), Is.Empty);
         bench.FailRead(failure);
@@ -246,7 +244,7 @@ internal sealed class WorkbenchUsageTests
 
         bench.RestoreLayout();
         bench.SetContents(128);
-        CellPages.NotifyLayoutWritten(bench.Cell);
+        CellPages.NotifyLayoutWritten(bench.Cell, contentsFollow: false);
         Assert.That(bench.Refresh.Refresh(), Is.True);
         Assert.That(fixture.Lines(bench.Module), Is.Empty);
     }

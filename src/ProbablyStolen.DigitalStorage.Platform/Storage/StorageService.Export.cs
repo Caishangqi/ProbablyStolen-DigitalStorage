@@ -22,7 +22,6 @@ internal sealed partial class StorageService
         if (bus == null) throw new ArgumentNullException(nameof(bus));
         if (operation == null) throw new ArgumentNullException(nameof(operation));
         _contentsUncertain = false;
-        _viewsStale = false;
         return new ExportSession(this, GetInventory(bus, migratePending: false, operation), operation);
     }
 

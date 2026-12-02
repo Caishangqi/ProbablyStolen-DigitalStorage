@@ -109,8 +109,8 @@ public sealed class BusTickManagerServiceTests
         var export = Attach(buses, targets, fixture, IOBusDefinition.Export, 20, target, terminal, "crate", "apple");
         var large = Put(terminal, fixture, "crate", width: 2);
         using var read = fixture.Storage.BeginTerminalRead(terminal);
-        foreach (var _ in read.Read()) { }
-        Assert.That(read.TryPublish(), Is.True);
+        foreach (var _ in read.Load()) { }
+        Assert.That(read.TryCommit(), Is.True);
         var apple = new GameItem("apple") { uniqueId = 100, RemovalProbe = () => true };
         source.Place(apple);
 
@@ -176,8 +176,8 @@ public sealed class BusTickManagerServiceTests
         var export = Attach(buses, targets, fixture, IOBusDefinition.Export, 20, target, terminal, "apple");
         var apple = Put(terminal, fixture, "apple");
         using var read = fixture.Storage.BeginTerminalRead(terminal);
-        foreach (var _ in read.Read()) { }
-        Assert.That(read.TryPublish(), Is.True);
+        foreach (var _ in read.Load()) { }
+        Assert.That(read.TryCommit(), Is.True);
         buses.MarkAll(export.Bus);
         buses.OnFrame();
         buses.OnFrame();

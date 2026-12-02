@@ -39,26 +39,6 @@ internal sealed class CellRecovery
             if (!TryRecover(cell)) warned++;
         }
 
-        // The cache is now warm for installed cells. This is the only load-time enumeration; hover and render paths
-        // continue to use their existing samples and never call the recovery audit.
-        var prewarmed = new HashSet<GameItem>();
-        foreach (var drive in worldItems.Where(item => item.identifier == DriveItem.ItemId))
-        {
-            foreach (var cell in NativeCellResolver.GetCellItems(drive))
-            {
-                if (!prewarmed.Add(cell) || !CellHealth.Get(cell).IsMountable) continue;
-                try
-                {
-                    _ = BasicCellHandler.GetCellInventory(cell, _diagnostics);
-                }
-                catch (Exception error)
-                {
-                    _diagnostics.Once(cell, LogVerbosity.Error, "cell_prewarm_failed", "Cell prewarm failed.",
-                        () => CellLogFields.For(cell), error);
-                }
-            }
-        }
-
         if (warned > 0) _health.WarnDoNotSave(warned, "storage recovery could not prove item ownership");
     }
 
@@ -145,7 +125,7 @@ internal sealed class CellRecovery
         if (plan.Moves.Count == 0)
         {
             if (protectedPages.Count > 0) MarkDegraded(cell, protectedPages, "reason=identity_unreadable");
-            else CellInventoryCache.ForgetWithRoots(cell);
+            else BasicCellHandler.InvalidateWithRoots(cell);
             return true;
         }
 
@@ -202,7 +182,7 @@ internal sealed class CellRecovery
             if (protectedPages.Count > 0)
                 MarkDegraded(cell, protectedPages, "reason=identity_unreadable");
             else
-                CellInventoryCache.ForgetWithRoots(cell);
+                BasicCellHandler.InvalidateWithRoots(cell);
             _diagnostics.Write(LogVerbosity.Info, "cell_recovery_applied", "Restored strip roots were relocated.",
                 () => CellLogFields.For(cell, LogField.Of("moves", applied.Count)));
             return true;
@@ -393,7 +373,7 @@ internal sealed class CellRecovery
         var pageList = pages.Distinct().OrderBy(page => page).ToArray();
         if (CellHealth.Get(cell).Status == CellHealthStatus.Available)
             CellHealth.Set(cell, new CellHealthState(CellHealthStatus.Protected));
-        CellInventoryCache.ForgetWithRoots(cell);
+        BasicCellHandler.InvalidateWithRoots(cell);
         _diagnostics.Write(LogVerbosity.Warning, "cell_recovery_degraded", "Protected pages prevent insertion and compaction.",
             () => CellLogFields.For(cell, LogField.Of("protected_pages", pageList.Length), LogField.Of("reason", reason)));
     }

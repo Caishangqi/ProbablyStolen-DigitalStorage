@@ -20,7 +20,7 @@ internal sealed class StorageTerminalServices
     private readonly CategoryLog _identityLog;
 
     internal StorageTerminalServices(ModText text, ITerminalViewSettings settings,
-        Func<StorageService.TerminalInventoryRead> beginRead,
+        Func<StorageService.SupplierStorage> beginRead,
         Func<TerminalEntry, long, TransferOperation, TerminalExtractionResult> extract,
         Func<TerminalDragBatch, InventoryDropTarget, TransferOperation, TerminalExtractionResult> extractBatch,
         IReadOnlyList<IEntryAttributeCapture> attributeCaptures,
@@ -58,7 +58,7 @@ internal sealed class StorageTerminalServices
     internal ModText Text { get; }
     internal ITerminalViewSettings Settings { get; }
     internal Func<DragAmountBadgeStyle> ReadDragBadgeStyle { get; }
-    internal Func<StorageService.TerminalInventoryRead> BeginRead { get; }
+    internal Func<StorageService.SupplierStorage> BeginRead { get; }
     /// <summary>Takes up to the given pieces of one entry into the player's inventory.</summary>
     internal Func<TerminalEntry, long, TransferOperation, TerminalExtractionResult> Extract { get; }
     /// <summary>Moves a validated display batch to its target after release-time checks.</summary>

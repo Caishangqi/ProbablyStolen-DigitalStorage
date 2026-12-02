@@ -36,7 +36,7 @@ internal sealed class StackingItemEditorScreen : SubScreen
     private CustomUIElement? _status;
     private TerminalInventoryRefreshHandler? _frame;
     private IDisposable? _networkSubscription;
-    private StorageService.TerminalInventoryRead? _inventory;
+    private StorageService.SupplierStorage? _inventory;
     private readonly HashSet<ItemKey> _keys = new();
     private bool _checkNetwork;
     private bool _visibilityDirty = true;

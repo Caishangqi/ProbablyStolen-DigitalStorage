@@ -19,12 +19,12 @@ internal sealed partial class BasicCellHandler
     }
 
     /// <summary>
-    /// Reads a cell for one storage operation. Returns null for
-    /// cells that must not be mounted: locked, unavailable, still decoding, or unreadable. An unreadable cell becomes
-    /// unavailable; it is never treated as empty.
+    /// Gets a cell's inventory for one storage operation, over its loaded contents and current settings; the first use
+    /// loads the contents. Returns null for cells that must not be mounted: locked, unavailable, still decoding, or
+    /// unreadable. An unreadable cell becomes unavailable; it is never treated as empty.
     /// </summary>
     internal static BasicCellInventory? GetCellInventory(GameItem cell, CellDiagnostics diagnostics,
-        Action? storedIdentityChanged = null, TransferOperation? operation = null)
+        TransferOperation? operation = null)
     {
         if (!IsCell(cell) || SaveManager.IsDecoding || CellPages.Tabs(cell) == null) return null;
         var health = CellHealth.Get(cell);
@@ -33,13 +33,13 @@ internal sealed partial class BasicCellHandler
         {
             var state = health.Status is CellHealthStatus.ReadOnly or CellHealthStatus.Protected
                 ? CellWriteState.ExtractOnly : CellWriteState.Writable;
-            if (!CellPages.IsComplete(cell))
+            if (!IsLoaded(cell) && !CellPages.IsComplete(cell))
                 throw new InvalidOperationException("The pages do not match the layout.");
-            var view = CellPages.ReadCached(cell, state);
+            var view = LoadView(cell, state);
             diagnostics.Once(cell, LogVerbosity.Verbose, "cell_mounted", "Cell mounted.", () =>
                 CellLogFields.For(cell, LogField.Of("types", view.TypeCount), LogField.Of("area", view.Usage.AreaUnits)));
             return new BasicCellInventory(view,
-                new CellRootPort(cell, StorageService.Identify, view, storedIdentityChanged, operation));
+                new CellRootPort(cell, StorageService.Identify, view, operation));
         }
         catch (Exception error) when (error is InvalidOperationException or ArgumentException)
         {
@@ -78,7 +78,7 @@ internal sealed partial class BasicCellHandler
             {
                 var state = input.Health.Status is CellHealthStatus.ReadOnly or CellHealthStatus.Protected
                     ? CellWriteState.ExtractOnly : CellWriteState.Writable;
-                input.View = CellPages.ReadCached(cell, state);
+                input.View = LoadView(cell, state);
                 input.Health = CellHealth.Get(cell);
             }
             catch (Exception error) when (error is InvalidOperationException or ArgumentException)

@@ -191,7 +191,9 @@ internal static partial class CellPages
         var missing = CellRecord.RestorePlan(CellTags.ReadSchema(cell), layout, tabs.count)
             ?? throw new InvalidOperationException("The recorded cell layout cannot be restored.");
         foreach (var geometry in missing) AddPage(tabs, geometry);
-        if (missing.Count > 0) Refresh(cell);
+        if (missing.Count == 0) return;
+        Refresh(cell);
+        BasicCellHandler.Invalidate(cell);
     }
 
     /// <summary>Gets an item's bounding size in its current orientation.</summary>
@@ -214,27 +216,6 @@ internal static partial class CellPages
         return ViewOf(cell, pages, usage, writeState);
     }
 
-    /// <summary>
-    /// Like <see cref="Read"/>, but reuses the contents kept from the last read or operation while the pages still hold
-    /// exactly the same roots; only the cell's settings are read again. See <see cref="CellInventoryCache"/>. When the
-    /// pages must be read again, roots whose type is still kept are not read (<see cref="StoredRootKeys"/>).
-    /// </summary>
-    /// <exception cref="InvalidOperationException">As for <see cref="Read"/>, when the pages must be read again.</exception>
-    internal static CellView ReadCached(GameItem cell, CellWriteState writeState)
-    {
-        var footprint = CellInventoryCache.KeptFootprint(cell, out var pages, out var usage);
-        if (footprint != null)
-        {
-            if (footprint.Matches(cell)) return ViewOf(cell, pages, usage, writeState);
-            // A native write can change the footprint without a page callback, even if the reread fails.
-            CellInventoryCache.Forget(cell);
-            QueueInventoryChange(cell);
-        }
-        var view = Read(cell, StoredRootKeys.Identify, writeState);
-        CellInventoryCache.Remember(cell, view);
-        return view;
-    }
-
     // Reads every root on the pages, with its type; the slow part of a read.
     private static (IReadOnlyList<PageView> Pages, CellUsage Usage) ReadContent(GameItem cell, Func<GameItem, ItemKey?> identify)
     {
@@ -244,7 +225,7 @@ internal static partial class CellPages
     }
 
     internal static IEnumerable<int> ReadContentSteps(GameItem cell, Func<GameItem, ItemKey?> identify,
-        Action<IReadOnlyList<PageView>, CellUsage> complete, CellInventoryCache.Footprint? footprint = null)
+        Action<IReadOnlyList<PageView>, CellUsage> complete)
     {
         _ = StorageCellTier.FromCellId(cell.identifier) ?? throw new InvalidOperationException("Unknown storage cell tier.");
         if (!CellTags.TryReadLayout(cell, out var layout)) throw new InvalidOperationException("The cell layout cannot be read.");
@@ -260,7 +241,6 @@ internal static partial class CellPages
             var geometry = layout.Pages[index];
             var nativePage = pages[index];
             var roots = nativePage.childItems.ToArray();
-            footprint?.StartPage(index, nativePage, roots.Length);
             var slots = new List<(int Slot, ItemKey? Key)>();
             var accepted = new List<(ItemKey Key, int Units, BoundingSize Size)>();
             var protectedPage = false;
@@ -270,7 +250,6 @@ internal static partial class CellPages
                 if (root == null || !seenRoots.Add(root) || !ReferenceEquals(root.parentInventory, nativePage) ||
                     root is GameItemElement element && element.IsDestroyed())
                     throw new InvalidOperationException($"A root has uncertain page ownership. page={index}");
-                footprint?.CaptureRoot(index, at, root);
                 var size = SizeOf(root);
                 var slot = -1;
                 if (geometry.Kind == PageKind.Strip)
@@ -323,7 +302,8 @@ internal static partial class CellPages
 
         var after = before.WithAppended(geometry);
         AddPage(tabs, geometry, beforeAttach);
-        CellTags.WriteLayout(cell, after);
+        // The caller records the appended page in its view, so loaded contents stay current.
+        CellTags.WriteLayout(cell, after, contentsFollow: true);
         Refresh(cell);
         if (IsLinked(cell, tabs, after)) return true;
 

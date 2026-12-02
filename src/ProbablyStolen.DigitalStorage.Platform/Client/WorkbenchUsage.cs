@@ -33,7 +33,7 @@ internal sealed class WorkbenchUsage
     internal void InvalidateContents(GameItem cell)
     {
         if (FindSlot(cell) is not { } slot) return;
-        CellInventoryCache.Forget(cell);
+        BasicCellHandler.Invalidate(cell);
         slot.Invalidate();
     }
 
@@ -116,13 +116,13 @@ internal sealed class WorkbenchUsage
             if (ReferenceEquals(_cell, cell)) return false;
 
             var revision = _revision;
-            var usage = CellUpgradeInventory.ReadUsage(cell, ReadCached, _reportError);
+            var usage = CellUpgradeInventory.ReadUsage(cell, LoadView, _reportError);
             if (_revision != revision || SaveManager.IsDecoding || !ReferenceEquals(VisibleCell, cell)) return false;
             _cell = cell;
             _usage = usage;
             return true;
         }
 
-        private static CellView ReadCached(GameItem cell) => CellPages.ReadCached(cell, CellWriteState.ExtractOnly);
+        private static CellView LoadView(GameItem cell) => BasicCellHandler.LoadView(cell, CellWriteState.ExtractOnly);
     }
 }

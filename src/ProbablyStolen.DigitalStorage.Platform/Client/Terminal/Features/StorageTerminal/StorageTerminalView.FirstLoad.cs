@@ -14,9 +14,9 @@ internal sealed partial class StorageTerminalView
     private const double LoadBudgetMilliseconds = 2;
     private TerminalLoadOverlay? _loadOverlay;
     private TerminalFirstLoad? _firstLoad;
-    private StorageService.TerminalInventoryRead? _projectionRead;
-    private StorageService.TerminalInventoryRead? _inventory;
-    private StorageService.TerminalInventoryRead? _loadingInventory;
+    private StorageService.SupplierStorage? _projectionRead;
+    private StorageService.SupplierStorage? _inventory;
+    private StorageService.SupplierStorage? _loadingInventory;
     private long _inventoryRevision;
     private bool _checkNetwork;
     private bool _resetInventory;
@@ -179,7 +179,7 @@ internal sealed partial class StorageTerminalView
 
         IEnumerable<TerminalLoadProgress> Steps()
         {
-            foreach (var progress in read.Read()) yield return progress;
+            foreach (var progress in read.Load()) yield return progress;
             if (read.Snapshot is not { } snapshot) yield break;
             searchRevision = _services.Search.ConfigurationRevision;
             var prepared = new TerminalEntry[snapshot.Entries.Count];
@@ -289,7 +289,7 @@ internal sealed partial class StorageTerminalView
                 background.Menu == null || !IsCurrentLoad(load) || !PresentationIsCurrent())) return false;
             var page = screen.GetPage();
             DrawPageControls(page, snapshot.StorageUnavailable, screen.PageSize);
-            if (!ReferenceEquals(_firstLoad, load) || !_host.IsCurrentSession() || !read.TryPublish()) return false;
+            if (!ReferenceEquals(_firstLoad, load) || !_host.IsCurrentSession() || !read.TryCommit()) return false;
 
             _screen = screen;
             _menu = menu;

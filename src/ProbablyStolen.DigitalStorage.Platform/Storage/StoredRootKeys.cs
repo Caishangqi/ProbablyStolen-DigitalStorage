@@ -8,7 +8,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 
 /// <summary>
 /// Keeps each stored root's type while it stays on its page, so reading a cell's pages again (after compaction, an
-/// unaccounted move or any other reason the cell's kept contents were dropped) reads only roots that are new or
+/// unaccounted move or any other reason the cell's loaded contents were dropped) reads only roots that are new or
 /// changed. Only cell page reads use it; every check before or after a move reads the live item.
 /// <para>
 /// A kept type is used only while the root is still on the page it was read on and a few cheap fields (identifier,

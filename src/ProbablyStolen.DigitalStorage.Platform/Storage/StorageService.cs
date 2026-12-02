@@ -27,9 +27,9 @@ namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 
 /// <summary>
 /// Terminal store, extract and read operations over the cells of one live network. Every call scans the network
-/// again; items only move through <see cref="CellPages"/>, so the pages stay the only record of what is stored. Each
-/// cell's contents are kept between calls by <see cref="CellInventoryCache"/>: an operation that ends with every move
-/// accounted for keeps them, any other ending drops them so the next read starts over.
+/// again and mounts each cell over its loaded contents (<see cref="BasicCellHandler"/>); items only move through
+/// <see cref="CellPages"/>. An operation that ends with every move accounted for keeps the contents its views ended
+/// with; any other ending drops them so the next use loads the cells again.
 /// </summary>
 internal sealed partial class StorageService
 {
@@ -42,7 +42,6 @@ internal sealed partial class StorageService
     private const string NoSpaceKey = "terminal_storage_reject_no_space";
     private static readonly IActionSource Player = new PlayerSource("player");
     private readonly Func<GameItem, bool> _migrate;
-    private bool _viewsStale;
     // Set when a move ended without being accounted for: a failed native move or an exception during an operation.
     private bool _contentsUncertain;
     // Name, picture and search text per type. They follow from the stored state, which the key encodes, and from the
@@ -152,11 +151,6 @@ internal sealed partial class StorageService
         _entryTexts = new Dictionary<ItemKey, TerminalEntry>();
     }
 
-    private static ItemKey? RootType(PageView page, GameItem root) =>
-        (page.Kind == PageKind.Strip
-            ? page.KeyAt(StripLayout.SlotIndexAt(page.Geometry, root.modifiedShape.minX, root.modifiedShape.minY))
-            : null) ?? Identify(root);
-
     // Only storage page grids have insertion locked by this mod (CellPages.AddPage).
     private static bool IsStoredIn(GameItem item, IReadOnlyList<GameItem> cells) =>
         !(item is GameItemElement element && element.IsDestroyed()) && item.parentInventory is GameGridInventory page &&
@@ -185,11 +179,10 @@ internal sealed partial class StorageService
         var inventories = new List<(GameItem, BasicCellInventory)>();
         if (!network.Online) return new MountedNetwork(network, storage, inventories);
 
-        Action storedIdentityChanged = () => _viewsStale = true;
         foreach (var cell in network.Cells)
         {
             if (migratePending) _migrate(cell);
-            var inventory = BasicCellHandler.GetCellInventory(cell, _diagnostics, storedIdentityChanged, operation);
+            var inventory = BasicCellHandler.GetCellInventory(cell, _diagnostics, operation);
             if (inventory == null) continue;
             var readOnly = inventory.View.WriteState == CellWriteState.ExtractOnly;
             storage.Mount(inventory.View.Priority,
@@ -201,21 +194,28 @@ internal sealed partial class StorageService
     }
 
     /// <summary>
-    /// Ends an operation on mounted cells. When every move was accounted for, the cells' contents are kept as they are
-    /// now; otherwise they are dropped. Call before <see cref="CellPages.Compact"/>, whose page changes then simply
-    /// make the next read start over for that cell.
+    /// Ends an operation on mounted cells. When every move was accounted for, the cells keep the contents their views
+    /// ended with; otherwise their contents are dropped and loaded again on next use. Call before
+    /// <see cref="CellPages.Compact"/>, whose layout write drops the compacted cell's contents.
     /// </summary>
     internal void Settle(MountedNetwork mounted)
     {
-        foreach (var (cell, inventory) in mounted.Inventories)
-        {
-            if (_contentsUncertain || _viewsStale) CellInventoryCache.Forget(cell);
-            else CellInventoryCache.Remember(cell, inventory.View);
-        }
-
+        Settle(mounted.Inventories);
         _contentsUncertain = false;
-        _viewsStale = false;
     }
+
+    private void Settle(IEnumerable<(GameItem Cell, BasicCellInventory Inventory)> inventories)
+    {
+        foreach (var (cell, inventory) in inventories)
+        {
+            if (_contentsUncertain) BasicCellHandler.Invalidate(cell);
+            else BasicCellHandler.Keep(cell, inventory.View);
+        }
+    }
+
+    // A cell dropped during the operation, such as a stored root whose type changed in native callbacks.
+    private static bool HasStaleView(IEnumerable<(GameItem Cell, BasicCellInventory Inventory)> inventories) =>
+        inventories.Any(pair => !BasicCellHandler.IsCurrent(pair.Cell, pair.Inventory.View));
 
     internal BasicCellInventory? ReadCell(GameItem cell) => BasicCellHandler.GetCellInventory(cell, _diagnostics);
 
@@ -228,12 +228,10 @@ internal sealed partial class StorageService
         out IReadOnlyList<(GameItem Cell, BasicCellInventory Inventory)> local)
     {
         _contentsUncertain = false;
-        _viewsStale = false;
         var mounted = Mount(Connect(snapshot, grid), migratePending: false, operation: null);
-        Action storedIdentityChanged = () => _viewsStale = true;
         var read = new List<(GameItem, BasicCellInventory)>(localCells.Count);
         foreach (var cell in localCells)
-            if (BasicCellHandler.GetCellInventory(cell, _diagnostics, storedIdentityChanged) is { } inventory)
+            if (BasicCellHandler.GetCellInventory(cell, _diagnostics) is { } inventory)
                 read.Add((cell, inventory));
         local = read;
         return mounted;
@@ -246,25 +244,17 @@ internal sealed partial class StorageService
     /// </summary>
     internal bool Checkpoint(IEnumerable<(GameItem Cell, BasicCellInventory Inventory)> touched)
     {
-        var certain = !_contentsUncertain && !_viewsStale;
-        foreach (var (cell, inventory) in touched)
-        {
-            if (certain) CellInventoryCache.Remember(cell, inventory.View);
-            else CellInventoryCache.Forget(cell);
-        }
+        var inventories = touched.ToArray();
+        var certain = !_contentsUncertain && !HasStaleView(inventories);
+        Settle(inventories);
         _contentsUncertain = false;
-        _viewsStale = false;
         return certain;
     }
 
     /// <summary>Settles the mounted drives and the IO Port's own input cells together.</summary>
     internal void Settle(MountedNetwork mounted, IReadOnlyList<(GameItem Cell, BasicCellInventory Inventory)> local)
     {
-        foreach (var (cell, inventory) in local)
-        {
-            if (_contentsUncertain || _viewsStale) CellInventoryCache.Forget(cell);
-            else CellInventoryCache.Remember(cell, inventory.View);
-        }
+        Settle(local);
         Settle(mounted);
     }
 
@@ -288,7 +278,6 @@ internal sealed partial class StorageService
         }
 
         _contentsUncertain = false;
-        _viewsStale = false;
         long stored = 0;
         var storedOnMount = false;
         var candidates = 0;
@@ -299,7 +288,7 @@ internal sealed partial class StorageService
             {
                 candidates++;
                 var units = item.unitCount;
-                if (_viewsStale)
+                if (_contentsUncertain || HasStaleView(mounted.Inventories))
                 {
                     var previous = mounted;
                     var notify = storedOnMount;
@@ -359,11 +348,11 @@ internal sealed partial class StorageService
         catch (Exception error)
         {
             root.Record(error);
-            _viewsStale = true;
+            _contentsUncertain = true;
         }
 
         var outcome = root.Observe();
-        if (root.Error != null || outcome == OverflowOutcome.StoppedUnsafe) _viewsStale = true;
+        if (root.Error != null || outcome == OverflowOutcome.StoppedUnsafe) _contentsUncertain = true;
         try { SettleStore(mounted, outcome == OverflowOutcome.Stored); }
         catch (Exception error) { root.Record(error); }
         return outcome;
@@ -586,7 +575,7 @@ internal sealed partial class StorageService
             // A verified native move can still fail in the operation's bookkeeping; the item is then
             // stored, and reporting a rejection would be wrong.
             var stored = mode == Actionable.Modulate && IsStoredIn(item, mounted.Cells);
-            if (mode == Actionable.Modulate) _viewsStale = true;
+            if (mode == Actionable.Modulate) _contentsUncertain = true;
             if (operation != null) operation.Record(error);
             else if (mode == Actionable.Modulate)
                 _nativeLog($"Digital Storage: store {(stored ? "bookkeeping " : "")}failed ({error.GetType().Name}: {error.Message}).");

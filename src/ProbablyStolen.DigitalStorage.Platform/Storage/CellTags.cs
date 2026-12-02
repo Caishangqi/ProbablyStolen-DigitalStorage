@@ -45,13 +45,17 @@ internal static class CellTags
         WriteSchema(cell, CellSchema.Current);
     }
 
-    /// <summary>Writes the layout descriptor and the downgrade guard page count together.</summary>
-    internal static void WriteLayout(GameItem cell, LayoutDescriptor layout)
+    /// <summary>
+    /// Writes the layout descriptor and the downgrade guard page count together. Unless
+    /// <paramref name="contentsFollow"/> says the caller records the change in the cell's view, the cell's loaded
+    /// contents are dropped.
+    /// </summary>
+    internal static void WriteLayout(GameItem cell, LayoutDescriptor layout, bool contentsFollow = false)
     {
         var text = layout.Format();
         cell.ModifyTag(LayoutTag, state => state.Enable().SetString(text));
         cell.ModifyTag(PageCountTag, state => state.Enable().SetInt(CellRecord.DowngradeGuardPageCount));
-        CellPages.NotifyLayoutWritten(cell);
+        CellPages.NotifyLayoutWritten(cell, contentsFollow);
     }
 
     /// <summary>Gets whether the recorded layout equals <paramref name="layout"/>.</summary>

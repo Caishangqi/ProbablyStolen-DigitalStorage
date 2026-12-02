@@ -1020,7 +1020,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
         }
     }
 
-    private bool ApplyInventoryChanges(IReadOnlyList<StorageService.TerminalInventoryRead.Change> changes, out bool samplesChanged)
+    private bool ApplyInventoryChanges(IReadOnlyList<StorageService.SupplierStorage.Change> changes, out bool samplesChanged)
     {
         samplesChanged = false;
         if (changes.Count == 0) return false;

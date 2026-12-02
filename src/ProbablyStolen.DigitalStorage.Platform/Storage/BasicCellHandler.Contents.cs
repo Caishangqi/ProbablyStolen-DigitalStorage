@@ -1,0 +1,205 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using ProbablyStolen.DigitalStorage.Api.Stacks;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
+
+namespace ProbablyStolen.DigitalStorage.Platform.Storage;
+
+/// <summary>
+/// The loaded contents of each cell: the type in every strip slot and the usage per type. A cell's pages are read
+/// root by root once, the first time the cell is used; after that the contents are the record of what the cell holds,
+/// and this mod's verified moves update them in place.
+/// <para>
+/// The native pages stay the saved form. Contents are dropped when the pages change in a way the contents did not
+/// follow: a page callback outside this mod's own moves, a layout write other than appending a page, a stored root
+/// whose type no longer matches its slot, or an operation whose moves were not all accounted for. The next use then
+/// loads the cell again.
+/// </para>
+/// </summary>
+internal sealed partial class BasicCellHandler
+{
+    private static readonly ConditionalWeakTable<GameItem, Contents> Loaded = new();
+    private static readonly ConditionalWeakTable<GameItem, Counter> Versions = new();
+
+    /// <summary>
+    /// Gets a number that changes whenever the cell's contents, pages or settings may have changed, including by this
+    /// mod's own moves. Contents or a view held across frames are still current only while it stays the same.
+    /// </summary>
+    internal static long Version(GameItem cell) => Versions.GetValue(cell, _ => new Counter()).Value;
+
+    /// <summary>Records that the cell's contents, pages or settings changed.</summary>
+    internal static void NoteChange(GameItem cell) => Versions.GetValue(cell, _ => new Counter()).Value++;
+
+    /// <summary>
+    /// Gets whether the cell's contents are loaded. Contents that missed an appended or removed page show it in the
+    /// page count; they are dropped here, so the cell is read again.
+    /// </summary>
+    internal static bool IsLoaded(GameItem cell)
+    {
+        if (!Loaded.TryGetValue(cell, out var contents)) return false;
+        if (CellPages.Tabs(cell)?.count == contents.Pages.Count) return true;
+        Invalidate(cell);
+        return false;
+    }
+
+    /// <summary>Gets the loaded contents of a cell.</summary>
+    internal static bool TryGetContents(GameItem cell, out IReadOnlyList<PageView> pages, out CellUsage usage)
+    {
+        if (Loaded.TryGetValue(cell, out var contents))
+        {
+            pages = contents.Pages;
+            usage = contents.Usage;
+            return true;
+        }
+        pages = Array.Empty<PageView>();
+        usage = null!;
+        return false;
+    }
+
+    /// <summary>
+    /// Gets a view over the cell's contents with its current settings, loading the contents first when needed.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The cell must be loaded and its pages cannot be read.</exception>
+    internal static CellView LoadView(GameItem cell, CellWriteState writeState)
+    {
+        if (!IsLoaded(cell) || !Loaded.TryGetValue(cell, out var contents))
+        {
+            var view = CellPages.Read(cell, StoredRootKeys.Identify, writeState);
+            Loaded.Add(cell, new Contents(view.Pages.ToArray(), view.Usage));
+            return view;
+        }
+        return CellPages.ViewOf(cell, contents.Pages, contents.Usage, writeState);
+    }
+
+    /// <summary>
+    /// Loads a cell's contents a few roots per step, for callers that spread the work over frames. The result is kept
+    /// only when the cell did not change while it was read; otherwise the cell stays unloaded and the next use loads
+    /// it again. A cell loaded meanwhile by another use keeps that result.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The pages cannot be read.</exception>
+    internal static IEnumerable<int> LoadSteps(GameItem cell)
+    {
+        if (Loaded.TryGetValue(cell, out _)) yield break;
+        var version = Version(cell);
+        IReadOnlyList<PageView>? pages = null;
+        CellUsage? usage = null;
+        foreach (var step in CellPages.ReadContentSteps(cell, StoredRootKeys.Identify,
+                     (readPages, readUsage) => (pages, usage) = (readPages, readUsage)))
+        {
+            if (Version(cell) != version) yield break;
+            yield return step;
+        }
+        if (Version(cell) != version || pages == null || usage == null || Loaded.TryGetValue(cell, out _)) yield break;
+        Loaded.Add(cell, new Contents(pages.ToArray(), usage));
+    }
+
+    /// <summary>
+    /// Gets whether a view still describes the cell's loaded contents, that is, the contents were not dropped since the
+    /// view was made. A stale view must not plan further moves.
+    /// </summary>
+    internal static bool IsCurrent(GameItem cell, CellView view) =>
+        Loaded.TryGetValue(cell, out var contents) && ReferenceEquals(contents.Usage, view.Usage);
+
+    /// <summary>
+    /// Keeps the pages an operation's view ended with, such as an appended page. A cell dropped during the operation
+    /// stays dropped: the view no longer describes what the cell's pages hold.
+    /// </summary>
+    internal static void Keep(GameItem cell, CellView view)
+    {
+        if (Loaded.TryGetValue(cell, out var contents) && ReferenceEquals(contents.Usage, view.Usage))
+            contents.Pages = view.Pages.ToArray();
+    }
+
+    /// <summary>Drops a cell's contents; the next use loads the cell again, reading only roots without a kept type.</summary>
+    internal static void Invalidate(GameItem cell)
+    {
+        Loaded.Remove(cell);
+        NoteChange(cell);
+    }
+
+    /// <summary>
+    /// Drops a cell's contents and the kept type of every root on it (<see cref="StoredRootKeys"/>). For a cell with a
+    /// root whose live type no longer matches its record: no type kept for the cell can be trusted.
+    /// </summary>
+    internal static void InvalidateWithRoots(GameItem cell)
+    {
+        StoredRootKeys.ForgetCell(cell);
+        Invalidate(cell);
+    }
+
+    /// <summary>
+    /// Finds a stored root of a type in a loaded cell, using the slot types of its contents. Unslotted pages are read
+    /// through the kept root types. Returns null when the cell is not loaded or holds no root of the type.
+    /// </summary>
+    internal static GameItem? FindSample(GameItem cell, ItemKey key)
+    {
+        if (!Loaded.TryGetValue(cell, out var contents) || !contents.Usage.Contains(key)) return null;
+        var version = Version(cell);
+        if (contents.Samples == null || contents.SamplesVersion != version)
+        {
+            contents.Samples = IndexSamples(cell, contents.Pages);
+            contents.SamplesVersion = version;
+        }
+        if (!contents.Samples.TryGetValue(key, out var place)) return null;
+        var root = RootAt(cell, contents.Pages, place.Page, place.Slot, place.Root);
+        if (root == null) contents.Samples = null;
+        return root;
+    }
+
+    private static Dictionary<ItemKey, (int Page, int Slot, GameItem? Root)> IndexSamples(GameItem cell,
+        IReadOnlyList<PageView> pages)
+    {
+        var index = new Dictionary<ItemKey, (int, int, GameItem?)>();
+        var native = CellPages.Pages(cell);
+        for (var page = 0; page < pages.Count; page++)
+        {
+            var view = pages[page];
+            if (view.IsProtected) continue;
+            if (view.Kind == PageKind.Strip)
+            {
+                for (var slot = 0; slot < view.Geometry.SlotCount; slot++)
+                    if (view.KeyAt(slot) is { } key && !index.ContainsKey(key)) index.Add(key, (page, slot, null));
+            }
+            else if (page < native.Count)
+            {
+                foreach (var root in native[page].childItems)
+                    if (StoredRootKeys.Identify(root) is { } key && !index.ContainsKey(key)) index.Add(key, (page, -1, root));
+            }
+        }
+        return index;
+    }
+
+    private static GameItem? RootAt(GameItem cell, IReadOnlyList<PageView> pages, int page, int slot, GameItem? known)
+    {
+        var native = CellPages.Pages(cell);
+        if (page >= native.Count) return null;
+        if (known != null)
+            return ReferenceEquals(known.parentInventory, native[page]) && !IsDestroyed(known) ? known : null;
+        var (x, y) = StripLayout.SlotOrigin(pages[page].Geometry, slot);
+        foreach (var root in native[page].childItems)
+            if (root.modifiedShape.minX == x && root.modifiedShape.minY == y && !IsDestroyed(root)) return root;
+        return null;
+    }
+
+    private static bool IsDestroyed(GameItem item) => item is GameItemElement element && element.IsDestroyed();
+
+    private sealed class Counter
+    {
+        internal long Value;
+    }
+
+    private sealed class Contents
+    {
+        internal Contents(IReadOnlyList<PageView> pages, CellUsage usage) => (Pages, Usage) = (pages, usage);
+
+        internal IReadOnlyList<PageView> Pages { get; set; }
+
+        internal CellUsage Usage { get; }
+
+        internal Dictionary<ItemKey, (int Page, int Slot, GameItem? Root)>? Samples { get; set; }
+
+        internal long SamplesVersion { get; set; }
+    }
+}

@@ -29,7 +29,7 @@ internal sealed class StoredRootKeysTests
     {
         TransferProfile.Pause();
         TransferProfile.Reset();
-        CellInventoryCache.Forget(_cell);
+        BasicCellHandler.Invalidate(_cell);
         StoredRootKeys.Clear();
     }
 
@@ -97,15 +97,15 @@ internal sealed class StoredRootKeysTests
     }
 
     [Test]
-    public void ReadCached_AfterTheCellIsForgotten_ReadsOnlyRootsWithoutAKeptType()
+    public void LoadView_AfterTheCellIsInvalidated_ReadsOnlyRootsWithoutAKeptType()
     {
         Root("bread", 0);
         Root("cheese", 1);
-        CellPages.ReadCached(_cell, CellWriteState.Writable);
+        BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
         Root("apple", 2);
-        CellInventoryCache.Forget(_cell);
+        BasicCellHandler.Invalidate(_cell);
 
-        var view = CellPages.ReadCached(_cell, CellWriteState.Writable);
+        var view = BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
 
         Assert.That(Kept(), Is.EqualTo(2));
         Assert.That(Enumerable.Range(0, 3).Select(slot => view.KeyAt(1, slot)),
@@ -113,14 +113,14 @@ internal sealed class StoredRootKeysTests
     }
 
     [Test]
-    public void ForgetWithRoots_ReadsEveryRootOfTheCellAgain()
+    public void InvalidateWithRoots_ReadsEveryRootOfTheCellAgain()
     {
         Root("bread", 0);
         Root("cheese", 1);
-        CellPages.ReadCached(_cell, CellWriteState.Writable);
+        BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
 
-        CellInventoryCache.ForgetWithRoots(_cell);
-        CellPages.ReadCached(_cell, CellWriteState.Writable);
+        BasicCellHandler.InvalidateWithRoots(_cell);
+        BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
 
         Assert.That(Kept(), Is.Zero);
     }

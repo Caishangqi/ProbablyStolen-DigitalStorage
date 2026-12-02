@@ -111,12 +111,12 @@ public sealed class StoredItemChanges
     }
 
     /// <summary>
-    /// Whether a stored root still has the type its cell's kept contents record. A cell with nothing kept, or a root
-    /// that has left the cell, has nothing to go stale: the next read reads it again anyway.
+    /// Whether a stored root still has the type its cell's loaded contents record. A cell that is not loaded, or a root
+    /// that has left the cell, has nothing to go stale: the next use loads it again anyway.
     /// </summary>
     internal static bool StillMatches(GameItem cell, GameItem root)
     {
-        if (!CellInventoryCache.TryGet(cell, out var pages, out _)) return true;
+        if (!BasicCellHandler.TryGetContents(cell, out var pages, out _)) return true;
         if (!ReferenceEquals(CellPages.CellOfStored(root, out var page), cell)) return true;
         if (page < 0 || page >= pages.Count || pages[page].Kind != PageKind.Strip) return false;
         var slot = StripLayout.SlotIndexAt(pages[page].Geometry, root.modifiedShape.minX, root.modifiedShape.minY);

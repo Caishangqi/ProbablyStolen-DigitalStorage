@@ -371,7 +371,7 @@ public sealed class PlatformComposition : IDisposable
                 error => _logs.Transfer.Error("import_bus_frame_failed", $"Import bus frame step failed ({error.GetType().Name})."));
             _busHooks = IOBusHooks.Attach(_buses);
             _storedRootChecks = new StoredRootChecks<GameItem, GameItem>(
-                check => ModHelper.RunOnMainThread(_modId, check), StoredItemChanges.StillMatches, CellInventoryCache.ForgetWithRoots,
+                check => ModHelper.RunOnMainThread(_modId, check), StoredItemChanges.StillMatches, BasicCellHandler.InvalidateWithRoots,
                 () => _events.Post(new TransferRetry()));
             StoredItemChanges.Activate(new StoredItemChanges(StoredItemChanges.Locate, () => SaveManager.IsDecoding,
                 _storedRootChecks));

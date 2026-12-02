@@ -95,7 +95,7 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
         _log = log.Sink(LogVerbosity.Warning, "partition_window");
         try
         {
-            _sampleView = CellPages.ReadCached(cell, CellWriteState.ExtractOnly);
+            _sampleView = BasicCellHandler.LoadView(cell, CellWriteState.ExtractOnly);
         }
         catch (Exception error) when (error is InvalidOperationException or ArgumentException)
         {

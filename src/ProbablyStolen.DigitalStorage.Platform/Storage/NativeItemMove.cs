@@ -96,15 +96,31 @@ internal sealed class NativeItemMove : IItemMovePort
         Mutate(_source, () => _source.UncheckedAccept(_item));
     }
 
+    private static readonly Dictionary<GameItem, int> Moving = new();
+
+    /// <summary>
+    /// Gets whether one of this mod's own native moves is running on a page of <paramref name="cell"/>. That cell's
+    /// page callbacks raised meanwhile belong to a move whose operation updates the cell's view itself; callbacks of
+    /// any other cell are outside changes.
+    /// </summary>
+    internal static bool IsMoving(GameItem cell) => Moving.ContainsKey(cell);
+
     internal static bool Mutate(GameInventory? inventory, Func<bool> move)
     {
         var cell = CellPages.OwnerOfPage(inventory);
+        if (cell == null) return move();
+        Moving[cell] = Moving.TryGetValue(cell, out var depth) ? depth + 1 : 1;
         try { return move(); }
         catch (Exception)
         {
             // An item callback can throw after the native list changed but before the page's End callback runs.
-            if (cell != null) CellPages.QueueInventoryChange(cell);
+            CellPages.QueueInventoryChange(cell);
             throw;
+        }
+        finally
+        {
+            if (Moving[cell] == 1) Moving.Remove(cell);
+            else Moving[cell]--;
         }
     }
 
