@@ -88,8 +88,9 @@ public sealed class StoredItemChanges
 
     private void CheckChangedRoot(GameItem cell, GameItem root)
     {
-        // An unpublished read may have recorded the old type even when the deferred check has no cache to evict.
-        CellPages.QueueInventoryChange(cell);
+        // A loaded cell is left to the deferred check, which drops its contents only when the root's type changed. A
+        // cell still being loaded step by step may already have recorded the old type, so its load starts over.
+        if (!BasicCellHandler.TryGetContents(cell, out _, out _)) CellPages.QueueInventoryChange(cell);
         StoredRootKeys.Forget(root);
         _checks.Mark(cell, root);
     }

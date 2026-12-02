@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
@@ -98,6 +100,36 @@ internal sealed class CellContentsTests
         Assert.That(BasicCellHandler.IsLoaded(_cell), Is.False);
         var view = BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
         Assert.That(view.Pages.Count, Is.EqualTo(CellPages.Pages(_cell).Count));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void StoredRootChange_LoadedCellWaitsForTheCheck_UnloadedCellStartsItsLoadOver(bool loaded)
+    {
+        var root = Root("bread", 0);
+        var scheduled = new Queue<Action>();
+        var checks = new StoredRootChecks<GameItem, GameItem>(scheduled.Enqueue, StoredItemChanges.StillMatches,
+            BasicCellHandler.InvalidateWithRoots, () => { });
+        StoredItemChanges.Activate(new StoredItemChanges(StoredItemChanges.Locate, () => false, checks));
+        try
+        {
+            if (loaded) BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+            var version = BasicCellHandler.Version(_cell);
+
+            StoredItemChanges.Changing(root);
+            root.shortDescription = "touched";
+            StoredItemChanges.Changed(root, restorable: true);
+
+            Assert.That(BasicCellHandler.Version(_cell) == version, Is.EqualTo(loaded));
+            Assert.That(scheduled, Has.Count.EqualTo(1));
+            scheduled.Dequeue()();
+            Assert.That(BasicCellHandler.IsLoaded(_cell), Is.EqualTo(loaded), "The type did not change.");
+        }
+        finally
+        {
+            StoredItemChanges.Activate(null);
+            checks.Close();
+        }
     }
 
     [Test]
