@@ -1,7 +1,7 @@
-0.9.1
+0.9.2
 
-When you open the terminal, it loads inventory in batches before showing the item list.
+The new in-game Digital Storage Manual covers network setup, terminal controls, and automated transfers in English and Chinese.
 
-- A progress bar shows while inventory loads. You can still move or close the window.
-- Inventory changes update the affected entries without rereading the whole network.
-- The terminal now defaults to Tall with Compact item icon margins. Your saved settings stay as they are.
+- Unlock Digital Storage Basics to receive a copy. If you've already unlocked it, you can buy the manual from Dr. Jackson or the Data Scientist.
+- The terminal keeps inventory counts for each cell and recalculates them only for cells that change.
+- In Network to Cell mode, the IO Port now estimates progress from how full the input cells are and how much more they can take from the network.
