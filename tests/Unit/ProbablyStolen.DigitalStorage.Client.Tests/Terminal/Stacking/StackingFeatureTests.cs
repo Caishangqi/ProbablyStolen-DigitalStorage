@@ -67,6 +67,30 @@ public sealed class StackingFeatureTests
     }
 
     [Test]
+    public void Projector_ReusedByWindowsWithOtherSettings_GroupsEachByItsOwnSettings()
+    {
+        var projector = new StackingProjector(_ => { }, () => false);
+        var full = Bottle(9, 4);
+        var empty = Bottle(0, 2);
+        var attributes = new EntryAttributes(new Dictionary<ItemKey, IReadOnlyDictionary<string, long>>
+        {
+            [full.Key] = new Dictionary<string, long> { [StackingFieldCatalog.AppraisedValue] = 55 },
+            [empty.Key] = new Dictionary<string, long> { [StackingFieldCatalog.AppraisedValue] = 1 }
+        });
+        IReadOnlyList<ProjectedGroup> Open(params string[] ignored)
+        {
+            var data = new MemoryData();
+            Save(data, Ignore(ignored));
+            return projector.Project(new[] { full, empty }, Context(data, Installed), attributes);
+        }
+
+        Assert.That(Open(StackingFieldCatalog.ContainerContent, StackingFieldCatalog.AppraisedValue), Has.Count.EqualTo(1));
+        Assert.That(Open(StackingFieldCatalog.ContainerContent), Has.Count.EqualTo(2));
+        Assert.That(Open(StackingFieldCatalog.ContainerContent, StackingFieldCatalog.AppraisedValue), Has.Count.EqualTo(1),
+            "A window opened again with the first settings groups as the first did.");
+    }
+
+    [Test]
     public void Projector_LogsSplitsOnlyForTheActiveItemRule()
     {
         var data = new MemoryData();

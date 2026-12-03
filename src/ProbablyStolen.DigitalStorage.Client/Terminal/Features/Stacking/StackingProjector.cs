@@ -19,12 +19,16 @@ public sealed class StackingProjector : IStorageEntryProjector
     /// <summary>The projector id.</summary>
     public const string ProjectorId = "stacking";
 
+    private const int CachedConfigs = 4;
+
     private static readonly ConditionalWeakTable<ITerminalFeatureData, StackingConfigStore> Stores = new();
-    private static readonly ConditionalWeakTable<StackingConfigStore, KeyCache> Caches = new();
 
     private readonly Action<string> _diagnostic;
     private readonly Func<bool> _explainSplits;
     private readonly HashSet<(StackingItemRule Rule, bool Advanced)> _explained = new();
+    // Group keys by configuration, most recently used last. A terminal window gets a new store each time it opens, so
+    // keys are kept with the projector: opening the window again regroups without decoding every identity again.
+    private readonly List<(StackingConfig Config, KeyCache Cache)> _caches = new();
 
     /// <summary>Creates the projector.</summary>
     /// <param name="diagnostic">Receives split explanations.</param>
@@ -61,8 +65,7 @@ public sealed class StackingProjector : IStorageEntryProjector
     {
         var store = StoreOf(context.FeatureData);
         var config = store.Effective() ?? StackingConfig.Default;
-        var cache = Caches.GetValue(store, _ => new KeyCache());
-        cache.Use(config);
+        var cache = CacheFor(config);
         var buckets = new Dictionary<StackingGroupKey, List<TerminalEntry>>();
         var order = new List<StackingGroupKey>();
         foreach (var entry in entries)
@@ -79,6 +82,7 @@ public sealed class StackingProjector : IStorageEntryProjector
             members.Add(entry);
         }
 
+        cache.Trim(entries.Count);
         if (_explainSplits()) ExplainSplits(order, buckets, config, attributes);
         var groups = new List<ProjectedGroup>();
         foreach (var key in order)
@@ -93,30 +97,43 @@ public sealed class StackingProjector : IStorageEntryProjector
         return groups;
     }
 
+    private KeyCache CacheFor(StackingConfig config)
+    {
+        var index = _caches.FindIndex(pair => pair.Config.Equals(config));
+        var entry = index >= 0 ? _caches[index] : (Config: config, Cache: new KeyCache());
+        if (index >= 0) _caches.RemoveAt(index);
+        else if (_caches.Count == CachedConfigs) _caches.RemoveAt(0);
+        _caches.Add(entry);
+        return entry.Cache;
+    }
+
     /// <summary>
-    /// Group keys of one terminal under one configuration. Decoding identities is the costly part of grouping, and the
-    /// view regroups on every refresh, sort change and Shift press, so a key is computed again only when its settings
-    /// or its read values change.
+    /// Group keys under one configuration. Decoding identities is the costly part of grouping, and the view regroups on
+    /// every refresh, sort change, Shift press and window opening, so a key is computed again only when its read values
+    /// change.
     /// </summary>
     private sealed class KeyCache
     {
+        private const int Spare = 1024;
         private readonly Dictionary<ItemKey, (IReadOnlyDictionary<string, long> Values, StackingGroupKey Key)> _keys = new();
-        private StackingConfig? _config;
-
-        internal void Use(StackingConfig config)
-        {
-            if (config.Equals(_config)) return;
-            _config = config;
-            _keys.Clear();
-        }
+        private readonly HashSet<ItemKey> _used = new();
 
         internal StackingGroupKey Get(ItemKey key, IReadOnlyDictionary<string, long> values,
             Func<IReadOnlyDictionary<string, long>, StackingGroupKey> compute)
         {
+            _used.Add(key);
             if (_keys.TryGetValue(key, out var cached) && SameValues(cached.Values, values)) return cached.Key;
             var computed = compute(values);
             _keys[key] = (values, computed);
             return computed;
+        }
+
+        // Keeps the keys of the last grouping, and others while they stay few next to it.
+        internal void Trim(int entries)
+        {
+            if (_keys.Count > 2 * entries + Spare)
+                foreach (var key in _keys.Keys.Where(key => !_used.Contains(key)).ToArray()) _keys.Remove(key);
+            _used.Clear();
         }
 
         private static bool SameValues(IReadOnlyDictionary<string, long> left, IReadOnlyDictionary<string, long> right) =>
