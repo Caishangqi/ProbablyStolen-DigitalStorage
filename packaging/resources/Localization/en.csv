@@ -567,14 +567,14 @@ integration_itemdetails_label,Keep Item Details clear of Digital Storage tooltip
 integration_itemdetails_tooltip,Reserve space for the visible Item Details badge and contents panel. This option defaults on when Item Details is running.
 integration_dsstocking_section,DS Stocking Helper
 integration_dsstocking_label,Take goods from the digital network
-integration_dsstocking_tooltip,"One-click stocking can take goods from online digital networks in the warehouse. DS Stocking Helper applies its priorities, budget and keep settings. Source whitelists and slot bans also apply in versions that provide them. Loose cells are excluded. Goods move out and back through the network. Vending machine refills and water bottling use their usual sources."
+integration_dsstocking_tooltip,"One-click stocking can take goods from online digital networks in the warehouse. DS Stocking Helper applies its priorities, budget and keep settings. Versions with source whitelists and blocked machine slots apply those rules to digital stock too. Loose cells are excluded. Goods move out and back through the network. Vending machine refills and water bottling use their usual sources."
 integration_dsstocking_stacks,Stock whole stacks
-integration_dsstocking_stacks_desc,"For purchases, stock items that were already stacked when stored. Moving the whole stack preserves its purchase price and stolen mark. The helper tries to return the stack if it exceeds the budget. A stack also stays in storage if moving it would exceed its stock reserve allowance. With this setting off, only single items are offered. Barter always takes single items. The terminal's stacking display has no effect here."
+integration_dsstocking_stacks_desc,"For purchases, offer items that were already stacked when stored. Moving the whole stack preserves its purchase price and stolen mark. The helper tries to return stacks that go over budget. If the stock reserve leaves too few units to sell a whole stack, it stays in storage. With this option off, purchases use single items only. Barter always uses single items. The terminal's stacking display does not affect stocking."
 integration_nightrun_section,NightRun
-integration_nightrun_label,Return items through Digital Storage
-integration_nightrun_tooltip,"NightRun can return whole items from the main inventory or equipped backpack to the digital network they came from. If a return is refused, NightRun uses its usual return options."
+integration_nightrun_label,Return items to their digital network
+integration_nightrun_tooltip,"NightRun can return whole items from your main inventory or equipped backpack to their original digital network. If the network refuses an item, NightRun uses its usual return options."
 integration_nightrun_protect_stored_items,Protect stored items from ground loss
-integration_nightrun_protect_stored_items_desc,NightRun skips items inside digital storage cells when rolling for ground loss or spilling lost containers. A storage cell itself can still be lost with everything inside it.
+integration_nightrun_protect_stored_items_desc,NightRun skips stored items when deciding what is lost on the ground or what spills from a lost container. A storage cell can still be lost with everything inside it.
 tooltip_scroll_hint,Hold Alt and use the mouse wheel to scroll
 terminal_search_tip_title,Search by item name
 terminal_search_tip_tags,Search tags with {0} ({0}material)
@@ -769,9 +769,9 @@ manual_partition_mode,Toggle the list mode for this cell. A whitelist accepts ma
 manual_partition_height_heading,Window height
 manual_partition_height,Cycle Small, Medium, Tall and Full. This changes the partition window’s visible rows independently of the terminal height.
 manual_dock_display_heading,Display settings
-manual_dock_display,Open Display settings from the sidebar. Changes to slot size, icon padding and toolbar button size apply immediately.
+manual_dock_display,Open Display settings from the sidebar. Adjust slot size, icon padding or toolbar button size to see the change right away.
 manual_terminal_display_open_heading,Display settings
-manual_terminal_display_open,Open More functions, then Display settings. Changes to slot size, icon padding and toolbar button size apply immediately.
+manual_terminal_display_open,Select More functions, then Display settings. Changes to slot size, icon padding and toolbar button size take effect right away.
 manual_partition_clear_heading,Clear partition
 manual_partition_clear,Removes all rules for the cell in the workbench. Check the cell first. Its current mode and stored items are kept.
 manual_rule_sample_heading,Start from a sample

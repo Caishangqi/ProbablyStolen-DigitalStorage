@@ -567,14 +567,14 @@ integration_itemdetails_label,为数字物流提示保留 Item Details 空间
 integration_itemdetails_tooltip,给可见的 Item Details 类型标签和内容面板留出空间。检测到 Item Details 正在运行时默认开启。
 integration_dsstocking_section,ds 上货助手
 integration_dsstocking_label,从数字网络取货
-integration_dsstocking_tooltip,一键上货时，也可从仓库内的在线数字网络取货。优先度、预算和不上货设置由上货助手决定。新版上货助手的指定出货源和逐槽禁止也适用于数字库存。散放的元件不参与取货。取出和放回都经过网络。自动贩卖机补货和打水不从网络取货。
+integration_dsstocking_tooltip,一键上货时，也可从仓库内的在线数字网络取货。选货沿用上货助手的优先度、预算和不上货设置。支持指定出货源和逐槽禁止的版本也会对数字库存应用这些规则。散放的元件不参与取货。货物经网络取出和退回。自动贩卖机补货和打水不从网络取货。
 integration_dsstocking_stacks,整堆上货
-integration_dsstocking_stacks_desc,普通购买时，可以整堆取出存入前就叠在一起的货物，保留进价和赃物标记。超出预算时会尝试整堆退回。有存货预留时，超出可售数量的整堆留在元件里。关闭此项后只取单件。以物换物只取单件。终端的堆叠显示不影响取货。
+integration_dsstocking_stacks_desc,普通购买时，可把存入前就叠好的物品整堆上架，保留进价和赃物标记。超出预算时会尝试整堆退回。预留存货后，如果可售数量不够一整堆，该堆就留在元件里。关闭此项后，普通购买只取单件。以物换物始终只取单件。终端的堆叠显示不影响取货。
 integration_nightrun_section,NightRun
-integration_nightrun_label,通过数字网络送回物品
-integration_nightrun_tooltip,NightRun 可把主库存或已装备背包里的整件物品送回原来的数字网络。如果网络拒收，就按 NightRun 的常规方式处理。
+integration_nightrun_label,将物品送回原来的数字网络
+integration_nightrun_tooltip,NightRun 可把主库存或已装备背包里的整件物品送回原来的数字网络。网络拒收时，NightRun 会按常规方式归还。
 integration_nightrun_protect_stored_items,防止元件内的物品单独丢失
-integration_nightrun_protect_stored_items_desc,NightRun 判定地面物品丢失和倒出遗失容器的内容时，会跳过存储元件里的物品。存储元件本身仍可能连同里面的物品一起丢失。
+integration_nightrun_protect_stored_items_desc,NightRun 处理地面遗失时会跳过元件内的物品，遗失的容器散落物品时也一样。元件本身仍可能连同里面的物品一起丢失。
 tooltip_scroll_hint,按住 Alt 并滚动鼠标滚轮查看提示
 terminal_search_tip_title,按物品名称搜索
 terminal_search_tip_tags,用 {0} 搜索标签（{0}材料）
@@ -769,9 +769,9 @@ manual_partition_mode,切换当前元件的分区模式。白名单接收命中�
 manual_partition_height_heading,窗口高度
 manual_partition_height,在小、中、高和全屏之间切换，改变分区窗口的可见行数。终端窗口高度独立设置。
 manual_dock_display_heading,显示设置
-manual_dock_display,从侧栏打开显示设置。物品槽大小、物品图标内边距和工具栏按钮大小会即时更新。
+manual_dock_display,从侧栏打开「显示设置」。调整槽位大小、物品图标边距或工具栏按钮大小后，可立即看到效果。
 manual_terminal_display_open_heading,显示设置
-manual_terminal_display_open,从更多功能打开显示设置。物品槽大小、物品图标内边距和工具栏按钮大小会即时更新。
+manual_terminal_display_open,点击「更多功能」，再选「显示设置」。槽位大小、物品图标边距和工具栏按钮大小的改动立即生效。
 manual_partition_clear_heading,清除全部分区规则
 manual_partition_clear,清除工作台中这块元件的所有规则。操作前确认正在编辑的元件。当前模式和已存物品会保留。
 manual_rule_sample_heading,用样本建规则
