@@ -1,32 +1,46 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ProbablyStolen.DigitalStorage.Api.Client;
+using ProbablyStolen.DigitalStorage.Api.Registries;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 
 namespace ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
 
-/// <summary>
-/// Decides which buttons one dock shows and in what order; the platform draws what <see cref="GetButtons"/> returns.
-/// The open selection panel is shared with the other side through <see cref="TerminalDocks"/>.
-/// </summary>
+/// <summary>Resolves one dock's buttons and dispatches presses against the current terminal context.</summary>
 public sealed class VerticalButtonBar
 {
     private readonly TerminalRegistry _registry;
     private readonly UniversalTerminalHandler _handler;
     private readonly TerminalDocks _docks;
     private readonly Action<string> _diagnostic;
+    private readonly RegisteredButton[] _rail;
+    private readonly RegisteredButton[] _picker;
+    private readonly Dictionary<Identifier, RegisteredButton[]> _members;
     private readonly HashSet<string> _reported = new(StringComparer.Ordinal);
 
     internal VerticalButtonBar(TerminalRegistry registry, UniversalTerminalHandler handler, DockDefinition dock,
         TerminalDocks docks, Action<string> diagnostic)
     {
-        _registry = registry ?? throw new ArgumentNullException(nameof(registry));
-        _handler = handler ?? throw new ArgumentNullException(nameof(handler));
-        Dock = dock ?? throw new ArgumentNullException(nameof(dock));
-        _docks = docks ?? throw new ArgumentNullException(nameof(docks));
-        _diagnostic = diagnostic ?? throw new ArgumentNullException(nameof(diagnostic));
+        _registry = registry;
+        _handler = handler;
+        Dock = dock;
+        _docks = docks;
+        _diagnostic = diagnostic;
         ActionSelection = new ActionSelectionButton(this);
         TerminalSelection = dock.Side == DockSide.Left ? new TerminalSelectionButton(this, registry, handler) : null;
+
+        var groups = registry.Groups.Where(group => group.Side == Side).ToArray();
+        var groupIds = groups.Select(group => group.Id).ToHashSet();
+        var buttons = registry.Buttons;
+        _members = buttons.Where(entry => entry.Target.GroupId is { } id && groupIds.Contains(id))
+            .GroupBy(entry => entry.Target.GroupId!.Value).ToDictionary(group => group.Key,
+                group => group.OrderBy(entry => entry.Order).ThenBy(entry => entry.Button.Id, StringComparer.Ordinal).ToArray());
+        var groupButtons = groups.Select(group => new RegisteredButton(new ActionGroupButton(this, group), group.Order,
+            TerminalActionPlacement.Rail((TerminalRailSide)Side), group.Scope, group.IsVisible, isPicker: false));
+        var sideButtons = buttons.Where(entry => entry.Side == Side).ToArray();
+        _rail = Ordered(sideButtons.Where(entry => !entry.IsPicker).Concat(groupButtons));
+        _picker = Ordered(sideButtons.Where(entry => entry.IsPicker));
     }
 
     /// <summary>Gets the dock this bar draws.</summary>
@@ -38,57 +52,43 @@ public sealed class VerticalButtonBar
     /// <summary>Gets the side of the dock.</summary>
     public DockSide Side => Dock.Side;
 
-    /// <summary>Gets the function selection button of this dock.</summary>
+    internal bool HasContentActions => _registry.HasContentActions;
+
+    /// <summary>Gets the legacy function selection button of this dock.</summary>
     public ActionSelectionButton ActionSelection { get; }
 
-    /// <summary>Gets the current terminal button; only the left dock has one.</summary>
+    /// <summary>Gets the current terminal button on the left dock.</summary>
     public TerminalSelectionButton? TerminalSelection { get; }
 
     /// <summary>Gets this bar's selection button whose panel is open, or null.</summary>
     public SelectionButton? OpenSelection =>
         _docks.OpenSelection is { } open && ReferenceEquals(open.Bar, this) ? open : null;
 
-    /// <summary>
-    /// Gets the dock in order: shared rail buttons, then the rail buttons of the shown view or top sub-screen, each by
-    /// order then id; then the function selection button when at least one picker button applies; then, on the left
-    /// dock over a view, the current terminal button when at least two views are available. An empty list means the
-    /// dock collapses.
-    /// </summary>
+    /// <summary>Gets the rail entries, followed by the legacy picker and current terminal button when available.</summary>
     public IReadOnlyList<ButtonState> GetButtons(TerminalContext context)
     {
         if (context == null) throw new ArgumentNullException(nameof(context));
-        var buttons = new List<ButtonState>();
-        buttons.AddRange(Resolve(context, ActionPlacement.Rail, shared: true));
-        buttons.AddRange(Resolve(context, ActionPlacement.Rail, shared: false));
-        if (GetPickerButtons(context).Count > 0) AddIfResolved(buttons, ActionSelection, context);
-        else if (ReferenceEquals(OpenSelection, ActionSelection)) CloseSelection();
-        if (TerminalSelection != null)
-        {
-            if (context.ScreenId == null && _handler.InstalledTerminals(context).Count >= 2)
-                AddIfResolved(buttons, TerminalSelection, context);
-            else if (ReferenceEquals(OpenSelection, TerminalSelection)) CloseSelection();
-        }
-
+        var buttons = Resolve(_rail, context);
+        if (GetPickerButtons(context).Count > 0 && Appearance(ActionSelection, context) is { } picker) buttons.Add(picker);
+        if (TerminalSelection != null && CanSelectTerminal(context) && Appearance(TerminalSelection, context) is { } terminal)
+            buttons.Add(terminal);
+        if (OpenSelection is { } open && !buttons.Any(state => state.Id == open.Id)) CloseSelection();
         return buttons;
     }
 
-    /// <summary>Gets this dock's picker buttons that apply in the context, by order then id.</summary>
-    public IReadOnlyList<ButtonState> GetPickerButtons(TerminalContext context)
-    {
-        if (context == null) throw new ArgumentNullException(nameof(context));
-        var result = new List<ButtonState>(Resolve(context, ActionPlacement.Picker, shared: true));
-        result.AddRange(Resolve(context, ActionPlacement.Picker, shared: false));
-        return result;
-    }
+    /// <summary>Gets this dock's eligible legacy picker buttons, shared before scoped.</summary>
+    public IReadOnlyList<ButtonState> GetPickerButtons(TerminalContext context) => Resolve(_picker, context);
 
     /// <summary>Gets the entries of the open selection panel, or none.</summary>
     public IReadOnlyList<ButtonState> GetOpenEntries(TerminalContext context)
     {
         var open = OpenSelection;
-        if (open == null) return Array.Empty<ButtonState>();
+        if (open == null || !GroupStillAvailable(open, context, checkMembers: false)) return Array.Empty<ButtonState>();
         try
         {
-            return open.GetEntries(context);
+            var entries = open.GetEntries(context);
+            if (open is ActionGroupButton && entries.Count == 0) CloseSelection();
+            return entries;
         }
         catch (Exception error)
         {
@@ -97,27 +97,22 @@ public sealed class VerticalButtonBar
         }
     }
 
-    /// <summary>Presses a rail button, a selection button or a picker button by id. A failing handler is logged.</summary>
+    /// <summary>Presses a visible button or selection trigger by id. A failing handler is logged.</summary>
     public void Press(TerminalContext context, string id, bool backwards)
     {
-        var button = FindButton(id);
-        if (button == null) return;
-        try
-        {
-            button.OnPress(context, backwards);
-        }
-        catch (Exception error)
-        {
-            // A broken module button must not take the terminal down: the click is dropped, the rest keeps working.
-            Report(id, "press", error);
-        }
+        if (id == ActionSelection.Id && GetPickerButtons(context).Count > 0)
+            Invoke(ActionSelection, context, backwards);
+        else if (TerminalSelection != null && id == TerminalSelection.Id && CanSelectTerminal(context))
+            Invoke(TerminalSelection, context, backwards);
+        else
+            PressEntry(Find(_rail, id) ?? Find(_picker, id), context, backwards);
     }
 
     /// <summary>Selects an entry in the open panel. A failing handler is logged.</summary>
     public void Select(TerminalContext context, string entryId)
     {
         var open = OpenSelection;
-        if (open == null) return;
+        if (open == null || !GroupStillAvailable(open, context, checkMembers: true)) return;
         try
         {
             open.Select(context, entryId);
@@ -135,58 +130,93 @@ public sealed class VerticalButtonBar
     /// <summary>Closes the open panel on either side.</summary>
     public void CloseSelection() => _docks.CloseSelection();
 
-    private TerminalButton? FindButton(string id)
+    internal IReadOnlyList<ButtonState> GetGroupButtons(Identifier id, TerminalContext context) =>
+        _members.TryGetValue(id, out var entries) ? Resolve(entries, context) : Array.Empty<ButtonState>();
+
+    internal void PressGroupMember(Identifier id, TerminalContext context, string entryId)
     {
-        if (id == ActionSelection.Id) return ActionSelection;
-        if (TerminalSelection != null && id == TerminalSelection.Id) return TerminalSelection;
-        return _registry.Buttons.FirstOrDefault(entry => entry.Side == Side && entry.Button.Id == id)?.Button;
+        if (_members.TryGetValue(id, out var entries)) PressEntry(Find(entries, entryId), context, false);
     }
 
-    private IReadOnlyList<ButtonState> Resolve(TerminalContext context, ActionPlacement placement, bool shared)
+    internal void PressPicker(TerminalContext context, string id) => PressEntry(Find(_picker, id), context, false);
+
+    private bool CanSelectTerminal(TerminalContext context) =>
+        context.ScreenId == null && _handler.InstalledTerminals(context).Count >= 2;
+
+    private bool GroupStillAvailable(SelectionButton selection, TerminalContext context, bool checkMembers)
+    {
+        if (selection is not ActionGroupButton || Resolve(Find(_rail, selection.Id), context, checkMembers) != null) return true;
+        CloseSelection();
+        return false;
+    }
+
+    private static RegisteredButton[] Ordered(IEnumerable<RegisteredButton> entries) => entries
+        .OrderByDescending(entry => entry.Scope.IsShared).ThenBy(entry => entry.Order)
+        .ThenBy(entry => entry.Button.Id, StringComparer.Ordinal).ToArray();
+
+    private static RegisteredButton? Find(IEnumerable<RegisteredButton> entries, string id) =>
+        entries.FirstOrDefault(entry => entry.Button.Id == id);
+
+    private List<ButtonState> Resolve(IEnumerable<RegisteredButton> entries, TerminalContext context)
     {
         var result = new List<ButtonState>();
-        var entries = _registry.Buttons
-            .Where(entry => entry.Side == Side && entry.Placement == placement && entry.Scope.IsShared == shared &&
-                entry.Scope.Includes(context))
-            .OrderBy(entry => entry.Order).ThenBy(entry => entry.Button.Id, StringComparer.Ordinal);
         foreach (var entry in entries)
-        {
-            if (!IsVisible(entry, context)) continue;
-            AddIfResolved(result, entry.Button, context);
-        }
-
+            if (Resolve(entry, context) is { } state) result.Add(state);
         return result;
     }
 
-    private bool IsVisible(RegisteredButton entry, TerminalContext context)
+    private ButtonState? Resolve(RegisteredButton? entry, TerminalContext context, bool checkMembers = true)
     {
+        if (entry == null || !entry.Scope.Includes(context)) return null;
         try
         {
-            return entry.IsVisible(context);
+            if (!entry.IsVisible(context)) return null;
         }
         catch (Exception error)
         {
             Report(entry.Button.Id, "visible", error);
-            return false;
+            return null;
         }
+        if (checkMembers && entry.Button is ActionGroupButton group && group.GetEntries(context).Count == 0) return null;
+        return Appearance(entry.Button, context);
     }
 
-    private void AddIfResolved(List<ButtonState> buttons, TerminalButton button, TerminalContext context)
+    private ButtonState? Appearance(TerminalButton button, TerminalContext context)
     {
         try
         {
-            buttons.Add(new ButtonState(button.Id, button.GetAppearance(context),
-                button is SelectionButton selection && selection.MenuOpen));
+            var appearance = button.GetAppearance(context) ?? throw new InvalidOperationException("Missing button appearance.");
+            return new ButtonState(button.Id, appearance, button is SelectionButton selection && selection.MenuOpen);
         }
         catch (Exception error)
         {
             Report(button.Id, "appearance", error);
+            return null;
+        }
+    }
+
+    private void PressEntry(RegisteredButton? entry, TerminalContext context, bool backwards)
+    {
+        if (entry == null) return;
+        if (Resolve(entry, context) != null) Invoke(entry.Button, context, backwards);
+        else if (ReferenceEquals(OpenSelection, entry.Button)) CloseSelection();
+    }
+
+    private void Invoke(TerminalButton button, TerminalContext context, bool backwards)
+    {
+        try
+        {
+            button.OnPress(context, backwards);
+        }
+        catch (Exception error)
+        {
+            Report(button.Id, "press", error);
         }
     }
 
     private void Report(string id, string stage, Exception error)
     {
-        // Once per button and stage while this window lives, so a broken button does not flood the log each frame.
+        // Once per button and stage while this window lives, so a broken callback does not flood the log.
         if (_reported.Add(id + "/" + stage))
             _diagnostic($"terminal_button failed id={id} stage={stage} error={error.GetType().Name}");
     }

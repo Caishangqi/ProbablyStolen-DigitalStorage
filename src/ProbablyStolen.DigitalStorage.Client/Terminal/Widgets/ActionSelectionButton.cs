@@ -38,6 +38,6 @@ public sealed class ActionSelectionButton : SelectionButton
     {
         if (context == null) throw new ArgumentNullException(nameof(context));
         Bar.CloseSelection();
-        Bar.Press(context, entryId, backwards: false);
+        Bar.PressPicker(context, entryId);
     }
 }

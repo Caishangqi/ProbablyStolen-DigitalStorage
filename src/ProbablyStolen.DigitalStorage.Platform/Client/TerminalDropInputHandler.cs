@@ -274,8 +274,9 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
 
     protected override void OnEventMouseScroll(Vector2 delta)
     {
-        if (_ownsGesture) _gesture?.Invoke(Gesture(PointerGesturePhase.Wheel, GestureButton.Primary, Input.mousePosition,
-            wheel: delta.y), null);
+        if (_ownsGesture && !TerminalContentInputShield.IsTopmostAt(Input.mousePosition))
+            _gesture?.Invoke(Gesture(PointerGesturePhase.Wheel, GestureButton.Primary, Input.mousePosition,
+                wheel: delta.y), null);
     }
 
     protected override void OnEventReset() => CancelGesture();
@@ -386,6 +387,7 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
 
             _hitDetails = $"module:{hit.module?.GetType().Name},order:{hit.sortingOrder},layer:{hit.sortingLayer},depth:{hit.depth},ghosts:{skippedGhosts}";
             if (!ReferenceEquals(hit.gameObject.GetComponentInParent<TerminalDropInputHandler>(), this)) return "blocked";
+            if (TerminalContentInputShield.Blocks(hit.gameObject.transform)) return "blocked";
             // A native inventory drawn inside the window (the embedded module bay) takes its own drops, resolved the
             // way RenderHandler.RaycastFindParentElement does: the first hit node's element chain. A native inventory
             // shown while this handler answers drops must keep its own drop.

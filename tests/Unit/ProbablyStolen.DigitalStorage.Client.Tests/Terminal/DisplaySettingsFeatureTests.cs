@@ -31,7 +31,7 @@ public sealed class DisplaySettingsFeatureTests
         Assert.That(entry.Side, Is.EqualTo(DockSide.Left));
         var appearance = entry.Button.GetAppearance(Context());
         Assert.That((appearance.IconKey, appearance.TooltipKey),
-            Is.EqualTo(("button_settings", "terminal_button_display_settings_tip")));
+            Is.EqualTo(("button_display_settings", "terminal_button_display_settings_tip")));
 
         var commands = new RecordingCommands();
         entry.Button.OnPress(Context(commands: commands), backwards: false);

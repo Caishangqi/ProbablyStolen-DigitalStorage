@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 
@@ -8,6 +9,10 @@ namespace ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 /// <summary>A read-only snapshot of one terminal window, taken each time buttons or views are evaluated.</summary>
 public sealed class TerminalContext
 {
+    private TerminalActionContext? _actionContext;
+
+    internal TerminalActionContext ActionContext => _actionContext ??= new(CurrentTerminal, ScreenId, InstalledModules);
+
     /// <summary>Creates a context.</summary>
     /// <param name="installedModules">The identifiers of the modules in the terminal's module bay.</param>
     /// <param name="testViewEnabled">Whether the diagnostic test view and its buttons may show; set by the test view option, not the diagnostics log option.</param>

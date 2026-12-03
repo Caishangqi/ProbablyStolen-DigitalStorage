@@ -23,7 +23,7 @@ public static class DisplaySettingsFeature
     public const string BackActionId = ScreenId + ScreenBackButton.IdSuffix;
 
     /// <summary>The rail button icon.</summary>
-    public const string IconKey = "button_settings";
+    public const string IconKey = "button_display_settings";
 
     /// <summary>The rail button tooltip.</summary>
     public const string TooltipKey = "terminal_button_display_settings_tip";
@@ -40,13 +40,27 @@ public static class DisplaySettingsFeature
     /// <param name="registry">The registry; its left dock must be registered by freeze.</param>
     /// <param name="order">The rail position among the shared buttons.</param>
     /// <param name="createScreen">Creates the page for the context's window.</param>
-    public static void Register(TerminalRegistry registry, int order, Func<object, ITerminalScreen> createScreen)
+    /// <param name="storagePlacement">Optional alternate placement on the storage view.</param>
+    public static void Register(TerminalRegistry registry, int order, Func<object, ITerminalScreen> createScreen,
+        TerminalActionPlacement? storagePlacement = null)
     {
         if (registry == null) throw new ArgumentNullException(nameof(registry));
         if (createScreen == null) throw new ArgumentNullException(nameof(createScreen));
         var appearance = new ButtonAppearance(IconKey, TooltipKey);
-        registry.AddAction(new TerminalAction(ActionId, order, DockSide.Left, ActionPlacement.Rail, ActionScope.AllViews,
-            _ => true, _ => appearance, context => context.Commands.PushScreen(createScreen(context.Window))));
+        void Open(TerminalContext context) => context.Commands.PushScreen(createScreen(context.Window));
+
+        var rail = TerminalActionPlacement.Rail(TerminalRailSide.Left);
+        if (storagePlacement == null)
+        {
+            registry.AddAction(new TerminalAction(ActionId, order, rail, ActionScope.AllViews, _ => true, _ => appearance, Open));
+        }
+        else
+        {
+            registry.AddAction(new TerminalAction(ActionId, order, storagePlacement, ActionScope.View(TerminalRegistry.StorageTerminalName),
+                _ => true, _ => appearance, Open));
+            registry.AddAction(new TerminalAction(ActionId + ".rail", order, rail, ActionScope.AllViews,
+                context => context.CurrentTerminal != TerminalRegistry.StorageTerminalName, _ => appearance, Open));
+        }
         ScreenBackButton.Register(registry, ScreenId, StorageTerminalFeature.RightDockTitleKey);
     }
 

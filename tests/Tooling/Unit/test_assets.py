@@ -44,6 +44,13 @@ class ManualAssetTests(unittest.TestCase):
                 self.assertIn("<color=#9C3738>", text["manual_cells_remove"])
                 self.assertIn("manual_rule_conditions_heading", keys)
 
+    def test_display_settings_navigation_matches_each_manual_page(self):
+        pages = {page["name"]: {element.get("loc") for element in page["elements"]} for page in self.book["pages"]}
+        self.assertIn("manual_dock_display", pages["partition_controls"])
+        self.assertNotIn("manual_terminal_display_open", pages["partition_controls"])
+        self.assertIn("manual_terminal_display_open", pages["terminal_dock_display"])
+        self.assertNotIn("manual_dock_display", pages["terminal_dock_display"])
+
     def test_native_item_block_rejected(self):
         self.book["item"] = {"id": "digital_storage.digital_storage_manual"}
         self.write_book()

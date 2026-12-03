@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using ProbablyStolen.DigitalStorage.Api;
 using ProbablyStolen.DigitalStorage.Api.Content;
 using ProbablyStolen.DigitalStorage.Api.Registries;
@@ -17,7 +19,9 @@ internal sealed partial class DigitalStorageContentService : IDigitalStorageCont
     internal const string CustomerRegistryId = CustomerIdentity.RegistryId;
     internal const string VolatileFeatureRegistryId = "digital_storage:volatile_item_feature";
     private readonly RegistryManager _manager = new();
+    private const string BuiltinOwner = "digital_storage";
     private readonly List<Batch> _batches = new();
+    private readonly HashSet<(Assembly Assembly, string Owner)> _failedSubmissions = new();
     private readonly List<Action> _bakeCallbacks = new();
     private bool _bootstrapStarted;
     private readonly HashSet<string> _invalidOwners = new(StringComparer.Ordinal);
@@ -51,13 +55,29 @@ internal sealed partial class DigitalStorageContentService : IDigitalStorageCont
     public IModuleBayApi ModuleBaysApi => this;
     public bool IsFrozen => _frozen;
 
-    public void RegisterBatch(string sourceModId, Action<IContentRegistrationBatch> register)
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    void IDigitalStorageContentBootstrap.RegisterBatch(string sourceModId, Action<IContentRegistrationBatch> register) =>
+        RegisterExternalBatch(sourceModId, register, Assembly.GetCallingAssembly());
+
+    internal void RegisterBuiltinBatch(Action<IContentRegistrationBatch> register) => RegisterBatch(BuiltinOwner, register);
+
+    internal void RegisterBatch(string sourceModId, Action<IContentRegistrationBatch> register) =>
+        StageBatch(sourceModId, register, submitter: null);
+
+    internal void RegisterExternalBatch(string sourceModId, Action<IContentRegistrationBatch> register, Assembly submitter)
+    {
+        if (sourceModId == BuiltinOwner) throw new UnauthorizedAccessException("The builtin content owner is reserved.");
+        StageBatch(sourceModId, register, submitter ?? throw new ArgumentNullException(nameof(submitter)));
+    }
+
+    private void StageBatch(string sourceModId, Action<IContentRegistrationBatch> register, Assembly? submitter)
     {
         EnsureOpen();
         ValidateOwner(sourceModId);
-        if (_invalidOwners.Contains(sourceModId)) throw new InvalidOperationException("Content owner is invalid: " + sourceModId);
+        if (_invalidOwners.Contains(sourceModId) || submitter != null && _failedSubmissions.Contains((submitter, sourceModId)))
+            throw new InvalidOperationException("Content owner is invalid: " + sourceModId);
         if (register == null) throw new ArgumentNullException(nameof(register));
-        var batch = new Batch(sourceModId);
+        var batch = new Batch(sourceModId, submitter);
         try
         {
             register(batch);
@@ -67,7 +87,9 @@ internal sealed partial class DigitalStorageContentService : IDigitalStorageCont
         catch
         {
             batch.Dispose();
-            InvalidateOwner(sourceModId);
+            // The loader may only identify the submitter after OnEnable returns. Keep failure local until then.
+            if (submitter == null) InvalidateOwner(sourceModId);
+            else _failedSubmissions.Add((submitter, sourceModId));
             throw;
         }
     }
@@ -101,7 +123,7 @@ internal sealed partial class DigitalStorageContentService : IDigitalStorageCont
         _bindingsByItem = null;
         _manager.Dispose();
         foreach (var batch in _batches) batch.Dispose();
-        _batches.Clear(); _bakeCallbacks.Clear(); _listeners.Clear();
+        _batches.Clear(); _failedSubmissions.Clear(); _bakeCallbacks.Clear(); _listeners.Clear();
     }
 
     private bool TryBinding(GameItem item, out ModuleBayBinding binding, out ModuleBayDefinition definition) =>
@@ -127,7 +149,8 @@ internal sealed partial class DigitalStorageContentService : IDigitalStorageCont
     private void Notify(GameItem item, ModuleBayState state) { foreach (var listener in _listeners.ToArray()) try { listener(item, state); } catch { } }
     private static bool IsBuiltinRegistry(Identifier id) => id == Identifier.Parse(DefinitionRegistryId)
         || id == Identifier.Parse(BindingRegistryId) || id == Identifier.Parse(ProviderRegistryId)
-        || id == Identifier.Parse(CustomerRegistryId) || id == Identifier.Parse(VolatileFeatureRegistryId);
+        || id == Identifier.Parse(CustomerRegistryId) || id == Identifier.Parse(VolatileFeatureRegistryId)
+        || id == DigitalStorageRegistries.TerminalActionGroup.EntryId || id == DigitalStorageRegistries.TerminalAction.EntryId;
     private void InvalidateOwner(string owner)
     {
         if (owner == "digital_storage")
@@ -188,13 +211,15 @@ internal sealed partial class DigitalStorageContentService : IDigitalStorageCont
         private bool _closed;
         private bool _disposed;
 
-        internal Batch(string owner)
+        internal Batch(string owner, Assembly? submitter)
         {
             Owner = owner;
+            Submitter = submitter;
             Registries = new RegistryRegistration(new RegistryManager());
         }
 
         internal string Owner { get; }
+        internal Assembly? Submitter { get; }
         internal RegistryRegistration Registries { get; }
         internal RegistryManager Manager => Registries.Manager;
         internal List<RegistryManager.Declaration> Declarations { get; } = new();

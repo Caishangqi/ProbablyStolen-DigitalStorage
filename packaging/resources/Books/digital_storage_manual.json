@@ -268,7 +268,7 @@
 
         {"type": "image", "id": "partition_controls_section_3", "sprite": "notebook_manual_section", "x": 57.9, "y": 202, "w": 223.25, "h": 14},
         {"type": "text", "loc": "manual_dock_display_heading", "x": 60.4, "y": 202, "w": 218.25, "h": 14, "style": "label", "fontSize": 10, "color": "#D5D2B8", "align": "center", "valign": "middle", "wrap": false},
-        {"type": "image", "x": 55, "y": 222, "w": 19, "h": 19, "fit": "fit", "id": "button_settings@partition_controls_2_0"},
+        {"type": "image", "x": 55, "y": 222, "w": 19, "h": 19, "fit": "fit", "id": "button_display_settings@partition_controls_2_0"},
         {"type": "text", "loc": "manual_dock_display", "x": 94, "y": 222, "w": 188, "h": 47, "style": "title", "fontSize": 7.5, "color": "#373541"},
 
         {"type": "image", "id": "partition_controls_section_4", "sprite": "notebook_manual_section", "x": 57.9, "y": 273, "w": 223.25, "h": 14},
@@ -370,9 +370,9 @@
         {"type": "text", "loc": "manual_terminal_dock_display", "x": 50.02, "y": 38.6, "w": 225, "h": 20, "style": "header", "fontSize": 10, "color": "#373541", "align": "center", "wrap": false},
 
         {"type": "image", "id": "terminal_dock_display_section_1", "sprite": "notebook_manual_section", "x": 57.9, "y": 60, "w": 223.25, "h": 14},
-        {"type": "text", "loc": "manual_dock_display_heading", "x": 60.4, "y": 60, "w": 218.25, "h": 14, "style": "label", "fontSize": 10, "color": "#D5D2B8", "align": "center", "valign": "middle", "wrap": false},
-        {"type": "image", "x": 55, "y": 80, "w": 19, "h": 19, "fit": "fit", "id": "button_settings@terminal_dock_display_0_0"},
-        {"type": "text", "loc": "manual_dock_display", "x": 94, "y": 80, "w": 188, "h": 47, "style": "title", "fontSize": 7.5, "color": "#373541"},
+        {"type": "text", "loc": "manual_terminal_display_open_heading", "x": 60.4, "y": 60, "w": 218.25, "h": 14, "style": "label", "fontSize": 10, "color": "#D5D2B8", "align": "center", "valign": "middle", "wrap": false},
+        {"type": "image", "x": 55, "y": 80, "w": 19, "h": 19, "fit": "fit", "id": "button_display_settings@terminal_dock_display_0_0"},
+        {"type": "text", "loc": "manual_terminal_display_open", "x": 94, "y": 80, "w": 188, "h": 47, "style": "title", "fontSize": 7.5, "color": "#373541"},
 
         {"type": "image", "id": "terminal_dock_display_section_2", "sprite": "notebook_manual_section", "x": 57.9, "y": 131, "w": 223.25, "h": 14},
         {"type": "text", "loc": "manual_dock_destination_heading", "x": 60.4, "y": 131, "w": 218.25, "h": 14, "style": "label", "fontSize": 10, "color": "#D5D2B8", "align": "center", "valign": "middle", "wrap": false},

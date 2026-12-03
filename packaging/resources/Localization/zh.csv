@@ -442,7 +442,9 @@ integration_customerstocking_tooltip,一键上货时，也可从上货助手扫�
 terminal_dock_title,功能
 terminal_dock_actions_title,操作
 terminal_button_current_tip,当前终端: {0}
-terminal_button_functions_tip,功能选择
+terminal_button_functions_tip,更多功能
+terminal_functions_previous_page,上一页
+terminal_functions_next_page,下一页
 terminal_view_storage,存储
 terminal_view_diagnostics,测试
 terminal_button_diagnostics_rail_tip,诊断测试按钮. 只写一行日志.
@@ -767,7 +769,9 @@ manual_partition_mode,切换当前元件的分区模式。白名单接收命中�
 manual_partition_height_heading,窗口高度
 manual_partition_height,在小、中、高和全屏之间切换，改变分区窗口的可见行数。终端窗口高度独立设置。
 manual_dock_display_heading,显示设置
-manual_dock_display,调整物品槽大小、物品图标内边距和工具栏按钮大小。选择后窗口会更新，可立即查看效果。
+manual_dock_display,从侧栏打开显示设置。物品槽大小、物品图标内边距和工具栏按钮大小会即时更新。
+manual_terminal_display_open_heading,显示设置
+manual_terminal_display_open,从更多功能打开显示设置。物品槽大小、物品图标内边距和工具栏按钮大小会即时更新。
 manual_partition_clear_heading,清除全部分区规则
 manual_partition_clear,清除工作台中这块元件的所有规则。操作前确认正在编辑的元件。当前模式和已存物品会保留。
 manual_rule_sample_heading,用样本建规则

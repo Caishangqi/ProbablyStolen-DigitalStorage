@@ -1004,7 +1004,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
     {
         if (_dropInput?.SuppressesViewInput == true && _dragController?.Phase != TerminalDragPhase.Selecting) return;
         var delta = Input.mouseScrollDelta.y;
-        if (delta == 0f) return;
+        if (delta == 0f || TerminalContentInputShield.IsTopmostAt(Input.mousePosition)) return;
         if (TerminalTooltipPresenter.ConsumeScroll(Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt), delta, Time.frameCount)) return;
         if (_scrollbar == null || !Window.IsVisible || _suspended || _host.Shield == null) return;
         if (ItemMouseDragHandler.current?.IsDraggingItem == true ||

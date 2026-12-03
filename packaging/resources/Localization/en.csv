@@ -443,6 +443,8 @@ terminal_dock_title,Functions
 terminal_dock_actions_title,Actions
 terminal_button_current_tip,Current terminal: {0}
 terminal_button_functions_tip,More functions
+terminal_functions_previous_page,Previous page
+terminal_functions_next_page,Next page
 terminal_view_storage,Storage
 terminal_view_diagnostics,Test
 terminal_button_diagnostics_rail_tip,Diagnostic test button. Only writes a log line.
@@ -767,7 +769,9 @@ manual_partition_mode,Toggle the list mode for this cell. A whitelist accepts ma
 manual_partition_height_heading,Window height
 manual_partition_height,Cycle Small, Medium, Tall and Full. This changes the partition window’s visible rows independently of the terminal height.
 manual_dock_display_heading,Display settings
-manual_dock_display,Choose grid slot size, the padding around each item icon and the toolbar button size. The window updates when you choose a value.
+manual_dock_display,Open Display settings from the sidebar. Changes to slot size, icon padding and toolbar button size apply immediately.
+manual_terminal_display_open_heading,Display settings
+manual_terminal_display_open,Open More functions, then Display settings. Changes to slot size, icon padding and toolbar button size apply immediately.
 manual_partition_clear_heading,Clear partition
 manual_partition_clear,Removes all rules for the cell in the workbench. Check the cell first. Its current mode and stored items are kept.
 manual_rule_sample_heading,Start from a sample

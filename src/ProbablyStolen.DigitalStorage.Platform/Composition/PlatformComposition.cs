@@ -5,6 +5,7 @@ using ProbablyStolen.DigitalStorage.Api;
 using ProbablyStolen.DigitalStorage.Api.Client.Tooltips;
 using ProbablyStolen.DigitalStorage.Api.Content;
 using ProbablyStolen.DigitalStorage.Client.Initialization;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Search;
 using ProbablyStolen.DigitalStorage.Common.Application.Events;
 using ProbablyStolen.DigitalStorage.Common.Diagnostics;
@@ -61,6 +62,7 @@ public sealed class PlatformComposition : IDisposable
     private readonly TerminalSearchComposition _search;
     private readonly ItemTypeBackfill _typeBackfill;
     private readonly DigitalStorageContentService _contentApi;
+    private readonly TerminalRegistry _terminalRegistry;
     private readonly DigitalStorageRuntime _runtime;
     private readonly IoPortCoordinator _ioPortCoordinator;
     private IoPortFrameDriver? _ioPortFrames;
@@ -87,7 +89,7 @@ public sealed class PlatformComposition : IDisposable
         NetworkSprites logisticsSprites,
         NativeCustomerCatalog customers,
         TerminalSearchComposition search, CellWorkbenchItem workbench,
-        DigitalStorageContentService contentApi, DigitalStorageRuntime runtime, IoPortCoordinator ioPortCoordinator,
+        DigitalStorageContentService contentApi, TerminalRegistry terminalRegistry, DigitalStorageRuntime runtime, IoPortCoordinator ioPortCoordinator,
         BusTickManagerService buses, ButtonIcons buttonIcons, SlotMetricsService slotMetrics, CompatibilityDiagnostics compatibility,
         IntegrationDecorationCatalog decorations)
     {
@@ -99,6 +101,7 @@ public sealed class PlatformComposition : IDisposable
         _ioPortCoordinator = ioPortCoordinator ?? throw new ArgumentNullException(nameof(ioPortCoordinator));
         _buses = buses ?? throw new ArgumentNullException(nameof(buses));
         _contentApi = contentApi ?? throw new ArgumentNullException(nameof(contentApi));
+        _terminalRegistry = terminalRegistry;
         _events = events;
         _settings = settings;
         _vendors = vendors;
@@ -298,7 +301,7 @@ public sealed class PlatformComposition : IDisposable
             new DigitalStorageNetwork(identity.Id, text, goods, logs.Content,
                 new DigitalLogisticsNetwork(identity.Id, text, goods, logs.Content), manualDistribution), networkSprites, logisticsSprites,
             customers, search, workbench,
-            contentApi,
+            contentApi, terminalRegistry,
             new DigitalStorageRuntime(networkPower, networkScanner, slotMetrics, logs.Comp.Sink(LogVerbosity.Warning, "public_api"),
                 () => eventBus.Post(new TransferRetry())), coordinator, buses,
             buttonIcons,
@@ -324,10 +327,11 @@ public sealed class PlatformComposition : IDisposable
             return;
         }
 
-        _contentApi.RegisterBatch("digital_storage", batch =>
+        _contentApi.RegisterBuiltinBatch(batch =>
         {
             BuiltinModuleBays.Register(batch.Registries);
             _vendors.RegisterCustomers(batch.Registries);
+            TerminalFeatures.RegisterContent(batch.Registries);
         });
         _contentApi.AddBakeCallback(DigitalStorageRegistries.Customer, _customers.Bind);
         _contentApi.AddBakeCallback(DigitalStorageRegistries.VolatileItemFeature, registry =>
@@ -565,7 +569,7 @@ public sealed class PlatformComposition : IDisposable
 
     private void OnAssetsLoaded(LoadedMod mod)
     {
-        if (!_isEnabled || mod == null || mod.Manifest.ID != _modId)
+        if (!_isEnabled || _assetsReady || mod == null || mod.Manifest.ID != _modId)
         {
             return;
         }
@@ -583,8 +587,9 @@ public sealed class PlatformComposition : IDisposable
 
         _networkSprites.Load(mod);
         _logisticsSprites.Load(mod);
-        _assetsReady = true;
         FreezeContentRegistries();
+        TerminalFeatures.Complete(_terminalRegistry, _contentApi);
+        _assetsReady = true;
         _search.MarkAssetsReady();
         _settings.RefreshSectionNames();
         ValidateResources();

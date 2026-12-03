@@ -163,6 +163,7 @@ public sealed class TerminalHost : ITerminalCommands
             }
             else
             {
+                Docks.CloseSelection();
                 Show(_registry.DefaultTerminal, null);
             }
         }

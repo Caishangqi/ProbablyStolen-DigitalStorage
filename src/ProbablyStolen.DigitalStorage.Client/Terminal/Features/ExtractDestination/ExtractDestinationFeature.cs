@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
 
@@ -53,14 +54,15 @@ public static class ExtractDestinationFeature
     /// <param name="registry">The registry that owns the terminal actions.</param>
     /// <param name="getValue">Reads the priority shared by all storage terminals.</param>
     /// <param name="setValue">Updates the shared priority.</param>
-    public static void Register(TerminalRegistry registry, Func<ExtractionPriority> getValue, Action<ExtractionPriority> setValue)
+    /// <param name="placement">Optional placement on the storage view.</param>
+    public static void Register(TerminalRegistry registry, Func<ExtractionPriority> getValue, Action<ExtractionPriority> setValue,
+        TerminalActionPlacement? placement = null)
     {
         if (registry == null) throw new ArgumentNullException(nameof(registry));
         if (getValue == null) throw new ArgumentNullException(nameof(getValue));
         if (setValue == null) throw new ArgumentNullException(nameof(setValue));
 
-        // Keep the destination switch between the sort buttons and stacking rules.
-        registry.AddAction(new TerminalAction(ActionId, 15, DockSide.Left, ActionPlacement.Rail,
+        registry.AddAction(new TerminalAction(ActionId, 15, placement ?? TerminalActionPlacement.Rail(TerminalRailSide.Left),
             ActionScope.View(TerminalRegistry.StorageTerminalName), _ => true, _ => Appearance(getValue()),
             _ => setValue(ExtractionOrder.Next(getValue()))));
     }

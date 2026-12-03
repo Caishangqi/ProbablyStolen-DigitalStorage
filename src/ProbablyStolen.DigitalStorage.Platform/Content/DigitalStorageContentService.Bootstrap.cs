@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using ProbablyStolen.DigitalStorage.Api;
+using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Api.Content;
 using ProbablyStolen.DigitalStorage.Api.Registries;
 
@@ -9,14 +11,15 @@ namespace ProbablyStolen.DigitalStorage.Platform.Content;
 
 internal sealed partial class DigitalStorageContentService
 {
-    internal void Bootstrap(bool builtin)
+    internal void Bootstrap(bool builtin, Func<Assembly, string?>? resolveExternalOwner = null)
     {
         EnsureOpen();
         _bootstrapStarted = true;
-        var batches = _batches.OrderBy(batch => batch.Owner == "digital_storage" ? 0 : 1)
-            .ThenBy(batch => batch.Owner, StringComparer.Ordinal).ToArray();
         try
         {
+            VerifySubmissions(resolveExternalOwner ?? ResolveRunningOwner);
+            var batches = _batches.OrderBy(batch => batch.Owner == BuiltinOwner ? 0 : 1)
+                .ThenBy(batch => batch.Owner, StringComparer.Ordinal).ToArray();
             RunOwners(batches, batch => batch.Declarations.AddRange(batch.Manager.StageDeclarations()));
             ValidateDeclarations(batches);
             var types = RegistryTypes(batches);
@@ -40,7 +43,7 @@ internal sealed partial class DigitalStorageContentService
             _unavailable = true;
             _bindingsByItem = null;
             _manager.Dispose();
-            foreach (var batch in batches) batch.Dispose();
+            foreach (var batch in _batches) batch.Dispose();
             throw;
         }
 
@@ -50,6 +53,36 @@ internal sealed partial class DigitalStorageContentService
             try { bake(); }
             catch (Exception error) { _diagnostic($"Digital Storage: a registry bake callback failed ({error.GetType().Name}: {error.Message})."); }
         }
+    }
+
+    private void VerifySubmissions(Func<Assembly, string?> resolveOwner)
+    {
+        var owners = new Dictionary<Assembly, string?>();
+        bool Matches(Assembly assembly, string claimedOwner)
+        {
+            if (!owners.TryGetValue(assembly, out var owner))
+                owners.Add(assembly, owner = resolveOwner(assembly));
+            return string.Equals(owner, claimedOwner, StringComparison.Ordinal);
+        }
+
+        foreach (var batch in _batches.ToArray())
+        {
+            if (batch.Submitter == null || Matches(batch.Submitter, batch.Owner)) continue;
+            batch.Dispose();
+            _batches.Remove(batch);
+            _diagnostic($"Digital Storage: content submission for {batch.Owner} did not match an enabled mod.");
+        }
+
+        foreach (var (assembly, owner) in _failedSubmissions)
+            if (Matches(assembly, owner))
+                Exclude(owner, new InvalidOperationException("A registration callback failed."));
+        _failedSubmissions.Clear();
+    }
+
+    private static string? ResolveRunningOwner(Assembly assembly)
+    {
+        var owner = ModLoader.ModIdOfAssembly(assembly);
+        return owner != null && ModHelper.IsModRunning(owner) ? owner : null;
     }
 
     private IEnumerable<Batch> Live(IEnumerable<Batch> batches) => batches.Where(batch => !_invalidOwners.Contains(batch.Owner));
@@ -78,6 +111,8 @@ internal sealed partial class DigitalStorageContentService
         yield return Declaration(DigitalStorageRegistries.ModuleBayProvider);
         yield return Declaration(DigitalStorageRegistries.Customer);
         yield return Declaration(DigitalStorageRegistries.VolatileItemFeature);
+        yield return Declaration(DigitalStorageRegistries.TerminalActionGroup);
+        yield return Declaration(DigitalStorageRegistries.TerminalAction);
     }
 
     private Dictionary<Identifier, Type> RegistryTypes(IEnumerable<Batch> batches) => BuiltinDeclarations()
@@ -111,9 +146,14 @@ internal sealed partial class DigitalStorageContentService
                     !types.TryGetValue(entry.RegistryId, out var type) || type != entry.ValueType
                     || !keys.Add((entry.RegistryId, entry.EntryId)) || used.Contains((entry.RegistryId, entry.EntryId))
                     || !EntryIdentityMatches(entry, group.Key));
+                var terminalIds = entries.Where(entry => entry.RegistryId == DigitalStorageRegistries.TerminalActionGroup.EntryId
+                    || entry.RegistryId == DigitalStorageRegistries.TerminalAction.EntryId).Select(entry => entry.EntryId);
+                var invalidTerminalId = TerminalRegistrationValidator.InvalidId(terminalIds, group.Key);
                 // A native item has one module bay, and binding entry ids do not name the item, so check it directly.
                 var items = group.SelectMany(batch => batch.Values<ModuleBayBinding>(BindingRegistryId)).Select(binding => binding.NativeItemId).ToArray();
-                if (error == null && (items.Distinct(StringComparer.Ordinal).Count() != items.Length || items.Any(boundItems.Contains)))
+                if (invalidTerminalId.HasValue)
+                    Exclude(group.Key, new InvalidOperationException("Terminal action and group ids must be unique and owned by the batch: " + invalidTerminalId));
+                else if (error == null && (items.Distinct(StringComparer.Ordinal).Count() != items.Length || items.Any(boundItems.Contains)))
                     Exclude(group.Key, new InvalidOperationException("A native item has more than one module bay binding."));
                 else if (error != null) Exclude(group.Key, new InvalidOperationException("Duplicate, unavailable, or inconsistent registry entry: " + error.EntryId));
                 else
@@ -125,6 +165,9 @@ internal sealed partial class DigitalStorageContentService
             var live = Live(batches).ToArray();
             var definitions = live.SelectMany(batch => batch.Values<ModuleBayDefinition>(DefinitionRegistryId)).ToDictionary(value => value.Id);
             var providers = live.SelectMany(batch => batch.Values<IModuleBayProvider>(ProviderRegistryId)).Select(value => value.Id).ToHashSet();
+            var groups = live.SelectMany(batch => batch.Entries)
+                .Where(entry => entry.RegistryId == DigitalStorageRegistries.TerminalActionGroup.EntryId)
+                .Select(entry => entry.EntryId).ToHashSet();
             foreach (var group in live.GroupBy(batch => batch.Owner, StringComparer.Ordinal))
             {
                 var invalidBinding = group.SelectMany(batch => batch.Values<ModuleBayBinding>(BindingRegistryId)).FirstOrDefault(binding =>
@@ -132,6 +175,14 @@ internal sealed partial class DigitalStorageContentService
                     || binding.MaximumStage.HasValue && binding.MaximumStage.Value >= definition.Stages.Count);
                 if (invalidBinding != null)
                     Exclude(group.Key, new InvalidOperationException("Unresolved content reference in owner: " + group.Key));
+                else
+                {
+                    var actions = group.SelectMany(batch => batch.Entries)
+                        .Where(entry => entry.RegistryId == DigitalStorageRegistries.TerminalAction.EntryId)
+                        .Select(entry => (TerminalActionDefinition)entry.Value);
+                    if (TerminalRegistrationValidator.UnknownGroup(actions, groups) is { } unknownGroup)
+                        Exclude(group.Key, new InvalidOperationException("Unknown terminal action group: " + unknownGroup));
+                }
             }
         } while (previous != _invalidOwners.Count);
     }

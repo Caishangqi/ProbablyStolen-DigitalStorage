@@ -1,0 +1,118 @@
+using System;
+using System.Linq;
+using NUnit.Framework;
+using ProbablyStolen.DigitalStorage.Api.Client;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.DisplaySettings;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.ExtractDestination;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.KeepOpen;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Modules;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.MoreFunctions;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Stacking;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.StorageTerminal;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.TerminalStyle;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
+using static ProbablyStolen.DigitalStorage.Client.Tests.Terminal.TerminalFixtures;
+
+namespace ProbablyStolen.DigitalStorage.Client.Tests.Terminal;
+
+[TestFixture]
+public sealed class MoreFunctionsFeatureTests
+{
+    private static readonly string GroupId = TerminalActionGroupDefinition.MoreFunctionsId.ToString();
+    private TerminalHost _host = null!;
+    private VerticalButtonBar _rail = null!;
+    private bool _keepOpen;
+    private ExtractionPriority _priority;
+
+    [SetUp]
+    public void OpenStorage()
+    {
+        _keepOpen = false;
+        _priority = ExtractionPriority.WarehouseFirst;
+        var registry = new TerminalRegistry(new MemoryConfig(), _ => { });
+        StorageTerminalFeature.Register(registry, _ => new object());
+        ModulesFeature.Register(registry, _ => new TestScreen(ModulesFeature.ScreenId));
+        TerminalStyleFeature.Register(registry);
+        MoreFunctionsFeature.RegisterActions(registry, _ => new TestScreen(DisplaySettingsFeature.ScreenId),
+            () => _priority, value => _priority = value, () => _keepOpen, value => _keepOpen = value);
+        TerminalContent.AddGroup(registry, TerminalActionGroupDefinition.MoreFunctionsId, MoreFunctionsFeature.Definition,
+            _ => true, MoreFunctionsFeature.Appearance);
+        registry.AddAction(Action(StackingFeature.ActionId, 20, scope: ActionScope.View(TerminalRegistry.StorageTerminalName)));
+        registry.AddTerminal(View("diagnostics", 1));
+        registry.Freeze();
+
+        var handler = new UniversalTerminalHandler(registry, new MemoryStore(), _ => { });
+        var docks = new TerminalDocks(registry, handler, _ => { });
+        _host = new TerminalHost(registry, handler, docks, new RecordingHostView(), () => Array.Empty<string>(),
+            () => true, _ => { }, Window);
+        _rail = docks.Find(DockSide.Left)!;
+        _host.Open();
+    }
+
+    [Test]
+    public void StorageRail_ShowsMoreFunctionsAfterSortAndBeforeStacking()
+    {
+        var buttons = _rail.GetButtons(_host.Context);
+
+        Assert.That(buttons.Take(6).Select(button => button.Id), Is.EqualTo(new[]
+        {
+            ModulesFeature.ActionId, TerminalStyleFeature.SettingName, StorageTerminalFeature.SortByName,
+            StorageTerminalFeature.SortDirectionName, GroupId, StackingFeature.ActionId
+        }));
+        Assert.That(buttons[4].Appearance.IconKey, Is.EqualTo("button_functions"));
+
+        _rail.Press(_host.Context, GroupId, false);
+        Assert.That(((ActionGroupButton)_rail.OpenSelection!).Layout, Is.EqualTo(TerminalActionGroupLayout.Default));
+        Assert.That(_rail.GetOpenEntries(_host.Context).Select(button => button.Id), Is.EqualTo(new[]
+        {
+            DisplaySettingsFeature.ActionId, ExtractDestinationFeature.ActionId, KeepOpenFeature.ActionId
+        }));
+    }
+
+    [Test]
+    public void ToggleMembers_UpdateAppearanceWhileGroupStaysOpen()
+    {
+        _rail.Press(_host.Context, GroupId, false);
+
+        _rail.Select(_host.Context, ExtractDestinationFeature.ActionId);
+        _rail.Select(_host.Context, KeepOpenFeature.ActionId);
+
+        Assert.That(_keepOpen, Is.True);
+        Assert.That(_priority, Is.EqualTo(ExtractionPriority.CounterFirst));
+        Assert.That(_rail.OpenSelection?.Id, Is.EqualTo(GroupId));
+        var appearances = _rail.GetOpenEntries(_host.Context).Select(button => button.Appearance).ToArray();
+        Assert.That((appearances[1].IconKey, appearances[1].TooltipArgKey),
+            Is.EqualTo(("button_extract_counter", "terminal_extract_counter_first")));
+        Assert.That((appearances[2].IconKey, appearances[2].TooltipArgKey),
+            Is.EqualTo(("button_keep_open_on", "terminal_keep_open_enabled")));
+
+        _rail.Press(_host.Context, GroupId, false);
+        Assert.That(_rail.OpenSelection, Is.Null);
+    }
+
+    [Test]
+    public void DisplaySettings_ClosesGroupBeforeOpeningPageAndStaysClosedOnReturn()
+    {
+        _rail.Press(_host.Context, GroupId, false);
+        _rail.Select(_host.Context, DisplaySettingsFeature.ActionId);
+
+        Assert.That(_host.Context.ScreenId, Is.EqualTo(DisplaySettingsFeature.ScreenId));
+        Assert.That(_rail.OpenSelection, Is.Null);
+        _host.PopScreen();
+        Assert.That(_rail.OpenSelection, Is.Null);
+        Assert.That(_rail.GetButtons(_host.Context).Single(button => button.Id == GroupId).Selected, Is.False);
+    }
+
+    [Test]
+    public void Diagnostics_KeepsDisplayAndKeepOpenOnRail()
+    {
+        _rail.Press(_host.Context, GroupId, false);
+        _host.Switch("diagnostics");
+
+        Assert.That(_rail.OpenSelection, Is.Null);
+        var icons = _rail.GetButtons(_host.Context).Select(button => button.Appearance.IconKey).ToArray();
+        Assert.That(icons, Does.Contain("button_display_settings").And.Contain("button_keep_open_off"));
+        Assert.That(icons, Does.Not.Contain("button_functions").And.Not.Contain("button_extract_warehouse"));
+    }
+}

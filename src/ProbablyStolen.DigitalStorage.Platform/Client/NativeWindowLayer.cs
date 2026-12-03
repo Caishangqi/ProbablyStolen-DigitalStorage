@@ -162,7 +162,8 @@ internal static class NativeWindowLayer
         var hits = new List<RaycastResult>();
         EventSystem.current.RaycastAll(new PointerEventData(EventSystem.current) { position = point }, hits);
         return hits.Count > 0 && hits[0].gameObject != null &&
-            hits[0].gameObject.transform.IsChildOf(window.root.transform);
+            hits[0].gameObject.transform.IsChildOf(window.root.transform) &&
+            !TerminalContentInputShield.Blocks(hits[0].gameObject.transform);
     }
 
     private sealed class TerminalDragBlocks : MonoBehaviour
