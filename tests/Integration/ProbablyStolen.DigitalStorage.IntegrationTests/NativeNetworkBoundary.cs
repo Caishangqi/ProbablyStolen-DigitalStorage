@@ -262,6 +262,9 @@ public class GameInventory : GraphNodeStorage
         return true;
     }
 
+    internal virtual SlotMarker? TryFindOneValidInventorySlot(GameItem item) =>
+        throw new InvalidOperationException("unexpected native automatic placement");
+
     internal SlotMarker? TryInventorySlot(GameItem item, int count, GridShape shape, TagSystem tags) =>
         throw new InvalidOperationException("unexpected native inventory search");
 
@@ -294,6 +297,8 @@ public sealed class GameGridInventory : GameInventory
         PlacementProbe?.Invoke(item) != false && childItems.All(root => ReferenceEquals(root, item) ||
             root.modifiedShape.minX != shape.minX || root.modifiedShape.minY != shape.minY);
     internal Func<GameItem, SlotMarker?>? SlotSearch { get; set; }
+    internal override SlotMarker? TryFindOneValidInventorySlot(GameItem item) =>
+        TryFindOneValidInventorySlot(item, keepOrientation: false);
     internal SlotMarker? TryFindOneValidInventorySlot(GameItem item, bool keepOrientation) =>
         (SlotSearch ?? throw new InvalidOperationException("unexpected native grid search"))(item);
     private readonly List<(GameItem First, GameItem Second)> _contacts = new();
@@ -321,13 +326,15 @@ public sealed class GameGridInventory : GameInventory
     }
 }
 
+internal class GameGridScrollableInventory : GameInventory { }
+
 internal sealed class GameSlotInventory : GameInventory
 {
     internal GameItem? childItem;
     internal Func<GameItem, bool>? AdmissionProbe { get; set; }
     internal bool MayHaveValidInventorySlot(GameItem item) =>
         (AdmissionProbe ?? throw new InvalidOperationException("unexpected single-slot admission probe"))(item);
-    internal SlotMarker? TryFindOneValidInventorySlot(GameItem item) => childItem == null ? new SlotMarker(this) : null;
+    internal override SlotMarker? TryFindOneValidInventorySlot(GameItem item) => childItem == null ? new SlotMarker(this) : null;
 }
 
 internal static class GeneralHelper

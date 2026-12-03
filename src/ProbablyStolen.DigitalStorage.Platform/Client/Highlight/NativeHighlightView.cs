@@ -100,6 +100,7 @@ internal sealed class NativeHighlightView : IDisposable
     private GameItem? _item;
     private GridShape? _shape;
     private GridDropAnchor? _anchor;
+    private (int Width, int Height, int FirstRow)? _scrollRegion;
     private RenderHandler.BackgroundColor? _color;
     private Color? _tint;
 
@@ -124,7 +125,7 @@ internal sealed class NativeHighlightView : IDisposable
     private void Show(GameInventory? inventory, GameItemElement? item, GridDropAnchor? anchor,
         RenderHandler.BackgroundColor color, Color? tint)
     {
-        if (inventory is not (GameGridInventory or GameSlotInventory) || RenderHandler.current == null ||
+        if (inventory == null || !InventoryDropTarget.IsSupportedInventoryType(inventory) || RenderHandler.current == null ||
             (item != null && item.IsDestroyed()))
         {
             Hide();
@@ -132,8 +133,12 @@ internal sealed class NativeHighlightView : IDisposable
         }
 
         var shape = item?.modifiedShape ?? (inventory as GameGridInventory)?.inventoryShape;
+        var scrollRegion = item == null && inventory is GameGridScrollableInventory scrollable
+            ? VisibleScrollRegion(scrollable)
+            : null;
         if (ReferenceEquals(_inventory, inventory) && ReferenceEquals(_item, item) &&
-            ReferenceEquals(_shape, shape) && Nullable.Equals(_anchor, anchor) && _color == color && _tint == tint) return;
+            ReferenceEquals(_shape, shape) && Nullable.Equals(_anchor, anchor) &&
+            _scrollRegion == scrollRegion && _color == color && _tint == tint) return;
 
         Hide();
         SlotMarker? marker;
@@ -144,10 +149,16 @@ internal sealed class NativeHighlightView : IDisposable
         else if (inventory is GameGridInventory grid)
         {
             // Use the same footprint as HighlightWholeInventory, with doReplace disabled to preserve native highlights.
-            var footprint = anchor is { } cell
+            var gridFootprint = anchor is { } cell
                 ? new GridShapeBuilder(1, 1).SetDataFill(1).SetPosition(cell.X, cell.Y).Build()
                 : new GridShapeBuilder(grid.inventoryShape.width, grid.inventoryShape.height).SetDataFill(1).Build();
-            marker = new SlotMarker { inventory = grid, itemGridShape = footprint };
+            marker = new SlotMarker { inventory = grid, itemGridShape = gridFootprint };
+        }
+        else if (scrollRegion is { Width: > 0, Height: > 0 } region)
+        {
+            var scrollFootprint = new GridShapeBuilder(region.Width, region.Height).SetDataFill(1)
+                .SetPosition(0, region.FirstRow).Build();
+            marker = new SlotMarker { inventory = inventory, itemGridShape = scrollFootprint };
         }
         else if (inventory is GameSlotInventory)
         {
@@ -160,12 +171,15 @@ internal sealed class NativeHighlightView : IDisposable
         _item = item;
         _shape = shape;
         _anchor = anchor;
+        _scrollRegion = scrollRegion;
         _color = color;
         _tint = tint;
-        if (marker == null || (inventory is GameGridInventory && marker.itemGridShape == null)) return;
-        _expectedNodes = inventory is GameGridInventory targetGrid
-            ? CountVisibleCells(targetGrid.inventoryShape, marker.itemGridShape)
-            : 1;
+        if (marker == null) return;
+        _expectedNodes = marker.itemGridShape is { } footprint
+            ? inventory is GameGridInventory targetGrid
+                ? CountVisibleCells(targetGrid.inventoryShape, footprint)
+                : inventory is GameGridScrollableInventory ? CountShapeCells(footprint) : 1
+            : inventory is GameSlotInventory ? 1 : 0;
         if (_expectedNodes > 0) AcquireHighlights();
     }
 
@@ -188,6 +202,23 @@ internal sealed class NativeHighlightView : IDisposable
         foreach (var node in _inventory!.HighlightSlot(_marker!, _color!.Value, doReplace: false))
             if (node != null && node.image != null && node.image.sprite != null)
                 _highlights.Add(new HighlightLease(node.image, _tint));
+    }
+
+    private static (int Width, int Height, int FirstRow)? VisibleScrollRegion(GameGridScrollableInventory inventory)
+    {
+        if (UISettings.current == null || UISettings.current.gridSize <= 0 || inventory.inner == null) return null;
+        // The game translates the inner render by one grid cell for each row scrolled past.
+        var firstRow = Mathf.Max(0, Mathf.RoundToInt(inventory.inner.rectTransform.anchoredPosition.y / UISettings.current.gridSize));
+        return (inventory.width, Math.Min(inventory.GetVisibleHeight(), inventory.height - firstRow), firstRow);
+    }
+
+    private static int CountShapeCells(GridShape footprint)
+    {
+        var count = 0;
+        for (var y = 0; y < footprint.height; y++)
+        for (var x = 0; x < footprint.width; x++)
+            if (footprint.GetLocal(x, y) != 0) count++;
+        return count;
     }
 
     private static int CountVisibleCells(GridShape inventoryShape, GridShape footprint)
@@ -214,6 +245,7 @@ internal sealed class NativeHighlightView : IDisposable
         _item = null;
         _shape = null;
         _anchor = null;
+        _scrollRegion = null;
         _color = null;
         _tint = null;
     }
