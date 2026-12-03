@@ -229,6 +229,53 @@ public sealed class StackingFeatureTests
     }
 
     [Test]
+    public void UnverifiedEntryTooltip_WarnsOnlyForMergedUnreadableEntries()
+    {
+        var merged = DisplayEntry.Single(new TerminalEntry(ItemKey.Of("evidence_box", "digital_storage.unverified", ""), 2,
+            "Evidence box", "s"));
+        var alone = DisplayEntry.Single(Fallback("evidence_box", "1"));
+        var read = DisplayEntry.Single(new TerminalEntry(new ItemKey("ingot"), 3, "Ingot", "s"));
+        var fallbacks = new Fallbacks
+        {
+            [merged.Representative.Key] = new ItemIdentityFallback("UnsupportedGraph", at: "evidence_box", merged: true),
+            [alone.Representative.Key] = new ItemIdentityFallback("UnsupportedGraph", at: "evidence_box")
+        };
+        var pipeline = new StoragePresentationPipeline(Array.Empty<IStorageEntryProjector>(), Array.Empty<ISlotDecorator>(),
+            new[] { new UnverifiedEntryTooltip(fallbacks) }, Array.Empty<TooltipPanelDefinition>(), _ => { });
+        var context = Context(new MemoryData(), Array.Empty<string>());
+
+        var panel = pipeline.Tooltip(merged, context).Single();
+
+        Assert.That(panel.Definition.Id, Is.EqualTo(TooltipPanelDefinition.HintId));
+        Assert.That(panel.Lines.Single().TextKey, Is.EqualTo(UnverifiedEntryTooltip.TextKey));
+        Assert.That(pipeline.Tooltip(alone, context), Is.Empty, "An item kept apart needs no warning.");
+        Assert.That(pipeline.Tooltip(read, context), Is.Empty);
+    }
+
+    [Test]
+    public void SelectionInfoTooltip_ReasonWithPlaceButNoRule_NamesThePlace()
+    {
+        var data = new MemoryData();
+        Save(data, Ignore(StackingFieldCatalog.PriceComposition));
+        var first = DisplayEntry.Single(Fallback("evidence_box", "1"));
+        var second = DisplayEntry.Single(Fallback("evidence_box", "2"));
+        var fallbacks = new Fallbacks
+        {
+            [first.Representative.Key] = new ItemIdentityFallback("UnsupportedGraph", at: "evidence_box/node:Mod.Lock"),
+            [second.Representative.Key] = new ItemIdentityFallback("UnsupportedGraph", at: "evidence_box/node:Mod.Lock")
+        };
+        var pipeline = new StoragePresentationPipeline(Array.Empty<IStorageEntryProjector>(), Array.Empty<ISlotDecorator>(),
+            new[] { new StackingInfoTooltip(fallbacks) }, new[] { StackingInfoTooltip.Panel }, _ => { });
+
+        var lines = pipeline.TooltipForSelection(first, Context(data, Installed), new[] { first, second }, EntryAttributes.Empty)
+            .Single().Lines;
+        var reasons = lines.Where(line => line.TextKey == StackingInfoTooltip.SelectionDifferenceKey)
+            .Select(line => (LocalizedText)line.Args.Single()).ToArray();
+
+        Assert.That(reasons.Single().Args.Single(), Is.EqualTo("UnsupportedGraph @ evidence_box/node:Mod.Lock"));
+    }
+
+    [Test]
     public void InfoTooltip_ListsCountAndAppliedIgnoreRulesForMixedGroupsOnly()
     {
         var data = new MemoryData();

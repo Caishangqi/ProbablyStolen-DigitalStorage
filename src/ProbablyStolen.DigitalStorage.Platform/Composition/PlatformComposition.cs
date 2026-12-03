@@ -350,6 +350,10 @@ public sealed class PlatformComposition : IDisposable
             ModHook.OnModAssetsLoaded += OnAssetsLoaded;
             ModHook.OnModConfigApplied += OnConfigApplied;
             SceneManager.sceneUnloaded += OnSceneUnloaded;
+            ApplyIdentitySettings();
+            // First, so every item of the game is read with the same choice.
+            ModHook.OnGameLoadedInit += ApplyIdentitySettings;
+            ModHook.OnNewGameStarted += ApplyIdentitySettingsForNewGame;
             ModHook.OnGameLoadedInit += _ioPortCoordinator.EndRun;
             ModHook.OnGameLoadedInit += _buses.Clear;
             ModHook.OnGameLoadedInit += _itemContent.BeginLoad;
@@ -424,6 +428,8 @@ public sealed class PlatformComposition : IDisposable
         _localeRegistration = null;
         ModHook.OnModConfigApplied -= OnConfigApplied;
         SceneManager.sceneUnloaded -= OnSceneUnloaded;
+        ModHook.OnGameLoadedInit -= ApplyIdentitySettings;
+        ModHook.OnNewGameStarted -= ApplyIdentitySettingsForNewGame;
         ModHook.OnGameLoadedInit -= _ioPortCoordinator.EndRun;
         ModHook.OnGameLoadedInit -= _buses.Clear;
         ModHook.OnGameLoadedInit -= _itemContent.BeginLoad;
@@ -511,6 +517,10 @@ public sealed class PlatformComposition : IDisposable
     private void OnBusNewGameStarted(string scenarioId) => _buses.ResetSession();
 
     private void OnNetworkUpgradeUnlocked(string upgradeId) => _buses.NotifyTargetsMayRecover();
+
+    private void ApplyIdentitySettings() => StorageService.SetMergeUnreadable(_settings.GetMergeUnreadable());
+
+    private void ApplyIdentitySettingsForNewGame(string scenarioId) => ApplyIdentitySettings();
 
     private void PreparseCellContents()
     {

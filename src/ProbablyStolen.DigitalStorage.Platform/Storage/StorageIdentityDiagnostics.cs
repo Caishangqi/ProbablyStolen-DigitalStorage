@@ -1,5 +1,6 @@
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
+using ProbablyStolen.DigitalStorage.Common.Domain.Items;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 
@@ -14,6 +15,6 @@ internal sealed class StorageIdentityDiagnostics : IItemIdentityDiagnostics
 
     public ItemIdentityFallback? FallbackOf(ItemKey key) =>
         key != null && StorageService.TryGetFallbackReason(key, out var reason)
-            ? new ItemIdentityFallback(reason.Failure.ToString(), reason.Rule, reason.At)
+            ? new ItemIdentityFallback(reason.Failure.ToString(), reason.Rule, reason.At, FallbackItemKey.IsUnverified(key))
             : null;
 }

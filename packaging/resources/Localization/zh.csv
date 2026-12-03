@@ -202,6 +202,8 @@ terminal_keep_open_enabled,已开启。按 Esc 保留终端，点击 × 可关�
 terminal_keep_open_disabled,已关闭。按 Esc 可关闭终端。
 terminal_preparse_on_load_name,读档后预读存储记录
 terminal_preparse_on_load_desc,开启后，读档完成时在后台读取存储元件保存的记录，首次打开终端更快。关闭后不做这项后台工作，终端首次打开时仍会自行读取记录。
+terminal_merge_unreadable_name,合并无法读取的物品
+terminal_merge_unreadable_desc,开启后，状态无法完整读取的物品（多为其他模组改动过的物品）按物品 ID 合并成一格，取出的那件可能与同格其他物品的内容或特征不同。关闭后这类物品每件单独占一格。读档后生效。
 terminal_extract_destination_name,左键取出顺序
 terminal_extract_destination_desc,设置左键从存储终端取出物品时的放置顺序。优先位置放不下时，终端会尝试另一处。后柜台仅在自己店内可用。
 terminal_extract_destination_tip,左键取出：{0}
@@ -463,6 +465,7 @@ module_stack_display_name,堆叠显示模块
 module_stack_display_desc,按你设置的规则合并显示终端中的物品。安装在终端的模块槽中。
 terminal_button_stacking_tip,堆叠显示规则
 terminal_tooltip_total_units,共 {0} 个
+terminal_tooltip_unverified,状态未核实：这些物品无法完整读取，已按物品 ID 合并，取出的那件可能与其他件不同
 stacking_marker_color,堆叠标记颜色
 stacking_marker_placeholder,#RRGGBB
 stacking_marker_color_tip,输入 #RGB 或 #RRGGBB 格式的颜色，也可点击色块选择。

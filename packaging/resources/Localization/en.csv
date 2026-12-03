@@ -202,6 +202,8 @@ terminal_keep_open_enabled,On. Esc leaves the terminal open. Click × to close i
 terminal_keep_open_disabled,Off. Esc can close the terminal.
 terminal_preparse_on_load_name,Read storage records after loading
 terminal_preparse_on_load_desc,"When on, the saved records of storage cells are read in the background after a save loads, so the first terminal you open loads faster. Turn off to skip this background work; terminals still read the records when first opened."
+terminal_merge_unreadable_name,Merge unreadable items
+terminal_merge_unreadable_desc,"When on, items whose state cannot be fully read (usually items changed by other mods) share one slot per item ID, and the one you take out may differ from the others in contents or features. When off, each such item takes its own slot. Takes effect after loading a save."
 terminal_extract_destination_name,Left-Click Destination
 terminal_extract_destination_desc,"Choose where items go first when you left-click in the storage terminal. If an item won't fit, the terminal tries the other destination. The back counter is available only while you're in your shop."
 terminal_extract_destination_tip,Left Click: {0}
@@ -463,6 +465,7 @@ module_stack_display_name,Stack Display Module
 module_stack_display_desc,Merges items in the terminal display using your rules. Install it in the terminal's module bay.
 terminal_button_stacking_tip,Stack display rules
 terminal_tooltip_total_units,{0} units in total
+terminal_tooltip_unverified,"Unverified: these items could not be fully read and are merged by item ID, so the one you take out may differ from the others"
 stacking_marker_color,Stack mark color
 stacking_marker_placeholder,#RRGGBB
 stacking_marker_color_tip,"Enter #RGB or #RRGGBB, or pick a swatch."

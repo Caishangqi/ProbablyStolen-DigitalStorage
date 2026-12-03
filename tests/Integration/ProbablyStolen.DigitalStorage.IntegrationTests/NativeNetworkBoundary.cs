@@ -126,6 +126,8 @@ public class GameItem : GraphNodeStorage
     internal Func<bool>? RemovalProbe;
     internal Func<string>? ReadIdentityComponent;
     internal ProbablyStolen.DigitalStorage.Api.Stacks.ItemKey? CanonicalIdentity;
+    // When set, reading the item's identity fails as an unsupported structure at this place.
+    internal string? UnreadableAt;
     internal Func<GameItem, GameItem, bool>? mayStackItemFunc;
     internal Func<GameItem, GameItem, int, int>? maxSlotAmountItemFunc;
     internal int TagWrites;

@@ -40,6 +40,7 @@ internal static class TerminalFeatures
     {
         var registry = new TerminalRegistry(config, log);
         StorageTerminalFeature.Register(registry, window => ((TerminalWindowHost)window).CreateStorageView());
+        registry.AddTooltipContributor(new UnverifiedEntryTooltip(StorageIdentityDiagnostics.Instance));
         ModulesFeature.Register(registry, window => new TerminalModulesScreen((TerminalWindowHost)window));
         TerminalStyleFeature.Register(registry);
         MoreFunctionsFeature.RegisterActions(registry, window => new DisplaySettingsScreen((TerminalWindowHost)window),
