@@ -771,7 +771,7 @@ manual_module_distribution,Limits the area one type can take up so it cannot cro
 manual_module_remove_heading,Removing a module
 manual_module_remove,Remove modules in the workbench. A lower limit can block new deposits or new rules until usage drops. Already stored items and existing rules remain available.
 manual_partition_mode_heading,Whitelist or blacklist
-manual_partition_mode,Toggle the list mode for this cell. A whitelist accepts matches. A blacklist rejects matches. An empty list lets items through, subject to the cell’s other limits.
+manual_partition_mode,<b>Whitelist</b> accepts matches and rejects non-matches. <b>Blacklist</b> rejects matches and accepts non-matches. An empty list filters nothing in either mode; capacity limits still apply.
 manual_partition_height_heading,Window height
 manual_partition_height,Cycle Small, Medium, Tall and Full. This changes the partition window’s visible rows independently of the terminal height.
 manual_dock_display_heading,Display settings
@@ -781,13 +781,20 @@ manual_terminal_display_open,Select More functions, then Display settings. Chang
 manual_partition_clear_heading,Clear partition
 manual_partition_clear,Removes all rules for the cell in the workbench. Check the cell first. Its current mode and stored items are kept.
 manual_rule_sample_heading,Start from a sample
-manual_rule_sample,Drop an item onto the partition grid to make a rule. The sample stays in your inventory. Click the rule to select it. Double-click to edit it.
+manual_rule_sample,Drop an item onto the partition grid to make a rule. The sample stays in your inventory. A regular drop matches its item ID. Hold Shift while dropping to add suggested details.
 manual_rule_conditions_heading,Conditions and sample data
-manual_rule_conditions,Use + to add a field, operator and value. Copy opens sample conditions. The sample icon shows captured attributes. All conditions in one rule must match.
+manual_rule_conditions,A rule card can have several conditions, and <b>all must match</b>. Across cards, <b>any matching card</b> counts. Put <b>type contains Medical</b> and <b>type does not contain Luxury</b> on one card to accept medical items except luxury items.
 manual_rule_slots_heading,Manage rules
 manual_rule_slots,Right-click a rule to remove it. Middle-click to copy it into a free slot. Drag to move or swap it. Valid edits are saved as you make them. Invalid changes leave the last valid rule in use.
 manual_rule_effect_heading,When a rule applies
-manual_rule_effect,A matching rule is enough for the list to register a match. Rules are checked when a new item enters this cell. A terminal’s stack rules cannot change those results.
+manual_rule_effect,Conditions on one card work as AND; separate cards work as OR. A separate <b>Type does not contain Luxury</b> card also matches other non-luxury items. It does not cancel matches from another card. The list is checked when new items enter. Unknown attributes refuse the item. Stored items remain available for withdrawal.
+manual_partition_examples,Partition examples
+manual_partition_medical_heading,Medical items, except luxury
+manual_partition_medical,Blue blood has both Medical and Luxury types. A whitelist card with <b>type contains Medical</b> and <b>type does not contain Luxury</b> refuses blue blood while accepting other medical items. To exclude only the pink injector, use a blacklist card that matches that item.
+manual_partition_water_heading,Filter by item type
+manual_partition_water,To accept water supplies, add one whitelist card with type <b>contains WATER_PURIFICATION_SUPPLY</b>. The water test kit has this type. The same condition on a blacklist rejects those items.
+manual_partition_routing_heading,When two cells both accept
+manual_partition_routing,If blue blood matches the whitelists on both A and B, both cells may accept it. The network tries the higher-priority drive first. At equal priority, mount order decides. Lists do not make the cells exclusive; adjust the rules or priority.
 manual_terminal_deposit_heading,Store
 manual_terminal_deposit,Drop an item you own onto the terminal grid. The border and hover message show whether it can be stored. Unaccepted items stay at their source. A whole stack counts as one piece in the terminal.
 manual_terminal_withdraw_heading,Withdraw

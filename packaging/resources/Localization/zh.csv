@@ -771,7 +771,7 @@ manual_module_distribution,为每种物品设面积配额，避免一种物品�
 manual_module_remove_heading,卸下模块
 manual_module_remove,在工作台取下模块。上限降低后，可能要先取出物品或减少规则，才能继续存入或新增规则。已存物品和已有规则会保留。
 manual_partition_mode_heading,白名单和黑名单
-manual_partition_mode,切换当前元件的分区模式。白名单接收命中项，黑名单拒绝命中项。空名单允许通过，元件仍会检查其他限制。
+manual_partition_mode,<b>白名单</b> 命中时接收，未命中时拒收。<b>黑名单</b> 命中时拒收，未命中时接收。空名单在两种模式下都不筛选，容量等限制仍然生效。
 manual_partition_height_heading,窗口高度
 manual_partition_height,在小、中、高和全屏之间切换，改变分区窗口的可见行数。终端窗口高度独立设置。
 manual_dock_display_heading,显示设置
@@ -781,13 +781,20 @@ manual_terminal_display_open,点击「更多功能」，再选「显示设置」
 manual_partition_clear_heading,清除全部分区规则
 manual_partition_clear,清除工作台中这块元件的所有规则。操作前确认正在编辑的元件。当前模式和已存物品会保留。
 manual_rule_sample_heading,用样本建规则
-manual_rule_sample,把物品样本拖进分区网格即可建规则。样本本身留在库存中。单击选中规则，双击打开详情。
+manual_rule_sample,把物品样本拖进分区网格即可建规则，样本仍留在库存中。普通拖入只按物品 ID 匹配。按住 Shift 拖入会加入建议的其他条件。
 manual_rule_conditions_heading,条件和样本属性
-manual_rule_conditions,用加号添加条件，选择字段、比较方式和值。复制按钮打开样本条件列表，样本按钮显示采集到的属性。一条规则内的条件必须全部满足。
+manual_rule_conditions,一张规则卡可有多个条件，必须<b>全部满足</b>才算命中。不同规则卡之间是<b>任意一张命中</b>。例如，把「类型包含医疗品」和「类型不包含奢侈品」放在同一张卡，才表示医疗品且非奢侈品。
 manual_rule_slots_heading,管理规则槽
 manual_rule_slots,右键删除，中键复制到空槽，拖拽移动或交换。合法编辑即时保存，暂时无效的编辑会保留最后一次有效规则。
 manual_rule_effect_heading,规则何时生效
-manual_rule_effect,命中任意一条规则就算命中名单。新物品尝试进入这块元件时才检查名单。终端的堆叠规则不会改写这些结果。
+manual_rule_effect,一张卡内的条件按「且」组合，多张卡按「或」组合。单独一张<b>类型不包含奢侈品</b>的卡也会命中其他非奢侈品，不能抵消另一张卡的命中。新物品进入元件时才检查名单。属性无法确定时会拒收。已存物品仍可取出。
+manual_partition_examples,分区示例
+manual_partition_medical_heading,医疗品中排除奢侈品
+manual_partition_medical,蓝血包同时带有<b>医疗品</b>和<b>奢侈品</b>类型。一张白名单规则卡写「类型包含医疗品」且「类型不包含奢侈品」，就会拒收蓝血包，同时接收其他医疗品。只想排除粉针时，可用黑名单加一张「物品是粉针」规则卡。
+manual_partition_water_heading,按物品类型筛选
+manual_partition_water,要接收净水用品，在一张白名单规则卡中设「类型 <b>包含</b> WATER_PURIFICATION_SUPPLY」。水质检测盒带有此类型。黑名单使用相同条件会拒收这些物品。
+manual_partition_routing_heading,两块元件都接收时
+manual_partition_routing,若蓝血同时命中 A、B 的白名单，两块都允许它存入。网络会先尝试较高优先级的驱动器；优先级相同时，按挂载顺序选择。名单不自动互斥，需调整条件或优先级。
 manual_terminal_deposit_heading,存入物品
 manual_terminal_deposit,把归你所有的物品拖到终端网格。网格边框和悬停说明会提示能否存入。被拒收的物品留在原位置，终端把一整堆计为一件。
 manual_terminal_withdraw_heading,取出物品

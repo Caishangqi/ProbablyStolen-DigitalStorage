@@ -314,6 +314,7 @@ def check_manual(output: Path) -> set[str]:
             "digital_storage_manual_reward_full"}
     # Keys on the native multipage panel plus the native atlas art shown in the tutorial.
     native_sprites = {"notebook_manual_section", "items_tool/battery100", "items_module/hydro_upgrade_kit",
+                      "items_amenities/water_test_container", "items_medical/blue_blood_bag",
                       "paper_buttons_close1", "paper_buttons_close2", "paper_buttons_screen_0",
                       "paper_buttons_screen_1", "paper_buttons_l_1", "paper_buttons_l_2",
                       "paper_buttons1", "paper_buttons2"}
