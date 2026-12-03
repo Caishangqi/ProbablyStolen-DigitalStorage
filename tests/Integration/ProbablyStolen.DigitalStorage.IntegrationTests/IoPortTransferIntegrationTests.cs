@@ -88,7 +88,8 @@ public sealed class IoPortTransferIntegrationTests
         fixture.AddRoot(source, 152);
         fixture.AddRoot(source, 153);
 
-        fixture.Callback();
+        // One step only: the slice ends before the step reaches its first root, however fast the machine is.
+        fixture.SecondWithoutFrames();
 
         Assert.That(fixture.Roots(fixture.DriveCell!), Is.Not.Empty, "A slow first root must not stall the machine.");
     }
