@@ -1,5 +1,10 @@
-0.9.5
+0.9.17
 
-You can now drag items directly from the terminal into scrollable inventories.
+The terminal prepares more inventory data in the background and reuses stacking groups and item icons when you reopen it.
 
-- Drops follow the game's usual placement rules. Items stay in their storage cells if the destination can't accept them.
+- The mod records cell contents when you save so it can skip identifying unchanged items. It reads these records in the background after you load a save. Turn off Read storage records after loading in the terminal settings to read them when you first open a terminal instead.
+- The terminal adjusts how much loading work it does per frame to match the frame rate. The loading screen shows progress while stacking groups are calculated in the background, and the first-load log breaks down the time spent.
+- Fixed boxes failing to group under stacking rules when several items inside a box share the same feature ID.
+- Items whose state can't be read fully now share a slot by item ID by default. The tooltip warns that the item you take out may differ from others in that slot. Turn off Merge unreadable items to give each one a separate slot. This setting takes effect after loading a save.
+- Fixed the IO Port skipping all transfers in a step when its time budget ran out before the first batch.
+- The in-game manual now shows how to combine partition conditions, use whitelists and blacklists, and work out which cell gets an item when several cells match.
