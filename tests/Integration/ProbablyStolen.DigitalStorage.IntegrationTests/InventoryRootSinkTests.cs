@@ -1,3 +1,4 @@
+using System.Linq;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Api.Config;
 using ProbablyStolen.DigitalStorage.Api.Networking.Security;
@@ -137,6 +138,54 @@ public sealed class InventoryRootSinkTests
 
     private static TransferStep ProbeExport(GameInventory target) => ExportSink(target).Accept(Root, Actionable.Simulate, Player);
 
+    [TestCase(true, 0, 7)]
+    [TestCase(true, 2, 5)]
+    [TestCase(false, 2, 0)]
+    public void HopperUsesTheSlotSelectedInsideThePairedOutletsInventory(bool insideTarget, int keep, int expected)
+    {
+        using var fixture = new IoPortTransferFixture();
+        var machine = new GameItem(HopperInterfaceItem.ItemId);
+        fixture.Grid.Place(machine);
+        fixture.Grid.Touch(machine, fixture.Controller);
+        var item = new GameItem("apple") { unitCount = 7 };
+        new GameGridInventory().Place(item);
+        Assert.That(fixture.Store(machine, item).Status, Is.EqualTo(TerminalInsertionStatus.Success));
+        var page = item.parentInventory;
+        var target = new GameGridInventory();
+        target.Place(new GameItem("outlet_hopper"));
+        var container = new GameItem("container");
+        (insideTarget ? target : new GameGridInventory()).Place(container);
+        var nested = new GameGridInventory { Owner = container };
+        target.SlotSearch = nested.SlotSearch = moving => new SlotMarker(nested, moving, null, moving.unitCount);
+
+        var moved = fixture.Storage.ExportHopperItems(machine, target, new() { "apple" }, keep, () => true, out _);
+
+        Assert.That(moved, Is.EqualTo(expected));
+        Assert.That(nested.childItems.Sum(root => root.unitCount), Is.EqualTo(expected));
+        Assert.That(page.childItems.Sum(root => root.unitCount), Is.EqualTo(7 - expected));
+    }
+
+    [Test]
+    public void HopperCanWithdrawFromAHealthyCellBesideAnUnavailableOne()
+    {
+        using var fixture = new IoPortTransferFixture();
+        var machine = new GameItem(HopperInterfaceItem.ItemId);
+        fixture.Grid.Place(machine);
+        fixture.Grid.Touch(machine, fixture.Controller);
+        var item = new GameItem("apple");
+        new GameGridInventory().Place(item);
+        Assert.That(fixture.Store(machine, item).Status, Is.EqualTo(TerminalInsertionStatus.Success));
+        var unavailable = fixture.Left[0].childItem!;
+        var drive = fixture.DriveCell!.parentInventory.GetParentItem();
+        fixture.AddDriveNamedBay(drive).Place(unavailable);
+        CellHealth.Set(unavailable, new CellHealthState(CellHealthStatus.Unavailable, CellUnavailableReason.InvalidLayout));
+        Assert.That(fixture.Storage.Mount(machine).Network.StorageUnavailable, Is.True);
+        var target = new GameGridInventory();
+        target.SlotSearch = moving => new SlotMarker(target, moving);
+        Assert.That(fixture.Storage.ExportHopperItems(machine, target, new() { "apple" }, 0, () => true, out _), Is.EqualTo(1));
+        Assert.That(item.parentInventory, Is.SameAs(target));
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     public void HopperPlacesOnlyUnitsAboveKeepInAnEmptySlot(bool linkStaysActive)
@@ -154,7 +203,7 @@ public sealed class InventoryRootSinkTests
             if (!ReferenceEquals(moving, item)) linked = linkStaysActive;
             return new SlotMarker(target, moving, null, moving.unitCount);
         };
-        Assert.That(fixture.Storage.ExportHopperItems(machine, target, new() { "apple" }, 2, () => linked),
+        Assert.That(fixture.Storage.ExportHopperItems(machine, target, new() { "apple" }, 2, () => linked, out _),
             Is.EqualTo(linkStaysActive ? 5 : 0));
         if (linkStaysActive) Assert.That(target.childItems[0].unitCount, Is.EqualTo(5));
         else Assert.That(target.childItems, Is.Empty);
@@ -184,8 +233,9 @@ public sealed class InventoryRootSinkTests
         target.SlotSearch = item => ReferenceEquals(item, first) ? null :
             new SlotMarker(target, item, item.identifier == "pear" ? pears : apples, item.unitCount);
         fixture.Powered = powered;
-        var moved = fixture.Storage.ExportHopperItems(machine, target, new() { "apple", "pear" }, 2, () => true);
+        var moved = fixture.Storage.ExportHopperItems(machine, target, new() { "apple", "pear" }, 2, () => true, out var unavailable);
         Assert.That(moved, Is.EqualTo(expected));
+        Assert.That(unavailable, Is.EqualTo(powered ? null : "hopper_interface_offline"));
         Assert.That(apples.unitCount, Is.EqualTo(powered ? 5 : 1));
         Assert.That(pears.unitCount, Is.EqualTo(powered ? 3 : 1));
         Assert.That(pear.unitCount, Is.EqualTo(powered ? 2 : 4));

@@ -14,11 +14,6 @@ namespace ProbablyStolen.DigitalStorage.Platform.Content;
 internal sealed partial class HopperInterfaceItem
 {
     internal const string SpriteKey = "hopper_interface";
-    internal const int BasePairs = 4;
-    internal const int PairsPerModule = 2;
-    internal const int MaximumModules = 4;
-    internal static int ActivePairs(int moduleCount) =>
-        BasePairs + PairsPerModule * Math.Clamp(moduleCount, 0, MaximumModules);
     internal const string EnabledTag = "digital_storage.hopper_interface.output_enabled";
     private readonly ItemAppearance _appearance;
     private readonly MachineContentWindow _windows;
@@ -40,22 +35,19 @@ internal sealed partial class HopperInterfaceItem
         try
         {
             _appearance.Apply(machine, SpriteKey, IoPortItem.Width, IoPortItem.Height);
-            var ports = new HopperInterfacePorts(machine, _text, intake => Export(machine, intake));
-            _windows.Attach(machine, moduleTypes: IOBusItem.ModuleTypes, additionalPanels: new[]
+            var ports = new HopperInterfacePorts(machine, _text, (intake, report) => Export(machine, intake, report));
+            _windows.Attach(machine, additionalPanels: new[]
             {
                 MachineHelper.Panel(_text.Get("hopper_interface_ports"), ports, HopperInterfacePorts.Role)
             });
             var window = _createWindow();
             ports.LayoutChanged = window.RefreshPanel;
-            var modules = MachineHelper.GetModuleInv(machine) ?? throw new InvalidOperationException("Missing interface module bay.");
             void SyncPorts()
             {
                 if (SaveManager.IsDecoding || machine.parentInventory == null || !GeneralHelper.IsItemOwned(machine)) return;
                 if (machine.spritePath == IoPortItem.SpriteKey) _appearance.SetPreparedSprite(machine, SpriteKey);
-                ports.Sync(ActivePairs(BusModuleFactory.SlotExpansionCount(machine)));
+                ports.Sync();
             }
-            modules.onSlotAddItemEndFunc += (_, _, _) => SyncPorts();
-            modules.onSlotRemoveItemEndFunc += (_, _, _) => SyncPorts();
             var lastDeposit = CellRootPort.DepositSequence;
             var placed = false;
             machine.onSlotAddItemFunc += (_, _, _) =>
@@ -121,24 +113,37 @@ internal sealed partial class HopperInterfaceItem
         return allowed.Count == 0 ? null : allowed;
     }
 
-    private int Export(GameItem machine, GameItem intake)
+    private int Export(GameItem machine, GameItem intake, Action<string> report)
     {
-        if (SaveManager.IsDecoding || !GeneralHelper.IsItemOwned(machine, intake) || ReadExportFilter(intake) is not { } allowed ||
-            HopperHelper.FindOutlet(intake) is not { } outlet ||
-            outlet.parentInventory is not { } target || GraphUtils.FindParentEquals(target, machine)) return 0;
+        if (SaveManager.IsDecoding || !GeneralHelper.IsItemOwned(machine, intake) || !Enabled(intake)) return 0;
         try
         {
+            if (ReadExportFilter(intake) is not { } allowed) return Skipped("hopper_interface_need_allowlist");
+            if (HopperHelper.FindOutlet(intake) is not { parentInventory: { } target } outlet ||
+                GraphUtils.FindParentEquals(target, machine)) return Skipped("hopper_interface_need_outlet");
             var destination = target is HopperInterfacePorts.OutletRow row ? row.Buffer : target;
             var moved = _storage.ExportHopperItems(machine, destination, allowed, HopperHelper.GetKeep(intake),
                 () => ReferenceEquals(outlet.parentInventory, target) && HopperHelper.IsOutlet(outlet) && Enabled(intake) &&
                     intake.GetTagReadonly(HopperHelper.LINK_INT).GetInt() == outlet.uniqueId &&
-                    GeneralHelper.IsItemOwned(machine, intake) && GeneralHelper.IsItemOwned(outlet));
-            if (moved > 0) _events.PostTransferRetry();
+                    GeneralHelper.IsItemOwned(machine, intake) && GeneralHelper.IsItemOwned(outlet),
+                out var unavailable);
+            if (moved == 0) return Skipped(unavailable ?? "hopper_interface_no_transfer");
+            _events.PostTransferRetry();
+            report(_text.Get("hopper_interface_moved", moved));
+            _log.Verbose("hopper_export", $"intake={intake.uniqueId} outlet={outlet.uniqueId} moved={moved}");
             return moved;
         }
         catch (Exception error)
         {
             _log.Error("hopper_export_failed", $"Hopper interface transfer failed ({error.GetType().Name}: {error.Message}).");
+            report(_text.Get("hopper_interface_failed"));
+            return 0;
+        }
+
+        int Skipped(string reason)
+        {
+            report(_text.Get(reason));
+            _log.Verbose("hopper_export", $"intake={intake.uniqueId} reason={reason}");
             return 0;
         }
     }
@@ -150,13 +155,16 @@ public static class HopperInterfaceRoutes
     private static readonly ConditionalWeakTable<GameInventory, Func<GameItem, int>> Routes = new();
     internal static void Register(GameInventory slot, Func<GameItem, int> export) => Routes.Add(slot, export);
 
-    /// <summary>Handles an interface intake inside the native transfer guard. Other hoppers follow the game's route.</summary>
-    public static bool TryExport(GameItem intake, out int moved)
+    /// <summary>Handles the native manual, scheduled and outlet-triggered entry point using the game's transfer guard.</summary>
+    public static bool TryRun(GameItem intake, ref bool transferring, out int moved)
     {
         moved = 0;
         if (intake?.parentInventory is not GameSlotInventory slot || !ReferenceEquals(slot.childItem, intake) ||
             !Routes.TryGetValue(slot, out var export)) return false;
-        moved = export(intake);
+        if (transferring || MapUIManager.Instance?.IsOutside == true) return true;
+        transferring = true;
+        try { moved = export(intake); }
+        finally { transferring = false; }
         return true;
     }
 }

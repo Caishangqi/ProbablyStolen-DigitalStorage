@@ -590,19 +590,26 @@ stacking_rule_same_as_global,与全局规则相同
 stacking_item_overrides,覆盖了 {0} 个属性的全局规则
 stacking_global_overridden_by,有 {0} 个物品规则覆盖了此项
 hopper_interface_name,ME 料斗接口
-hopper_interface_desc,将外部进料斗与内置出料斗配对即可存入物品。要取出物品，将内置进料斗与外部出料斗配对，在内置进料斗中设置白名单，再开启对应输出。每次触发会搬运所有符合白名单的物品，直至达到保留数量或目标装满。基础 4 对料斗，每个槽位拓展模块增加 2 对，上限 12 对。
+hopper_interface_desc,将外部进料斗与内置出料斗配对即可存入物品。要取出物品，将内置进料斗与外部出料斗配对，在内置进料斗中设置白名单，再开启对应输出。每次触发会搬运所有符合白名单的物品，直至达到保留数量或目标装满。内置 4 对固定料斗。
 hopper_interface_ports,料斗接口
 hopper_interface_recovery,待取回物品
 hopper_interface_receive,OUT · 出料斗与缓冲区
 hopper_interface_send,IN · 进料斗
-hopper_interface_on,开启
-hopper_interface_off,关闭
+hopper_interface_on,已开
+hopper_interface_off,已关
+hopper_interface_moved,上次搬运了 {0} 件物品。
+hopper_interface_need_allowlist,上次搬运未执行：请选择白名单并添加物品。
+hopper_interface_need_outlet,上次搬运未执行：请配对一个外部出料斗。
+hopper_interface_offline,上次搬运时网络离线。
+hopper_interface_no_cells,上次搬运时没有可读取的存储元件。
+hopper_interface_no_transfer,上次搬运了 0 件。请检查白名单物品的库存、保留数量和出料斗的可用空间。
+hopper_interface_failed,上次搬运出错，详见游戏日志。
 hopper_interface_power_name,ME 料斗接口耗电
 hopper_interface_power_desc,每台联网的 ME 料斗接口每晚消耗的功率，默认为 2。
 import_bus_name,输入总线
 import_bus_desc,把连接的店内格区中的物品搬进存储网络。双击打开连接槽面板，装入槽位拓展模块可增加连接槽。销毁机器前请先取出所有模块。
 module_slot_expansion_name,槽位拓展模块
-module_slot_expansion_desc,为本模组的设备增加槽位。装进支持它的设备的模块槽，每装一个升一阶；输入和输出总线用它增加连接槽；ME 料斗接口每个模块增加 2 对料斗，最多 4 个模块生效。
+module_slot_expansion_desc,为本模组的设备增加槽位。装进支持它的设备的模块槽，每装一个升一阶；输入和输出总线用它增加连接槽，最多 4 个模块生效。
 network_power_import_bus_name,输入总线耗电
 network_power_import_bus_desc,每晚结算时，每台接入网络的输入总线消耗的游戏功率单位。默认: 2。
 export_bus_name,输出总线
@@ -850,7 +857,7 @@ manual_bus_rule_combine,一条规则要满足其全部条件。任意一条物�
 manual_bus_rule_examples_heading,示例
 manual_bus_rule_examples,只给一台机器补某种原料，用物品规则。要把同一个容器里带共同标签的几类产出都收走，用全局规则。进料和出料分别连接，避免来回搬运。
 manual_module_bus_slots_heading,槽位拓展模块
-manual_module_bus_slots,每装一个模块，输入或输出总线的连接槽增加一档，ME 料斗接口增加两对料斗。最多四个模块生效。
+manual_module_bus_slots,每装一个模块，输入或输出总线的连接槽增加一档。最多四个模块生效。
 manual_bus_slot_controls_heading,连接槽快捷操作
 manual_bus_slot_controls,双击进入配置，悬停已连的槽可定位目标。总览支持复制或删除选中的条目，也可拖动换位。Shift + 右键清除连接。
 manual_bay_kit_use_heading,模块栏拓展套件

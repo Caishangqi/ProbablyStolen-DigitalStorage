@@ -11,11 +11,12 @@ namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 internal sealed class HopperDestination : IRootSink
 {
     private readonly GameInventory _target;
+    private readonly GameItem _machine;
     private readonly Func<bool> _route;
     private readonly long _limit;
 
-    internal HopperDestination(GameInventory target, Func<bool> route, long limit) =>
-        (_target, _route, _limit) = (target, route, limit);
+    internal HopperDestination(GameItem machine, GameInventory target, Func<bool> route, long limit) =>
+        (_machine, _target, _route, _limit) = (machine, target, route, limit);
 
     public TransferStep Accept(RootSnapshot root, Actionable mode, IActionSource source)
     {
@@ -25,6 +26,7 @@ internal sealed class HopperDestination : IRootSink
         if (item?.parentInventory is not { } page || item.unitCount != root.Units) return TransferStep.Unowned;
         var original = item.modifiedShape;
         var moved = 0;
+        GameInventory? placedIn = null;
         Exception? error = null;
         ItemMoveResult recovery;
         try
@@ -35,12 +37,13 @@ internal sealed class HopperDestination : IRootSink
                 while (moved < _limit && item.parentInventory == null && item.unitCount > 0 && _route() && !_target.IsInsertLocked())
                 {
                     var slot = _target.TryFindOneValidInventorySlot(item);
-                    if (slot == null || slot.numTransfer <= 0 || !ReferenceEquals(slot.inventory, _target) ||
+                    if (slot == null || slot.numTransfer <= 0 || !IsReachable(slot.inventory) ||
                         !ReferenceEquals(slot.item, item) || !_route() || _target.IsInsertLocked()) break;
                     var units = (int)Math.Min(_limit - moved, slot.numTransfer);
                     var taken = slot.targetItem == null && units < item.unitCount
                         ? PlacePartialStack(item, root, slot, units) : slot.TryAcceptOnce(units);
                     if (taken <= 0) break;
+                    placedIn = slot.inventory;
                     moved += taken;
                 }
             }
@@ -52,9 +55,23 @@ internal sealed class HopperDestination : IRootSink
             NativeItemMove.Report(recovery, item, "hopper_export");
         }
         if (recovery.Error != null || !NativeItemMove.IsSafe(item)) return TransferStep.Unowned;
-        if (moved == root.Units && (item.unitCount == 0 || ReferenceEquals(item.parentInventory, _target))) return TransferStep.Moved;
+        if (moved == root.Units && (item.unitCount == 0 || ReferenceEquals(item.parentInventory, placedIn))) return TransferStep.Moved;
         if (!ReferenceEquals(item.parentInventory, page) || item.unitCount != root.Units - moved) return TransferStep.Unowned;
         return moved > 0 ? TransferStep.Returned : TransferStep.Rejected(StoreRejection.PhysicalLimit);
+    }
+
+    // Native searches may select a slot in a container inside the outlet's inventory.
+    private bool IsReachable(GameInventory? destination)
+    {
+        for (var inventory = destination; inventory != null;)
+        {
+            if (inventory.IsInsertLocked()) return false;
+            if (ReferenceEquals(inventory, _target)) return true;
+            var owner = inventory.GetParentItem();
+            if (owner == null || ReferenceEquals(owner, _machine)) return false;
+            inventory = owner.parentInventory;
+        }
+        return false;
     }
 
     // Vanilla splits create a fresh item from its factory. Keep the source's tags and only release a
@@ -76,9 +93,9 @@ internal sealed class HopperDestination : IRootSink
             part.state = item.state.Clone();
             part.modifiedState = item.modifiedState.Clone();
             if (!root.Key.Equals(StorageService.Identify(part))) return 0;
-            var placement = _target.TryInventorySlot(part, units, slot.itemGridShape, part.modifiedState);
+            var placement = slot.inventory.TryInventorySlot(part, units, slot.itemGridShape, part.modifiedState);
             if (placement == null || placement.numTransfer < units || placement.targetItem != null ||
-                !ReferenceEquals(placement.inventory, _target) || _target.IsInsertLocked() || !_route()) return 0;
+                !ReferenceEquals(placement.inventory, slot.inventory) || !IsReachable(placement.inventory) || !_route()) return 0;
             return placement.TryAcceptOnce(units);
         }
         finally

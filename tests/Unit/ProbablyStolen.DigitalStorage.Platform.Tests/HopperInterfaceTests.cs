@@ -1,3 +1,5 @@
+using System.Linq;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Platform.Content;
@@ -6,22 +8,19 @@ namespace ProbablyStolen.DigitalStorage.Platform.Tests;
 
 public sealed class HopperInterfaceTests
 {
-    [TestCase(0, 4)]
-    [TestCase(1, 6)]
-    [TestCase(2, 8)]
-    [TestCase(3, 10)]
-    [TestCase(4, 12)]
-    [TestCase(5, 12)]
-    public void EachEffectiveSlotModuleAddsTwoPairs(int modules, int pairs)
+    [Test]
+    public void FourLivePairsKeepTheOriginalExpansionSaveIndices()
     {
-        Assert.That(HopperInterfaceItem.ActivePairs(modules), Is.EqualTo(pairs));
-        Assert.That(HopperInterfacePorts.BufferColumns(pairs), Is.EqualTo(8 + 2 * System.Math.Min(modules, 4)));
+        Assert.That(HopperInterfacePorts.PairCount, Is.EqualTo(4));
+        Assert.That(HopperInterfacePorts.BufferColumns, Is.EqualTo(8));
         Assert.That(HopperInterfacePorts.Rows, Is.EqualTo(10));
+        Assert.That(Enumerable.Range(0, 6).Select(HopperInterfacePorts.FirstLegacySlot),
+            Is.EqualTo(new[] { 0, 4, 6, 8, 10, 12 }));
     }
 
     [TestCase(HopperHelper.INTAKE_TAG)]
     [TestCase(HopperHelper.OUTLET_TAG)]
-    public void ReopeningAnExpansionRestoresRoutingAndKeepsExportOff(string role)
+    public void RetiringASavedPortDisablesRoutingAndPreservesItsNativeSettings(string role)
     {
         var state = new TagSystem();
         state.GetTag(HopperHelper.FILTER_STRING).Enable().SetString("apple");
@@ -32,12 +31,34 @@ public sealed class HopperInterfaceTests
             state.GetTag(HopperInterfaceItem.EnabledTag).Enable().SetBool(true);
         HopperInterfacePorts.SetRoutingTags(state, role, false);
         Assert.That(state.IsTag(role), Is.False);
-        HopperInterfacePorts.SetRoutingTags(state, role, true);
-        Assert.That(state.IsTag(role), Is.True);
         Assert.That(state.IsTag(HopperInterfaceItem.EnabledTag), Is.False);
         Assert.That(state.GetTag(HopperHelper.FILTER_STRING).GetString(), Is.EqualTo("apple"));
         Assert.That(state.GetTag(HopperHelper.LINK_INT).GetInt(), Is.EqualTo(37));
         Assert.That(state.GetTag(HopperHelper.KEEP_INT).GetInt(), Is.EqualTo(3));
+    }
+
+    [Test]
+    public void ManualRunDispatchesTheRegisteredIntakeOnlyOnceUnderTheNativeGuard()
+    {
+        var slot = (GameSlotInventory)RuntimeHelpers.GetUninitializedObject(typeof(GameSlotInventory));
+        var intake = (GameItemElement)RuntimeHelpers.GetUninitializedObject(typeof(GameItemElement));
+        intake.parentInventory = slot;
+        typeof(GameSlotInventory).GetField("currentItem", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(slot, intake);
+        var busy = false;
+        Assert.That(HopperInterfaceRoutes.TryRun(intake, ref busy, out _), Is.False);
+        var calls = 0;
+        HopperInterfaceRoutes.Register(slot, item =>
+        {
+            calls++;
+            Assert.That(busy, Is.True);
+            Assert.That(HopperInterfaceRoutes.TryRun(item, ref busy, out var nested), Is.True);
+            Assert.That(nested, Is.Zero);
+            return 7;
+        });
+        Assert.That(HopperInterfaceRoutes.TryRun(intake, ref busy, out var moved), Is.True);
+        Assert.That(moved, Is.EqualTo(7));
+        Assert.That(calls, Is.EqualTo(1));
+        Assert.That(busy, Is.False);
     }
 
     [TestCase(null, HopperHelper.FILTER_ALLOW, "apple", false)]

@@ -41,6 +41,23 @@ internal sealed class GameBindingTests
     }
 
     [Test]
+    public void InterfaceIntakesHookThePublicTransferNowEntryPoint()
+    {
+        var group = GamePatchGroups.Create().Single(candidate => candidate.Feature == GameFeature.HopperInterfaceExport);
+        var expected = typeof(HopperHelper).GetMethod(nameof(HopperHelper.RunAndRecord), new[] { typeof(GameItem) })!;
+        var applier = new LookupOnly();
+        GamePatchInstaller.Install(new[] { group }, applier);
+        var binding = applier.Applied.Single();
+        Assert.That(binding.Target, Is.EqualTo(expected));
+        var signature = binding.Patch.Prefix!.GetParameters();
+        Assert.That(signature.Single(parameter => parameter.Name == "__result").ParameterType,
+            Is.EqualTo(expected.ReturnType.MakeByRefType()));
+        var guard = typeof(HopperHelper).GetField("transferring", BindingFlags.Static | BindingFlags.NonPublic)!;
+        Assert.That(signature.Single(parameter => parameter.Name == "___transferring").ParameterType,
+            Is.EqualTo(guard.FieldType.MakeByRefType()));
+    }
+
+    [Test]
     public void ImportBusOverflow_UsesExactNativeMethodAndReentryGuard()
     {
         var group = GamePatchGroups.Create().Single(candidate => candidate.Feature == GameFeature.ImportBusOverflow);
@@ -70,9 +87,11 @@ internal sealed class GameBindingTests
     private sealed class LookupOnly : IGamePatchApplier
     {
         internal List<string> Unbound { get; } = new();
+        internal List<(MethodBase Target, GamePatch Patch)> Applied { get; } = new();
 
         public void Apply(MethodBase target, GamePatch patch)
         {
+            Applied.Add((target, patch));
             foreach (var method in new[] { patch.Prefix, patch.Postfix, patch.Finalizer })
             {
                 if (method == null) continue;
