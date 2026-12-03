@@ -91,6 +91,43 @@ public sealed class StackingFeatureTests
     }
 
     [Test]
+    public void Projector_KeysComputedAhead_GroupAsWithoutThemAndAreNotTakenAgain()
+    {
+        var projector = new StackingProjector(_ => { }, () => false);
+        var full = Bottle(9, 4);
+        var empty = Bottle(0, 2);
+        var entries = new[] { full, empty, full };
+        var data = new MemoryData();
+        Save(data, Ignore(StackingFieldCatalog.ContainerContent, StackingFieldCatalog.AppraisedValue));
+        var context = Context(data, Installed);
+        var attributes = Values((full, 55), (empty, 1));
+        var expected = new StackingProjector(_ => { }, () => false).Project(entries, context, attributes);
+        var precomputed = (IPrecomputedProjector)projector;
+
+        var work = precomputed.Prepare(entries, context, attributes)!;
+        Assert.That(work.Count, Is.EqualTo(2), "Each missing item is taken once.");
+        Assert.That(precomputed.Detach(entries, context, attributes), Is.Null, "Nothing is detached while keys are missing.");
+        work.Compute(1);
+        Assert.That(work.Computed, Is.EqualTo(1));
+        Assert.That(work.Apply(), Is.EqualTo(1), "Only computed items are handed back.");
+        Assert.That(precomputed.Prepare(entries, context, attributes)!.Count, Is.EqualTo(1));
+        work.Compute(0);
+        work.Apply();
+        Assert.That(precomputed.Prepare(entries, context, attributes), Is.Null);
+        Assert.That(precomputed.Prepare(entries, context, Values((full, 56), (empty, 1)))!.Count, Is.EqualTo(1),
+            "A key computed for other values is computed again.");
+
+        var detached = precomputed.Detach(entries, context, attributes)!;
+        var groups = projector.Project(entries, context, attributes);
+        Assert.That(groups.Select(group => (group.Id, group.Members.Count)),
+            Is.EqualTo(expected.Select(group => (group.Id, group.Members.Count))));
+        Assert.That(detached(entries).Select(group => (group.Id, group.Members.Count)),
+            Is.EqualTo(expected.Select(group => (group.Id, group.Members.Count))));
+        Assert.That(detached(new[] { empty }).Single().Members, Is.EqualTo(new[] { empty }),
+            "The detached grouping takes some of its entries as well.");
+    }
+
+    [Test]
     public void Projector_LogsSplitsOnlyForTheActiveItemRule()
     {
         var data = new MemoryData();

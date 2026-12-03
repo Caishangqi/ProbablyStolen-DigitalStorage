@@ -112,6 +112,10 @@ public sealed class Repo
         UpdateView();
     }
 
+    /// <inheritdoc cref="StorageMenu.BindProjection" />
+    internal void BindProjection(Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>> project) =>
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+
     /// <summary>Rebuilds the grouped, sorted view; while paused, shown groups keep their positions.</summary>
     public void UpdateView() => UpdateView(null);
 

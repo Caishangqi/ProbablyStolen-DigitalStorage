@@ -58,6 +58,7 @@ terminal_storage_loading,Loading inventory...
 terminal_load_connect,Checking network
 terminal_load_cells,Reading storage cells
 terminal_load_entries,Preparing inventory entries
+terminal_load_keys,Working out stacking groups
 terminal_load_layout,Grouping and sorting
 terminal_load_icons,Preparing visible icons
 terminal_load_validate,Checking for changes

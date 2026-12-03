@@ -79,6 +79,24 @@ public sealed class StoragePresentationPipeline
         return IdentityProjection.Project(entries);
     }
 
+    /// <summary>
+    /// Gets the active projector's grouping of these entries as a function to run off the main thread, or null when
+    /// it has none ready. The function throws instead of reporting groups that do not partition its entries, so the
+    /// caller projects on the main thread again and the usual diagnostics run there.
+    /// </summary>
+    internal Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? Detach(
+        IReadOnlyList<TerminalEntry> entries, TerminalContext context, EntryAttributes attributes)
+    {
+        if (ActiveProjector(context) is not IPrecomputedProjector projector) return null;
+        var detached = Guard(projector.Id, "projector", () => projector.Detach(entries, context, attributes), null);
+        if (detached == null) return null;
+        return items =>
+        {
+            var groups = detached(items);
+            return IsPartition(items, groups) ? groups : throw new InvalidOperationException("Projected groups are invalid.");
+        };
+    }
+
     /// <summary>Collects overlays in slot order, with external overlays above the registered rules.</summary>
     /// <param name="page">The exact page whose slots are being decorated.</param>
     /// <param name="context">The current terminal context.</param>

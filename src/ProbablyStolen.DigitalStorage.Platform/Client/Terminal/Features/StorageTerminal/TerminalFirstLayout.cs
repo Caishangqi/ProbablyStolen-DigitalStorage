@@ -2,108 +2,85 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
+using ProbablyStolen.DigitalStorage.Platform.Background;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.StorageTerminal;
 
+/// <summary>
+/// Builds a first view off the main thread: grouped each entry alone, or by a projection detached from the window and
+/// the game (<see cref="StoragePresentationPipeline.Detach"/>).
+/// </summary>
 internal sealed class TerminalFirstLayout : IDisposable
 {
     internal const int MinimumEntries = 128;
 
-    private static readonly Result Discarded = new(null, default, 0);
-    private static object? _inFlight;
-    private readonly object _admission;
+    private static readonly BackgroundLane Lane = new();
     private readonly TerminalInventorySnapshot _snapshot;
     private readonly TerminalSortOrder _order;
     private readonly TerminalSortDirection _direction;
-    private readonly long _queuedAt;
-    private Result? _completion;
+    private readonly Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? _project;
+    private BackgroundBatch? _batch;
+    private StorageMenu? _menu;
+    private bool _finished;
 
-    private TerminalFirstLayout(object admission, IReadOnlyList<TerminalEntry> entries, bool storageUnavailable,
-        TerminalSortOrder order, TerminalSortDirection direction, long queuedAt)
+    private TerminalFirstLayout(IReadOnlyList<TerminalEntry> entries, bool storageUnavailable, TerminalSortOrder order,
+        TerminalSortDirection direction, Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? project)
     {
-        _admission = admission;
+        _project = project;
         _snapshot = new TerminalInventorySnapshot(true, entries, storageUnavailable);
         _order = order;
         _direction = direction;
-        _queuedAt = queuedAt;
     }
 
     internal static TerminalFirstLayout? TryStart(IReadOnlyList<TerminalEntry> entries, bool storageUnavailable,
-        TerminalSortOrder order, TerminalSortDirection direction, long queuedAt, string modId,
+        TerminalSortOrder order, TerminalSortDirection direction,
+        Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? project, long queuedAt, string modId,
         Func<string, Action<CancellationToken>, bool> schedule)
     {
-        // Keep one native submission in flight even if a window closes while its job is still queued.
-        var admission = new object();
-        if (Interlocked.CompareExchange(ref _inFlight, admission, null) != null) return null;
-        TerminalFirstLayout? job = null;
-        var accepted = false;
-        try
-        {
-            job = new TerminalFirstLayout(admission, entries, storageUnavailable, order, direction, queuedAt);
-            try { accepted = schedule(modId, job.Run); }
-            catch (Exception error) when (IsRecoverable(error)) { }
-            return accepted ? job : null;
-        }
-        finally
-        {
-            if (!accepted)
-            {
-                job?.Dispose();
-                Release(admission);
-            }
-        }
+        var job = new TerminalFirstLayout(entries, storageUnavailable, order, direction, project);
+        job._batch = BackgroundBatch.TryStart(Lane, 1, job.Run, queuedAt, Stopwatch.Frequency, modId, schedule);
+        return job._batch == null ? null : job;
     }
 
+    /// <summary>
+    /// Gets whether waiting is over. The result is null when the job was given up or never started, and is handed out
+    /// once; its menu is null when the build failed or the mod stopped.
+    /// </summary>
     internal bool TryFinish(long now, out Result? result)
     {
         result = null;
-        // The loader may cancel a queued job without ever invoking its delegate.
-        if (Volatile.Read(ref _completion) == null && now - _queuedAt < Stopwatch.Frequency) return false;
-        var completion = Interlocked.Exchange(ref _completion, Discarded);
-        if (!ReferenceEquals(completion, Discarded)) result = completion;
+        if (_finished) return true;
+        if (!_batch!.TryFinish(now)) return false;
+        _finished = true;
+        if (_batch.IsDone(0) || _batch.IsModCancelled || _batch.AnyFailed)
+            result = new Result(_batch.IsDone(0) ? Volatile.Read(ref _menu) : null, _batch, _batch.LongestWorkerTicks);
         return true;
     }
 
-    public void Dispose() => Interlocked.Exchange(ref _completion, Discarded);
-
-    private void Run(CancellationToken modToken)
+    public void Dispose()
     {
-        var started = Stopwatch.GetTimestamp();
-        try
-        {
-            StorageMenu? menu = null;
-            try { menu = StorageMenu.BuildIdentitySnapshot(_snapshot, _order, _direction, CheckCancellation); }
-            catch (Exception error) when (IsRecoverable(error)) { }
-            Interlocked.CompareExchange(ref _completion, new Result(menu, modToken, Stopwatch.GetTimestamp() - started), null);
-        }
-        finally { Release(_admission); }
-
-        void CheckCancellation()
-        {
-            modToken.ThrowIfCancellationRequested();
-            if (ReferenceEquals(Volatile.Read(ref _completion), Discarded)) throw new OperationCanceledException();
-        }
+        _finished = true;
+        _batch?.Dispose();
     }
 
-    private static void Release(object admission) => Interlocked.CompareExchange(ref _inFlight, null, admission);
-
-    private static bool IsRecoverable(Exception error) => error is not OutOfMemoryException &&
-        error is not StackOverflowException && error is not AccessViolationException;
+    private void Run(int chunk, Action checkCancellation) =>
+        Volatile.Write(ref _menu, StorageMenu.BuildSnapshot(_snapshot, _order, _direction, _project, checkCancellation));
 
     internal sealed class Result
     {
         private readonly StorageMenu? _menu;
-        private readonly CancellationToken _modToken;
+        private readonly BackgroundBatch _batch;
 
-        internal Result(StorageMenu? menu, CancellationToken modToken, long workerTicks)
+        internal Result(StorageMenu? menu, BackgroundBatch batch, long workerTicks)
         {
             _menu = menu;
-            _modToken = modToken;
+            _batch = batch;
             WorkerTicks = workerTicks;
         }
 
-        internal bool IsCancelled => _modToken.IsCancellationRequested;
+        internal bool IsCancelled => _batch.IsModCancelled;
         internal StorageMenu? Menu => IsCancelled ? null : _menu;
         internal long WorkerTicks { get; }
     }

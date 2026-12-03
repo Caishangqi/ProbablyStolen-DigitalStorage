@@ -66,7 +66,7 @@ internal sealed class TerminalFirstLoad : IDisposable
         _attempt = attempt ?? Attempt.First;
     }
 
-    // Only a rejected commit after yielding for layout gets a fresh read at the same stock attempt number.
+    // Only a rejected commit after waiting for background layout work gets a fresh read at the same stock attempt number.
     internal Attempt NextAttempt => new(_attempt.Number + (State == TerminalLoadState.Obsolete && _waitedForLayout ? 0 : 1), false);
     internal TerminalLoadProgress Progress { get; private set; }
     internal TerminalLoadState State { get; private set; }
@@ -122,7 +122,8 @@ internal sealed class TerminalFirstLoad : IDisposable
                     _stageTicks[(int)Progress.Stage] += _clock() - stepStart;
                     if (Progress.YieldFrame)
                     {
-                        _waitedForLayout |= Progress.Stage == TerminalLoadStage.Layout && LayoutOutcome == TerminalLayoutOutcome.Pending;
+                        // Every frame yielded while grouping waits for background work.
+                        _waitedForLayout |= Progress.Stage is TerminalLoadStage.Keys or TerminalLoadStage.Layout;
                         break;
                     }
                     continue;

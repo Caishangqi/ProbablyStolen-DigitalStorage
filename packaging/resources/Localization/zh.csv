@@ -58,6 +58,7 @@ terminal_storage_loading,正在加载库存...
 terminal_load_connect,正在检查网络
 terminal_load_cells,正在读取存储元件
 terminal_load_entries,正在整理库存条目
+terminal_load_keys,正在计算堆叠分组
 terminal_load_layout,正在分组和排序
 terminal_load_icons,正在准备当前页图标
 terminal_load_validate,正在核对库存变更

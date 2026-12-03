@@ -149,6 +149,25 @@ internal sealed class TerminalFirstLoadTests
         }
     }
 
+    [TestCase(TerminalLoadStage.Keys)]
+    [TestCase(TerminalLoadStage.Layout)]
+    public void Advance_ObsoleteAfterWaitingForGrouping_RereadsAtTheSameAttemptWithoutBackgroundWork(TerminalLoadStage stage)
+    {
+        using var load = new TerminalFirstLoad(Steps(), () => false, () => 0, () => 1);
+        load.Advance(() => true);
+        load.Advance(() => true);
+
+        Assert.That(load.State, Is.EqualTo(TerminalLoadState.Obsolete));
+        Assert.That(load.LayoutOutcome, Is.EqualTo(TerminalLayoutOutcome.SyncOnly));
+        Assert.That(load.NextAttempt.Number, Is.EqualTo(1));
+        Assert.That(load.NextAttempt.AllowsBackgroundLayout, Is.False);
+
+        IEnumerable<TerminalLoadProgress> Steps()
+        {
+            yield return new TerminalLoadProgress(stage, yieldFrame: true);
+        }
+    }
+
     [TestCase(false, TerminalLayoutOutcome.Obsolete)]
     [TestCase(true, TerminalLayoutOutcome.Cancelled)]
     public void Advance_AbandoningPendingLayout_RecordsElapsedTime(bool cancelled, TerminalLayoutOutcome expected)

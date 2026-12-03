@@ -19,12 +19,18 @@ public sealed class StorageMenu
     /// <summary>Refreshes link state and sends only changed keys to the client repository model.</summary>
     public void BroadcastChanges(TerminalInventorySnapshot snapshot) => BroadcastChanges(snapshot, null);
 
-    internal static StorageMenu BuildIdentitySnapshot(TerminalInventorySnapshot snapshot, TerminalSortOrder order,
-        TerminalSortDirection direction, Action checkCancellation)
+    /// <summary>
+    /// Builds a menu of one snapshot, grouped by a projection that must not touch the window or the game, so it can
+    /// run off the main thread. Null groups each entry alone.
+    /// </summary>
+    internal static StorageMenu BuildSnapshot(TerminalInventorySnapshot snapshot, TerminalSortOrder order,
+        TerminalSortDirection direction, Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? project,
+        Action checkCancellation)
     {
         checkCancellation();
         var menu = new StorageMenu();
         menu.SetSort(order, direction);
+        if (project != null) menu.SetProjection(project);
         menu.BroadcastChanges(snapshot, checkCancellation);
         checkCancellation();
         return menu;
@@ -165,6 +171,13 @@ public sealed class StorageMenu
         _repository.SetProjection(project);
 
     internal void Reproject() => _repository.UpdateView();
+
+    /// <summary>
+    /// Replaces the projection without grouping again; only for one that groups the current entries exactly as the
+    /// projection it replaces.
+    /// </summary>
+    internal void BindProjection(Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>> project) =>
+        _repository.BindProjection(project);
 
     /// <summary>Returns the current display groups in view order, placeholders included while paused.</summary>
     public IReadOnlyList<DisplayEntry> GetEntries() => _repository.GetView();

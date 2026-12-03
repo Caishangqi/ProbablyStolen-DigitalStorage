@@ -69,6 +69,41 @@ internal sealed class TerminalFirstLayoutTests
         Assert.That(result, Is.Null);
     }
 
+    [TestCase(TerminalSortOrder.Name)]
+    [TestCase(TerminalSortOrder.Amount)]
+    public void TryFinish_DetachedProjection_GroupsAsTheMainThreadAndBindsTheLiveProjectionWithoutGroupingAgain(
+        TerminalSortOrder order)
+    {
+        var entries = Enumerable.Range(0, TerminalFirstLayout.MinimumEntries).Select(index => Entry(index)).ToArray();
+        var main = new StorageMenu();
+        main.SetSort(order, TerminalSortDirection.Ascending);
+        main.SetProjection(ByThree);
+        main.BroadcastChanges(new TerminalInventorySnapshot(true, entries));
+        using var job = Start(entries, (_, work) => { work(default); return true; }, order, project: ByThree);
+        Assert.That(job!.TryFinish(0, out var result), Is.True);
+        var menu = result!.Menu!;
+        var liveCalls = 0;
+
+        menu.BindProjection(items =>
+        {
+            liveCalls++;
+            return ByThree(items);
+        });
+
+        Assert.That(liveCalls, Is.Zero);
+        AssertEquivalent(main, menu);
+        Assert.That(menu.GetEntries().Count, Is.EqualTo(main.GetEntries().Count));
+        var refreshed = new TerminalInventorySnapshot(true, entries.Take(10).ToArray());
+        main.BroadcastChanges(refreshed);
+        menu.BroadcastChanges(refreshed);
+        Assert.That(liveCalls, Is.EqualTo(1), "Later refreshes group with the bound projection.");
+        AssertEquivalent(main, menu);
+
+        static IReadOnlyList<ProjectedGroup> ByThree(IReadOnlyList<TerminalEntry> items) => items
+            .GroupBy(item => int.Parse(item.Key.Components[0].Value, System.Globalization.CultureInfo.InvariantCulture) / 3)
+            .Select(group => new ProjectedGroup("g" + group.Key, group.ToArray())).ToArray();
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void TryStart_QueueRejectionOrException_LeavesMainPathAvailable(bool throws)
@@ -130,19 +165,20 @@ internal sealed class TerminalFirstLayoutTests
     }
 
     [Test]
-    public void BuildIdentitySnapshot_CancellationCheckpoint_DoesNotReturnPartialMenu()
+    public void BuildSnapshot_CancellationCheckpoint_DoesNotReturnPartialMenu()
     {
         var entries = new[] { Entry(0), Entry(1) };
         var checks = 0;
-        Action build = () => StorageMenu.BuildIdentitySnapshot(new TerminalInventorySnapshot(true, entries), TerminalSortOrder.Name,
-            TerminalSortDirection.Ascending, () => { if (++checks == 8) throw new OperationCanceledException(); });
+        Action build = () => StorageMenu.BuildSnapshot(new TerminalInventorySnapshot(true, entries), TerminalSortOrder.Name,
+            TerminalSortDirection.Ascending, null, () => { if (++checks == 8) throw new OperationCanceledException(); });
         Assert.That(build, Throws.TypeOf<OperationCanceledException>());
     }
 
     private static TerminalFirstLayout? Start(IReadOnlyList<TerminalEntry> entries,
         Func<string, Action<CancellationToken>, bool> schedule, TerminalSortOrder order = TerminalSortOrder.Name,
-        TerminalSortDirection direction = TerminalSortDirection.Ascending) =>
-        TerminalFirstLayout.TryStart(entries, false, order, direction, 0, "test", schedule);
+        TerminalSortDirection direction = TerminalSortDirection.Ascending,
+        Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? project = null) =>
+        TerminalFirstLayout.TryStart(entries, false, order, direction, project, 0, "test", schedule);
 
     private static TerminalEntry Entry(int index, long? amount = null)
     {

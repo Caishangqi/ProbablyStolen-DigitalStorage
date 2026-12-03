@@ -3,7 +3,10 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
+using ProbablyStolen.DigitalStorage.Platform.Background;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
 using UnityEngine;
 
@@ -11,6 +14,10 @@ namespace ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Storag
 
 internal sealed partial class StorageTerminalView
 {
+    // Each worker gets enough items that its share outweighs being scheduled.
+    private const int MinimumKeysPerChunk = 64;
+    private static readonly BackgroundLane KeyLane = new();
+
     private TerminalLoadOverlay? _loadOverlay;
     private TerminalFirstLoad? _firstLoad;
     private StorageService.SupplierStorage? _projectionRead;
@@ -36,6 +43,13 @@ internal sealed partial class StorageTerminalView
         internal long Attributes;
         internal long Project;
         internal long Screen;
+        internal TerminalLayoutOutcome Keys;
+        internal int KeysMissing;
+        internal int KeysTaken;
+        internal int KeysChunks;
+        internal long KeysElapsed;
+        internal long KeysWorkerMax;
+        internal long KeysWorkerSum;
     }
 
     private bool AcceptsContentInput() => _ready && !_resetInventory && !_suspended && _container != null &&
@@ -189,6 +203,7 @@ internal sealed partial class StorageTerminalView
         int row = 0;
         int rows = 0;
         TerminalFirstLayout.Result? background = null;
+        IStorageEntryProjector? layoutProjector = null;
         var parts = new LayoutParts();
         TerminalFirstLoad? load = null;
         load = new TerminalFirstLoad(Steps(), Commit, Stopwatch.GetTimestamp,
@@ -213,13 +228,72 @@ internal sealed partial class StorageTerminalView
             query = _services.SearchText;
             row = _loadScrollRow;
             rows = _host.Rows;
-            if (attempt.AllowsBackgroundLayout && snapshot.Online && prepared.Length >= TerminalFirstLayout.MinimumEntries &&
-                _host.Pipeline.ActiveProjector(_host.Context) == null)
+            _attributes.Clear();
+            var inBackground = attempt.AllowsBackgroundLayout && snapshot.Online &&
+                prepared.Length >= TerminalFirstLayout.MinimumEntries;
+            layoutProjector = _host.Pipeline.ActiveProjector(_host.Context);
+            parts.Projector = layoutProjector?.Id ?? "none";
+            Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? detached = null;
+            if (inBackground && layoutProjector is IPrecomputedProjector precomputed && _host.Context is { } context)
+            {
+                if (!IsCurrentLoad(load) || !PresentationIsCurrent()) yield break;
+                var attributes = ReadAttributes(precomputed, prepared, read, parts);
+                var work = PrepareKeys(precomputed, context, prepared, attributes);
+                parts.KeysMissing = work?.Count ?? 0;
+                if (work != null && work.Count >= TerminalFirstLayout.MinimumEntries)
+                {
+                    var chunks = BackgroundBatch.ChunksFor(work.Count, MinimumKeysPerChunk, Environment.ProcessorCount);
+                    var submittedAt = Stopwatch.GetTimestamp();
+                    using var batch = BackgroundBatch.TryStart(KeyLane, chunks, (chunk, check) =>
+                    {
+                        var (start, end) = BackgroundBatch.Range(chunk, chunks, work.Count);
+                        for (var index = start; index < end; index++)
+                        {
+                            check();
+                            work.Compute(index);
+                        }
+                    }, submittedAt, Stopwatch.Frequency, _services.ModId, static (modId, run) => ModHelper.RunInBackground(modId, run));
+                    parts.KeysChunks = chunks;
+                    if (batch == null) parts.Keys = TerminalLayoutOutcome.RejectedOrBusy;
+                    else
+                    {
+                        var applied = false;
+                        try
+                        {
+                            long finishedAt;
+                            while (!batch.TryFinish(finishedAt = Stopwatch.GetTimestamp()))
+                            {
+                                yield return new TerminalLoadProgress(TerminalLoadStage.Keys, work.Computed, work.Count,
+                                    yieldFrame: true);
+                                if (!PresentationIsCurrent()) yield break;
+                            }
+                            applied = true;
+                            if (!batch.IsModCancelled) parts.KeysTaken = work.Apply();
+                            parts.KeysElapsed = finishedAt - submittedAt;
+                            parts.KeysWorkerMax = batch.LongestWorkerTicks;
+                            parts.KeysWorkerSum = batch.TotalWorkerTicks;
+                            parts.Keys = batch.IsModCancelled ? TerminalLayoutOutcome.CancelledFallback :
+                                parts.KeysTaken == work.Count ? TerminalLayoutOutcome.Succeeded :
+                                batch.AnyFailed ? TerminalLayoutOutcome.FailedFallback : TerminalLayoutOutcome.TimeoutFallback;
+                        }
+                        finally
+                        {
+                            // Keys finished before the wait was left are right for their values whatever the window does.
+                            if (!applied && !batch.IsModCancelled) work.Apply();
+                        }
+                    }
+                    if (!IsCurrentLoad(load) || !PresentationIsCurrent()) yield break;
+                }
+                var detachStart = Stopwatch.GetTimestamp();
+                detached = _host.Pipeline.Detach(prepared, context, attributes);
+                parts.Project += Stopwatch.GetTimestamp() - detachStart;
+            }
+            if (inBackground && (layoutProjector == null || detached != null))
             {
                 if (!IsCurrentLoad(load) || !PresentationIsCurrent()) yield break;
                 var queuedAt = Stopwatch.GetTimestamp();
                 using var layout = TerminalFirstLayout.TryStart(prepared, snapshot.StorageUnavailable, sortOrder,
-                    sortDirection, queuedAt, _services.ModId, static (modId, work) => ModHelper.RunInBackground(modId, work));
+                    sortDirection, detached, queuedAt, _services.ModId, static (modId, work) => ModHelper.RunInBackground(modId, work));
                 if (layout == null) load!.RejectLayoutSubmission();
                 else
                 {
@@ -232,10 +306,12 @@ internal sealed partial class StorageTerminalView
                         if (!PresentationIsCurrent()) yield break;
                     }
                     var built = result?.Menu;
-                    if (built != null && _host.Pipeline.ActiveProjector(_host.Context) == null)
+                    if (built != null && ReferenceEquals(_host.Pipeline.ActiveProjector(_host.Context), layoutProjector))
                     {
                         background = result;
                         menu = built;
+                        // The menu was grouped by the detached projection; later refreshes group with the live one.
+                        if (layoutProjector != null) menu.BindProjection(Project);
                     }
                     var outcome = result switch
                     {
@@ -253,7 +329,6 @@ internal sealed partial class StorageTerminalView
             screen = new StorageScreen(Columns, rows, _services.Search);
             screen.SetSearchText(query);
             screen.SetPresentationRevision(pipelineRevision);
-            _attributes.Clear();
             _projectionRead = read;
             _layoutParts = parts;
             parts.Entries = prepared.Length;
@@ -264,11 +339,7 @@ internal sealed partial class StorageTerminalView
                     var menuStart = Stopwatch.GetTimestamp();
                     menu = new StorageMenu();
                     menu.SetSort(sortOrder, sortDirection);
-                    if (_host.Pipeline.ActiveProjector(_host.Context) is { } projector)
-                    {
-                        parts.Projector = projector.Id;
-                        menu.SetProjection(Project);
-                    }
+                    if (_host.Pipeline.ActiveProjector(_host.Context) != null) menu.SetProjection(Project);
                     menu.BroadcastChanges(new TerminalInventorySnapshot(snapshot.Online, prepared, snapshot.StorageUnavailable));
                     parts.Menu = Stopwatch.GetTimestamp() - menuStart;
                 }
@@ -315,7 +386,9 @@ internal sealed partial class StorageTerminalView
             Diagnostics?.Record("terminal_first_layout",
                 $"projector={parts.Projector} entries={parts.Entries} menu_ms={Milliseconds(parts.Menu):F2} " +
                 $"attributes_ms={Milliseconds(parts.Attributes):F2} project_ms={Milliseconds(parts.Project):F2} " +
-                $"screen_ms={Milliseconds(parts.Screen):F2}");
+                $"screen_ms={Milliseconds(parts.Screen):F2} keys_outcome={parts.Keys} keys_missing={parts.KeysMissing} " +
+                $"keys_taken={parts.KeysTaken} keys_chunks={parts.KeysChunks} keys_elapsed_ms={Milliseconds(parts.KeysElapsed):F2} " +
+                $"keys_worker_max_ms={Milliseconds(parts.KeysWorkerMax):F2} keys_worker_sum_ms={Milliseconds(parts.KeysWorkerSum):F2}");
         }
 
         bool PresentationIsCurrent() => _inventoryRevision == inventoryRevision && _host.Pipeline.Revision == pipelineRevision &&
@@ -327,7 +400,7 @@ internal sealed partial class StorageTerminalView
         {
             if (screen == null || menu == null || read.Snapshot is not { } snapshot || !PresentationIsCurrent())
                 return false;
-            if (background != null && (_host.Pipeline.ActiveProjector(_host.Context) != null ||
+            if (background != null && (!ReferenceEquals(_host.Pipeline.ActiveProjector(_host.Context), layoutProjector) ||
                 background.Menu == null || !IsCurrentLoad(load) || !PresentationIsCurrent())) return false;
             var page = screen.GetPage();
             DrawPageControls(page, snapshot.StorageUnavailable, screen.PageSize);
@@ -349,6 +422,33 @@ internal sealed partial class StorageTerminalView
             _loadOverlay?.Hide();
             _ready = true;
             return true;
+        }
+    }
+
+    // Reads the projector's attributes once; the reader keeps them for every grouping that follows.
+    private EntryAttributes ReadAttributes(IStorageEntryProjector projector, IReadOnlyList<TerminalEntry> entries,
+        StorageService.SupplierStorage read, LayoutParts parts)
+    {
+        var start = Stopwatch.GetTimestamp();
+        _projectionRead = read;
+        try { return _attributes.Read(entries, projector.RequiredAttributes); }
+        finally
+        {
+            _projectionRead = null;
+            parts.Attributes += Stopwatch.GetTimestamp() - start;
+        }
+    }
+
+    // Takes the keys the projector still lacks. A projector that fails here is left to the projection, which reports
+    // it as usual.
+    private IProjectionWork? PrepareKeys(IPrecomputedProjector projector, TerminalContext context,
+        IReadOnlyList<TerminalEntry> entries, EntryAttributes attributes)
+    {
+        try { return projector.Prepare(entries, context, attributes); }
+        catch (Exception error) when (error is not OutOfMemoryException && error is not StackOverflowException)
+        {
+            _services.WriteDiagnostic($"terminal_projection_prepare failed={error.GetType().Name}");
+            return null;
         }
     }
 

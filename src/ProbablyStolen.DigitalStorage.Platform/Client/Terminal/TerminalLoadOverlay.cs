@@ -51,6 +51,7 @@ internal sealed class TerminalLoadOverlay
         {
             TerminalLoadStage.Cells => "terminal_load_cells",
             TerminalLoadStage.Entries => "terminal_load_entries",
+            TerminalLoadStage.Keys => "terminal_load_keys",
             TerminalLoadStage.Layout => "terminal_load_layout",
             TerminalLoadStage.Icons => "terminal_load_icons",
             TerminalLoadStage.Validate => "terminal_load_validate",

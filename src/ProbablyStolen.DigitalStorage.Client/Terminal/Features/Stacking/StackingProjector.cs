@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
@@ -14,7 +15,7 @@ namespace ProbablyStolen.DigitalStorage.Client.Terminal.Features.Stacking;
 /// Groups the storage view by the terminal's item stacking rules while the module is installed and at least one rule is
 /// active. A group whose piece count would overflow is shown as its separate entries.
 /// </summary>
-public sealed class StackingProjector : IStorageEntryProjector
+public sealed class StackingProjector : IStorageEntryProjector, IPrecomputedProjector
 {
     /// <summary>The projector id.</summary>
     public const string ProjectorId = "stacking";
@@ -63,38 +64,51 @@ public sealed class StackingProjector : IStorageEntryProjector
     public IReadOnlyList<ProjectedGroup> Project(IReadOnlyList<TerminalEntry> entries, TerminalContext context,
         EntryAttributes attributes)
     {
-        var store = StoreOf(context.FeatureData);
-        var config = store.Effective() ?? StackingConfig.Default;
+        var config = StoreOf(context.FeatureData).Effective() ?? StackingConfig.Default;
         var cache = CacheFor(config);
-        var buckets = new Dictionary<StackingGroupKey, List<TerminalEntry>>();
-        var order = new List<StackingGroupKey>();
+        var buckets = Bucket(entries, entry => cache.Get(entry.Key, attributes.For(entry.Key),
+            values => StackingProjection.Compute(entry.Key, config, new StackingAttributes(values))));
+        cache.Trim(entries.Count);
+        if (_explainSplits()) ExplainSplits(buckets, config, attributes);
+        return Groups(buckets);
+    }
+
+    /// <inheritdoc />
+    Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? IPrecomputedProjector.Detach(
+        IReadOnlyList<TerminalEntry> entries, TerminalContext context, EntryAttributes attributes)
+    {
+        var config = StoreOf(context.FeatureData).Effective() ?? StackingConfig.Default;
+        var cache = CacheFor(config);
+        var keys = new Dictionary<ItemKey, StackingGroupKey>();
         foreach (var entry in entries)
         {
-            var key = cache.Get(entry.Key, attributes.For(entry.Key),
-                values => StackingProjection.Compute(entry.Key, config, new StackingAttributes(values)));
-            if (!buckets.TryGetValue(key, out var members))
-            {
-                members = new List<TerminalEntry>();
-                buckets.Add(key, members);
-                order.Add(key);
-            }
-
-            members.Add(entry);
+            if (!cache.TryGet(entry.Key, attributes.For(entry.Key), out var key)) return null;
+            keys[entry.Key] = key;
         }
 
         cache.Trim(entries.Count);
-        if (_explainSplits()) ExplainSplits(order, buckets, config, attributes);
-        var groups = new List<ProjectedGroup>();
-        foreach (var key in order)
+        if (_explainSplits()) ExplainSplits(Bucket(entries, entry => keys[entry.Key]), config, attributes);
+        return items => Groups(Bucket(items, entry => keys[entry.Key]));
+    }
+
+    /// <inheritdoc />
+    IProjectionWork? IPrecomputedProjector.Prepare(IReadOnlyList<TerminalEntry> entries, TerminalContext context,
+        EntryAttributes attributes)
+    {
+        var config = StoreOf(context.FeatureData).Effective() ?? StackingConfig.Default;
+        var cache = CacheFor(config);
+        var keys = new List<ItemKey>();
+        var values = new List<IReadOnlyDictionary<string, long>>();
+        var seen = new HashSet<ItemKey>();
+        foreach (var entry in entries)
         {
-            var members = buckets[key];
-            if (members.Count == 1 || !FitsCount(members))
-                groups.AddRange(members.Select(member => new ProjectedGroup(IdentityProjection.IdOf(member), new[] { member })));
-            else
-                groups.Add(new ProjectedGroup(key.ToStableId(), members));
+            var read = attributes.For(entry.Key);
+            if (!seen.Add(entry.Key) || cache.Has(entry.Key, read)) continue;
+            keys.Add(entry.Key);
+            values.Add(read);
         }
 
-        return groups;
+        return keys.Count == 0 ? null : new KeyWork(cache, config, keys, values);
     }
 
     private KeyCache CacheFor(StackingConfig config)
@@ -118,11 +132,28 @@ public sealed class StackingProjector : IStorageEntryProjector
         private readonly Dictionary<ItemKey, (IReadOnlyDictionary<string, long> Values, StackingGroupKey Key)> _keys = new();
         private readonly HashSet<ItemKey> _used = new();
 
+        internal bool Has(ItemKey key, IReadOnlyDictionary<string, long> values) =>
+            _keys.TryGetValue(key, out var cached) && SameValues(cached.Values, values);
+
+        // Gets a kept key for these values without computing one; a key found counts as used.
+        internal bool TryGet(ItemKey key, IReadOnlyDictionary<string, long> values, out StackingGroupKey found)
+        {
+            found = null!;
+            if (!_keys.TryGetValue(key, out var cached) || !SameValues(cached.Values, values)) return false;
+            _used.Add(key);
+            found = cached.Key;
+            return true;
+        }
+
+        // Adds a key computed elsewhere; only a later grouping that uses it counts as using it.
+        internal void Put(ItemKey key, IReadOnlyDictionary<string, long> values, StackingGroupKey computed) =>
+            _keys[key] = (values, computed);
+
         internal StackingGroupKey Get(ItemKey key, IReadOnlyDictionary<string, long> values,
             Func<IReadOnlyDictionary<string, long>, StackingGroupKey> compute)
         {
+            if (TryGet(key, values, out var found)) return found;
             _used.Add(key);
-            if (_keys.TryGetValue(key, out var cached) && SameValues(cached.Values, values)) return cached.Key;
             var computed = compute(values);
             _keys[key] = (values, computed);
             return computed;
@@ -140,16 +171,101 @@ public sealed class StackingProjector : IStorageEntryProjector
             left.Count == right.Count && left.All(pair => right.TryGetValue(pair.Key, out var value) && value == pair.Value);
     }
 
-    // Logs the fields that keep an item apart under its active rule. Unrelated rule edits leave this log alone.
-    private void ExplainSplits(IReadOnlyList<StackingGroupKey> order,
-        IReadOnlyDictionary<StackingGroupKey, List<TerminalEntry>> buckets, StackingConfig config, EntryAttributes attributes)
+    // Group keys computed away from the main thread. Inputs are copied when the work is taken and never change; each
+    // item writes only its own result, and the cache is written on the main thread alone.
+    private sealed class KeyWork : IProjectionWork
     {
-        foreach (var item in order.GroupBy(key => key.Identifier).Where(group => group.Count() > 1))
+        private readonly KeyCache _cache;
+        private readonly StackingConfig _config;
+        private readonly ItemKey[] _keys;
+        private readonly IReadOnlyDictionary<string, long>[] _values;
+        private readonly StackingAttributes[] _attributes;
+        private readonly StackingGroupKey?[] _results;
+
+        internal KeyWork(KeyCache cache, StackingConfig config, IReadOnlyList<ItemKey> keys,
+            IReadOnlyList<IReadOnlyDictionary<string, long>> values)
+        {
+            _cache = cache;
+            _config = config;
+            _keys = keys.ToArray();
+            _values = values.ToArray();
+            _attributes = values.Select(read => new StackingAttributes(read)).ToArray();
+            _results = new StackingGroupKey?[_keys.Length];
+        }
+
+        private int _computed;
+
+        public int Count => _keys.Length;
+
+        public int Computed => Volatile.Read(ref _computed);
+
+        public void Compute(int index)
+        {
+            Volatile.Write(ref _results[index], StackingProjection.Compute(_keys[index], _config, _attributes[index]));
+            Interlocked.Increment(ref _computed);
+        }
+
+        public int Apply()
+        {
+            var taken = 0;
+            for (var index = 0; index < _keys.Length; index++)
+            {
+                if (Volatile.Read(ref _results[index]) is not { } key) continue;
+                _cache.Put(_keys[index], _values[index], key);
+                taken++;
+            }
+
+            return taken;
+        }
+    }
+
+    // Entries by group key, in the order each key first appears.
+    private static List<(StackingGroupKey Key, List<TerminalEntry> Members)> Bucket(IEnumerable<TerminalEntry> entries,
+        Func<TerminalEntry, StackingGroupKey> keyOf)
+    {
+        var index = new Dictionary<StackingGroupKey, int>();
+        var buckets = new List<(StackingGroupKey Key, List<TerminalEntry> Members)>();
+        foreach (var entry in entries)
+        {
+            var key = keyOf(entry);
+            if (!index.TryGetValue(key, out var position))
+            {
+                position = buckets.Count;
+                index.Add(key, position);
+                buckets.Add((key, new List<TerminalEntry>()));
+            }
+
+            buckets[position].Members.Add(entry);
+        }
+
+        return buckets;
+    }
+
+    // A group whose piece count would overflow is shown as its separate entries.
+    private static IReadOnlyList<ProjectedGroup> Groups(IEnumerable<(StackingGroupKey Key, List<TerminalEntry> Members)> buckets)
+    {
+        var groups = new List<ProjectedGroup>();
+        foreach (var (key, members) in buckets)
+        {
+            if (members.Count == 1 || !FitsCount(members))
+                groups.AddRange(members.Select(member => new ProjectedGroup(IdentityProjection.IdOf(member), new[] { member })));
+            else
+                groups.Add(new ProjectedGroup(key.ToStableId(), members));
+        }
+
+        return groups;
+    }
+
+    // Logs the fields that keep an item apart under its active rule. Unrelated rule edits leave this log alone.
+    private void ExplainSplits(IReadOnlyList<(StackingGroupKey Key, List<TerminalEntry> Members)> buckets,
+        StackingConfig config, EntryAttributes attributes)
+    {
+        foreach (var item in buckets.GroupBy(bucket => bucket.Key.Identifier).Where(group => group.Count() > 1))
         {
             var rule = config.EffectiveRule(item.Key);
             if (rule?.IsActive != true || !_explained.Add((rule, config.Advanced))) continue;
-            var first = buckets[item.First()][0];
-            var second = buckets[item.Skip(1).First()][0];
+            var first = item.First().Members[0];
+            var second = item.Skip(1).First().Members[0];
             var reason = StackingProjection.Explain(first.Key, new StackingAttributes(attributes.For(first.Key)),
                 second.Key, new StackingAttributes(attributes.For(second.Key)), config);
             _diagnostic($"stacking_split item={item.Key} groups={item.Count()} differs={reason}");
