@@ -200,6 +200,8 @@ terminal_keep_open_desc,Keep the storage terminal open when you press Esc. The Ã
 terminal_keep_open_tip,Keep Open: {0}
 terminal_keep_open_enabled,On. Esc leaves the terminal open. Click Ã— to close it.
 terminal_keep_open_disabled,Off. Esc can close the terminal.
+terminal_preparse_on_load_name,Read storage records after loading
+terminal_preparse_on_load_desc,"When on, the saved records of storage cells are read in the background after a save loads, so the first terminal you open loads faster. Turn off to skip this background work; terminals still read the records when first opened."
 terminal_extract_destination_name,Left-Click Destination
 terminal_extract_destination_desc,"Choose where items go first when you left-click in the storage terminal. If an item won't fit, the terminal tries the other destination. The back counter is available only while you're in your shop."
 terminal_extract_destination_tip,Left Click: {0}

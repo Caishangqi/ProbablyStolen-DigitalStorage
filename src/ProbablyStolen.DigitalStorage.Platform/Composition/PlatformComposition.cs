@@ -514,7 +514,9 @@ public sealed class PlatformComposition : IDisposable
 
     private void PreparseCellContents()
     {
-        if (!_isEnabled || _isDisposed || SaveManager.IsDecoding || EmporiumEntry.Instance == null) return;
+        if (!_isEnabled || _isDisposed || SaveManager.IsDecoding || EmporiumEntry.Instance == null ||
+            !_settings.GetPreparseOnLoad())
+            return;
         CellContentsTag.Preparse(EmporiumEntry.Instance.GetAllItems().Where(item => CellPages.Tabs(item) != null).Distinct(),
             _modId, static (modId, work) => ModHelper.RunInBackground(modId, work));
     }
