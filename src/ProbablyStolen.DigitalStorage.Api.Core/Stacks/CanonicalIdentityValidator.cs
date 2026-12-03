@@ -197,6 +197,10 @@ internal sealed class CanonicalIdentityValidator
         }
 
         Part(null, null);
+        // Feature IDs are unique within one item only: the game names the purity feature of every chemical product
+        // chemical_purity (ChemicalProductHelper.SetPurityFeature), so a box holding two such products repeats the ID
+        // across its items. Child items are read after this list.
+        _featureIds.Clear();
         var featureCount = ReadCount();
         var features = _decode ? new List<CanonicalIdentityFeature>(featureCount) : null;
         for (var i = 0; i < featureCount; i++)

@@ -119,13 +119,16 @@ public sealed class CanonicalIdentityBoundaryTests
     }
 
     [Test]
-    public void DescendantFeatures_RejectDuplicateIds_AcceptAnyCategoryAndAction()
+    public void DescendantFeatures_RepeatIdsAcrossItems_AcceptAnyCategoryAndAction()
     {
         var rootFeature = Feature("same", "", Array.Empty<byte>());
         var childPath = new byte[] { 1, 3, 0, 0, 0, 0, 4, 0, 0, 0, 0 };
-        var duplicate = Feature("same", "", childPath);
+        var secondChildPath = new byte[] { 1, 3, 0, 0, 0, 0, 4, 0, 0, 0, 1 };
         AssertValid(Root(features: new[] { rootFeature }, content: Window(Grid(Child(features: new[] { Feature("other", "", childPath) })))));
-        AssertInvalid(Root(features: new[] { rootFeature }, content: Window(Grid(Child(features: new[] { duplicate })))));
+        AssertValid(Root(features: new[] { rootFeature }, content: Window(Grid(Child(features: new[] { Feature("same", "", childPath) })))));
+        AssertValid(Root(content: Window(Grid(Child(features: new[] { Feature("same", "", childPath) }),
+            Child(features: new[] { Feature("same", "", secondChildPath) })))));
+        AssertInvalid(Root(content: Window(Grid(Child(features: new[] { Feature("same", "", childPath), Feature("same", "", childPath) })))));
         AssertValid(Root(content: Window(Grid(Child(features: new[] { Feature("x", "contrabandMarkUp", childPath) })))));
         AssertValid(Root(content: Window(Grid(Child(features: new[] { Feature("x", "", childPath, action: "genuineInjector") })))));
     }
