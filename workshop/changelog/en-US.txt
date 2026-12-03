@@ -1,6 +1,7 @@
-0.9.3
+0.9.4
 
-The IO Port can move the first eligible item even if it has used up its transfer time for the frame.
+The terminal sidebar has a new More functions menu. Use it to open Display settings, switch extraction priority, or toggle Keep open.
 
-- Loaded storage cells check whether an item's type has changed before reloading their contents. Changes such as edits to the description no longer trigger a reload on their own.
-- The mod stops refreshing item content when you leave a game.
+- Other mods can register terminal buttons and action groups. Groups can span multiple pages when they run out of room.
+- Added support for NightRun 0.1.8.1. NightRun can return whole items from your main inventory or equipped backpack to their original digital network. Ground loss protection keeps stored items from being lost separately. A cell can still be lost with everything inside it.
+- Updated support for DS Stocking Helper 0.7.1. Digital stock follows source whitelists and blocked slot settings. For purchases, stacks that exceed the quantity available after reserves stay in storage. Barter uses single items only.
