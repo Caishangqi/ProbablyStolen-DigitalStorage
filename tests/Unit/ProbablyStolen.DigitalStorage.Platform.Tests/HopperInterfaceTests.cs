@@ -12,8 +12,12 @@ public sealed class HopperInterfaceTests
     [TestCase(3, 10)]
     [TestCase(4, 12)]
     [TestCase(5, 12)]
-    public void EachEffectiveSlotModuleAddsTwoPairs(int modules, int pairs) =>
+    public void EachEffectiveSlotModuleAddsTwoPairs(int modules, int pairs)
+    {
         Assert.That(HopperInterfaceItem.ActivePairs(modules), Is.EqualTo(pairs));
+        Assert.That(HopperInterfacePorts.BufferColumns(pairs), Is.EqualTo(8 + 2 * System.Math.Min(modules, 4)));
+        Assert.That(HopperInterfacePorts.Rows, Is.EqualTo(10));
+    }
 
     [TestCase(HopperHelper.INTAKE_TAG)]
     [TestCase(HopperHelper.OUTLET_TAG)]
@@ -23,12 +27,12 @@ public sealed class HopperInterfaceTests
         state.GetTag(HopperHelper.FILTER_STRING).Enable().SetString("apple");
         state.GetTag(HopperHelper.LINK_INT).Enable().SetInt(37);
         state.GetTag(HopperHelper.KEEP_INT).Enable().SetInt(3);
-        HopperInterfaceBank.SetRoutingTags(state, role, true);
+        HopperInterfacePorts.SetRoutingTags(state, role, true);
         if (role == HopperHelper.INTAKE_TAG)
             state.GetTag(HopperInterfaceItem.EnabledTag).Enable().SetBool(true);
-        HopperInterfaceBank.SetRoutingTags(state, role, false);
+        HopperInterfacePorts.SetRoutingTags(state, role, false);
         Assert.That(state.IsTag(role), Is.False);
-        HopperInterfaceBank.SetRoutingTags(state, role, true);
+        HopperInterfacePorts.SetRoutingTags(state, role, true);
         Assert.That(state.IsTag(role), Is.True);
         Assert.That(state.IsTag(HopperInterfaceItem.EnabledTag), Is.False);
         Assert.That(state.GetTag(HopperHelper.FILTER_STRING).GetString(), Is.EqualTo("apple"));

@@ -1,0 +1,252 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
+using ProbablyStolen.DigitalStorage.Platform.Client;
+using ProbablyStolen.DigitalStorage.Platform.Compatibility;
+using ProbablyStolen.DigitalStorage.Platform.Localization;
+using ProbablyStolen.DigitalStorage.Platform.Storage;
+
+namespace ProbablyStolen.DigitalStorage.Platform.Content;
+
+/// <summary>Displays one intake row and a shared receiving grid. Storage indices stay stable across layouts and saves.</summary>
+internal sealed class HopperInterfacePorts : MachineryStack, MachineryContainer
+{
+    internal const string Role = "hopper_ports";
+    internal const int Rows = 10;
+    private const int MaxPairs = HopperInterfaceItem.BasePairs + HopperInterfaceItem.MaximumModules * HopperInterfaceItem.PairsPerModule;
+    private const string PortTag = "digital_storage.hopper_interface.port";
+    private const int HopperWidth = 2;
+    internal static int BufferColumns(int pairs) => HopperInterfaceItem.BasePairs + pairs;
+    private readonly GameGridInventory _buffer = new(BufferColumns(MaxPairs), Rows);
+    private readonly OutletRow _outletRow;
+    private readonly GameGridInventory[] _reserves = new GameGridInventory[HopperInterfaceItem.MaximumModules + 1];
+    private readonly GameSlotInventory[] _slots = new GameSlotInventory[MaxPairs];
+    private readonly MachineryStack[] _columns = new MachineryStack[MaxPairs];
+    private readonly MachineryButton[] _buttons = new MachineryButton[MaxPairs];
+    private readonly GameItem?[] _outlets = new GameItem?[MaxPairs];
+    private readonly List<GraphNodeStorage> _storage = new();
+    private readonly MachineryStack _recovery;
+    private readonly ModText _text;
+    private int _active;
+    private bool _ready;
+    internal Action? LayoutChanged;
+
+    internal HopperInterfacePorts(GameItem machine, ModText text, Func<GameItem, int> export)
+    {
+        _text = text;
+        _outletRow = new OutletRow(_buffer);
+        LockOutlets(_outletRow);
+        _outletRow.overrideLockInsert = true;
+        var inputs = new MachineryStack(vertical: false, gap: 0);
+        var tabs = new MachineryTabs();
+        for (var stage = 0; stage < _reserves.Length; stage++)
+        {
+            // Earlier saves interleave each 8x6 receiving grid and its permanent intake slots.
+            var reserve = _reserves[stage] = new GameGridInventory(BufferColumns(MaxPairs), Rows);
+            LockOutlets(reserve);
+            reserve.overrideLockInsert = true;
+            _storage.Add(reserve);
+            tabs.AddTab((stage + 1).ToString(), MachineHelper.WrapInIntake(reserve));
+            var first = stage == 0 ? 0 : HopperInterfaceItem.ActivePairs(stage - 1);
+            for (var i = first; i < HopperInterfaceItem.ActivePairs(stage); i++)
+            {
+                var index = i;
+                var slot = _slots[i] = new GameSlotInventory(HopperWidth, HopperWidth) { overrideLockInsert = true };
+                slot.mayInventoryRemoveItemFunc = (_, _) => false;
+                slot.maxSlotRemoveItemFunc = (_, _, _) => 0;
+                _storage.Add(slot);
+                var button = _buttons[i] = new MachineryButton(width: 32, height: 13);
+                button.SetCallback(() =>
+                {
+                    if (index >= _active || !GeneralHelper.IsItemOwned(machine) || slot.childItem is not { } intake) return;
+                    var enabled = !HopperInterfaceItem.Enabled(intake);
+                    intake.ModifyTag(HopperInterfaceItem.EnabledTag, tag => tag.Enable().SetBool(enabled));
+                    RefreshButton(index);
+                });
+                HopperInterfaceRoutes.Register(slot, intake => _ready && index < _active ? export(intake) : 0);
+                _columns[i] = MachineryStack.Vertical(button, slot.SetMachineryStyle());
+                inputs.Add(_columns[i]);
+                _columns[i].handler.gameObject.SetActive(i < HopperInterfaceItem.BasePairs);
+                RefreshButton(i);
+            }
+        }
+        LockOutlets(_buffer);
+        _buffer.overrideLockInsert = true;
+        _buffer.mayInventoryAddItemFunc = (item, _) => _ready && GeneralHelper.IsItemOwned(machine) &&
+            !HopperHelper.IsHopper(item) && StoreAdmission.Refusal(item) == null;
+        _storage.Add(_buffer);
+        _storage.Add(_outletRow);
+        Add(new MachineryText(text.Get("hopper_interface_send")));
+        Add(new HopperPortStrip(inputs, _buffer));
+        Add(new MachineryText(text.Get("hopper_interface_receive")));
+        var receiver = new MachineryStack(vertical: true, gap: 0);
+        receiver.Add(new HopperPortStrip(_outletRow.SetMachineryStyle(), _buffer));
+        receiver.Add(_buffer.SetMachineryStyle());
+        Add(receiver);
+        _recovery = MachineryStack.Vertical(new MachineryText(text.Get("hopper_interface_recovery")), tabs);
+        Add(_recovery);
+        _recovery.handler.gameObject.SetActive(false);
+    }
+
+    void MachineryContainer.CollectStorage(List<GraphNodeStorage> list) => list.AddRange(_storage);
+
+    // Native hoppers deliver to their partner's parent inventory. The fixed header forwards native slot
+    // searches to the open cargo cells directly, including overflow transfers while the window is closed.
+    internal sealed class OutletRow : GameGridInventory
+    {
+        internal GameGridInventory Buffer { get; }
+        internal OutletRow(GameGridInventory buffer) : base(MaxPairs * HopperWidth, HopperWidth) => Buffer = buffer;
+        public override SlotMarker TryFindOneValidInventorySlot(GameItem item) => Buffer.TryFindOneValidInventorySlot(item);
+    }
+
+    internal IEnumerable<GameItem> Cargo => _reserves.Append(_buffer).SelectMany(grid => grid.childItems).Where(IsCargo);
+    internal IEnumerable<GameItem> EnabledIntakes => _slots.Take(_active).Select(slot => slot.childItem).Where(HopperInterfaceItem.Enabled);
+
+    private static bool IsOutlet(GameItem item) => item.identifier == HopperHelper.OUTLET_ID;
+    private static bool IsCargo(GameItem item) => !IsOutlet(item) && !HopperHelper.IsHopper(item);
+
+    private static void LockOutlets(GameGridInventory grid)
+    {
+        grid.EnableTag(HopperHelper.NO_HOPPER_INVENTORY_TAG);
+        grid.mayInventoryRemoveItemFunc = (item, _) => !IsOutlet(item);
+        grid.maxSlotRemoveItemFunc = (item, _, _) => IsOutlet(item) ? 0 : item.unitCount;
+    }
+
+    private void RefreshButton(int index)
+    {
+        _buttons[index].SetText(_text.Get(HopperInterfaceItem.Enabled(_slots[index].childItem) ? "hopper_interface_on" : "hopper_interface_off"));
+        if (index < _active && GamePatchStatus.IsActive(GameFeature.HopperInterfaceExport)) _buttons[index].Enable();
+        else _buttons[index].Disable();
+    }
+
+    internal void Sync(int pairs)
+    {
+        if (_ready && pairs == _active) return;
+        _ready = false;
+        _buffer.overrideLockInsert = true;
+        RestoreOutlets();
+        // A loaded reserve may have grown to hold cargo displaced by a previous downgrade.
+        foreach (var reserve in _reserves)
+        {
+            var height = reserve.childItems.Select(item => item.modifiedShape.maxY + 1).DefaultIfEmpty(0).Max();
+            if (height > reserve.inventoryShape.height) reserve.SetShape(BufferColumns(MaxPairs), height);
+        }
+        var width = BufferColumns(pairs);
+        foreach (var item in _buffer.childItems.Where(IsCargo).Where(item => item.modifiedShape.maxX >= width).ToArray())
+            Park(item, _reserves[0]);
+
+        for (var i = pairs; i < MaxPairs; i++)
+        {
+            if (_outlets[i] is { } outlet)
+            {
+                SetRouting(outlet, HopperHelper.OUTLET_TAG, false);
+                if (outlet.parentInventory == _outletRow) Park(outlet, _reserves[Stage(i)]);
+            }
+            if (_slots[i].childItem is { } intake) SetRouting(intake, HopperHelper.INTAKE_TAG, false);
+        }
+        _buffer.SetShape(width, Rows);
+        _outletRow.SetShape(pairs * HopperWidth, HopperWidth);
+        for (var i = 0; i < pairs; i++)
+        {
+            if (_slots[i].childItem == null) HopperInterfaceItem.SeedIntake(_slots[i]);
+            SetRouting(_slots[i].childItem, HopperHelper.INTAKE_TAG, true);
+            var outlet = _outlets[i] ?? DirectoryMaster.Item(HopperHelper.OUTLET_ID)
+                ?? throw new InvalidOperationException("Missing native outlet.");
+            try
+            {
+                GeneralHelper.SetItemOwned(outlet);
+                if (outlet.parentInventory != _outletRow) Move(outlet, _outletRow, i * HopperWidth, 0);
+                _outlets[i] = outlet;
+                SetRouting(outlet, HopperHelper.OUTLET_TAG, true);
+                if (!outlet.IsTag(PortTag)) outlet.ModifyTag(PortTag, tag => tag.Enable().SetInt(i));
+            }
+            finally { if (outlet.parentInventory == null) outlet.Destroy(); }
+        }
+
+        _active = pairs;
+        _ready = true;
+        _buffer.overrideLockInsert = false;
+        for (var i = 0; i < MaxPairs; i++)
+        {
+            _columns[i].handler.gameObject.SetActive(i < pairs);
+            RefreshButton(i);
+        }
+        RefreshRecovery();
+        Validate();
+        LayoutChanged?.Invoke();
+    }
+
+    internal void RefreshRecovery()
+    {
+        var visible = _reserves.Any(grid => grid.childItems.Any(IsCargo));
+        if (_recovery.handler.gameObject.activeSelf == visible) return;
+        _recovery.handler.gameObject.SetActive(visible);
+        Validate();
+        LayoutChanged?.Invoke();
+    }
+
+    private static int Stage(int i) => i < HopperInterfaceItem.BasePairs ? 0 :
+        1 + (i - HopperInterfaceItem.BasePairs) / HopperInterfaceItem.PairsPerModule;
+
+    private void RestoreOutlets()
+    {
+        foreach (var outlet in _outletRow.childItems.Where(IsOutlet))
+            _outlets[outlet.modifiedShape.minX / HopperWidth] = outlet;
+        for (var stage = 0; stage < _reserves.Length; stage++)
+        {
+            var outlets = _reserves[stage].childItems.Where(IsOutlet).ToArray();
+            foreach (var outlet in outlets.Where(item => item.IsTag(PortTag)))
+                _outlets[outlet.GetTagReadonly(PortTag).GetInt()] = outlet;
+            var next = stage == 0 ? 0 : HopperInterfaceItem.ActivePairs(stage - 1);
+            foreach (var outlet in outlets.Where(item => !item.IsTag(PortTag)).OrderBy(item => item.modifiedShape.minY).ThenBy(item => item.modifiedShape.minX))
+            {
+                while (_outlets[next] != null && _outlets[next] != outlet) next++;
+                _outlets[next] = outlet;
+                var index = next++;
+                outlet.ModifyTag(PortTag, tag => tag.Enable().SetInt(index));
+            }
+        }
+    }
+
+    private static void Park(GameItem item, GameGridInventory reserve)
+    {
+        var height = reserve.inventoryShape.height;
+        for (var y = 0; y <= height; y++)
+        for (var x = 0; x + item.modifiedShape.globalWidth <= reserve.inventoryShape.width; x++)
+        {
+            var shape = new GridShapeBuilder(item.modifiedShape).SetPosition(x, y).Build();
+            if (reserve.childItems.Any(other => shape.Intersects(other.modifiedShape))) continue;
+            if (shape.maxY >= height) reserve.SetShape(reserve.inventoryShape.width, shape.maxY + 1);
+            Move(item, reserve, x, y);
+            return;
+        }
+        throw new InvalidOperationException("Cannot park displaced hopper cargo.");
+    }
+
+    private static void Move(GameItem item, GameGridInventory destination, int x, int y)
+    {
+        var shape = new GridShapeBuilder(item.modifiedShape).SetPosition(x, y).Build();
+        var move = ItemMove.Run(NativeItemMove.Into(item, destination, shape));
+        if (move.Outcome != ItemMoveOutcome.Moved) throw new InvalidOperationException("Cannot position a hopper interface item.", move.Error);
+    }
+
+    private static void SetRouting(GameItem item, string role, bool available)
+    {
+        if (available) GeneralHelper.SetItemOwned(item);
+        var turnOffOutput = !available && role == HopperHelper.INTAKE_TAG && item.IsTag(HopperInterfaceItem.EnabledTag);
+        if (item.IsTag(role) == available && !turnOffOutput) return;
+        SetRoutingTags(item.state, role, available);
+        item.ValidateShapeState();
+    }
+
+    internal static void SetRoutingTags(TagSystem state, string role, bool available)
+    {
+        if (available) state.EnableTag(role);
+        else
+        {
+            state.DisableTag(role);
+            if (role == HopperHelper.INTAKE_TAG) state.DisableTag(HopperInterfaceItem.EnabledTag);
+        }
+    }
+}

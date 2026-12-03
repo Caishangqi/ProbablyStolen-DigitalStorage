@@ -935,6 +935,18 @@
       }
     },
     {
+      "path": "Textures/Items/hopper_interface.png",
+      "image": {
+        "source": [48, 48],
+        "runtime": [48, 48],
+        "interface": false,
+        "visible": false,
+        "sheetCells": 0,
+        "openCenters": false,
+        "sheetCellSize": null
+      }
+    },
+    {
       "path": "Textures/Items/io_port.png",
       "image": {
         "source": [48, 48],

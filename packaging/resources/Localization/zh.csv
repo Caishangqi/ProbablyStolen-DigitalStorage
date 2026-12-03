@@ -590,13 +590,13 @@ stacking_rule_same_as_global,与全局规则相同
 stacking_item_overrides,覆盖了 {0} 个属性的全局规则
 stacking_global_overridden_by,有 {0} 个物品规则覆盖了此项
 hopper_interface_name,ME 料斗接口
-hopper_interface_desc,将外部进料斗与内置出料斗配对即可存入物品。要取出物品，将内置进料斗与外部出料斗配对，在内置进料斗中设置白名单，再开启对应输出。每次触发最多输出一整叠。基础 4 对料斗，每个槽位拓展模块增加 2 对，上限 12 对。
+hopper_interface_desc,将外部进料斗与内置出料斗配对即可存入物品。要取出物品，将内置进料斗与外部出料斗配对，在内置进料斗中设置白名单，再开启对应输出。每次触发会搬运所有符合白名单的物品，直至达到保留数量或目标装满。基础 4 对料斗，每个槽位拓展模块增加 2 对，上限 12 对。
 hopper_interface_ports,料斗接口
-hopper_interface_locked,{0}（未解锁）
-hopper_interface_receive,存入网络（缓冲区）
-hopper_interface_send,从网络取出
-hopper_interface_on,输出 {0} 已开启
-hopper_interface_off,输出 {0} 已关闭
+hopper_interface_recovery,待取回物品
+hopper_interface_receive,OUT · 出料斗与缓冲区
+hopper_interface_send,IN · 进料斗
+hopper_interface_on,开启
+hopper_interface_off,关闭
 hopper_interface_power_name,ME 料斗接口耗电
 hopper_interface_power_desc,每台联网的 ME 料斗接口每晚消耗的功率，默认为 2。
 import_bus_name,输入总线

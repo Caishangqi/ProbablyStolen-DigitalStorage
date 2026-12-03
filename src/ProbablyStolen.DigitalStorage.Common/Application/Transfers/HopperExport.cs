@@ -1,48 +1,38 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using ProbablyStolen.DigitalStorage.Api.Config;
 using ProbablyStolen.DigitalStorage.Api.Networking.Security;
-using ProbablyStolen.DigitalStorage.Api.Stacks;
-using ProbablyStolen.DigitalStorage.Common.Contracts.Storage;
+using ProbablyStolen.DigitalStorage.Common.Application.Storage;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
-using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 
 namespace ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 
-/// <summary>Exports at most one allowlisted whole stack, respecting the native per-identifier keep amount.</summary>
-public static class HopperExport
+/// <summary>One native activation visits each matching physical stack once, sharing its keep across variants and cells.</summary>
+internal static class HopperExport
 {
-    /// <summary>Tries one activation. An empty allowlist or a full destination leaves all items stored.</summary>
-    public static ExtractResult? TryMove(IRootStorage storage, ISet<string> allowed, int keep, IRootSink destination,
-        IActionSource source)
+    internal static long Move(IEnumerable<BasicCellInventory> cells, ISet<string> allowed, int keep,
+        Func<long, IRootSink> destination, IActionSource source)
     {
-        if (allowed.Count == 0) return null;
-        var available = new KeyCounter();
-        storage.GetAvailableStacks(available);
-        foreach (var group in available.Snapshot().Where(pair => allowed.Contains(pair.Key.Identifier))
-                     .GroupBy(pair => pair.Key.Identifier))
+        var roots = (from cell in cells
+                     from key in cell.View.Usage.Types.Keys
+                     where allowed.Contains(key.Identifier)
+                     let stored = cell.StoredRoots(key)
+                     from root in stored.Snapshot()
+                     select (cell, stored, root)).ToLookup(entry => entry.root.Key.Identifier);
+        long moved = 0;
+        foreach (var group in roots)
         {
-            var transferable = group.Sum(pair => pair.Value) - keep;
-            if (transferable <= 0) continue;
-            var sink = new KeepAmountSink(destination, transferable);
-            foreach (var pair in group)
+            var remaining = group.Sum(entry => entry.root.Units) - keep;
+            foreach (var (cell, stored, root) in group)
             {
-                // A one-unit request takes the first whole root, even when it contains multiple units.
-                var result = storage.Extract(pair.Key, 1, sink, Actionable.Modulate, source);
-                if (result.ExtractedUnits > 0 || result.StoppedBy.Outcome is TransferOutcome.Unowned or TransferOutcome.Returned)
-                    return result;
+                if (remaining <= 0) break;
+                var result = cell.ExtractSnapshot(stored, root, destination(Math.Min(root.Units, remaining)), source);
+                if (result.StoppedBy.Outcome == TransferOutcome.Unowned)
+                    throw new InvalidOperationException("Lost track of a hopper transfer.");
+                moved += result.ExtractedUnits;
+                remaining -= result.ExtractedUnits;
             }
         }
-        return null;
-    }
-
-    private sealed class KeepAmountSink : IRootSink
-    {
-        private readonly IRootSink _target;
-        private readonly long _available;
-        internal KeepAmountSink(IRootSink target, long available) => (_target, _available) = (target, available);
-        public TransferStep Accept(RootSnapshot root, Actionable mode, IActionSource source) => root.Units <= _available
-            ? _target.Accept(root, mode, source) : TransferStep.Rejected(StoreRejection.RequestFilled);
+        return moved;
     }
 }

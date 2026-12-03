@@ -150,9 +150,16 @@ public sealed class BasicCellInventory : IStorageCell
     internal ExtractResult ExtractFirstRoot(ItemKey what, IRootSink destination, IActionSource source)
     {
         var stored = _pages.StoredRoots(what);
-        var changes = new StorageChangeSet();
-        if (!stored.TryPeekFirst(out var root)) return new ExtractResult(0, TransferStep.SourceEmpty, changes);
+        if (!stored.TryPeekFirst(out var root)) return new ExtractResult(0, TransferStep.SourceEmpty, new StorageChangeSet());
 
+        return ExtractSnapshot(stored, root, destination, source);
+    }
+
+    internal IRootSource StoredRoots(ItemKey key) => _pages.StoredRoots(key);
+
+    internal ExtractResult ExtractSnapshot(IRootSource stored, RootSnapshot root, IRootSink destination, IActionSource source)
+    {
+        var changes = new StorageChangeSet();
         var step = RootTransfer.MoveFirst(new SingleRootSource(stored, root), destination, source);
         long moved;
         if (step.IsMoved)
@@ -162,7 +169,9 @@ public sealed class BasicCellInventory : IStorageCell
         }
         else if (step.Outcome == TransferOutcome.Returned)
         {
-            if (!stored.TryPeekFirst(out var rest) || rest.Page != root.Page || rest.X != root.X || rest.Y != root.Y ||
+            if (!stored.TryPeekFirst(out var rest) || rest.Page != root.Page || rest.X != root.X || rest.Y != root.Y)
+                rest = stored.Snapshot().FirstOrDefault(candidate => candidate.Page == root.Page && candidate.X == root.X && candidate.Y == root.Y);
+            if (rest.Key == null ||
                 !ReferenceEquals(rest.PhysicalIdentity, root.PhysicalIdentity) || !rest.Size.Equals(root.Size) ||
                 !rest.Key.Equals(root.Key) || rest.Units > root.Units)
                 return new ExtractResult(0, TransferStep.Unowned, changes);

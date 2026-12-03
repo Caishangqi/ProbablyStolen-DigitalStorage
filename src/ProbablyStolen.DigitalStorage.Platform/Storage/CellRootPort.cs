@@ -316,7 +316,6 @@ internal sealed class InventoryRootSink : IRootSink
     private readonly GameInventory _destination;
     private readonly bool _wholeRootOnly;
     private readonly long? _exportUnitLimit;
-    private readonly Func<bool>? _hopperCanReceive;
     private readonly InventoryDropTarget? _pointPlacement;
     private readonly bool _useNativeDragSearch;
     private readonly GameItemElement? _containerTarget;
@@ -358,11 +357,6 @@ internal sealed class InventoryRootSink : IRootSink
 
     /// <summary>Gets the units that actually moved, including part of a root the destination only partly took.</summary>
     internal long MovedUnits { get; private set; }
-
-    // A linked hopper can deliver into a closed container. Recheck its route
-    // before releasing the root and again before accepting it at the destination.
-    internal InventoryRootSink(GameInventory destination, Func<bool> hopperCanReceive)
-        : this(destination, wholeRootOnly: true, useNativeDragSearch: true) => _hopperCanReceive = hopperCanReceive;
 
     /// <summary>
     /// Accepts one root. Simulation only checks target eligibility; complete capacity is checked after the root has
@@ -557,7 +551,6 @@ internal sealed class InventoryRootSink : IRootSink
 
     private bool IsTargetUsable()
     {
-        if (_hopperCanReceive != null) return !_destination.IsInsertLocked() && _hopperCanReceive();
         if (_exportUnitLimit.HasValue) return BusInventoryEligibility.CanReceiveExport(_destination);
         return _containerTarget == null
             ? InventoryDropTarget.IsUsable(_destination, null)

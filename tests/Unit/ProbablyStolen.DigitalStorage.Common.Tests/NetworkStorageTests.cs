@@ -42,24 +42,45 @@ public sealed class NetworkStorageTests
         return (network, cells.Select(cell => cell.Storage).ToArray());
     }
 
-    [TestCase(false, 0, 1, 0)]
-    [TestCase(true, 0, 0, 0)]
-    [TestCase(true, 6, 1, 0)]
-    [TestCase(true, 4, 1, 4)]
-    [TestCase(true, 0, 9, 4)]
-    public void HopperActivationRespectsAllowlistCapacityKeepAndOneStackLimit(bool allow, int keep, int space, int moved)
+    [TestCase(false, 0, 10, 0, 0)]
+    [TestCase(true, 0, 0, 0, 0)]
+    [TestCase(true, 0, 2, 8, 0)]
+    [TestCase(true, 0, 10, 8, 5)]
+    [TestCase(true, 3, 10, 5, 2)]
+    public void HopperActivationVisitsEveryMatchAcrossCells(bool enabled, int keep, int space, int apples, int pears)
     {
-        var (network, _) = Mount((0, Cell(CellPartition.Unfiltered)));
-        var input = new MemoryInventory().With(OneByOne, Pear.Identifier, 5)
-            .With(OneByOne, Apple.Identifier, 4).With(OneByOne, Apple.Identifier, 4);
-        network.Insert(input, Actionable.Modulate, Player);
-        var target = new MemoryInventory { Capacity = space };
-        var filter = new System.Collections.Generic.HashSet<string>();
-        if (allow) filter.Add(Apple.Identifier);
-        HopperExport.TryMove(network, filter, keep, target, Player);
-        Assert.That(target.Units(Apple.Identifier), Is.EqualTo(moved));
-        Assert.That(target.Units(Pear.Identifier), Is.Zero);
-        Assert.That(Stacks(network).Get(Apple), Is.EqualTo(8 - moved));
+        var cells = Enumerable.Range(0, 2).Select(_ => new BasicCellInventory(
+            MemoryCellPages.EmptyView(StorageCellTier.All[0]), new MemoryCellPages())).ToArray();
+        foreach (var cell in cells)
+            cell.Insert(new MemoryInventory().With(OneByOne, Apple, 4), Actionable.Modulate, Player);
+        cells[1].Insert(new MemoryInventory().With(OneByOne, Pear, 5).With(OneByOne, "other", 1), Actionable.Modulate, Player);
+        var allowed = new System.Collections.Generic.HashSet<string>();
+        if (enabled) allowed.UnionWith(new[] { Apple.Identifier, Pear.Identifier });
+        var moved = HopperExport.Move(cells, allowed, keep, limit => new HopperTestSink(limit, () => space-- > 0), Player);
+        Assert.That(moved, Is.EqualTo(apples + pears));
+        Assert.That(cells.Sum(cell => Stacks(cell).Get(Apple)), Is.EqualTo(8 - apples));
+        Assert.That(cells.Sum(cell => Stacks(cell).Get(Pear)), Is.EqualTo(5 - pears));
+        Assert.That(Stacks(cells[1]).Get(new ItemKey("other")), Is.EqualTo(1));
+    }
+
+    private sealed class HopperTestSink : IRootSink
+    {
+        private readonly long _limit;
+        private readonly Func<bool> _hasRoom;
+        internal HopperTestSink(long limit, Func<bool> hasRoom) => (_limit, _hasRoom) = (limit, hasRoom);
+
+        public TransferStep Accept(RootSnapshot root, Actionable mode, IActionSource source)
+        {
+            if (mode == Actionable.Simulate) return TransferStep.Moved;
+            if (!_hasRoom()) return TransferStep.Rejected(StoreRejection.PhysicalLimit);
+            if (root.Units <= _limit)
+            {
+                MemoryInventory.Detach(root);
+                return TransferStep.Moved;
+            }
+            ((MemoryCellPages.StoredSource)root.Origin!).Owner.KeepUnits(root, root.Units - _limit);
+            return TransferStep.Returned;
+        }
     }
 
     private static CellPartition HeatBelow(PartitionMode mode, int heat) => CellPartition.From(new PartitionConfig(mode, new[]

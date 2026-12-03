@@ -76,6 +76,7 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\DrivePriorityTag.cs" Link="Storage\DrivePriorityTag.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\NativeItemMove.cs" Link="Storage\NativeItemMove.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellRootPort.cs" Link="Storage\CellRootPort.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\HopperDestination.cs" Link="Storage\HopperDestination.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StorageService.cs" Link="Storage\StorageService.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StorageService.Export.cs" Link="Storage\StorageService.Export.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StorageService.SupplierStorage.cs" Link="Storage\StorageService.SupplierStorage.cs" />

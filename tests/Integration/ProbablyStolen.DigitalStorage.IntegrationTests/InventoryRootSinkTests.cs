@@ -137,6 +137,61 @@ public sealed class InventoryRootSinkTests
 
     private static TransferStep ProbeExport(GameInventory target) => ExportSink(target).Accept(Root, Actionable.Simulate, Player);
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void HopperPlacesOnlyUnitsAboveKeepInAnEmptySlot(bool linkStaysActive)
+    {
+        using var fixture = new IoPortTransferFixture();
+        var machine = fixture.AddTerminal();
+        var item = new GameItem("apple") { unitCount = 7 };
+        new GameGridInventory().Place(item);
+        Assert.That(fixture.Store(machine, item).Status, Is.EqualTo(TerminalInsertionStatus.Success));
+        var page = item.parentInventory;
+        var target = new GameGridInventory();
+        var linked = true;
+        target.SlotSearch = moving =>
+        {
+            if (!ReferenceEquals(moving, item)) linked = linkStaysActive;
+            return new SlotMarker(target, moving, null, moving.unitCount);
+        };
+        Assert.That(fixture.Storage.ExportHopperItems(machine, target, new() { "apple" }, 2, () => linked),
+            Is.EqualTo(linkStaysActive ? 5 : 0));
+        if (linkStaysActive) Assert.That(target.childItems[0].unitCount, Is.EqualTo(5));
+        else Assert.That(target.childItems, Is.Empty);
+        Assert.That(item.parentInventory, Is.SameAs(page));
+        Assert.That(item.unitCount, Is.EqualTo(linkStaysActive ? 2 : 7));
+    }
+
+    [TestCase(true, 6)]
+    [TestCase(false, 0)]
+    public void HopperSkipsBlockedRootsAndTransfersOtherMatchesUntilKeep(bool powered, int expected)
+    {
+        using var fixture = new IoPortTransferFixture();
+        var machine = fixture.AddTerminal();
+        var first = new GameItem("apple") { unitCount = 2 };
+        var second = new GameItem("apple") { unitCount = 4 };
+        var pear = new GameItem("pear") { unitCount = 4 };
+        foreach (var item in new[] { first, second, pear })
+        {
+            new GameGridInventory().Place(item);
+            Assert.That(fixture.Store(machine, item).Status, Is.EqualTo(TerminalInsertionStatus.Success));
+        }
+        var target = new GameGridInventory();
+        var apples = new GameItem("apple");
+        var pears = new GameItem("pear");
+        target.Place(apples);
+        target.Place(pears);
+        target.SlotSearch = item => ReferenceEquals(item, first) ? null :
+            new SlotMarker(target, item, item.identifier == "pear" ? pears : apples, item.unitCount);
+        fixture.Powered = powered;
+        var moved = fixture.Storage.ExportHopperItems(machine, target, new() { "apple", "pear" }, 2, () => true);
+        Assert.That(moved, Is.EqualTo(expected));
+        Assert.That(apples.unitCount, Is.EqualTo(powered ? 5 : 1));
+        Assert.That(pears.unitCount, Is.EqualTo(powered ? 3 : 1));
+        Assert.That(pear.unitCount, Is.EqualTo(powered ? 2 : 4));
+        Assert.That(first.unitCount, Is.EqualTo(2));
+    }
+
     private static InventoryRootSink ExportSink(GameInventory target) =>
         new(target, wholeRootOnly: true, useNativeDragSearch: true, exportUnitLimit: 1);
 }

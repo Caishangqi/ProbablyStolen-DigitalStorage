@@ -590,13 +590,13 @@ stacking_rule_same_as_global,Same as the global rule
 stacking_item_overrides,Overrides global rules for {0} attributes
 stacking_global_overridden_by,{0} item rules override this rule
 hopper_interface_name,ME Hopper Interface
-hopper_interface_desc,"Link an external intake to a built-in outlet to deposit items. To withdraw, link a built-in intake to an external outlet, choose an allowlist and enable its output. Each activation sends up to one whole stack. Starts with four hopper pairs. Each Slot Expansion Module adds two pairs, up to twelve."
+hopper_interface_desc,"Link an external intake to a built-in outlet to deposit items. To withdraw, link a built-in intake to an external outlet, choose an allowlist and enable its output. Each activation moves all matching items that fit above the keep amount. Starts with four hopper pairs. Each Slot Expansion Module adds two pairs, up to twelve."
 hopper_interface_ports,Hopper ports
-hopper_interface_locked,{0} (locked)
-hopper_interface_receive,Deposit buffer
-hopper_interface_send,Network outputs
-hopper_interface_on,Output {0} ON
-hopper_interface_off,Output {0} OFF
+hopper_interface_recovery,Recovered cargo
+hopper_interface_receive,OUT · Outlets and buffer
+hopper_interface_send,IN · Intakes
+hopper_interface_on,On
+hopper_interface_off,Off
 hopper_interface_power_name,Hopper Interface power draw
 hopper_interface_power_desc,Nightly power use per connected Hopper Interface. Default 2.
 import_bus_name,Import Bus

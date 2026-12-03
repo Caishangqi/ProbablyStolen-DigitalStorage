@@ -1,0 +1,93 @@
+using System;
+using ProbablyStolen.DigitalStorage.Api.Config;
+using ProbablyStolen.DigitalStorage.Api.Networking.Security;
+using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
+using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
+
+namespace ProbablyStolen.DigitalStorage.Platform.Storage;
+
+/// <summary>Uses native stacking and slot search after releasing the locked cell root. Any remainder goes home.</summary>
+internal sealed class HopperDestination : IRootSink
+{
+    private readonly GameInventory _target;
+    private readonly Func<bool> _route;
+    private readonly long _limit;
+
+    internal HopperDestination(GameInventory target, Func<bool> route, long limit) =>
+        (_target, _route, _limit) = (target, route, limit);
+
+    public TransferStep Accept(RootSnapshot root, Actionable mode, IActionSource source)
+    {
+        if (_target.IsInsertLocked() || !_route()) return TransferStep.Rejected(StoreRejection.PhysicalLimit);
+        if (mode == Actionable.Simulate) return TransferStep.Moved;
+        var item = (root.Origin as INativeRootSource)?.Resolve(root);
+        if (item?.parentInventory is not { } page || item.unitCount != root.Units) return TransferStep.Unowned;
+        var original = item.modifiedShape;
+        var moved = 0;
+        Exception? error = null;
+        ItemMoveResult recovery;
+        try
+        {
+            using var quiet = StoredItemChanges.Silence();
+            if (NativeItemMove.Mutate(page, () => page.Expel(item)))
+            {
+                while (moved < _limit && item.parentInventory == null && item.unitCount > 0 && _route() && !_target.IsInsertLocked())
+                {
+                    var slot = _target.TryFindOneValidInventorySlot(item);
+                    if (slot == null || slot.numTransfer <= 0 || !ReferenceEquals(slot.inventory, _target) ||
+                        !ReferenceEquals(slot.item, item) || !_route() || _target.IsInsertLocked()) break;
+                    var units = (int)Math.Min(_limit - moved, slot.numTransfer);
+                    var taken = slot.targetItem == null && units < item.unitCount
+                        ? PlacePartialStack(item, root, slot, units) : slot.TryAcceptOnce(units);
+                    if (taken <= 0) break;
+                    moved += taken;
+                }
+            }
+        }
+        catch (Exception failure) { error = failure; }
+        finally
+        {
+            recovery = ItemMove.Recover(NativeItemMove.ReturnTo(item, page, original), error);
+            NativeItemMove.Report(recovery, item, "hopper_export");
+        }
+        if (recovery.Error != null || !NativeItemMove.IsSafe(item)) return TransferStep.Unowned;
+        if (moved == root.Units && (item.unitCount == 0 || ReferenceEquals(item.parentInventory, _target))) return TransferStep.Moved;
+        if (!ReferenceEquals(item.parentInventory, page) || item.unitCount != root.Units - moved) return TransferStep.Unowned;
+        return moved > 0 ? TransferStep.Returned : TransferStep.Rejected(StoreRejection.PhysicalLimit);
+    }
+
+    // Vanilla splits create a fresh item from its factory. Keep the source's tags and only release a
+    // split with the same storage identity. A refusal restores the original stack before it goes home.
+    private int PlacePartialStack(GameItem item, RootSnapshot root, SlotMarker slot, int units)
+    {
+        var originalCount = item.unitCount;
+        GameItem? part = null;
+        try
+        {
+            part = item.GetSplitItem(units);
+            part.name = item.name;
+            part.shortDescription = item.shortDescription;
+            part.flavorText = item.flavorText;
+            part.unitBaseValue = item.unitBaseValue;
+            part.unitValue = item.unitValue;
+            part.lateUnitValue = item.lateUnitValue;
+            part.backupUnitValue = item.backupUnitValue;
+            part.state = item.state.Clone();
+            part.modifiedState = item.modifiedState.Clone();
+            if (!root.Key.Equals(StorageService.Identify(part))) return 0;
+            var placement = _target.TryInventorySlot(part, units, slot.itemGridShape, part.modifiedState);
+            if (placement == null || placement.numTransfer < units || placement.targetItem != null ||
+                !ReferenceEquals(placement.inventory, _target) || _target.IsInsertLocked() || !_route()) return 0;
+            return placement.TryAcceptOnce(units);
+        }
+        finally
+        {
+            if (part?.parentInventory == null)
+            {
+                item.SetUnitCount(originalCount);
+                part?.Destroy();
+            }
+        }
+    }
+}

@@ -117,6 +117,14 @@ public class GameItem
     internal PixelWindow? contentWindow;
     internal readonly List<GameSlotInventory> Slots = new();
     internal int unitCount = 1;
+    internal long unitBaseValue, unitValue, lateUnitValue, backupUnitValue;
+    private bool _split;
+    internal GameItem GetSplitItem(int units)
+    {
+        unitCount -= units;
+        return new GameItem(identifier) { unitCount = units, _split = true };
+    }
+    internal GameItem SetUnitCount(int units) { unitCount = units; return this; }
     internal GameItemShape shape = new() { width = 1, height = 2 };
     internal bool Stuck = false;
     internal bool ReceivingModuleBonus = false;
@@ -142,7 +150,11 @@ public class GameItem
     internal string longDescription = string.Empty;
     internal IReadOnlyList<string> itemTypes = Array.Empty<string>();
     internal string GetDisplayName(bool preferCustomName = true) => identifier;
-    internal void Destroy() => throw new InvalidOperationException("unexpected item destruction");
+    internal void Destroy()
+    {
+        if (!_split || parentInventory != null) throw new InvalidOperationException("unexpected item destruction");
+        unitCount = 0;
+    }
     internal void ModifyTag(string key, Action<TagState> change, bool skipValidate = false)
     {
         TagWrites++;
@@ -261,8 +273,11 @@ public class GameInventory : GraphNodeStorage
         return true;
     }
 
+    internal virtual SlotMarker? TryFindOneValidInventorySlot(GameItem item) => null;
+
     internal SlotMarker? TryInventorySlot(GameItem item, int count, GridShape shape, TagSystem tags) =>
-        throw new InvalidOperationException("unexpected native inventory search");
+        this is GameGridInventory { SlotSearch: { } search } ? search(item) :
+            throw new InvalidOperationException("unexpected native inventory search");
 
     internal SlotMarker? TryInventorySlot(GameItem item, int count, int center, GridShape shape, TagSystem tags) =>
         throw new InvalidOperationException("unexpected native point placement");
@@ -293,6 +308,7 @@ public sealed class GameGridInventory : GameInventory
         PlacementProbe?.Invoke(item) != false && childItems.All(root => ReferenceEquals(root, item) ||
             root.modifiedShape.minX != shape.minX || root.modifiedShape.minY != shape.minY);
     internal Func<GameItem, SlotMarker?>? SlotSearch { get; set; }
+    internal override SlotMarker? TryFindOneValidInventorySlot(GameItem item) => TryFindOneValidInventorySlot(item, false);
     internal SlotMarker? TryFindOneValidInventorySlot(GameItem item, bool keepOrientation) =>
         (SlotSearch ?? throw new InvalidOperationException("unexpected native grid search"))(item);
     private readonly List<(GameItem First, GameItem Second)> _contacts = new();
@@ -326,7 +342,7 @@ internal sealed class GameSlotInventory : GameInventory
     internal Func<GameItem, bool>? AdmissionProbe { get; set; }
     internal bool MayHaveValidInventorySlot(GameItem item) =>
         (AdmissionProbe ?? throw new InvalidOperationException("unexpected single-slot admission probe"))(item);
-    internal SlotMarker? TryFindOneValidInventorySlot(GameItem item) => childItem == null ? new SlotMarker(this) : null;
+    internal override SlotMarker? TryFindOneValidInventorySlot(GameItem item) => childItem == null ? new SlotMarker(this) : null;
 }
 
 internal static class GeneralHelper
