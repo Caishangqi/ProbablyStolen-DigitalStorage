@@ -362,6 +362,7 @@ public sealed class PlatformComposition : IDisposable
             ModHook.OnGameLoadedLate += _typeBackfill.Run;
             ModHook.OnGameLoadedLate += _migration.Run;
             ModHook.OnGameLoadedLate += _recovery.Run;
+            ModHook.OnGameLoadedLate += PreparseCellContents;
             ModHook.OnGameLoadedLate += _itemContent.FinishLoad;
             ModHook.OnGameLoadedLate += StartIoPortRun;
             ModHook.OnGameLoadedLate += _buses.QueuePostLoad;
@@ -435,6 +436,7 @@ public sealed class PlatformComposition : IDisposable
         ModHook.OnGameLoadedLate -= _typeBackfill.Run;
         ModHook.OnGameLoadedLate -= _migration.Run;
         ModHook.OnGameLoadedLate -= _recovery.Run;
+        ModHook.OnGameLoadedLate -= PreparseCellContents;
         ModHook.OnGameLoadedLate -= _itemContent.FinishLoad;
         ModHook.OnGameLoadedLate -= StartIoPortRun;
         ModHook.OnGameLoadedLate -= _buses.QueuePostLoad;
@@ -508,6 +510,13 @@ public sealed class PlatformComposition : IDisposable
     private void OnBusNewGameStarted(string scenarioId) => _buses.ResetSession();
 
     private void OnNetworkUpgradeUnlocked(string upgradeId) => _buses.NotifyTargetsMayRecover();
+
+    private void PreparseCellContents()
+    {
+        if (!_isEnabled || _isDisposed || SaveManager.IsDecoding || EmporiumEntry.Instance == null) return;
+        CellContentsTag.Preparse(EmporiumEntry.Instance.GetAllItems().Where(item => CellPages.Tabs(item) != null).Distinct(),
+            _modId, static (modId, work) => ModHelper.RunInBackground(modId, work));
+    }
 
     private void StartIoPortRun()
     {

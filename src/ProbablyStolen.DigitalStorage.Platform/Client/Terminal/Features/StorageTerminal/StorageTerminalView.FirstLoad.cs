@@ -164,6 +164,10 @@ internal sealed partial class StorageTerminalView
             $"cells={report.Cells} cells_read={report.CellsRead} pages_read={report.Reads.Pages} " +
             $"roots_read={report.Reads.Roots} roots_kept={report.Reads.Kept} roots_saved={report.Reads.Saved} " +
             $"identify_ms={Milliseconds(report.Reads.IdentifyTicks):F2} " +
+            $"records_preparsed={report.Reads.Preparsed} identify_parse_ms={Milliseconds(report.Reads.ParseTicks):F2} " +
+            $"identify_match_ms={Milliseconds(report.Reads.SavedTicks - report.Reads.ParseTicks):F2} " +
+            $"identify_keep_ms={Milliseconds(report.Reads.KeepTicks):F2} " +
+            $"identify_full_ms={Milliseconds(report.Reads.FullTicks):F2} " +
             $"connect_ms={Milliseconds(load.TicksFor(TerminalLoadStage.Connect)):F2} " +
             $"cells_ms={Milliseconds(load.TicksFor(TerminalLoadStage.Cells)):F2} " +
             $"entries_ms={Milliseconds(load.TicksFor(TerminalLoadStage.Entries)):F2} " +
@@ -283,6 +287,14 @@ internal sealed partial class StorageTerminalView
                         }
                     }
                     if (!IsCurrentLoad(load) || !PresentationIsCurrent()) yield break;
+                }
+                else if (work != null)
+                {
+                    // Too few to be worth a worker: computed here, so the layout can still go to the background.
+                    var computeStart = Stopwatch.GetTimestamp();
+                    for (var index = 0; index < work.Count; index++) work.Compute(index);
+                    parts.KeysTaken = work.Apply();
+                    parts.Project += Stopwatch.GetTimestamp() - computeStart;
                 }
                 var detachStart = Stopwatch.GetTimestamp();
                 detached = _host.Pipeline.Detach(prepared, context, attributes);

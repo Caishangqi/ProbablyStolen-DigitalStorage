@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
+using ProbablyStolen.DigitalStorage.Platform.Background;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Storage;
@@ -24,6 +27,11 @@ namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 /// such root loses its record. Cells nothing happened to keep theirs. The tag lives in the native item state, like
 /// the layout.
 /// </para>
+/// <para>
+/// Reading a record is plain text work, so after a game loads the records of its cells are read on background
+/// workers (<see cref="Preparse"/>). A cell's first read takes that result only when its record text is still the one
+/// that was read, and reads the record itself otherwise.
+/// </para>
 /// </summary>
 public static class CellContentsTag
 {
@@ -35,6 +43,9 @@ public static class CellContentsTag
     private static ConditionalWeakTable<GameItem, Stamp> _current = new();
     private static ConditionalWeakTable<GameItem, Hint> _hints = new();
     private static ConditionalWeakTable<GameItem, object> _changedRoots = new();
+    private static ConditionalWeakTable<GameItem, Preparsed> _preparsed = new();
+    private static readonly BackgroundLane PreparseLane = new();
+    private static BackgroundBatch? _preparse;
 
     /// <summary>Gets a root's type from its cell's record, when the record still describes the root.</summary>
     internal static bool TryIdentify(GameItem root, GameGridInventory page, out ItemKey key)
@@ -42,7 +53,12 @@ public static class CellContentsTag
         key = null!;
         if (CellPages.OwnerOfPage(page) is not { } cell || BasicCellHandler.TryGetContents(cell, out _, out _))
             return false;
-        var hint = _hints.GetValue(cell, Parse);
+        if (!_hints.TryGetValue(cell, out var hint))
+        {
+            var parse = CellReadProfile.Mark();
+            hint = _hints.GetValue(cell, Parse);
+            CellReadProfile.AddParse(parse);
+        }
         if (hint.Pages == null || hint.Version != BasicCellHandler.Version(cell)) return false;
         if (_changedRoots.TryGetValue(root, out _) || !hint.Pages.TryGetValue(page, out var pageIndex) ||
             !hint.Roots!.TryGetValue((pageIndex, root.modifiedShape.minX, root.modifiedShape.minY), out var record) ||
@@ -126,9 +142,48 @@ public static class CellContentsTag
                 $"cell contents records could not be written; those cells are read in full after a load. cells={failures}");
     }
 
+    /// <summary>
+    /// Reads the records of these cells on background workers; called once a game has loaded and its cells were
+    /// checked. Only the record texts are taken here, on the main thread. A cell read before its record is done reads
+    /// the record itself, as it does when the workers are refused.
+    /// </summary>
+    internal static void Preparse(IEnumerable<GameItem> cells, string modId,
+        Func<string, Action<CancellationToken>, bool> schedule)
+    {
+        _preparse?.Dispose();
+        _preparse = null;
+        _preparsed = new ConditionalWeakTable<GameItem, Preparsed>();
+        var jobs = new List<Preparsed>();
+        foreach (var cell in cells)
+        {
+            if (!cell.IsTag(Tag) || cell.GetTagReadonly(Tag).GetString() is not { Length: > 0 } text) continue;
+            var job = new Preparsed(text);
+            _preparsed.Add(cell, job);
+            jobs.Add(job);
+        }
+        if (jobs.Count == 0) return;
+
+        var chunks = BackgroundBatch.ChunksFor(jobs.Count, 1, Environment.ProcessorCount);
+        _preparse = BackgroundBatch.TryStart(PreparseLane, chunks, (chunk, check) =>
+        {
+            var (start, end) = BackgroundBatch.Range(chunk, chunks, jobs.Count);
+            for (var index = start; index < end; index++)
+            {
+                check();
+                jobs[index].Run();
+            }
+        }, Stopwatch.GetTimestamp(), Stopwatch.Frequency, modId, schedule);
+        PlatformLogs.Current?.Storage.Verbose("cell_contents_preparse",
+            $"records={jobs.Count} chunks={chunks} submitted={_preparse != null}");
+        if (_preparse == null) _preparsed = new ConditionalWeakTable<GameItem, Preparsed>();
+    }
+
     /// <summary>Forgets every cell; called when a game is left or the mod stops.</summary>
     internal static void Clear()
     {
+        _preparse?.Dispose();
+        _preparse = null;
+        _preparsed = new ConditionalWeakTable<GameItem, Preparsed>();
         Tracked.Clear();
         _current = new ConditionalWeakTable<GameItem, Stamp>();
         _hints = new ConditionalWeakTable<GameItem, Hint>();
@@ -192,8 +247,15 @@ public static class CellContentsTag
     {
         try
         {
-            if (!cell.IsTag(Tag) || !CellContentsRecord.TryParse(cell.GetTagReadonly(Tag).GetString(), out var record) ||
-                !CellTags.TryReadLayout(cell, out var layout) || record!.LayoutHash != StableHash.Of(layout!.Format()))
+            if (!cell.IsTag(Tag)) return Hint.None;
+            var text = cell.GetTagReadonly(Tag).GetString();
+            CellContentsRecord? record;
+            if (_preparsed.TryGetValue(cell, out var preparsed) && preparsed.TryGet(text, out record))
+                CellReadProfile.AddPreparsed();
+            else if (!CellContentsRecord.TryParse(text, out record)) record = null;
+            _preparsed.Remove(cell);
+            if (record == null || !CellTags.TryReadLayout(cell, out var layout) ||
+                record.LayoutHash != StableHash.Of(layout!.Format()))
                 return Hint.None;
             var pages = CellPages.Pages(cell);
             if (pages.Count != layout.Pages.Count) return Hint.None;
@@ -210,6 +272,29 @@ public static class CellContentsTag
         catch (Exception error) when (error is InvalidOperationException or ArgumentException)
         {
             return Hint.None;
+        }
+    }
+
+    // One record text read on a worker. The result is published once, after the record is built.
+    private sealed class Preparsed
+    {
+        private static readonly object Unreadable = new();
+        private readonly string _text;
+        private object? _result;
+
+        internal Preparsed(string text) => _text = text;
+
+        internal void Run() =>
+            Volatile.Write(ref _result, CellContentsRecord.TryParse(_text, out var record) ? record : Unreadable);
+
+        // Gets the result for this text, once the worker is done; a null record means the text could not be read.
+        internal bool TryGet(string? text, out CellContentsRecord? record)
+        {
+            record = null;
+            var result = Volatile.Read(ref _result);
+            if (result == null || !string.Equals(text, _text, StringComparison.Ordinal)) return false;
+            record = result as CellContentsRecord;
+            return true;
         }
     }
 

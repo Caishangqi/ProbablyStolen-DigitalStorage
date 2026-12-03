@@ -30,16 +30,25 @@ internal static class StoredRootKeys
             CellReadProfile.AddKept();
             return entry.Key;
         }
-        if (CellContentsTag.TryIdentify(root, page, out var saved))
+        var lookup = CellReadProfile.Mark();
+        var found = CellContentsTag.TryIdentify(root, page, out var saved);
+        CellReadProfile.AddSavedLookup(lookup);
+        if (found)
         {
             CellReadProfile.AddSaved();
+            var keep = CellReadProfile.Mark();
             Keep(root, page, saved);
+            CellReadProfile.AddKeep(keep);
             return saved;
         }
 
+        var read = CellReadProfile.Mark();
         var key = StorageService.Identify(root, out var failure);
+        CellReadProfile.AddFull(read);
+        var kept = CellReadProfile.Mark();
         if (key != null && failure == NativeItemIdentityFailure.None) Keep(root, page, key);
         else _entries.Remove(root);
+        CellReadProfile.AddKeep(kept);
         return key;
     }
 

@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
@@ -52,6 +54,9 @@ internal sealed class CellContentsTagTests
         var reads = CellReadProfile.Take() - before;
 
         Assert.That(reads.Saved, Is.EqualTo(2));
+        Assert.That(reads.ParseTicks, Is.Positive, "The record is read once for the cell.");
+        Assert.That(reads.SavedTicks, Is.GreaterThanOrEqualTo(reads.ParseTicks));
+        Assert.That(reads.FullTicks, Is.Zero, "No root is read from the item.");
         Assert.That(view.Usage.Types.Keys, Is.EquivalentTo(new[] { Key(1), Key(2) }));
         var writes = cell.TagWrites;
         CellContentsTag.BeforeSave();
@@ -72,7 +77,9 @@ internal sealed class CellContentsTagTests
 
         var before = CellReadProfile.Take();
         BasicCellHandler.LoadView(cell, CellWriteState.Writable);
-        Assert.That((CellReadProfile.Take() - before).Saved, Is.EqualTo(1));
+        var reads = CellReadProfile.Take() - before;
+        Assert.That(reads.Saved, Is.EqualTo(1));
+        Assert.That(reads.FullTicks, Is.Positive, "The changed root is read from the item.");
 
         CellContentsTag.BeforeSave();
         Assert.That(Record(cell).Roots.Select(root => root.Units), Is.EqualTo(new[] { 2, 1 }));
@@ -184,6 +191,44 @@ internal sealed class CellContentsTagTests
         var everywhere = fixture.Roots(drive).Concat(fixture.Roots(target)).ToArray();
         Assert.That(everywhere, Is.EqualTo(new[] { root }), "The root is neither lost nor copied.");
         Assert.That(BasicCellHandler.TryGetContents(target, out _, out var usage) && usage.Contains(Key(1)), Is.False);
+    }
+
+    [TestCase("done")]
+    [TestCase("queued")]
+    [TestCase("refused")]
+    [TestCase("rewritten")]
+    public void Preparse_RecordReadOnAWorker_IsTakenOnlyWhenDoneForTheSameText(string state)
+    {
+        using var fixture = new IoPortTransferFixture();
+        var cell = fixture.DriveCell!;
+        Root(fixture, cell, 1, 1);
+        Root(fixture, cell, 2, 2);
+        Save(cell);
+        NewSession();
+        BasicCellHandler.Invalidate(cell);
+        var queued = new List<Action<CancellationToken>>();
+
+        CellContentsTag.Preparse(new[] { cell }, "test", (_, work) =>
+        {
+            if (state == "refused") return false;
+            if (state == "queued") queued.Add(work);
+            else work(default);
+            return true;
+        });
+        if (state == "rewritten")
+        {
+            var record = Record(cell);
+            cell.ModifyTag(CellContentsTag.Tag, tag => tag.Enable().SetString(record.Format() + "\n"));
+        }
+
+        var before = CellReadProfile.Take();
+        var view = BasicCellHandler.LoadView(cell, CellWriteState.Writable);
+        var reads = CellReadProfile.Take() - before;
+        foreach (var work in queued) work(default);
+
+        Assert.That(reads.Preparsed, Is.EqualTo(state == "done" ? 1 : 0));
+        Assert.That(reads.Saved, Is.EqualTo(state == "rewritten" ? 0 : 2), "A record read here is used just the same.");
+        Assert.That(view.Usage.Types.Keys, Is.EquivalentTo(new[] { Key(1), Key(2) }));
     }
 
     // The game changes a stored root's amount on its page, as nothing but this mod's moves should.
