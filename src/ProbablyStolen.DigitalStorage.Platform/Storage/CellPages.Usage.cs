@@ -53,7 +53,7 @@ internal static partial class CellPages
         {
             StoredRootKeys.Forget(item);
             if (OwnerOfPage(page) is not { } cell) return;
-            if (!NativeItemMove.IsMoving(cell)) BasicCellHandler.Invalidate(cell);
+            if (!NativeItemMove.IsMoving(cell)) LeftBehind(cell);
             NotifyUsageChanged(cell);
         }
 
@@ -63,8 +63,15 @@ internal static partial class CellPages
         {
             if (OwnerOfPage(page) is not { } cell) return;
             StoredRootKeys.Forget(item);
-            if (!NativeItemMove.IsMoving(cell)) BasicCellHandler.Invalidate(cell);
+            if (!NativeItemMove.IsMoving(cell)) LeftBehind(cell);
             QueueInventoryChange(cell);
         };
+    }
+
+    // A page change outside this mod's moves: the loaded contents and the saved record no longer follow the pages.
+    private static void LeftBehind(GameItem cell)
+    {
+        BasicCellHandler.Invalidate(cell);
+        CellContentsTag.Distrust(cell);
     }
 }

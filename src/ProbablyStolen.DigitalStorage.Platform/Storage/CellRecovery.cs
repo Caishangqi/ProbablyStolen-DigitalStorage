@@ -125,7 +125,8 @@ internal sealed class CellRecovery
         if (plan.Moves.Count == 0)
         {
             if (protectedPages.Count > 0) MarkDegraded(cell, protectedPages, "reason=identity_unreadable");
-            else BasicCellHandler.InvalidateWithRoots(cell);
+            // Every root is on its own page and none was read, so no root's type is in question.
+            else BasicCellHandler.Invalidate(cell);
             return true;
         }
 

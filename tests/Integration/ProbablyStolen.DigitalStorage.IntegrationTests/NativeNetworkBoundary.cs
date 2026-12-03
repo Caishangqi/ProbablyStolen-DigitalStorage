@@ -125,6 +125,7 @@ public class GameItem : GraphNodeStorage
     internal bool Owned = true;
     internal Func<bool>? RemovalProbe;
     internal Func<string>? ReadIdentityComponent;
+    internal ProbablyStolen.DigitalStorage.Api.Stacks.ItemKey? CanonicalIdentity;
     internal Func<GameItem, GameItem, bool>? mayStackItemFunc;
     internal Func<GameItem, GameItem, int, int>? maxSlotAmountItemFunc;
     internal int TagWrites;

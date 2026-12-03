@@ -148,7 +148,7 @@ internal sealed partial class StorageTerminalView
             $"longest_budget_ms={Milliseconds(load.LongestBudget):F2} slices={load.Slices} " +
             $"elapsed_ms={Milliseconds(load.ElapsedTicks):F2} busy_ms={Milliseconds(load.BusyTicks):F2} " +
             $"cells={report.Cells} cells_read={report.CellsRead} pages_read={report.Reads.Pages} " +
-            $"roots_read={report.Reads.Roots} roots_kept={report.Reads.Kept} " +
+            $"roots_read={report.Reads.Roots} roots_kept={report.Reads.Kept} roots_saved={report.Reads.Saved} " +
             $"identify_ms={Milliseconds(report.Reads.IdentifyTicks):F2} " +
             $"connect_ms={Milliseconds(load.TicksFor(TerminalLoadStage.Connect)):F2} " +
             $"cells_ms={Milliseconds(load.TicksFor(TerminalLoadStage.Cells)):F2} " +

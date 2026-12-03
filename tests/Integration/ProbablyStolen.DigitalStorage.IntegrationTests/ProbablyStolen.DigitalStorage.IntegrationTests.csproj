@@ -115,6 +115,7 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredRootChecks.cs" Link="Storage\StoredRootChecks.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredRootKeys.cs" Link="Storage\StoredRootKeys.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellReadProfile.cs" Link="Storage\CellReadProfile.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellContentsTag.cs" Link="Storage\CellContentsTag.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Diagnostics\CategoryLog.cs" Link="Diagnostics\CategoryLog.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Diagnostics\PlatformLogs.cs" Link="Diagnostics\PlatformLogs.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Composition\BuiltinLogCategories.cs" Link="Composition\BuiltinLogCategories.cs" />

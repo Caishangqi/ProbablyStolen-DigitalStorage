@@ -473,6 +473,7 @@ public sealed class PlatformComposition : IDisposable
         _contentApi.Dispose();
         VolatileFeatureRules.Reset();
         StoredRootKeys.Clear();
+        CellContentsTag.Clear();
         if (PlatformLogs.Current == _logs) PlatformLogs.Activate(null);
         _vendors.Dispose();
         _network.Dispose();
@@ -536,6 +537,7 @@ public sealed class PlatformComposition : IDisposable
         if (scene.name != "InventoryScene") return;
         _ioPortCoordinator.EndRun();
         _itemContent.EndGame();
+        CellContentsTag.Clear();
         _integrations?.OnGameUnloaded();
     }
 

@@ -68,6 +68,7 @@ internal sealed partial class BasicCellHandler
         {
             var view = CellPages.Read(cell, StoredRootKeys.Identify, writeState);
             Loaded.Add(cell, new Contents(view.Pages.ToArray(), view.Usage));
+            CellContentsTag.Loaded(cell);
             return view;
         }
         return CellPages.ViewOf(cell, contents.Pages, contents.Usage, writeState);
@@ -93,6 +94,7 @@ internal sealed partial class BasicCellHandler
         }
         if (Version(cell) != version || pages == null || usage == null || Loaded.TryGetValue(cell, out _)) yield break;
         Loaded.Add(cell, new Contents(pages.ToArray(), usage));
+        CellContentsTag.Loaded(cell);
     }
 
     /// <summary>

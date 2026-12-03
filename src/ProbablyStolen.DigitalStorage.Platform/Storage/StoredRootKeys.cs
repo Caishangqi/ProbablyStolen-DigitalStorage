@@ -30,11 +30,30 @@ internal static class StoredRootKeys
             CellReadProfile.AddKept();
             return entry.Key;
         }
+        if (CellContentsTag.TryIdentify(root, page, out var saved))
+        {
+            CellReadProfile.AddSaved();
+            Keep(root, page, saved);
+            return saved;
+        }
 
         var key = StorageService.Identify(root, out var failure);
         if (key != null && failure == NativeItemIdentityFailure.None) Keep(root, page, key);
         else _entries.Remove(root);
         return key;
+    }
+
+    /// <summary>Gets the kept type of a root while it still applies, without reading the item.</summary>
+    internal static bool TryGetKept(GameItem root, out ItemKey key)
+    {
+        if (root.parentInventory is GameGridInventory page && _entries.TryGetValue(root, out var entry) &&
+            entry.Matches(root, page))
+        {
+            key = entry.Key;
+            return true;
+        }
+        key = null!;
+        return false;
     }
 
     /// <summary>Keeps the type of a root this mod just stored and confirmed.</summary>
@@ -46,12 +65,15 @@ internal static class StoredRootKeys
     /// <summary>Drops one root's kept type.</summary>
     internal static void Forget(GameItem? root)
     {
-        if (root != null) _entries.Remove(root);
+        if (root == null) return;
+        _entries.Remove(root);
+        CellContentsTag.RootChanged(root);
     }
 
     /// <summary>Drops the kept type of every root on a cell's pages.</summary>
     internal static void ForgetCell(GameItem cell)
     {
+        CellContentsTag.Distrust(cell);
         try
         {
             foreach (var page in CellPages.Pages(cell))
