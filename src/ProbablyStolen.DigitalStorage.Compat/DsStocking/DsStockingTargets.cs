@@ -18,11 +18,21 @@ internal static class DsStockingTargets
 
     internal static List<MethodInfo> SourcesMethods() => AccessTools.GetDeclaredMethods(AccessTools.TypeByName("DsStocking.Sources"));
 
+    internal static List<MethodInfo> KeepRulesMethods() => AccessTools.GetDeclaredMethods(AccessTools.TypeByName("DsStocking.KeepRules"));
+
     internal static MethodInfo? RunAndNotify(IReadOnlyList<MethodInfo> methods) => FindUnique(methods, "RunAndNotify", method =>
         method.ReturnType == typeof(void) && method.GetParameters().Length == 0);
 
     internal static MethodInfo? Run(IReadOnlyList<MethodInfo> methods) => FindUnique(methods, "Run", method =>
         IsNestedType(method, method.ReturnType, "Report") && method.GetParameters().Length == 0);
+
+    internal static bool TryRunBarter(IReadOnlyList<MethodInfo> methods, out MethodInfo? target)
+    {
+        const string name = "RunBarter";
+        target = FindUnique(methods, name, method => IsNestedType(method, method.ReturnType, "Report") &&
+            ParametersMatch(method, typeof(StoreClient), typeof(EmporiumEntry), typeof(GameGridInventory)));
+        return target != null || !HasMethod(methods, name);
+    }
 
     internal static MethodInfo? Collect(IReadOnlyList<MethodInfo> methods, Type foundType) => FindUnique(methods, "Collect", method =>
         method.ReturnType.IsGenericType && method.ReturnType.GetGenericTypeDefinition() == typeof(List<>) &&
@@ -60,7 +70,7 @@ internal static class DsStockingTargets
     {
         const string name = "MachineWorkingReason";
         target = FindUnique(methods, name, method => TakesItem(method, typeof(string)));
-        return target != null || !methods.Any(method => method.Name == name);
+        return target != null || !HasMethod(methods, name);
     }
 
     internal static ConstructorInfo? FoundConstructor() => AccessTools.Constructor(AccessTools.TypeByName("DsStocking.Found"));
@@ -71,9 +81,37 @@ internal static class DsStockingTargets
 
     internal static FieldInfo? FoundWhere() => AccessTools.Field("DsStocking.Found:Where");
 
-    internal static MethodInfo? ContainerKept() => FindUnique(
-        AccessTools.GetDeclaredMethods(AccessTools.TypeByName("DsStocking.KeepRules")), "ContainerKept",
-        method => TakesItem(method, typeof(bool)));
+    internal static FieldInfo? MaxSellUnits() => AccessTools.Field("DsStocking.Stocker+Candidate:MaxSellUnits");
+
+    internal static FieldInfo? CandidateFound() => AccessTools.Field("DsStocking.Stocker+Candidate:F");
+
+    internal static FieldInfo? CandidateUnits() => AccessTools.Field("DsStocking.Stocker+Candidate:Units");
+
+    internal static MethodInfo? ApplyReserves(IReadOnlyList<MethodInfo> methods, Type candidateType) =>
+        FindUnique(methods, "ApplyReserves", method =>
+        {
+            var parameters = method.GetParameters();
+            if (method.ReturnType != typeof(void) || parameters.Length != 6 ||
+                parameters[0].ParameterType != typeof(List<>).MakeGenericType(candidateType) ||
+                parameters[2].ParameterType != typeof(bool) || parameters[3].ParameterType != typeof(int) ||
+                parameters[4].ParameterType != typeof(bool) || parameters[5].ParameterType != typeof(bool)) return false;
+            var lefts = parameters[1].ParameterType;
+            if (!lefts.IsGenericType || lefts.GetGenericTypeDefinition() != typeof(Dictionary<,>)) return false;
+            var args = lefts.GetGenericArguments();
+            return args[0] == typeof(string) && IsNestedType(method, args[1], "Left");
+        });
+
+    internal static FieldInfo? SlotInventory() => AccessTools.Field("DsStocking.Sources+PanelEntry:Inv");
+
+    internal static FieldInfo? SlotKey() => AccessTools.Field("DsStocking.Sources+PanelEntry:SlotKey");
+
+    internal static MethodInfo? ContainerKept(IReadOnlyList<MethodInfo> methods) =>
+        Exact(methods, "ContainerKept", typeof(bool), typeof(GameItem));
+
+    internal static MethodInfo? Exact(IReadOnlyList<MethodInfo> methods, string name, Type returns, params Type[] parameters) =>
+        FindUnique(methods, name, method => method.ReturnType == returns && ParametersMatch(method, parameters));
+
+    internal static bool HasMethod(IReadOnlyList<MethodInfo> methods, string name) => methods.Any(method => method.Name == name);
 
     // The scanner can find a retained overload even when the upstream run now calls a different one.
     internal static bool CallsExpectedOverload(IEnumerable<KeyValuePair<OpCode, object>> instructions, MethodInfo target)
@@ -90,7 +128,7 @@ internal static class DsStockingTargets
         return found;
     }
 
-    private static MethodInfo? FindUnique(IReadOnlyList<MethodInfo> methods, string name, Func<MethodInfo, bool> matches)
+    internal static MethodInfo? FindUnique(IReadOnlyList<MethodInfo> methods, string name, Func<MethodInfo, bool> matches)
     {
         MethodInfo? result = null;
         foreach (var method in methods)
@@ -109,9 +147,9 @@ internal static class DsStockingTargets
     private static bool IsOut(ParameterInfo parameter, Type type) =>
         parameter.IsOut && parameter.ParameterType == type.MakeByRefType();
 
-    private static bool TakesItem(MethodInfo method, Type returns)
-    {
-        var parameters = method.GetParameters();
-        return method.ReturnType == returns && parameters.Length == 1 && parameters[0].ParameterType == typeof(GameItem);
-    }
+    private static bool TakesItem(MethodInfo method, Type returns) =>
+        method.ReturnType == returns && ParametersMatch(method, typeof(GameItem));
+
+    private static bool ParametersMatch(MethodInfo method, params Type[] types) =>
+        method.GetParameters().Select(parameter => parameter.ParameterType).SequenceEqual(types);
 }

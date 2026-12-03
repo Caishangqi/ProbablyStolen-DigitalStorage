@@ -155,6 +155,7 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\DsStocking\DsStockingBridge.cs" Link="Compat\DsStockingBridge.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\DsStocking\DsStockingPatches.cs" Link="Compat\DsStockingPatches.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\DsStocking\DsStockingPlugin.cs" Link="Compat\DsStockingPlugin.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\DsStocking\DsStockingSourceRules.cs" Link="Compat\DsStockingSourceRules.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\DsStocking\DsStockingTargets.cs" Link="Compat\DsStockingTargets.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\NightRun\*.cs" Link="Compat\%(Filename)%(Extension)" />
   </ItemGroup>

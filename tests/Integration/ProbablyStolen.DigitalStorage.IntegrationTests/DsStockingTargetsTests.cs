@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
+using HarmonyLib;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Compat.DsStocking;
 
@@ -11,11 +12,13 @@ namespace ProbablyStolen.DigitalStorage.IntegrationTests;
 [TestFixture]
 public sealed class DsStockingTargetsTests
 {
+    private static IReadOnlyList<MethodInfo> StockerOverloads() => AccessTools.GetDeclaredMethods(typeof(global::DsStocking.StockerOverloads));
+
     [TestCase(8)]
     [TestCase(9)]
     public void PutUp_SelectsTheUniqueSupportedShapeAmongOverloads(int arity)
     {
-        var methods = DsStockingTargets.StockerMethods().Where(method => method.GetParameters().Length == arity).ToArray();
+        var methods = StockerOverloads().Where(method => method.GetParameters().Length == arity).ToArray();
 
         var target = DsStockingTargets.PutUp(methods);
 
@@ -27,7 +30,7 @@ public sealed class DsStockingTargetsTests
     [Test]
     public void PutUp_RejectsAmbiguityAndChangedShapes()
     {
-        var methods = DsStockingTargets.StockerMethods();
+        var methods = StockerOverloads();
         var changed = methods.Where(method => method.GetParameters()[4].ParameterType == typeof(int) ||
             !method.GetParameters().Last().IsOut).ToArray();
 
@@ -39,7 +42,7 @@ public sealed class DsStockingTargetsTests
     [Test]
     public void TransferCall_RejectsARetainedOverloadWhenTheRunCallsADifferentOne()
     {
-        var methods = DsStockingTargets.StockerMethods().Where(method => method.GetParameters().Length == 8).ToArray();
+        var methods = StockerOverloads().Where(method => method.GetParameters().Length == 8).ToArray();
         var target = DsStockingTargets.PutUp(methods)!;
         var other = methods.Single(method => !method.Equals(target));
         var expected = new KeyValuePair<OpCode, object>(OpCodes.Call, target);
@@ -58,6 +61,32 @@ public sealed class DsStockingTargetsTests
 
         Assert.That(DsStockingTargets.Collect(methods, found)?.ReturnType.GetGenericArguments()[0], Is.EqualTo(found));
         Assert.That(DsStockingTargets.Collect(methods, typeof(GameItem)), Is.Null);
+    }
+
+    [Test]
+    public void Barter_AbsentIsOptionalButAssignableParametersDoNotMatch()
+    {
+        var methods = DsStockingTargets.StockerMethods();
+        var incompatible = methods.Where(method => method.Name == "RunBarter" && method.GetParameters()[0].ParameterType == typeof(object)).ToArray();
+
+        Assert.That(DsStockingTargets.TryRunBarter(Array.Empty<MethodInfo>(), out var absent), Is.True);
+        Assert.That(absent, Is.Null);
+        Assert.That(DsStockingTargets.TryRunBarter(incompatible, out _), Is.False);
+        Assert.That(DsStockingTargets.TryRunBarter(methods, out var target), Is.True);
+        Assert.That(target?.GetParameters()[0].ParameterType, Is.EqualTo(typeof(StoreClient)));
+    }
+
+    [Test]
+    public void SourceRules_AbsentGroupsAreOptionalButIncompleteGroupsAreRejected()
+    {
+        var rules = DsStockingTargets.KeepRulesMethods();
+        var sources = DsStockingTargets.SourcesMethods();
+        var partialWhitelist = rules.Where(method => method.Name != "ContainerWhitelisted").ToArray();
+        var partialSlots = sources.Where(method => method.Name != "AssignSlotKeys").ToArray();
+
+        Assert.That(DsStockingSourceRules.Resolve(Array.Empty<MethodInfo>(), Array.Empty<MethodInfo>(), out _), Is.Null);
+        Assert.That(DsStockingSourceRules.Resolve(sources, partialWhitelist, out _), Does.Contain("whitelist"));
+        Assert.That(DsStockingSourceRules.Resolve(partialSlots, rules, out _), Does.Contain("slot"));
     }
 
     [Test]

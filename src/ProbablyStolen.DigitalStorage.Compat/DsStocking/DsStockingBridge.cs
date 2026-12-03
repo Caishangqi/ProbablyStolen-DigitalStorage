@@ -54,18 +54,25 @@ public static class DsStockingBridge
     internal static void BeginRun()
     {
         EndRun();
-        if (_runtime == null) return;
+        _running = _runtime != null;
+    }
+
+    /// <summary>Opens cell removal checks after the run reaches the scan for actual stocking.</summary>
+    internal static bool OpenStockingAccess()
+    {
+        var runtime = _runtime;
+        if (!_running || runtime == null) return false;
+        if (_scope != null) return true;
         try
         {
-            _scope = _runtime.ExternalAccess.Open(Source);
+            _scope = runtime.ExternalAccess.Open(Source);
+            return true;
         }
         catch (Exception error)
         {
             Log?.Warning("ds_stocking_scan_failed", $"DS Stocking Helper run could not see the network ({error.GetType().Name}).");
-            return;
+            return false;
         }
-
-        _running = true;
     }
 
     /// <summary>Ends the run: forgets taken roots and closes the scope, which compacts the cells that changed.</summary>
@@ -139,7 +146,18 @@ public static class DsStockingBridge
     /// contract: moves up to <paramref name="amount"/> units (all units when negative) and returns the units that did
     /// NOT move. A stored root moves whole, so more units than asked can move; the result is then 0.
     /// </summary>
-    public static int TryAcceptAll(GraphNodeStorage currentNode, GameItem item, int amount)
+    public static int TryAcceptAll(GraphNodeStorage currentNode, GameItem item, int amount) =>
+        Move(currentNode, item, amount, int.MaxValue);
+
+    /// <summary>Moves a network root only when the entire stack fits the candidate's stock reserve allowance.</summary>
+    public static int TryAcceptPurchase(GraphNodeStorage currentNode, GameItem item, int amount, int maxSellUnits) =>
+        Move(currentNode, item, amount, maxSellUnits);
+
+    /// <summary>Moves at most one network unit for one barter condition.</summary>
+    public static int TryAcceptBarter(GraphNodeStorage currentNode, GameItem item, int amount) =>
+        Move(currentNode, item, amount, 1);
+
+    private static int Move(GraphNodeStorage currentNode, GameItem item, int amount, int maxNetworkUnits)
     {
         var runtime = _runtime;
         if (runtime == null || item == null || currentNode == null || !_running)
@@ -157,7 +175,8 @@ public static class DsStockingBridge
 
             var offered = WasOfferedThisRun(item);
             if (runtime.Grids.TryGetNodeOfStored(item, out var node) && node != null)
-                return offered ? Math.Max(0, requested - Extract(node, item, currentNode)) : requested;
+                return offered && item.unitCount <= maxNetworkUnits
+                    ? Math.Max(0, requested - Extract(node, item, currentNode)) : requested;
             if (offered) return requested;
             // Part of a merged counter stack sent back to the page its root left: it stays on the counter.
             if (currentNode is GameInventory page && SourcePages.Contains(page)) return requested;

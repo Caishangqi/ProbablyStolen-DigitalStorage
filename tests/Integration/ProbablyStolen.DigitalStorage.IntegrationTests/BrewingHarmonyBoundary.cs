@@ -57,6 +57,18 @@ public sealed class CodeInstruction
     }
 }
 
+internal static class CodeInstructionExtensions
+{
+    internal static int LocalIndex(this CodeInstruction instruction)
+    {
+        if (instruction.opcode == OpCodes.Ldloc_0 || instruction.opcode == OpCodes.Stloc_0) return 0;
+        if (instruction.opcode == OpCodes.Ldloc_1 || instruction.opcode == OpCodes.Stloc_1) return 1;
+        if (instruction.opcode == OpCodes.Ldloc_2 || instruction.opcode == OpCodes.Stloc_2) return 2;
+        if (instruction.opcode == OpCodes.Ldloc_3 || instruction.opcode == OpCodes.Stloc_3) return 3;
+        return Convert.ToInt32(instruction.operand);
+    }
+}
+
 internal static class PatchProcessor
 {
     internal static Func<MethodBase, IEnumerable<KeyValuePair<OpCode, object>>>? MethodBody { get; set; }

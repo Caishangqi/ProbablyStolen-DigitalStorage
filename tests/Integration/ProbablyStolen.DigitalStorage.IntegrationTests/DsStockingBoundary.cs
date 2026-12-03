@@ -6,6 +6,42 @@ namespace DsStocking
 {
     internal static class Stocker
     {
+        internal sealed class Report { }
+        internal sealed class Put { }
+        internal sealed class Left { }
+        internal sealed class Candidate
+        {
+            internal Found? F = null;
+            internal int Units = 0;
+            internal int MaxSellUnits = 0;
+        }
+
+        internal struct Origin { }
+
+        internal static void RunAndNotify() => throw new NotSupportedException();
+
+        internal static Report Run() => throw new NotSupportedException();
+
+        internal static void ApplyReserves(List<Candidate> candidates, Dictionary<string, Left> lefts, bool variety,
+            int evidencePercent, bool smartHeat, bool lowDensity) => throw new NotSupportedException();
+
+        internal static Report RunBarter(StoreClient client, EmporiumEntry entry, GameGridInventory counter) =>
+            throw new NotSupportedException();
+
+        internal static Report RunBarter(object client, EmporiumEntry entry, GameGridInventory counter) =>
+            throw new NotSupportedException();
+
+        internal static Put PutUp(Candidate item, int units, GameGridInventory counter, StoreClient client, long allowance,
+            out string failed, out long seen, out bool stop, out bool merged) => throw new NotSupportedException();
+
+        internal static bool SendBack(GameItem item, bool whole, Origin from, GameGridInventory counter,
+            Dictionary<GameItem, int> snapshot) => throw new NotSupportedException();
+
+        internal static bool PutBack(GameItem item, Origin from, GameInventory counter) => throw new NotSupportedException();
+    }
+
+    internal static class StockerOverloads
+    {
         internal sealed class Put { }
         internal sealed class Candidate { }
 
@@ -31,10 +67,43 @@ namespace DsStocking
         internal static string MachineWorkingReason(GameItem renamedParameter) => throw new NotSupportedException();
 
         internal static bool MachineWorkingReason(GameInventory inventory) => throw new NotSupportedException();
+
+        private sealed class PanelEntry
+        {
+            internal GameInventory Inv = null!;
+            internal string SlotKey = "";
+        }
+
+        private static List<PanelEntry> CollectRowEntries(MachineryPanelRow row) =>
+            row.children.ConvertAll(inventory => new PanelEntry { Inv = inventory });
+
+        private static void WalkUiElement(PixelElement element, string role, string label, string tab, string sibling,
+            bool inTabs, MachineryTabs tabs, List<PanelEntry> entries, HashSet<GameInventory> seen, int depth, bool intake)
+        {
+            if (element is StockingInventories wrapper)
+                entries.AddRange(wrapper.Inventories.ConvertAll(inventory => new PanelEntry { Inv = inventory }));
+        }
+
+        private static void AssignSlotKeys(List<PanelEntry> entries)
+        {
+            foreach (var entry in entries) entry.SlotKey = "slot/" + entry.Inv.identifier;
+        }
+
+        internal static bool IsMachine(GameItem item) => item.IsTag("MACHINE");
+
+        internal static bool IsBag(GameItem item) => false;
     }
 
     internal static class KeepRules
     {
+        internal static bool HasWhitelist { get; set; }
+
+        internal static bool ContainerWhitelisted(GameItem container) => container.IsTag("STOCKING_WHITELIST");
+
+        internal static bool ContainerWhitelisted(long id) => throw new NotSupportedException();
+
+        internal static int GetMachineBayOverride(GameItem container, string key) => container.IsTag("deny_" + key) ? 2 : 0;
+
         internal static bool ContainerKept(GameItem container) => container.identifier switch
         {
             "kept" => true,
@@ -53,6 +122,11 @@ namespace DsStocking
 }
 
 internal sealed class StoreClient { }
+
+internal sealed class StockingInventories : PixelElement
+{
+    internal List<GameInventory> Inventories { get; } = new();
+}
 
 internal static class ItemPinHelper
 {

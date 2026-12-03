@@ -33,12 +33,12 @@ internal sealed class ItemMouseHandler
 internal sealed class PixelWindow : GraphNodeStorage
 {
     internal readonly List<GameItem> parentItems = new();
-    internal MachineryPanelRow? childElement;
+    internal PixelElement? childElement;
     internal bool isLocked = false;
     internal void Validate() { }
 }
 
-internal sealed class MachineryPanelRow : GraphNodeStorage
+internal sealed class MachineryPanelRow : PixelElement
 {
     internal GraphNodeStorage? parent;
     internal GameSlotInventory? Component;
