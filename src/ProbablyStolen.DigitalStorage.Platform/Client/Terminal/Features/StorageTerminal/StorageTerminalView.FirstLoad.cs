@@ -373,6 +373,9 @@ internal sealed partial class StorageTerminalView
 
             var iconCount = page.Slots.Count(slot => slot.Amount > 0);
             var preparedCount = 0;
+            var keptCount = 0;
+            var capturedCount = 0;
+            long captureTicks = 0;
             for (var index = 0; index < page.Slots.Count; index++)
             {
                 var slot = page.Slots[index];
@@ -381,8 +384,19 @@ internal sealed partial class StorageTerminalView
                 {
                     if (!pictures.TryGetValue(entry.Key, out picture))
                     {
-                        try { picture = ItemPictureCapture.CaptureSample(read.FindSample(entry.Key), entry.SpriteKey); }
-                        catch (Exception error) { picture = _pictureCapture.Failed(entry.Key, entry.SpriteKey, error); }
+                        if (TerminalPictures.TryGet(entry.Key, out picture)) keptCount++;
+                        else
+                        {
+                            var captureStart = Stopwatch.GetTimestamp();
+                            try
+                            {
+                                picture = ItemPictureCapture.CaptureSample(read.FindSample(entry.Key), entry.SpriteKey);
+                                TerminalPictures.Keep(entry.Key, picture);
+                            }
+                            catch (Exception error) { picture = _pictureCapture.Failed(entry.Key, entry.SpriteKey, error); }
+                            captureTicks += Stopwatch.GetTimestamp() - captureStart;
+                            capturedCount++;
+                        }
                         pictures.Add(entry.Key, picture);
                     }
                     preparedCount++;
@@ -390,6 +404,8 @@ internal sealed partial class StorageTerminalView
                 DrawSlot(index, slot, picture);
                 yield return new TerminalLoadProgress(TerminalLoadStage.Icons, preparedCount, iconCount);
             }
+            Diagnostics?.Record("terminal_first_icons",
+                $"slots={iconCount} kept={keptCount} captured={capturedCount} capture_ms={Milliseconds(captureTicks):F2}");
             yield return new TerminalLoadProgress(TerminalLoadStage.Validate);
         }
 

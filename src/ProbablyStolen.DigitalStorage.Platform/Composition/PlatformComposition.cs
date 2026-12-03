@@ -476,6 +476,7 @@ public sealed class PlatformComposition : IDisposable
         VolatileFeatureRules.Reset();
         StoredRootKeys.Clear();
         CellContentsTag.Clear();
+        TerminalPictures.Clear();
         if (PlatformLogs.Current == _logs) PlatformLogs.Activate(null);
         _vendors.Dispose();
         _network.Dispose();
@@ -547,6 +548,7 @@ public sealed class PlatformComposition : IDisposable
         _ioPortCoordinator.EndRun();
         _itemContent.EndGame();
         CellContentsTag.Clear();
+        TerminalPictures.Clear();
         _integrations?.OnGameUnloaded();
     }
 

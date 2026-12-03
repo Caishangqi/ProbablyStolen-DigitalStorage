@@ -111,7 +111,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
         _screen = new StorageScreen(Columns, TerminalWindowMetrics.Rows, services.Search);
         _pictureCapture = new ItemPictureCapture(new PictureSourceChain<GameItem>(FindPresentationSample),
             message => services.WriteWarning(message), "terminal");
-        _pictures = new TerminalSnapshotCache<ItemPicture>(entry => _pictureCapture.Capture(entry.Key, entry.SpriteKey),
+        _pictures = new TerminalSnapshotCache<ItemPicture>(KeptPicture,
             (entry, error) => _pictureCapture.Failed(entry.Key, entry.SpriteKey, error));
         _grid = new ItemSlotGrid(_pictureCapture, showBadge: true, host.SlotMetrics);
         _decorations = new SlotDecorationLayer(_grid, key => _host.Icons.Overlay(key), services.WriteDiagnostic);
@@ -1034,6 +1034,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
             {
                 samplesChanged = true;
                 _pictures.Forget(entry.Key);
+                TerminalPictures.Forget(entry.Key);
                 _attributes.Forget(entry.Key);
             }
             if (entry.Key.Equals(_hoverKey))
@@ -1432,6 +1433,14 @@ internal sealed partial class StorageTerminalView : ITerminalView
 
     private static bool SameSlot(TerminalSlotView left, TerminalSlotView right) =>
         left.Amount == right.Amount && Equals(left.Entry?.Key, right.Entry?.Key) && left.Group?.Id == right.Group?.Id;
+
+    private ItemPicture KeptPicture(TerminalEntry entry)
+    {
+        if (TerminalPictures.TryGet(entry.Key, out var kept)) return kept;
+        var picture = _pictureCapture.Capture(entry.Key, entry.SpriteKey);
+        TerminalPictures.Keep(entry.Key, picture);
+        return picture;
+    }
 
     private void DrawSlot(int index, TerminalSlotView slot, ItemPicture? picture)
     {
