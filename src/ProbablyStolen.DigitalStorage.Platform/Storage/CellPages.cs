@@ -239,6 +239,7 @@ internal static partial class CellPages
         var seenRoots = new HashSet<GameItem>();
         for (var index = 0; index < pages.Count; index++)
         {
+            CellReadProfile.AddPage();
             var geometry = layout.Pages[index];
             var nativePage = pages[index];
             var roots = nativePage.childItems.ToArray();
@@ -264,7 +265,9 @@ internal static partial class CellPages
                     }
                 }
 
+                var identifyStart = CellReadProfile.BeginIdentify();
                 var key = identify(root);
+                CellReadProfile.EndIdentify(identifyStart);
                 if (key == null || root.unitCount <= 0)
                     protectedPage = true;
                 else

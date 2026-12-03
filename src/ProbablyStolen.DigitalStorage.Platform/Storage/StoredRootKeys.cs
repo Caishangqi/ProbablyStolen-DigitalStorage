@@ -27,6 +27,7 @@ internal static class StoredRootKeys
         if (_entries.TryGetValue(root, out var entry) && entry.Matches(root, page))
         {
             TransferProfile.Add(TransferPart.IdentifyKept, TransferProfile.Mark());
+            CellReadProfile.AddKept();
             return entry.Key;
         }
 

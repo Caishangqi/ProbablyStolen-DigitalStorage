@@ -49,6 +49,20 @@ internal sealed partial class StorageService
 
         internal TerminalInventorySnapshot? Snapshot { get; private set; }
 
+        /// <summary>The cells of the first load and the page reads they needed.</summary>
+        internal LoadReport Report { get; private set; }
+
+        internal readonly struct LoadReport
+        {
+            internal LoadReport(int cells, int cellsRead, CellReadProfile.Sample reads) =>
+                (Cells, CellsRead, Reads) = (cells, cellsRead, reads);
+
+            internal int Cells { get; }
+            /// <summary>Cells whose contents were not loaded yet and were read from their pages.</summary>
+            internal int CellsRead { get; }
+            internal CellReadProfile.Sample Reads { get; }
+        }
+
         internal GameItem? FindSample(ItemKey key) =>
             !_disposed && _samples.TryGetValue(key, out var item) && IsSample(item, key) ? item : null;
 
@@ -71,17 +85,32 @@ internal sealed partial class StorageService
             var cells = _network.Cells;
             var count = cells.Count;
             var failed = false;
+            var cellsRead = 0;
+            var reads = new CellReadProfile.Sample();
             for (var index = 0; index < count; index++)
             {
                 var cell = cells[index];
-                if (!BasicCellHandler.IsLoaded(cell) && CanLoadInSteps(cell))
+                if (!BasicCellHandler.IsLoaded(cell))
                 {
-                    using var steps = BasicCellHandler.LoadSteps(cell).GetEnumerator();
-                    while (!_disposed && TryStep(steps))
-                        yield return new TerminalLoadProgress(TerminalLoadStage.Cells, index, count);
+                    cellsRead++;
+                    if (CanLoadInSteps(cell))
+                    {
+                        using var steps = BasicCellHandler.LoadSteps(cell).GetEnumerator();
+                        while (!_disposed)
+                        {
+                            var before = CellReadProfile.Take();
+                            var stepped = TryStep(steps);
+                            reads += CellReadProfile.Take() - before;
+                            if (!stepped) break;
+                            yield return new TerminalLoadProgress(TerminalLoadStage.Cells, index, count);
+                        }
+                    }
                 }
                 if (_disposed) yield break;
+                var beforeMount = CellReadProfile.Take();
                 failed |= !MountCell(cell);
+                reads += CellReadProfile.Take() - beforeMount;
+                Report = new LoadReport(count, cellsRead, reads);
                 yield return new TerminalLoadProgress(TerminalLoadStage.Cells, index + 1, count);
             }
             // A cell that failed to load is now recorded as unavailable, so the network no longer lists it.

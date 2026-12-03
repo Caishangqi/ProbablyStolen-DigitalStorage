@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using ProbablyStolen.DigitalStorage.Platform.Client.Highlight;
@@ -1125,8 +1126,16 @@ internal sealed partial class StorageTerminalView : ITerminalView
         if (entries.Count == 0) return Array.Empty<ProjectedGroup>();
         var context = _host.Context;
         var projector = _host.Pipeline.ActiveProjector(context);
+        var start = Stopwatch.GetTimestamp();
         var attributes = projector == null ? EntryAttributes.Empty : _attributes.Read(entries, projector.RequiredAttributes);
-        return _host.Pipeline.Project(entries, context, attributes);
+        var read = Stopwatch.GetTimestamp();
+        var groups = _host.Pipeline.Project(entries, context, attributes);
+        if (_layoutParts is { } parts)
+        {
+            parts.Attributes += read - start;
+            parts.Project += Stopwatch.GetTimestamp() - read;
+        }
+        return groups;
     }
 
     /// <summary>Groups and sorts again, for example after the stacking rules or the installed modules changed.</summary>

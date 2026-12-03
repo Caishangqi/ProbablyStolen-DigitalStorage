@@ -14,6 +14,21 @@ internal enum TerminalLayoutOutcome
 internal sealed class TerminalFirstLoad : IDisposable
 {
     internal const int MaximumAttempts = 3;
+    internal const double MinimumBudgetMilliseconds = 2;
+    internal const double MaximumBudgetMilliseconds = 12;
+    internal const double BudgetShareOfFrame = 0.25;
+
+    /// <summary>
+    /// Gets the work time for one frame: a quarter of the last frame, from 2 ms to 12 ms. A fixed 2 ms slice turns a
+    /// few hundred milliseconds of work into many seconds at a low frame rate; a share of the frame keeps the stretch
+    /// of each frame in proportion to what the player already sees, while the overlay covers the window.
+    /// </summary>
+    internal static long BudgetFor(double lastFrameSeconds, long frequency)
+    {
+        var milliseconds = Math.Max(MinimumBudgetMilliseconds,
+            Math.Min(MaximumBudgetMilliseconds, lastFrameSeconds * 1000d * BudgetShareOfFrame));
+        return (long)(milliseconds * frequency / 1000d);
+    }
 
     internal readonly struct Attempt
     {
@@ -32,15 +47,16 @@ internal sealed class TerminalFirstLoad : IDisposable
     private readonly IEnumerator<TerminalLoadProgress> _steps;
     private readonly Func<bool> _commit;
     private readonly Func<long> _clock;
-    private readonly long _budget;
+    private readonly Func<long> _budget;
     private readonly Attempt _attempt;
     private readonly long[] _stageTicks = new long[Enum.GetValues(typeof(TerminalLoadStage)).Length];
     private long _layoutSubmittedAt;
+    private long _firstSliceAt;
     private bool _waitedForLayout;
     private bool _disposed;
     private bool _advancing;
 
-    internal TerminalFirstLoad(IEnumerable<TerminalLoadProgress> steps, Func<bool> commit, Func<long> clock, long budget,
+    internal TerminalFirstLoad(IEnumerable<TerminalLoadProgress> steps, Func<bool> commit, Func<long> clock, Func<long> budget,
         Attempt? attempt = null)
     {
         _steps = steps.GetEnumerator();
@@ -56,6 +72,12 @@ internal sealed class TerminalFirstLoad : IDisposable
     internal TerminalLoadState State { get; private set; }
     internal Exception? Error { get; private set; }
     internal long LongestSlice { get; private set; }
+    internal long LongestBudget { get; private set; }
+    internal int Slices { get; private set; }
+    /// <summary>Time spent inside slices, including the checks between steps that no stage counts.</summary>
+    internal long BusyTicks { get; private set; }
+    /// <summary>Time from the first slice to the end of the last one, frames between included.</summary>
+    internal long ElapsedTicks { get; private set; }
     internal TerminalLayoutOutcome LayoutOutcome { get; private set; }
     internal long LayoutElapsedTicks { get; private set; }
     internal long LayoutWorkerTicks { get; private set; }
@@ -80,6 +102,9 @@ internal sealed class TerminalFirstLoad : IDisposable
     {
         if (State != TerminalLoadState.Pending) return;
         var start = _clock();
+        var budget = _budget();
+        LongestBudget = Math.Max(LongestBudget, budget);
+        if (Slices++ == 0) _firstSliceAt = start;
         _advancing = true;
         try
         {
@@ -112,7 +137,7 @@ internal sealed class TerminalFirstLoad : IDisposable
                 }
                 _stageTicks[(int)TerminalLoadStage.Validate] += _clock() - stepStart;
                 break;
-            } while (_clock() - start < _budget);
+            } while (_clock() - start < budget);
         }
         catch (Exception error) when (error is not OutOfMemoryException && error is not StackOverflowException &&
                                       error is not AccessViolationException)
@@ -123,7 +148,10 @@ internal sealed class TerminalFirstLoad : IDisposable
         finally
         {
             _advancing = false;
-            LongestSlice = Math.Max(LongestSlice, _clock() - start);
+            var end = _clock();
+            LongestSlice = Math.Max(LongestSlice, end - start);
+            BusyTicks += end - start;
+            ElapsedTicks = end - _firstSliceAt;
             if (State != TerminalLoadState.Pending) Dispose();
         }
     }

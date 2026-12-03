@@ -11,7 +11,6 @@ namespace ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Storag
 
 internal sealed partial class StorageTerminalView
 {
-    private const double LoadBudgetMilliseconds = 2;
     private TerminalLoadOverlay? _loadOverlay;
     private TerminalFirstLoad? _firstLoad;
     private StorageService.SupplierStorage? _projectionRead;
@@ -26,6 +25,18 @@ internal sealed partial class StorageTerminalView
     private TerminalFirstLoad.Attempt _nextLoadAttempt = TerminalFirstLoad.Attempt.First;
     private bool _ready;
     private bool _loadFailed;
+    private LayoutParts? _layoutParts;
+
+    // Splits the one main-thread layout step of a first load, so its log shows which part keeps the window waiting.
+    private sealed class LayoutParts
+    {
+        internal string Projector = "none";
+        internal int Entries;
+        internal long Menu;
+        internal long Attributes;
+        internal long Project;
+        internal long Screen;
+    }
 
     private bool AcceptsContentInput() => _ready && !_resetInventory && !_suspended && _container != null &&
         Window.IsVisible && _host.IsCurrentSession();
@@ -129,10 +140,16 @@ internal sealed partial class StorageTerminalView
         }
 
         _firstLoad = null;
+        var report = (load.State == TerminalLoadState.Complete ? _inventory : _loadingInventory)?.Report ?? default;
         _loadingInventory?.Dispose();
         if (load.State != TerminalLoadState.Failed) _loadingInventory = null;
         Diagnostics?.Record("terminal_first_load",
             $"result={load.State} longest_slice_ms={Milliseconds(load.LongestSlice):F2} " +
+            $"longest_budget_ms={Milliseconds(load.LongestBudget):F2} slices={load.Slices} " +
+            $"elapsed_ms={Milliseconds(load.ElapsedTicks):F2} busy_ms={Milliseconds(load.BusyTicks):F2} " +
+            $"cells={report.Cells} cells_read={report.CellsRead} pages_read={report.Reads.Pages} " +
+            $"roots_read={report.Reads.Roots} roots_kept={report.Reads.Kept} " +
+            $"identify_ms={Milliseconds(report.Reads.IdentifyTicks):F2} " +
             $"connect_ms={Milliseconds(load.TicksFor(TerminalLoadStage.Connect)):F2} " +
             $"cells_ms={Milliseconds(load.TicksFor(TerminalLoadStage.Cells)):F2} " +
             $"entries_ms={Milliseconds(load.TicksFor(TerminalLoadStage.Entries)):F2} " +
@@ -172,9 +189,10 @@ internal sealed partial class StorageTerminalView
         int row = 0;
         int rows = 0;
         TerminalFirstLayout.Result? background = null;
+        var parts = new LayoutParts();
         TerminalFirstLoad? load = null;
         load = new TerminalFirstLoad(Steps(), Commit, Stopwatch.GetTimestamp,
-            (long)(LoadBudgetMilliseconds * Stopwatch.Frequency / 1000d), attempt);
+            () => TerminalFirstLoad.BudgetFor(Time.unscaledDeltaTime, Stopwatch.Frequency), attempt);
         return load;
 
         IEnumerable<TerminalLoadProgress> Steps()
@@ -237,21 +255,37 @@ internal sealed partial class StorageTerminalView
             screen.SetPresentationRevision(pipelineRevision);
             _attributes.Clear();
             _projectionRead = read;
+            _layoutParts = parts;
+            parts.Entries = prepared.Length;
             try
             {
                 if (menu == null)
                 {
+                    var menuStart = Stopwatch.GetTimestamp();
                     menu = new StorageMenu();
                     menu.SetSort(sortOrder, sortDirection);
-                    if (_host.Pipeline.ActiveProjector(_host.Context) != null) menu.SetProjection(Project);
+                    if (_host.Pipeline.ActiveProjector(_host.Context) is { } projector)
+                    {
+                        parts.Projector = projector.Id;
+                        menu.SetProjection(Project);
+                    }
                     menu.BroadcastChanges(new TerminalInventorySnapshot(snapshot.Online, prepared, snapshot.StorageUnavailable));
+                    parts.Menu = Stopwatch.GetTimestamp() - menuStart;
                 }
+                var screenStart = Stopwatch.GetTimestamp();
                 if (menu.GetLinkState().IsConnected) screen.SetEntriesInOrder(menu.GetEntries());
                 else screen.SetOffline();
                 screen.SetScroll(row);
+                screen.GetPage();
+                parts.Screen = Stopwatch.GetTimestamp() - screenStart;
             }
-            finally { _projectionRead = null; }
+            finally
+            {
+                _projectionRead = null;
+                _layoutParts = null;
+            }
             var page = screen.GetPage();
+            Record();
             yield return new TerminalLoadProgress(TerminalLoadStage.Layout);
 
             var iconCount = page.Slots.Count(slot => slot.Amount > 0);
@@ -274,6 +308,14 @@ internal sealed partial class StorageTerminalView
                 yield return new TerminalLoadProgress(TerminalLoadStage.Icons, preparedCount, iconCount);
             }
             yield return new TerminalLoadProgress(TerminalLoadStage.Validate);
+        }
+
+        void Record()
+        {
+            Diagnostics?.Record("terminal_first_layout",
+                $"projector={parts.Projector} entries={parts.Entries} menu_ms={Milliseconds(parts.Menu):F2} " +
+                $"attributes_ms={Milliseconds(parts.Attributes):F2} project_ms={Milliseconds(parts.Project):F2} " +
+                $"screen_ms={Milliseconds(parts.Screen):F2}");
         }
 
         bool PresentationIsCurrent() => _inventoryRevision == inventoryRevision && _host.Pipeline.Revision == pipelineRevision &&
