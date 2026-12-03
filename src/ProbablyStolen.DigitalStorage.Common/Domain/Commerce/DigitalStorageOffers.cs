@@ -33,7 +33,10 @@ public enum StorageGood
     SlotExpansionModule,
 
     /// <summary>An export bus that moves items from a network into shop grids.</summary>
-    ExportBus
+    ExportBus,
+
+    /// <summary>A machine with fixed native hopper connections.</summary>
+    HopperInterface
 }
 
 /// <summary>One good offered for sale.</summary>
@@ -73,6 +76,9 @@ public sealed class StorageOffer
     /// <summary>Gets an export bus offer.</summary>
     public static StorageOffer ExportBus { get; } = new(StorageGood.ExportBus, null, ModuleQuality.Common);
 
+    /// <summary>Gets a hopper interface offer.</summary>
+    public static StorageOffer HopperInterface { get; } = new(StorageGood.HopperInterface, null, ModuleQuality.Common);
+
     /// <summary>Gets a slot expansion module offer.</summary>
     public static StorageOffer SlotExpansion { get; } = new(StorageGood.SlotExpansionModule, null, ModuleQuality.Common);
 
@@ -89,6 +95,7 @@ public sealed class StorageOffer
         StorageGood.Component => "Component " + Tier!.Name,
         StorageGood.TypeLimitModule => "TypeLimit " + Quality,
         StorageGood.IoPort => "IO Port",
+        StorageGood.HopperInterface => "Hopper Interface",
         StorageGood.ImportBus => "Import Bus",
         StorageGood.ExportBus => "Export Bus",
         StorageGood.SlotExpansionModule => "Slot Expansion",
@@ -146,9 +153,9 @@ public static class DigitalStorageOffers
     public static IReadOnlyList<StorageOffer> ExpertStock() =>
         new[] { StorageOffer.Component(Tier("256k")), StorageOffer.IoPort };
 
-    /// <summary>Gets the buses and slot expansion module granted by the logistics upgrade and offered after it.</summary>
+    /// <summary>Gets the buses, slot expansion module and hopper interface granted by the logistics upgrade and offered after it.</summary>
     public static IReadOnlyList<StorageOffer> LogisticsStock() =>
-        new[] { StorageOffer.ImportBus, StorageOffer.ExportBus, StorageOffer.SlotExpansion };
+        new[] { StorageOffer.ImportBus, StorageOffer.ExportBus, StorageOffer.SlotExpansion, StorageOffer.HopperInterface };
 
     /// <summary>
     /// Gets the module and the component Dr. Jackson tries to stock on every visit once the second digital storage

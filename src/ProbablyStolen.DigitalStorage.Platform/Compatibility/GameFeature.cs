@@ -73,5 +73,8 @@ public enum GameFeature
     BusTargetDiscovery,
 
     /// <summary>Offers native overflow remainders to linked import bus slots.</summary>
-    ImportBusOverflow
+    ImportBusOverflow,
+
+    /// <summary>Routes configured interface intakes to network storage.</summary>
+    HopperInterfaceExport
 }

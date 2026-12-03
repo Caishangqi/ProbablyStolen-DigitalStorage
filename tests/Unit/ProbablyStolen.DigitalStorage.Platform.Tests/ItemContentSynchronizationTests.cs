@@ -22,6 +22,7 @@ internal sealed class ItemContentSynchronizationTests
             [IoPortItem.ItemId] = 1600,
             [IOBusDefinition.ImportItemId] = 600,
             [IOBusDefinition.ExportItemId] = 600,
+            [HopperInterfaceItem.ItemId] = 2400,
             [BusModuleFactory.SlotExpansionId] = 250,
             [MaterialItem.ItemId] = 80,
             [CellWorkbenchItem.ItemId] = 300,

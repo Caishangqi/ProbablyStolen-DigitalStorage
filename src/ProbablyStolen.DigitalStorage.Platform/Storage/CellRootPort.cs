@@ -31,6 +31,12 @@ internal interface INativeRootSource : IRootSource
 /// </summary>
 internal sealed class CellRootPort : ICellPagesPort
 {
+    private sealed class DepositStamp { internal long Sequence; }
+    private static readonly ConditionalWeakTable<GameItem, DepositStamp> Deposits = new();
+    internal static long DepositSequence { get; private set; }
+    internal static long LastDeposit(GameItem cell) => Deposits.TryGetValue(cell, out var stamp) ? stamp.Sequence : 0;
+    private void RecordDeposit() => Deposits.GetOrCreateValue(_cell).Sequence = ++DepositSequence;
+
     private readonly GameItem _cell;
     private readonly Func<GameItem, ItemKey?> _identify;
     private readonly CellView? _view;
@@ -77,7 +83,11 @@ internal sealed class CellRootPort : ICellPagesPort
         if (root.Origin is DetachedOverflowRoot overflow)
         {
             var step = overflow.Place(_cell, target, shape);
-            if (step.IsMoved) StoredRootKeys.Remember(item, root.Key);
+            if (step.IsMoved)
+            {
+                StoredRootKeys.Remember(item, root.Key);
+                RecordDeposit();
+            }
             return step;
         }
 
@@ -101,6 +111,7 @@ internal sealed class CellRootPort : ICellPagesPort
             // Native detach and attach callbacks can change a root's features without changing its slot or units.
             if (root.Key.Equals(_identify(item))) StoredRootKeys.Remember(item, root.Key);
             else BasicCellHandler.Invalidate(_cell);
+            RecordDeposit();
             return TransferStep.Moved;
         }
 
@@ -305,6 +316,7 @@ internal sealed class InventoryRootSink : IRootSink
     private readonly GameInventory _destination;
     private readonly bool _wholeRootOnly;
     private readonly long? _exportUnitLimit;
+    private readonly Func<bool>? _hopperCanReceive;
     private readonly InventoryDropTarget? _pointPlacement;
     private readonly bool _useNativeDragSearch;
     private readonly GameItemElement? _containerTarget;
@@ -346,6 +358,11 @@ internal sealed class InventoryRootSink : IRootSink
 
     /// <summary>Gets the units that actually moved, including part of a root the destination only partly took.</summary>
     internal long MovedUnits { get; private set; }
+
+    // A linked hopper can deliver into a closed container. Recheck its route
+    // before releasing the root and again before accepting it at the destination.
+    internal InventoryRootSink(GameInventory destination, Func<bool> hopperCanReceive)
+        : this(destination, wholeRootOnly: true, useNativeDragSearch: true) => _hopperCanReceive = hopperCanReceive;
 
     /// <summary>
     /// Accepts one root. Simulation only checks target eligibility; complete capacity is checked after the root has
@@ -540,6 +557,7 @@ internal sealed class InventoryRootSink : IRootSink
 
     private bool IsTargetUsable()
     {
+        if (_hopperCanReceive != null) return !_destination.IsInsertLocked() && _hopperCanReceive();
         if (_exportUnitLimit.HasValue) return BusInventoryEligibility.CanReceiveExport(_destination);
         return _containerTarget == null
             ? InventoryDropTarget.IsUsable(_destination, null)

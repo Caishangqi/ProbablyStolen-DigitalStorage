@@ -675,6 +675,10 @@ def check_content(project: Path, output: Path) -> None:
         "stacking_info_difference_overridden", "stacking_rule_overrides_global", "stacking_rule_same_as_global",
         "stacking_item_overrides", "stacking_global_overridden_by",
     ))
+    keys.update((
+        "hopper_interface_ports", "hopper_interface_locked", "hopper_interface_name", "hopper_interface_desc", "hopper_interface_receive", "hopper_interface_send",
+        "hopper_interface_on", "hopper_interface_off", "hopper_interface_power_name", "hopper_interface_power_desc",
+    ))
     # Import bus keys (begin)
     keys.update((
         "import_bus_name",

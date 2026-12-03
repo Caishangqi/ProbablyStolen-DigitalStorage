@@ -14,7 +14,7 @@ internal sealed class IOBusItem
 {
     internal const int Width = 2;
     internal const int Height = 2;
-    private static readonly string[] ModuleTypes = { "MODULE_TYPE_UNIVERSAL", BusModuleFactory.ModuleType };
+    internal static readonly string[] ModuleTypes = { "MODULE_TYPE_UNIVERSAL", BusModuleFactory.ModuleType };
     private readonly ItemAppearance _appearance;
     private readonly MachineContentWindow _windows;
     private readonly ModText _text;

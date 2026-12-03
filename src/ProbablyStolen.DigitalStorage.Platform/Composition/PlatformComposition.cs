@@ -281,8 +281,9 @@ public sealed class PlatformComposition : IDisposable
             _ => IOBusWindow.Create(IOBusDefinition.Export, text, networkPowerSettings, buttonIcons, slotMetrics, buses, busDisplay, busTargets,
                 logs.Ui));
         var manual = new StorageManualItem(identity!.Id, appearance, text, logs.Ui, buttonIcons);
+        var hopperInterface = new HopperInterfaceItem(appearance, windows, text, networkPower.Storage, networkEvents, logs.Transfer);
         var content = new StorageContentRegistration(terminal, drive, cell, controller, component, housing, workbench,
-            modules, new TerminalModuleFactory(appearance), ioPort, importBus, exportBus, new BusModuleFactory(appearance), manual,
+            modules, new TerminalModuleFactory(appearance), ioPort, importBus, exportBus, hopperInterface, new BusModuleFactory(appearance), manual,
             itemContent, logs.Content);
         var manualDistribution = new ManualDistribution(content.OwnsManualFactory, manual.CanDistribute,
             () =>

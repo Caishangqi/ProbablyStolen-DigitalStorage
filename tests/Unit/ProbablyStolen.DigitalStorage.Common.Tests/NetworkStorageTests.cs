@@ -42,6 +42,26 @@ public sealed class NetworkStorageTests
         return (network, cells.Select(cell => cell.Storage).ToArray());
     }
 
+    [TestCase(false, 0, 1, 0)]
+    [TestCase(true, 0, 0, 0)]
+    [TestCase(true, 6, 1, 0)]
+    [TestCase(true, 4, 1, 4)]
+    [TestCase(true, 0, 9, 4)]
+    public void HopperActivationRespectsAllowlistCapacityKeepAndOneStackLimit(bool allow, int keep, int space, int moved)
+    {
+        var (network, _) = Mount((0, Cell(CellPartition.Unfiltered)));
+        var input = new MemoryInventory().With(OneByOne, Pear.Identifier, 5)
+            .With(OneByOne, Apple.Identifier, 4).With(OneByOne, Apple.Identifier, 4);
+        network.Insert(input, Actionable.Modulate, Player);
+        var target = new MemoryInventory { Capacity = space };
+        var filter = new System.Collections.Generic.HashSet<string>();
+        if (allow) filter.Add(Apple.Identifier);
+        HopperExport.TryMove(network, filter, keep, target, Player);
+        Assert.That(target.Units(Apple.Identifier), Is.EqualTo(moved));
+        Assert.That(target.Units(Pear.Identifier), Is.Zero);
+        Assert.That(Stacks(network).Get(Apple), Is.EqualTo(8 - moved));
+    }
+
     private static CellPartition HeatBelow(PartitionMode mode, int heat) => CellPartition.From(new PartitionConfig(mode, new[]
     {
         new PartitionRule("heat", 0, null, null, new[]

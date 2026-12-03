@@ -163,6 +163,7 @@ internal sealed partial class DigitalStorageContentService : IDigitalStorageCont
             ["digital_storage.storage_drive"] = ("digital_storage:vanilla_standard", "digital_storage:native_standard", 2),
             ["digital_storage.storage_network_controller"] = ("digital_storage:vanilla_standard", "digital_storage:native_standard", 2),
             ["digital_storage.io_port"] = ("digital_storage:vanilla_standard", "digital_storage:native_standard", 2),
+            [HopperInterfaceItem.ItemId] = ("digital_storage:terminal", "digital_storage:native_standard", 10),
             ["digital_storage.import_bus"] = ("digital_storage:terminal", "digital_storage:native_standard", 10),
             ["digital_storage.export_bus"] = ("digital_storage:terminal", "digital_storage:native_standard", 10),
             ["digital_storage.item_storage_cell_1k"] = ("digital_storage:vanilla_standard", "digital_storage:cell", 0),

@@ -105,6 +105,7 @@ internal sealed class NativeNetworkScanner
         IoPortItem.ItemId => GridNodeKind.IoPort,
         IOBusDefinition.ImportItemId => GridNodeKind.ImportBus,
         IOBusDefinition.ExportItemId => GridNodeKind.ExportBus,
+        HopperInterfaceItem.ItemId => GridNodeKind.HopperInterface,
         _ => null
     };
 

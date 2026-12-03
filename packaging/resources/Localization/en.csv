@@ -589,10 +589,20 @@ stacking_rule_overrides_global,Overrides global rule (global: {0}; item: {1})
 stacking_rule_same_as_global,Same as the global rule
 stacking_item_overrides,Overrides global rules for {0} attributes
 stacking_global_overridden_by,{0} item rules override this rule
+hopper_interface_name,ME Hopper Interface
+hopper_interface_desc,"Link an external intake to a built-in outlet to deposit items. To withdraw, link a built-in intake to an external outlet, choose an allowlist and enable its output. Each activation sends up to one whole stack. Starts with four hopper pairs. Each Slot Expansion Module adds two pairs, up to twelve."
+hopper_interface_ports,Hopper ports
+hopper_interface_locked,{0} (locked)
+hopper_interface_receive,Deposit buffer
+hopper_interface_send,Network outputs
+hopper_interface_on,Output {0} ON
+hopper_interface_off,Output {0} OFF
+hopper_interface_power_name,Hopper Interface power draw
+hopper_interface_power_desc,Nightly power use per connected Hopper Interface. Default 2.
 import_bus_name,Import Bus
 import_bus_desc,Moves items from linked shop grids into the storage network. Double-click to open its connection slots; slot expansion modules add more. Remove all modules before destroying the machine.
 module_slot_expansion_name,Slot Expansion Module
-module_slot_expansion_desc,Adds slots to a Digital Storage device. Install it in the module bay of a device that supports it; each one adds a stage. The Import Bus uses it for connection slots.
+module_slot_expansion_desc,Adds slots to a Digital Storage device. Install it in the module bay of a device that supports it; each one adds a stage. Import and Export Buses gain connection slots. The Hopper Interface gains two hopper pairs per module (up to four modules).
 network_power_import_bus_name,Import Bus power draw
 network_power_import_bus_desc,Game power units used by each connected Import Bus each night. Default: 2.
 export_bus_name,Export Bus
@@ -601,7 +611,7 @@ network_power_export_bus_name,Export Bus power draw
 network_power_export_bus_desc,Nightly power use per connected Export Bus. Default: 2.
 network_card_digital_logistics,Logistics
 network_digital_logistics_starter_title,Logistics Basics
-network_digital_logistics_starter_desc,"Get an Import Bus, an Export Bus, and a Slot Expansion Module. The Data Scientist then tries to stock one of each on every visit."
+network_digital_logistics_starter_desc,"Get an Import Bus, an Export Bus, a Slot Expansion Module, and a Hopper Interface. The Data Scientist then tries to stock one of each on every visit."
 bus_add_global_tip,Add a global rule that applies to every item in this slot
 bus_color_invalid,Use #RGB or #RRGGBB for the color
 bus_color_tip,Slot color, used for the slot mark and the target highlight
@@ -840,7 +850,7 @@ manual_bus_rule_combine,Each rule requires all its conditions. Matching any item
 manual_bus_rule_examples_heading,Examples
 manual_bus_rule_examples,To feed one machine a specific ingredient, use an item rule. To collect several types of output from one container, use a global rule for a tag they share. Use separate input and output targets to avoid a loop.
 manual_module_bus_slots_heading,Slot Expansion Module
-manual_module_bus_slots,Install in the module bay of an input or output bus. Each module unlocks the next stage.
+manual_module_bus_slots,Each module adds a connection stage to either bus or two hopper pairs to the ME Hopper Interface. Up to four modules take effect.
 manual_bus_slot_controls_heading,Connection shortcuts
 manual_bus_slot_controls,Double-click a slot to configure it. Hover a linked slot to locate its target. On the overview, you can copy or delete selected entries, drag to move them or use Shift + right-click to clear the link.
 manual_bay_kit_use_heading,Module Bay Expansion Kit

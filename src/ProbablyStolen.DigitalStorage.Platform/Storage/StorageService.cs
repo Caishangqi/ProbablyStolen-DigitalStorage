@@ -464,6 +464,40 @@ internal sealed partial class StorageService
         return new FallbackRootSink(sinks);
     }
 
+    internal bool ReceivedDepositSince(GameItem machine, long sequence) =>
+        Connect(machine).Cells.Any(cell => CellRootPort.LastDeposit(cell) > sequence);
+
+    // A native hopper keeps units per item identifier, including variants with different storage keys.
+    internal int ExportHopperStack(GameItem machine, GameInventory target, HashSet<string> allowed, int keep,
+        Func<bool> routeStillValid)
+    {
+        var mounted = Mount(machine);
+        if (!mounted.Network.Online || mounted.Network.StorageUnavailable) return 0;
+        var moved = 0;
+        try
+        {
+            var result = HopperExport.TryMove(mounted.Storage, allowed, keep, new InventoryRootSink(target, routeStillValid),
+                new MachineSource(machine.identifier));
+            if (result?.StoppedBy.Outcome == TransferOutcome.Unowned) MarkUncertain();
+            moved = checked((int)(result?.ExtractedUnits ?? 0));
+            return moved;
+        }
+        catch
+        {
+            MarkUncertain();
+            throw;
+        }
+        finally
+        {
+            Settle(mounted);
+            if (moved > 0)
+            {
+                foreach (var cell in mounted.Cells) Compact(cell);
+                Extracted?.Invoke();
+            }
+        }
+    }
+
     /// <summary>Moves a display-ordered batch of whole roots into the resolved destination.</summary>
     internal TerminalExtractionResult ExtractBatchTo(GameItem terminal, TerminalDragBatch batch,
         InventoryDropTarget target, TransferOperation operation)
