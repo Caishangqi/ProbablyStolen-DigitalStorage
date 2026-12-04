@@ -1,4 +1,5 @@
 using System;
+using ProbablyStolen.DigitalStorage.Api.Client;
 
 namespace ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
 
@@ -27,6 +28,60 @@ public static class SelectionPanelLayout
         var width = padding * 2 + columns * buttonWidth + Math.Max(0, columns - 1) * gap;
         var height = padding * 2 + extraHeight + rows * buttonHeight + Math.Max(0, rows - 1) * gap;
         return new PanelGeometry(count, rows, columns, width, height, buttonWidth, buttonHeight, gap, padding);
+    }
+
+    internal const int GroupPageControlHeight = 18;
+
+    /// <summary>Places a named group within the viewport using its rail and layout preference.</summary>
+    internal static (PanelGeometry Geometry, PanelPlacement Placement)? PlaceGroup(int count, DockSide side,
+        TerminalActionGroupLayout layout, int buttonSize, int gap, int padding, float dockLeft, float dockRight, float triggerY,
+        float viewportLeft, float viewportRight, float viewportTop, float viewportBottom, float panelGap)
+    {
+        if (count <= 0) return null;
+        var left = dockLeft - panelGap;
+        var right = dockRight + panelGap;
+        var leftWidth = left <= viewportRight ? left - viewportLeft : 0;
+        var rightWidth = right >= viewportLeft ? viewportRight - right : 0;
+        var minimumWidth = buttonSize + 2 * padding;
+        var inwardRight = side == DockSide.Left;
+        var inwardWidth = inwardRight ? rightWidth : leftWidth;
+        var outwardWidth = inwardRight ? leftWidth : rightWidth;
+        var top = Math.Max(triggerY - padding, viewportTop);
+        var preferOutward = layout == TerminalActionGroupLayout.OutwardVerticalFirst ||
+            (layout == TerminalActionGroupLayout.Default && side == DockSide.Left);
+        if (preferOutward && outwardWidth >= minimumWidth)
+        {
+            var vertical = Compute(count, buttonSize, buttonSize, gap, padding);
+            if (vertical.Width <= outwardWidth && vertical.Height <= viewportBottom - top)
+                return (vertical, new PanelPlacement(inwardRight ? left - vertical.Width : right, top, false));
+        }
+
+        var useOutward = inwardWidth < minimumWidth;
+        var openRight = inwardRight != useOutward;
+        var availableWidth = useOutward ? outwardWidth : inwardWidth;
+        if (availableWidth < minimumWidth) return null;
+
+        var stride = buttonSize + gap;
+        var columns = (int)Math.Min(count, Math.Floor((availableWidth - 2 * padding + gap) / stride));
+        var rows = 1 + (count - 1) / columns;
+        var minimumHeight = buttonSize + 2 * padding;
+        var height = 2 * padding + rows * stride - gap;
+        var pageSize = count;
+        if (height > viewportBottom - top)
+        {
+            var footer = rows > 1 ? GroupPageControlHeight + gap : 0;
+            var pageMinimum = minimumHeight + footer;
+            if (pageMinimum > viewportBottom - viewportTop) return null;
+            // Keep the first row aligned with the trigger whenever a row and its navigation fit below it.
+            top = Math.Min(top, viewportBottom - pageMinimum);
+            rows = (int)Math.Min(rows, Math.Floor((viewportBottom - top - 2 * padding + gap - footer) / stride));
+            pageSize = (int)Math.Min(count, (long)columns * rows);
+            height = 2 * padding + rows * stride - gap + (pageSize < count ? footer : 0);
+        }
+
+        var width = 2 * padding + columns * stride - gap;
+        var geometry = new PanelGeometry(pageSize, rows, columns, width, height, buttonSize, buttonSize, gap, padding, rowMajor: true);
+        return (geometry, new PanelPlacement(openRight ? right : left - width, top, preferOutward != useOutward));
     }
 
     /// <summary>
@@ -62,10 +117,12 @@ public sealed class PanelGeometry
     private readonly int _buttonHeight;
     private readonly int _gap;
     private readonly int _padding;
+    private readonly bool _rowMajor;
 
     internal PanelGeometry(int count, int rows, int columns, int width, int height, int buttonWidth, int buttonHeight,
-        int gap, int padding)
+        int gap, int padding, bool rowMajor = false)
     {
+        _rowMajor = rowMajor;
         Count = count;
         Rows = rows;
         Columns = columns;
@@ -92,11 +149,12 @@ public sealed class PanelGeometry
     /// <summary>Gets the panel height.</summary>
     public int Height { get; }
 
-    /// <summary>Gets a button's left edge inside the panel; buttons fill columns top to bottom.</summary>
-    public int ButtonX(int index) => _padding + index / Rows * (_buttonWidth + _gap);
+    /// <summary>Gets a button's left edge inside the panel.</summary>
+    public int ButtonX(int index) => _padding + (_rowMajor ? index % Columns : index / Rows) * (_buttonWidth + _gap);
 
-    /// <summary>Gets a button's top edge inside the panel; a partly filled last column is centred vertically.</summary>
-    public int ButtonY(int index) => _padding + index % Rows * (_buttonHeight + _gap) + LastColumnYOffset(index);
+    /// <summary>Gets a button's top edge inside the panel.</summary>
+    public int ButtonY(int index) => _padding + (_rowMajor ? index / Columns : index % Rows) * (_buttonHeight + _gap)
+        + (_rowMajor ? 0 : LastColumnYOffset(index));
 
     private int LastColumnYOffset(int index)
     {
@@ -122,6 +180,6 @@ public sealed class PanelPlacement
     /// <summary>Gets the panel's top edge.</summary>
     public float Y { get; }
 
-    /// <summary>Gets whether the panel opens toward the window because the outward side had no room.</summary>
+    /// <summary>Gets whether placement used the other side because the preferred side had too little room.</summary>
     public bool Flipped { get; }
 }

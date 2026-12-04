@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Api.Registries;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
@@ -21,6 +22,8 @@ public sealed class TerminalRegistry
     private readonly Action<string> _diagnostic;
     private readonly Registry<TerminalDefinition> _terminals = new(Identifier.Parse("digital_storage:terminals"));
     private readonly Registry<RegisteredButton> _buttonRegistry = new(Identifier.Parse("digital_storage:terminal_buttons"));
+    private readonly Dictionary<Identifier, RegisteredActionGroup> _groups = new();
+    private IReadOnlyList<RegisteredButton>? _buttons;
     private readonly List<IStorageEntryProjector> _projectors = new();
     private readonly List<ISlotDecorator> _decorators = new();
     private readonly List<IEntryTooltipContributor> _contributors = new();
@@ -54,7 +57,11 @@ public sealed class TerminalRegistry
     public IReadOnlyList<TerminalDefinition> Terminals { get; private set; } = Array.Empty<TerminalDefinition>();
 
     /// <summary>Gets the buttons in registration order.</summary>
-    public IReadOnlyList<RegisteredButton> Buttons => _buttonRegistry.RegistrationEntries.Select(entry => entry.Value).ToArray();
+    public IReadOnlyList<RegisteredButton> Buttons => _buttons ?? _buttonRegistry.RegistrationEntries.Select(entry => entry.Value).ToArray();
+
+    internal IEnumerable<RegisteredActionGroup> Groups => _groups.Values;
+
+    internal bool IsFrozen => _frozen;
 
     /// <summary>Gets the storage view; available after <see cref="Freeze"/>.</summary>
     public TerminalDefinition StorageTerminal =>
@@ -132,17 +139,44 @@ public sealed class TerminalRegistry
     public bool AddAction(TerminalAction action)
     {
         if (action == null) throw new ArgumentNullException(nameof(action));
-        return AddButton(new ActionButton(action), action.Order, action.Side, action.Placement, action.Scope,
-            action.IsVisible);
+        return AddButton(new ActionButton(action), action.Order, action.Target, action.Scope, action.IsVisible, action.IsPicker);
     }
 
-    /// <summary>Adds a setting toggle; its id is the setting name. A repeated id is refused and logged.</summary>
+    internal bool HasContentActions { get; private set; }
+
+    internal void AddContentAction(TerminalAction action)
+    {
+        if (AddAction(action)) HasContentActions = true;
+    }
+
+    internal bool AddActionGroup(RegisteredActionGroup group)
+    {
+        EnsureOpen();
+        if (_buttonRegistry.TryGetValue(RegistryKey.For(group.Id.ToString()), out _) || !_groups.TryAdd(group.Id, group))
+        {
+            _diagnostic($"terminal_registry refused=group id={group.Id} reason=duplicate");
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>Adds a setting toggle to a rail or group. Its id is the setting name.</summary>
+    public bool AddSetting<T>(Setting<T> setting, int order, TerminalActionPlacement target, ActionScope scope)
+        where T : struct, Enum => AddSetting(setting, order, target, scope, false);
+
+    /// <summary>Adds a setting toggle. Its id is the setting name.</summary>
     public bool AddSetting<T>(Setting<T> setting, int order, DockSide side, ActionPlacement placement, ActionScope scope)
+        where T : struct, Enum => AddSetting(setting, order, TerminalActionPlacement.Rail((TerminalRailSide)side), scope,
+            placement == ActionPlacement.Picker);
+
+    private bool AddSetting<T>(Setting<T> setting, int order, TerminalActionPlacement target, ActionScope scope, bool isPicker)
         where T : struct, Enum
     {
         if (setting == null) throw new ArgumentNullException(nameof(setting));
+        if (target == null) throw new ArgumentNullException(nameof(target));
         if (scope == null) throw new ArgumentNullException(nameof(scope));
-        return AddButton(new SettingToggleButton<T>(setting, _config), order, side, placement, scope, _ => true);
+        return AddButton(new SettingToggleButton<T>(setting, _config), order, target, scope, _ => true, isPicker);
     }
 
     /// <summary>Adds a final window-close guard; a repeated id is refused and logged.</summary>
@@ -224,13 +258,21 @@ public sealed class TerminalRegistry
         EnsureOpen();
         if (Find(DefaultTerminalName) == null)
             throw new InvalidOperationException("The default terminal must be registered before freezing.");
-        var homeless = Buttons.FirstOrDefault(entry => !_docks.ContainsKey(entry.Side));
-        if (homeless != null)
-            throw new InvalidOperationException($"The button {homeless.Button.Id} needs a dock on the {homeless.Side} side.");
+        var buttons = Buttons;
+        foreach (var entry in buttons)
+        {
+            if (entry.Side is { } side && !_docks.ContainsKey(side))
+                throw new InvalidOperationException($"The button {entry.Button.Id} needs a dock on the {side} side.");
+            if (entry.Target.GroupId is { } group && !_groups.ContainsKey(group))
+                throw new InvalidOperationException($"The button {entry.Button.Id} refers to unknown group {group}.");
+        }
+        if (_groups.Values.Any(group => !_docks.ContainsKey(group.Side)))
+            throw new InvalidOperationException("A group needs a dock on its side.");
         if (_dockTitles.Any(entry => !_docks.ContainsKey(entry.Side)))
             throw new InvalidOperationException("A dock title needs a dock on its side.");
         _terminals.Freeze();
         _buttonRegistry.Freeze();
+        _buttons = Array.AsReadOnly(buttons.ToArray());
         _frozen = true;
     }
 
@@ -238,19 +280,18 @@ public sealed class TerminalRegistry
     public TerminalDefinition? Find(string terminalName) =>
         terminalName == null ? null : _terminals.GetValueOrDefault(RegistryKey.For(terminalName));
 
-    private bool AddButton(TerminalButton button, int order, DockSide side, ActionPlacement placement, ActionScope scope,
-        Func<TerminalContext, bool> isVisible)
+    private bool AddButton(TerminalButton button, int order, TerminalActionPlacement target, ActionScope scope,
+        Func<TerminalContext, bool> isVisible, bool isPicker)
     {
-        if (side != DockSide.Left && side != DockSide.Right) throw new ArgumentOutOfRangeException(nameof(side));
         EnsureOpen();
         var key = RegistryKey.For(button.Id);
-        if (_buttonRegistry.TryGetValue(key, out _))
+        if (_buttonRegistry.TryGetValue(key, out _) || Identifier.TryParse(button.Id, out var id) && _groups.ContainsKey(id))
         {
             _diagnostic($"terminal_registry refused=button id={button.Id} reason=duplicate");
             return false;
         }
 
-        var entry = new RegisteredButton(button, order, side, placement, scope, isVisible);
+        var entry = new RegisteredButton(button, order, target, scope, isVisible, isPicker);
         _buttonRegistry.Register(key, entry);
         return true;
     }

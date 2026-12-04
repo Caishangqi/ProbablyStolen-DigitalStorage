@@ -33,12 +33,12 @@ internal sealed class ItemMouseHandler
 internal sealed class PixelWindow : GraphNodeStorage
 {
     internal readonly List<GameItem> parentItems = new();
-    internal MachineryPanelRow? childElement;
+    internal PixelElement? childElement;
     internal bool isLocked = false;
     internal void Validate() { }
 }
 
-internal sealed class MachineryPanelRow : GraphNodeStorage
+internal sealed class MachineryPanelRow : PixelElement
 {
     internal GraphNodeStorage? parent;
     internal GameSlotInventory? Component;
@@ -79,7 +79,7 @@ internal sealed class MachineryPanelRow : GraphNodeStorage
 internal sealed class MachineryPanel : GraphNodeStorage
 {
     internal object? content;
-    internal readonly object owner = new();
+    internal readonly GraphNodeStorage owner = new();
 
     internal void SetContent(MachineryTabs tabs)
     {
@@ -98,7 +98,7 @@ internal sealed class MachineryTabs : PixelElement
 {
     private readonly List<MachineryIntake> _tabs = new();
     internal MachineryPanelRow? Row;
-    internal object? owner { get; private set; }
+    internal GraphNodeStorage? owner { get; private set; }
     internal int count => _tabs.Count;
     internal IEnumerable<GameGridInventory> Inventories
     {

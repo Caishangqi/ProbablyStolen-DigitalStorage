@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Api.Config;
@@ -134,6 +135,61 @@ public sealed class InventoryRootSinkTests
         Assert.That(item.unitCount, Is.EqualTo(7 - moved));
         using var remounted = fixture.Storage.BeginExport(terminal, operation);
         Assert.That(remounted.ReadStock().Get(key), Is.EqualTo(7 - moved));
+    }
+
+    [TestCase("accept", TransferOutcome.Moved)]
+    [TestCase("refuse", TransferOutcome.Rejected)]
+    [TestCase("partial", TransferOutcome.Rejected)]
+    [TestCase("forward", TransferOutcome.Rejected)]
+    [TestCase("lock", TransferOutcome.Rejected)]
+    [TestCase("wrong_item", TransferOutcome.Rejected)]
+    public void ScrollableDrag_RespectsNativeSearchAndKeepsRejectedRootsStored(string response, TransferOutcome expected)
+    {
+        var page = new GameGridInventory();
+        var item = new GameItem(Root.Key.Identifier) { unitCount = 3 };
+        page.Place(item);
+        var originalShape = item.modifiedShape;
+        var source = new ItemListSource(new[] { item }, new[] { Root.Key });
+        Assert.That(source.TryPeekFirst(out var root), Is.True);
+        var other = new GameGridInventory();
+        var target = new ScrollableMachineInput { Visible = true };
+        var searches = 0;
+        var probedDetachedRoot = false;
+        target.Search = moving =>
+        {
+            searches++;
+            probedDetachedRoot = ReferenceEquals(moving, item) && moving.parentInventory == null;
+            switch (response)
+            {
+                case "refuse": return null;
+                case "partial": return new SlotMarker(target, moving, capacity: 1);
+                case "forward": return new SlotMarker(other, moving, capacity: moving.unitCount);
+                case "lock": target.InsertLocked = true; break;
+                case "wrong_item": return new SlotMarker(target, new GameItem(Root.Key.Identifier), capacity: moving.unitCount);
+            }
+            return new SlotMarker(target, moving, capacity: moving.unitCount);
+        };
+        var sink = new InventoryRootSink(target, wholeRootOnly: true, useNativeDragSearch: true);
+
+        var result = sink.Accept(root, Actionable.Modulate, Player);
+
+        Assert.That(searches, Is.EqualTo(1));
+        Assert.That(probedDetachedRoot, Is.True);
+        Assert.That(result.Outcome, Is.EqualTo(expected));
+        var moved = expected == TransferOutcome.Moved;
+        Assert.That(sink.MovedUnits, Is.EqualTo(moved ? 3 : 0));
+        Assert.That(item.unitCount, Is.EqualTo(3));
+        Assert.That(item.parentInventory, Is.SameAs(moved ? (GameInventory)target : page));
+        Assert.That(page.childItems, Is.EqualTo(moved ? Array.Empty<GameItem>() : new[] { item }));
+        Assert.That(target.childItems, Is.EqualTo(moved ? new[] { item } : Array.Empty<GameItem>()));
+        Assert.That(other.childItems, Is.Empty);
+        if (!moved) Assert.That(item.modifiedShape, Is.EqualTo(originalShape));
+    }
+
+    private sealed class ScrollableMachineInput : GameGridScrollableInventory
+    {
+        internal Func<GameItem, SlotMarker?> Search { get; set; } = null!;
+        internal override SlotMarker? TryFindOneValidInventorySlot(GameItem item) => Search(item);
     }
 
     private static TransferStep ProbeExport(GameInventory target) => ExportSink(target).Accept(Root, Actionable.Simulate, Player);

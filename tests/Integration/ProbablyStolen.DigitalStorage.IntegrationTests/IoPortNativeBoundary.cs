@@ -10,6 +10,8 @@ internal sealed class EmporiumEntry
     internal static EmporiumEntry Instance { get; set; }
 #nullable restore annotations
     internal readonly GameGridInventory invElement;
+    internal readonly GameGridInventory afterhourInventory = new();
+    internal readonly GameSlotInventory afterhourPocketSlotInvBackpack = new();
     internal EmporiumEntry(GameGridInventory inventory) => invElement = inventory;
     internal IEnumerable<GameItem> GetAllItems() => throw new InvalidOperationException("unexpected load audit");
 #nullable disable annotations
@@ -159,16 +161,20 @@ internal sealed class SlotMarker
 
 namespace ProbablyStolen.DigitalStorage.Platform.Identity
 {
-    internal enum NativeItemIdentityFailure { None }
-    internal enum NativeItemIdentityReadStatus { Success }
+    internal enum NativeItemIdentityFailure { None, UnsupportedGraph }
+    internal enum NativeItemIdentityReadStatus { Success, Unsupported }
 
     internal static class NativeItemIdentityReader
     {
         internal static (NativeItemIdentityReadStatus Status, NativeItemIdentityFailure Failure, ItemKey? Identity,
             string? Rule, string? At) Read(GameItem item) =>
-            (NativeItemIdentityReadStatus.Success, NativeItemIdentityFailure.None,
-                item.ReadIdentityComponent is { } read ? ItemKey.Of(item.identifier, "test_state", read()) : new ItemKey(item.identifier),
-                null, null);
+            item.UnreadableAt is { } at
+                ? (NativeItemIdentityReadStatus.Unsupported, NativeItemIdentityFailure.UnsupportedGraph, null, null, at)
+                : (NativeItemIdentityReadStatus.Success, NativeItemIdentityFailure.None,
+                    item.CanonicalIdentity ?? (item.ReadIdentityComponent is { } read
+                        ? ItemKey.Of(item.identifier, "test_state", read())
+                        : new ItemKey(item.identifier)),
+                    null, null);
 
         internal static (string Rule, string At)[] FindAnomalies(ItemKey key) => Array.Empty<(string, string)>();
     }

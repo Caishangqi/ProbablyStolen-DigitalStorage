@@ -32,7 +32,6 @@ public sealed class CanonicalDecodeRoundTripTests
     [Test]
     public void Decode_ContentAndExamineWindows_ReencodesToSameBytes()
     {
-        // Feature ids are unique across the whole identity, so only the first tablet carries one.
         var tablet = new CanonicalIdentityInput("water_tablet", Array.Empty<string>(), Array.Empty<CanonicalIdentityTag>(),
             new[] { new CanonicalIdentityFeature("chem", "") }, unitValue: 6);
         var plainTablet = new CanonicalIdentityInput("water_tablet", Array.Empty<string>(),
@@ -49,6 +48,19 @@ public sealed class CanonicalDecodeRoundTripTests
             Array.Empty<CanonicalIdentityTag>(), Array.Empty<CanonicalIdentityFeature>(), unitValue: 1,
             contentWindow: CanonicalIdentityNode.Window(new[] { grid }),
             examineWindow: CanonicalIdentityNode.Window(new[] { slot }));
+
+        AssertRoundTrip(input);
+    }
+
+    [Test]
+    public void Decode_SameFeatureIdOnSiblingItems_ReencodesToSameBytes()
+    {
+        CanonicalIdentityChild Pill() => new(new CanonicalIdentityInput("zyanide_pill", Array.Empty<string>(),
+            Array.Empty<CanonicalIdentityTag>(), new[] { new CanonicalIdentityFeature("chemical_purity", "") }), 1,
+            Shape(), Shape());
+        var grid = CanonicalIdentityNode.Grid(Shape(), new[] { Pill(), Pill() });
+        var input = new CanonicalIdentityInput("evidence_box", Array.Empty<string>(), Array.Empty<CanonicalIdentityTag>(),
+            Array.Empty<CanonicalIdentityFeature>(), contentWindow: CanonicalIdentityNode.Window(new[] { grid }));
 
         AssertRoundTrip(input);
     }

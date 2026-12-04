@@ -116,6 +116,9 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredItemChanges.cs" Link="Storage\StoredItemChanges.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredRootChecks.cs" Link="Storage\StoredRootChecks.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredRootKeys.cs" Link="Storage\StoredRootKeys.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellReadProfile.cs" Link="Storage\CellReadProfile.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellContentsTag.cs" Link="Storage\CellContentsTag.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Background\BackgroundBatch.cs" Link="Background\BackgroundBatch.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Diagnostics\CategoryLog.cs" Link="Diagnostics\CategoryLog.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Diagnostics\PlatformLogs.cs" Link="Diagnostics\PlatformLogs.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Composition\BuiltinLogCategories.cs" Link="Composition\BuiltinLogCategories.cs" />
@@ -147,15 +150,19 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\IDigitalStorageRuntime.cs" Link="Api\IDigitalStorageRuntime.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Networking\IGrid.cs" Link="Api\IGrid.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Networking\IGridHelper.cs" Link="Api\IGridHelper.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Networking\IGridControllerIdentity.cs" Link="Api\IGridControllerIdentity.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Networking\Storage\IStorageService.cs" Link="Api\IStorageService.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Storage\IStorage.cs" Link="Api\IStorage.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Storage\IWholeRootExtraction.cs" Link="Api\IWholeRootExtraction.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Storage\StorageResult.cs" Link="Api\StorageResult.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Storage\CellPageIdentity.cs" Link="Api\CellPageIdentity.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\CustomerStocking\StockingBridge.cs" Link="Compat\StockingBridge.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\DsStocking\DsStockingBridge.cs" Link="Compat\DsStockingBridge.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\DsStocking\DsStockingPatches.cs" Link="Compat\DsStockingPatches.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\DsStocking\DsStockingPlugin.cs" Link="Compat\DsStockingPlugin.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\DsStocking\DsStockingSourceRules.cs" Link="Compat\DsStockingSourceRules.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\DsStocking\DsStockingTargets.cs" Link="Compat\DsStockingTargets.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\NightRun\*.cs" Link="Compat\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

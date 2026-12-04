@@ -250,9 +250,18 @@ public sealed class CanonicalIdentityEncoderTests
         Assert.Throws<CanonicalIdentityRejectedException>((Action)(() => CanonicalIdentityEncoder.Encode(Input("root", content: node))));
         var condition = new CanonicalIdentityCondition();
         Assert.Throws<CanonicalIdentityRejectedException>((Action)(() => CanonicalIdentityEncoder.Encode(Input("a", features: new[] { new CanonicalIdentityFeature("f", "", fakeCondition: condition, realCondition: condition) }))));
-        var parentFeature = new CanonicalIdentityFeature("f", "");
-        var child = Child(Input("child", features: new[] { new CanonicalIdentityFeature("f", "") }));
-        Assert.Throws<CanonicalIdentityRejectedException>((Action)(() => CanonicalIdentityEncoder.Encode(Input("root", features: new[] { parentFeature }, content: CanonicalIdentityNode.Grid(Shape(), new[] { child })))));
+        var twice = Input("child", features: new[] { new CanonicalIdentityFeature("f", ""), new CanonicalIdentityFeature("f", "") });
+        Assert.Throws<CanonicalIdentityRejectedException>((Action)(() => CanonicalIdentityEncoder.Encode(twice)));
+    }
+
+    [Test]
+    public void Encode_SameFeatureIdOnDifferentItems_IsAccepted()
+    {
+        var parentFeature = new CanonicalIdentityFeature("chemical_purity", "");
+        CanonicalIdentityInput Pill() => Input("pill", features: new[] { new CanonicalIdentityFeature("chemical_purity", "") });
+        var node = CanonicalIdentityNode.Grid(Shape(), new[] { Child(Pill()), Child(Pill()) });
+        var key = CanonicalIdentityEncoder.Encode(Input("root", features: new[] { parentFeature }, content: node));
+        Assert.That(key.IsCanonical, Is.True);
     }
 
     private sealed class ChangingCountList<T> : IReadOnlyList<T>

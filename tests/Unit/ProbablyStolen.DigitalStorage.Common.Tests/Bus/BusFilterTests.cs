@@ -159,6 +159,28 @@ public sealed class BusFilterTests
         Assert.That(filter.Admits(literal), Is.True);
     }
 
+    [TestCase(IOBusKind.Import)]
+    [TestCase(IOBusKind.Export)]
+    public void UnverifiedKey_IsSharedPerIdentifierAndMatchesByIdentifierOnly(IOBusKind kind)
+    {
+        var first = FallbackItemKey.CreateUnverified("evidence_box");
+        var second = FallbackItemKey.CreateUnverified("evidence_box");
+        var alone = FallbackItemKey.Create("evidence_box", "1");
+        var byItem = Filter(kind, PartitionMode.Whitelist, new[] { ItemRule(new ItemKey("evidence_box")) },
+            Array.Empty<PartitionRule>());
+
+        Assert.That(second, Is.EqualTo(first));
+        Assert.That(first, Is.Not.EqualTo(alone));
+        Assert.That(first, Is.Not.EqualTo(new ItemKey("evidence_box")));
+        Assert.That(FallbackItemKey.IsUnverified(first), Is.True);
+        Assert.That(FallbackItemKey.IsUnverified(alone), Is.False);
+        Assert.That(FallbackItemKey.IsUnverified(new ItemKey("evidence_box")), Is.False);
+        Assert.That(FallbackItemKey.HasIdentifier(first), Is.True);
+        Assert.That(CanonicalAttributeSource.Instance.Read(first).Get(PartitionFieldRegistry.Item).Text,
+            Is.EqualTo("evidence_box"));
+        Assert.That(byItem.Admits(first), Is.EqualTo(byItem.Admits(alone)), "Merged and lone fallbacks follow the same rules.");
+    }
+
     [Test]
     public void BusOnlyPicture_DoesNotExtendTheCellOrConnectionFormats()
     {

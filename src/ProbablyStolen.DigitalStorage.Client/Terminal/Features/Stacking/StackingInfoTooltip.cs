@@ -197,7 +197,9 @@ public sealed class StackingInfoTooltip : IEntryTooltipContributor, ISelectionTo
     }
 
     private static string Describe(ItemIdentityFallback reason) =>
-        reason.Rule == null ? reason.Failure : reason.Failure + ": " + reason.Rule + " @ " + reason.At;
+        reason.Rule != null ? reason.Failure + ": " + reason.Rule + " @ " + reason.At
+        : reason.At != null ? reason.Failure + " @ " + reason.At
+        : reason.Failure;
 
     private static object FieldName(StackingField field)
     {

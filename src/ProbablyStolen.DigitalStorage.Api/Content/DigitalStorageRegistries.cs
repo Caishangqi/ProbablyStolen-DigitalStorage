@@ -1,3 +1,4 @@
+using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Api.Registries;
 
 namespace ProbablyStolen.DigitalStorage.Api.Content;
@@ -30,4 +31,12 @@ public static class DigitalStorageRegistries
     /// </summary>
     public static readonly ResourceKey<Registry<VolatileItemFeature>> VolatileItemFeature =
         ResourceKey.CreateRegistryKey<VolatileItemFeature>(Identifier.Parse("digital_storage:volatile_item_feature"));
+
+    /// <summary>Gets the named terminal group registry. The entry id names the group and belongs to the batch owner.</summary>
+    public static readonly ResourceKey<Registry<TerminalActionGroupDefinition>> TerminalActionGroup =
+        ResourceKey.CreateRegistryKey<TerminalActionGroupDefinition>(Identifier.Parse("digital_storage:terminal_action_group"));
+
+    /// <summary>Gets the terminal action registry. The entry id names the action and belongs to the batch owner.</summary>
+    public static readonly ResourceKey<Registry<TerminalActionDefinition>> TerminalAction =
+        ResourceKey.CreateRegistryKey<TerminalActionDefinition>(Identifier.Parse("digital_storage:terminal_action"));
 }

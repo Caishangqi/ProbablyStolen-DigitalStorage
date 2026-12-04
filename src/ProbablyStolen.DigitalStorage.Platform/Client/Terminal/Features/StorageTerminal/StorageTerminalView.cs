@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using ProbablyStolen.DigitalStorage.Platform.Client.Highlight;
@@ -110,7 +111,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
         _screen = new StorageScreen(Columns, TerminalWindowMetrics.Rows, services.Search);
         _pictureCapture = new ItemPictureCapture(new PictureSourceChain<GameItem>(FindPresentationSample),
             message => services.WriteWarning(message), "terminal");
-        _pictures = new TerminalSnapshotCache<ItemPicture>(entry => _pictureCapture.Capture(entry.Key, entry.SpriteKey),
+        _pictures = new TerminalSnapshotCache<ItemPicture>(KeptPicture,
             (entry, error) => _pictureCapture.Failed(entry.Key, entry.SpriteKey, error));
         _grid = new ItemSlotGrid(_pictureCapture, showBadge: true, host.SlotMetrics);
         _decorations = new SlotDecorationLayer(_grid, key => _host.Icons.Overlay(key), services.WriteDiagnostic);
@@ -1004,7 +1005,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
     {
         if (_dropInput?.SuppressesViewInput == true && _dragController?.Phase != TerminalDragPhase.Selecting) return;
         var delta = Input.mouseScrollDelta.y;
-        if (delta == 0f) return;
+        if (delta == 0f || TerminalContentInputShield.IsTopmostAt(Input.mousePosition)) return;
         if (TerminalTooltipPresenter.ConsumeScroll(Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt), delta, Time.frameCount)) return;
         if (_scrollbar == null || !Window.IsVisible || _suspended || _host.Shield == null) return;
         if (ItemMouseDragHandler.current?.IsDraggingItem == true ||
@@ -1033,6 +1034,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
             {
                 samplesChanged = true;
                 _pictures.Forget(entry.Key);
+                TerminalPictures.Forget(entry.Key);
                 _attributes.Forget(entry.Key);
             }
             if (entry.Key.Equals(_hoverKey))
@@ -1125,8 +1127,16 @@ internal sealed partial class StorageTerminalView : ITerminalView
         if (entries.Count == 0) return Array.Empty<ProjectedGroup>();
         var context = _host.Context;
         var projector = _host.Pipeline.ActiveProjector(context);
+        var start = Stopwatch.GetTimestamp();
         var attributes = projector == null ? EntryAttributes.Empty : _attributes.Read(entries, projector.RequiredAttributes);
-        return _host.Pipeline.Project(entries, context, attributes);
+        var read = Stopwatch.GetTimestamp();
+        var groups = _host.Pipeline.Project(entries, context, attributes);
+        if (_layoutParts is { } parts)
+        {
+            parts.Attributes += read - start;
+            parts.Project += Stopwatch.GetTimestamp() - read;
+        }
+        return groups;
     }
 
     /// <summary>Groups and sorts again, for example after the stacking rules or the installed modules changed.</summary>
@@ -1423,6 +1433,14 @@ internal sealed partial class StorageTerminalView : ITerminalView
 
     private static bool SameSlot(TerminalSlotView left, TerminalSlotView right) =>
         left.Amount == right.Amount && Equals(left.Entry?.Key, right.Entry?.Key) && left.Group?.Id == right.Group?.Id;
+
+    private ItemPicture KeptPicture(TerminalEntry entry)
+    {
+        if (TerminalPictures.TryGet(entry.Key, out var kept)) return kept;
+        var picture = _pictureCapture.Capture(entry.Key, entry.SpriteKey);
+        TerminalPictures.Keep(entry.Key, picture);
+        return picture;
+    }
 
     private void DrawSlot(int index, TerminalSlotView slot, ItemPicture? picture)
     {

@@ -69,7 +69,7 @@ public sealed class ModuleBayContentBootstrapTests
         Assert.Throws<InvalidOperationException>((Action)(() => DeferredRegister<CustomValue>.Create(retainedRegistryScope, registryId)));
         Assert.Throws<InvalidOperationException>((Action)(() => retained!.Registries.NewRegistry += _ => { }));
         Assert.Throws<InvalidOperationException>((Action)(() => deferred!.Register("late", () => new CustomValue("late"))));
-        service.Bootstrap(false);
+        service.Bootstrap(false, assembly => assembly == typeof(ModuleBayContentBootstrapTests).Assembly ? "test_mod" : null);
         Assert.That(holder!.Value.Text, Is.EqualTo("ok"));
         Assert.That(api.GetRegistry<CustomValue>(registryId).GetRequired(Identifier.Parse("test_mod:value")).Text, Is.EqualTo("ok"));
     }
@@ -92,10 +92,65 @@ public sealed class ModuleBayContentBootstrapTests
             batch.Registries.NewRegistry += e => e.Create<CustomValue>(registryId);
             second = DeferredRegister<CustomValue>.Create(batch.Registries, registryId).Register("second", () => new CustomValue("second"));
         });
-        service.Bootstrap(false);
+        service.Bootstrap(false, assembly => assembly == typeof(ModuleBayContentBootstrapTests).Assembly ? "failed_mod" : null);
         Assert.Throws<ObjectDisposedException>((Action)(() => _ = first!.Value));
         Assert.Throws<ObjectDisposedException>((Action)(() => _ = second!.Value));
         Assert.Throws<InvalidOperationException>((Action)(() => api.GetRegistry<CustomValue>(registryId)));
+    }
+
+    [Test]
+    public void Bootstrap_RejectsUnverifiedSubmissionsBeforeTheyCanExcludeAnotherOwnerOrRunFactories()
+    {
+        using var service = new DigitalStorageContentService();
+        IDigitalStorageContentApi api = service;
+        var foreignAssembly = typeof(string).Assembly;
+        var victimAssembly = typeof(ModuleBayContentBootstrapTests).Assembly;
+        var factoryCalls = 0;
+        var declarationCalls = 0;
+        api.Bootstrap.RegisterBatch("test_mod", batch => Definition(batch, "test_mod:bay"));
+        service.RegisterExternalBatch("test_mod", batch =>
+        {
+            batch.Registries.NewRegistry += _ => declarationCalls++;
+            DeferredRegister<ModuleBayDefinition>.Create(batch.Registries, DigitalStorageRegistries.ModuleBayDefinition, "test_mod")
+                .Register("bay", () =>
+                {
+                    factoryCalls++;
+                    return new ModuleBayDefinition("test_mod:bay", Stages(1));
+                });
+        }, foreignAssembly);
+        Assert.Throws<InvalidOperationException>((Action)(() => service.RegisterExternalBatch("test_mod",
+            _ => throw new InvalidOperationException("Synthetic registration failure."), foreignAssembly)));
+        Assert.Throws<UnauthorizedAccessException>((Action)(() => api.Bootstrap.RegisterBatch("digital_storage", _ => declarationCalls++)));
+
+        service.Bootstrap(false, assembly => assembly == victimAssembly ? "test_mod" : "other_mod");
+
+        Assert.That(declarationCalls, Is.Zero);
+        Assert.That(factoryCalls, Is.Zero);
+        Assert.That(service.ModuleBays.Entries.Select(entry => entry.Key.ToString()), Is.EqualTo(new[] { "test_mod:bay" }));
+    }
+
+    [Test]
+    public void Bootstrap_VerifiedRegistrationFailureExcludesThatOwnersDeferredFactories()
+    {
+        using var service = new DigitalStorageContentService();
+        IDigitalStorageContentApi api = service;
+        var factoryCalls = 0;
+        api.Bootstrap.RegisterBatch("test_mod", batch =>
+        {
+            DeferredRegister<ModuleBayDefinition>.Create(batch.Registries, DigitalStorageRegistries.ModuleBayDefinition, "test_mod")
+                .Register("bay", () =>
+                {
+                    factoryCalls++;
+                    return new ModuleBayDefinition("test_mod:bay", Stages(1));
+                });
+        });
+        Assert.Throws<InvalidOperationException>((Action)(() => api.Bootstrap.RegisterBatch("test_mod",
+            _ => throw new InvalidOperationException("Synthetic registration failure."))));
+
+        service.Bootstrap(false, assembly => assembly == typeof(ModuleBayContentBootstrapTests).Assembly ? "test_mod" : null);
+
+        Assert.That(factoryCalls, Is.Zero);
+        Assert.That(service.IsUnavailable, Is.True);
     }
 
     [Test]

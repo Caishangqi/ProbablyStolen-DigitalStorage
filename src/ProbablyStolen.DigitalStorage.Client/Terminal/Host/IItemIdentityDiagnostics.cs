@@ -16,12 +16,14 @@ public sealed class ItemIdentityFallback
     /// <summary>Creates a reason.</summary>
     /// <param name="failure">The reading failure, such as <c>EncodingRejected</c>.</param>
     /// <param name="rule">The refusing rule of a rejected encoding, such as <c>record_limit</c>; otherwise null.</param>
-    /// <param name="at">The item and the tag or feature where the rule was met; otherwise null.</param>
-    public ItemIdentityFallback(string failure, string? rule = null, string? at = null)
+    /// <param name="at">Where reading stopped: the item, with the tag, feature or node when known; otherwise null.</param>
+    /// <param name="merged">Whether the key is shared by every unreadable item with the same identifier.</param>
+    public ItemIdentityFallback(string failure, string? rule = null, string? at = null, bool merged = false)
     {
         Failure = failure ?? throw new ArgumentNullException(nameof(failure));
         Rule = rule;
         At = at;
+        Merged = merged;
     }
 
     /// <summary>Gets the reading failure.</summary>
@@ -30,6 +32,12 @@ public sealed class ItemIdentityFallback
     /// <summary>Gets the refusing rule of a rejected encoding, or null.</summary>
     public string? Rule { get; }
 
-    /// <summary>Gets where the rule was met, or null.</summary>
+    /// <summary>Gets where reading stopped, or null.</summary>
     public string? At { get; }
+
+    /// <summary>
+    /// Gets whether the key is shared by every unreadable item with the same identifier, so one entry may hold items
+    /// whose states differ.
+    /// </summary>
+    public bool Merged { get; }
 }

@@ -21,8 +21,8 @@ internal static class TerminalButtonView
         var button = AddIcon(builder, icons, state.Appearance.IconKey, state.Selected, onClick, side, side,
             TerminalWindowMetrics.GetDockIcon(slots));
         var appearance = state.Appearance;
-        var tooltip = appearance.TooltipArgKey == null
-            ? text.Get(appearance.TooltipKey)
+        var tooltip = appearance.LiteralTooltip ? appearance.TooltipKey
+            : appearance.TooltipArgKey == null ? text.Get(appearance.TooltipKey)
             : text.Get(appearance.TooltipKey, text.Get(appearance.TooltipArgKey));
         for (var depth = 0; depth < appearance.DetailKeys.Count; depth++)
             tooltip += "\n" + new string(' ', DetailIndent * (depth + 1)) + text.Get(appearance.DetailKeys[depth]);

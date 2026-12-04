@@ -41,10 +41,13 @@ internal sealed class InventoryDropTarget
             ? IsItemTargetUsable(HoveredItem, ItemInventories) && HoveredItem.MayHaveValidInventorySlot(item)
             : IsUsable(Inventory, null) && Inventory.MayHaveValidInventorySlot(item));
 
+    internal static bool IsSupportedInventoryType(GameInventory? inventory) =>
+        inventory is GameGridInventory or GameGridScrollableInventory or GameSlotInventory;
+
     internal static bool IsSupportedItemInventory(GameInventory inventory,
         IReadOnlyList<GameInventory> itemInventories)
     {
-        if (inventory is not (GameGridInventory or GameSlotInventory)) return false;
+        if (!IsSupportedInventoryType(inventory)) return false;
         foreach (var candidate in itemInventories)
             if (ReferenceEquals(candidate, inventory)) return true;
         return false;
@@ -60,17 +63,15 @@ internal sealed class InventoryDropTarget
 
     internal static bool IsUsable(GameInventory inventory, GameItemElement? container)
     {
-        if (inventory.IsInsertLocked() || !GeneralHelper.MayPlayerInsertInto(inventory)) return false;
+        if (!IsSupportedInventoryType(inventory) || inventory.IsInsertLocked() ||
+            !GeneralHelper.MayPlayerInsertInto(inventory)) return false;
+        // Forced stacking can merge during UncheckedAccept without naming a merge target in the slot marker.
+        if (inventory is GameGridScrollableInventory { alwaysStack: true }) return false;
         if (container != null)
             return !container.IsDestroyed() && GeneralHelper.MayPlayerInsertInto(container) &&
                 ReferenceEquals(GraphUtils.FindParentType<GameItem>(inventory), container);
 
-        return inventory switch
-        {
-            GameGridInventory grid => grid.handler != null && grid.handler.gameObject.activeInHierarchy,
-            GameSlotInventory slot => slot.handler != null && slot.handler.gameObject.activeInHierarchy,
-            _ => false
-        };
+        return inventory is PixelElement element && element.handler != null && element.handler.gameObject.activeInHierarchy;
     }
 
     internal bool? PreviewWholeAcceptance(GameItem item, bool useAnchor)
@@ -78,7 +79,7 @@ internal sealed class InventoryDropTarget
         if (item == null || item.unitCount <= 0 || !MayAccept(item)) return false;
         // Native item placement searches all child inventories at release. Its capacity is intentionally unknown
         // while the source root remains locked, so item targets keep the neutral pending feedback.
-        if (HoveredItem != null) return null;
+        if (HoveredItem != null || Inventory is GameGridScrollableInventory) return null;
 
         if (Inventory is GameSlotInventory slot)
         {

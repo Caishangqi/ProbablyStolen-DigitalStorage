@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using HarmonyLib;
 using ProbablyStolen.DigitalStorage.Api;
 using ProbablyStolen.DigitalStorage.Api.Integration;
@@ -63,8 +64,9 @@ public sealed class DsStockingPlugin : IntegrationPlugin, IIntegrationVersionPol
             return;
         }
 
+        var runCalls = PatchProcessor.ReadMethodBody(run).ToArray();
         if (!DsStockingTargets.CallsExpectedOverload(PatchProcessor.ReadMethodBody(notify), run) ||
-            !DsStockingTargets.CallsExpectedOverload(PatchProcessor.ReadMethodBody(run), putUp) ||
+            !DsStockingTargets.CallsExpectedOverload(runCalls, putUp) ||
             !DsStockingTargets.CallsExpectedOverload(PatchProcessor.ReadMethodBody(putUp), sendBack) ||
             !DsStockingTargets.CallsExpectedOverload(PatchProcessor.ReadMethodBody(sendBack), putBack))
         {
@@ -78,9 +80,34 @@ public sealed class DsStockingPlugin : IntegrationPlugin, IIntegrationVersionPol
             return;
         }
 
-        if (DsStockingPatches.Resolve(sources) is { } reason)
+        if (!DsStockingTargets.TryRunBarter(stocker, out var barter) ||
+            (barter != null && !DsStockingTargets.CallsExpectedOverload(runCalls, barter)))
+        {
+            registration.Fail("the barter entry is incompatible or ambiguous");
+            return;
+        }
+
+        var maxSellUnits = DsStockingTargets.MaxSellUnits();
+        var candidateType = putUp.GetParameters()[0].ParameterType;
+        var reserves = DsStockingTargets.ApplyReserves(stocker, candidateType);
+        if ((maxSellUnits != null || DsStockingTargets.HasMethod(stocker, "ApplyReserves")) &&
+            (maxSellUnits is not { IsStatic: false, IsInitOnly: false } || maxSellUnits.FieldType != typeof(int) ||
+             maxSellUnits.DeclaringType != candidateType || reserves == null ||
+             !DsStockingTargets.CallsExpectedOverload(runCalls, reserves)))
+        {
+            registration.Fail("the stock reserve method or field is incompatible or missing");
+            return;
+        }
+
+        if (DsStockingPatches.Resolve(sources, barter, putUp, maxSellUnits) is { } reason)
         {
             registration.Fail(reason);
+            return;
+        }
+
+        if (barter != null && !HasBarterCalls(barter))
+        {
+            registration.Fail("the barter scan or transfer call is incompatible or missing");
             return;
         }
 
@@ -91,14 +118,33 @@ public sealed class DsStockingPlugin : IntegrationPlugin, IIntegrationVersionPol
         registration.Patch(putBack, prefix: DsStockingPatches.PutBackPrefixMethod);
         if (machineWorkingReason != null)
             registration.Patch(machineWorkingReason, prefix: DsStockingPatches.MachineWorkingReasonPrefixMethod);
+        if (reserves != null)
+        {
+            registration.Patch(reserves, transpiler: DsStockingPatches.RespectWholeStacksInReservesMethod);
+            registration.Verify(() => DsStockingPatches.RewrittenIn(reserves).Calls != 1
+                ? "the stock reserve allocation was not found exactly once" : null);
+        }
+        if (barter != null)
+        {
+            registration.Patch(barter, transpiler: DsStockingPatches.AddNetworkGoodsToScanMethod);
+            registration.Verify(() => DsStockingPatches.RewrittenIn(barter) != (1, 1)
+                ? "the barter scan and transfer calls were not each found exactly once" : null);
+        }
         // Network goods without a rewritten transfer would move natively off cell pages.
-        registration.Verify(() => DsStockingPatches.RewrittenIn(run) != 1
+        registration.Verify(() => DsStockingPatches.RewrittenIn(run).Scans != 1
             ? "the stocking scan call was not found exactly once" : null);
-        registration.Verify(() => DsStockingPatches.RewrittenIn(putUp) == 0
+        registration.Verify(() => DsStockingPatches.RewrittenIn(putUp).Calls == 0
             ? "the stocking transfer call was not found" : null);
-        registration.Verify(() => DsStockingPatches.RewrittenIn(sendBack) == 0
+        registration.Verify(() => DsStockingPatches.RewrittenIn(sendBack).Calls == 0
             ? "the budget rollback transfer call was not found" : null);
         DsStockingBridge.Attach(registration.Runtime, registration.Log);
+    }
+
+    private static bool HasBarterCalls(MethodInfo barter)
+    {
+        var calls = PatchProcessor.ReadMethodBody(barter).ToArray();
+        return DsStockingPatches.FoundScan is { } scan && DsStockingTargets.CallsExpectedOverload(calls, scan) &&
+            DsStockingPatches.HasTransfers(calls);
     }
 
     /// <inheritdoc />

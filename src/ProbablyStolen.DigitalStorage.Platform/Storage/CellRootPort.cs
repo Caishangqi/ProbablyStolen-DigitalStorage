@@ -422,7 +422,7 @@ internal sealed class InventoryRootSink : IRootSink
                     // chooses the actual child only after the stored root has been released from its locked page.
                     if (_containerTarget.MayHaveValidInventorySlot(item))
                         slot = _containerTarget.TryFindOneValidInventorySlot(item);
-                    if (slot != null && IsValidItemSlot(slot) &&
+                    if (slot != null && IsValidItemSlot(slot) && IsDragSlotReady(slot, item, requested) &&
                         (!_wholeRootOnly || AcceptsWhole(slot.numTransfer, requested)))
                         moved = AcceptIntoSlot(slot, requested);
                 }
@@ -430,15 +430,15 @@ internal sealed class InventoryRootSink : IRootSink
                 {
                     if (_exportUnitLimit.HasValue && _destination is GameSlotInventory { childItem: { } stack } single)
                         slot = FindOccupiedSlotMerge(single, stack, item);
+                    else if (pointCenter is { } center)
+                        slot = _destination.TryInventorySlot(item, requested, center, shape, item.modifiedState);
                     else
-                        slot = pointCenter is { } center
-                            ? _destination.TryInventorySlot(item, requested, center, shape, item.modifiedState)
-                            : _destination is GameGridInventory grid
-                                ? grid.TryFindOneValidInventorySlot(item, keepOrientation: !_useNativeDragSearch)
-                                : _destination.TryInventorySlot(item, requested, shape, item.modifiedState);
+                        slot = FindUnanchoredSlot(item, requested, shape);
                     // Native search may offer a slot inside a child item instead of the linked or hovered inventory.
                     if (slot != null && (!_useNativeDragSearch || ReferenceEquals(slot.inventory, _destination)) &&
-                        (!_exportUnitLimit.HasValue || IsTargetUsable()))
+                        (!_exportUnitLimit.HasValue || IsTargetUsable()) &&
+                        (!_useNativeDragSearch || _exportUnitLimit.HasValue ||
+                            IsTargetUsable() && IsDragSlotReady(slot, item, requested)))
                     {
                         if (_exportUnitLimit is { } allowance)
                         {
@@ -532,6 +532,20 @@ internal sealed class InventoryRootSink : IRootSink
         if (!home) return TransferStep.Unowned;
         return moved == 0 ? TransferStep.Rejected(StoreRejection.PhysicalLimit) : TransferStep.Returned;
     }
+
+    private SlotMarker? FindUnanchoredSlot(GameItem item, int requested, GridShape shape)
+    {
+        if (_useNativeDragSearch && !_exportUnitLimit.HasValue &&
+            _destination is GameGridInventory or GameGridScrollableInventory)
+            return _destination.TryFindOneValidInventorySlot(item);
+        if (_destination is GameGridInventory grid)
+            return grid.TryFindOneValidInventorySlot(item, keepOrientation: !_useNativeDragSearch);
+        return _destination.TryInventorySlot(item, requested, shape, item.modifiedState);
+    }
+
+    private static bool IsDragSlotReady(SlotMarker slot, GameItem item, int requested) =>
+        ReferenceEquals(slot.item, item) && item.parentInventory == null && item.unitCount == requested &&
+        (slot.targetItem == null || !ReferenceEquals(slot.targetItem, item) && Owns(slot.inventory, slot.targetItem));
 
     private static int AcceptIntoSlot(SlotMarker slot, int requested)
     {

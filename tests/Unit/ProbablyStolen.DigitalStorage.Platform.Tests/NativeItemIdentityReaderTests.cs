@@ -611,6 +611,69 @@ public sealed class NativeItemIdentityReaderTests
         Assert.That(second.Identity, Is.Not.EqualTo(first.Identity));
     }
 
+    [Test]
+    public void Read_SiblingsRepeatingAFeatureId_Succeeds()
+    {
+        var box = CreateItem("evidence_box", 1);
+        var grid = new DoubleInventory(NativeIdentityInventoryKind.Grid) { Shape = CreateShape(2, 1, new byte[] { 0, 0 }) };
+        var window = new DoubleWindow(box);
+        grid.ParentWindow = window;
+        foreach (var uniqueId in new[] { 2, 3 })
+        {
+            var pill = CreateItem("zyanide_pill", uniqueId);
+            pill.Features.Add(new Feature("chemical_purity", "CATEGORY_CHEMICAL_PURITY")
+            {
+                OwnerUniqueId = uniqueId,
+                PrivateFields = PrivateFields("purity")
+            });
+            grid.Items.Add(pill);
+            pill.ParentInventory = grid;
+            grid.Children.Add(new DoubleItemGraph(pill));
+        }
+
+        window.Children.Add(new DoubleGraph(grid));
+        box.ContentWindow = window;
+
+        var result = NativeItemIdentityReader.Read(box);
+
+        Assert.That(result.Status, Is.EqualTo(NativeItemIdentityReadStatus.Success));
+    }
+
+    [Test]
+    public void Read_ItemPlacedDirectlyInWindow_NamesItemAndNode()
+    {
+        var bag = CreateItem("bag", 1);
+        var child = CreateItem("apple", 2);
+        var window = new DoubleWindow(bag);
+        window.Children.Add(new DoubleItemGraph(child));
+        bag.ContentWindow = window;
+
+        var result = NativeItemIdentityReader.Read(bag);
+
+        Assert.That(result.Status, Is.EqualTo(NativeItemIdentityReadStatus.Unsupported));
+        Assert.That(result.Failure, Is.EqualTo(NativeItemIdentityFailure.UnsupportedGraph));
+        Assert.That(result.At, Is.EqualTo("bag/node:window_child_not_inventory"));
+        Assert.That(result.Rule, Is.Null);
+    }
+
+    [Test]
+    public void Read_UnsupportedSlotInsideChild_NamesTheChild()
+    {
+        var bag = Container(1, "radio");
+        var radio = (DoubleItem)((DoubleInventory)((DoubleWindow)bag.ContentWindow!).Children[0].Inventory!).Items[0];
+        var slot = new DoubleInventory(NativeIdentityInventoryKind.Slot);
+        var window = new DoubleWindow(radio);
+        slot.ParentWindow = window;
+        slot.SlotChildren.Add(new DoubleItemGraph(CreateItem("battery", 9)));
+        window.Children.Add(new DoubleGraph(slot));
+        radio.ContentWindow = window;
+
+        var result = NativeItemIdentityReader.Read(bag);
+
+        Assert.That(result.Failure, Is.EqualTo(NativeItemIdentityFailure.UnsupportedGraph));
+        Assert.That(result.At, Is.EqualTo("radio/node:slot_children"));
+    }
+
     private static DoubleItem Container(int uniqueId, string content)
     {
         var root = CreateItem("bag", uniqueId);

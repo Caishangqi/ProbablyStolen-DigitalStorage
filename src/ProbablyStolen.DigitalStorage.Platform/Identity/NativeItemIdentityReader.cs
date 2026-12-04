@@ -52,14 +52,17 @@ internal sealed class NativeItemIdentityReadResult
     /// <summary>For a refused encoding, the rule that refused it; otherwise null.</summary>
     internal string? Rule { get; }
 
-    /// <summary>For a refused encoding, the item and the tag or feature where the rule was met; otherwise null.</summary>
+    /// <summary>
+    /// For a refused encoding, the item and the tag or feature where the rule was met; for an unsupported structure, the
+    /// item being read and, when known, the node that was not supported; otherwise null.
+    /// </summary>
     internal string? At { get; }
 
     internal static NativeItemIdentityReadResult Success(ItemKey identity) =>
         new(NativeItemIdentityReadStatus.Success, NativeItemIdentityFailure.None, identity);
 
-    internal static NativeItemIdentityReadResult Unsupported(NativeItemIdentityFailure failure) =>
-        new(NativeItemIdentityReadStatus.Unsupported, failure, null);
+    internal static NativeItemIdentityReadResult Unsupported(NativeItemIdentityFailure failure, string? at = null) =>
+        new(NativeItemIdentityReadStatus.Unsupported, failure, null, null, at);
 
     internal static NativeItemIdentityReadResult Rejected(string rule, string at) =>
         new(NativeItemIdentityReadStatus.Unsupported, NativeItemIdentityFailure.EncodingRejected, null, rule, at);
@@ -90,6 +93,8 @@ internal sealed class NativeItemIdentityReader
     private int _edges;
     private int _records;
     private readonly VolatileFeatureRules _rules;
+    // The innermost item being read, so a refusal names the item it happened in.
+    private string? _item;
 
     private NativeItemIdentityReader(VolatileFeatureRules rules)
     {
@@ -132,15 +137,17 @@ internal sealed class NativeItemIdentityReader
             return NativeItemIdentityReadResult.Unsupported(NativeItemIdentityFailure.NullRoot);
         }
 
+        NativeItemIdentityReader? reader = null;
         try
         {
-            var reader = new NativeItemIdentityReader(rules ?? VolatileFeatureRules.Current);
+            reader = new NativeItemIdentityReader(rules ?? VolatileFeatureRules.Current);
             var input = reader.ReadItem(root, null, 0, 0);
             return NativeItemIdentityReadResult.Success(CanonicalIdentityEncoder.Encode(input));
         }
         catch (UnsupportedIdentityException exception)
         {
-            return NativeItemIdentityReadResult.Unsupported(exception.Failure);
+            return NativeItemIdentityReadResult.Unsupported(exception.Failure,
+                IdentityPlace.Format(reader?._item ?? "", exception.Node == null ? null : "node:", exception.Node));
         }
         catch (StaleIdentityException exception)
         {
@@ -189,6 +196,8 @@ internal sealed class NativeItemIdentityReader
             NativeItemIdentityFailure.UnsupportedType);
         using var visit = Enter(item);
         RegisterOwner(item);
+        var outerItem = _item;
+        _item = item.Identifier;
 
         var parent = item.ParentInventory;
         if (containingInventory != null)
@@ -221,6 +230,7 @@ internal sealed class NativeItemIdentityReader
         var features = ReadFeatures(featuresSource, item);
         var content = ReadWindow(item.ContentWindow, item, 1, itemDepth, nodeDepth);
         var examine = ReadWindow(item.ExamineWindow, item, 2, itemDepth, nodeDepth);
+        _item = outerItem;
 
         return new CanonicalIdentityInput(item.Identifier, itemTypes, tags, features,
             item.Name, item.ShortDescription, item.FlavorText, item.UnitBaseValue, item.UnitValue,
@@ -429,7 +439,7 @@ internal sealed class NativeItemIdentityReader
             var graphNode = children[index];
             if (graphNode == null || graphNode.Kind != NativeIdentityGraphKind.Inventory || graphNode.Inventory == null)
             {
-                throw new UnsupportedIdentityException(NativeItemIdentityFailure.UnsupportedGraph);
+                throw new UnsupportedIdentityException(NativeItemIdentityFailure.UnsupportedGraph, "window_child_not_inventory");
             }
 
             AddEdge();
@@ -456,7 +466,7 @@ internal sealed class NativeItemIdentityReader
         var inventory = graphNode.Inventory;
         if (graphNode.Kind != NativeIdentityGraphKind.Inventory || inventory == null)
         {
-            throw new UnsupportedIdentityException(NativeItemIdentityFailure.UnsupportedGraph);
+            throw new UnsupportedIdentityException(NativeItemIdentityFailure.UnsupportedGraph, "node_not_inventory");
         }
 
         using var inventoryVisit = Enter(inventory);
@@ -473,7 +483,7 @@ internal sealed class NativeItemIdentityReader
             case NativeIdentityInventoryKind.Slot:
                 return ReadSlot(inventory, itemDepth, nodeDepth);
             default:
-                throw new UnsupportedIdentityException(NativeItemIdentityFailure.UnsupportedGraph);
+                throw new UnsupportedIdentityException(NativeItemIdentityFailure.UnsupportedGraph, "inventory_kind");
         }
     }
 
@@ -497,7 +507,7 @@ internal sealed class NativeItemIdentityReader
         RequireCount(slotChildren.Count, 1);
         if (slotChildren.Count != (item == null ? 0 : 1))
         {
-            throw new UnsupportedIdentityException(NativeItemIdentityFailure.UnsupportedGraph);
+            throw new UnsupportedIdentityException(NativeItemIdentityFailure.UnsupportedGraph, "slot_children");
         }
 
         foreach (var child in slotChildren)
@@ -506,7 +516,7 @@ internal sealed class NativeItemIdentityReader
                 NativeItemIdentityFailure.ReadException));
             if (child.Kind != NativeIdentityGraphKind.Item || !ReferenceEquals(child.Item, item))
             {
-                throw new UnsupportedIdentityException(NativeItemIdentityFailure.UnsupportedGraph);
+                throw new UnsupportedIdentityException(NativeItemIdentityFailure.UnsupportedGraph, "slot_child_not_item");
             }
         }
 
@@ -534,7 +544,7 @@ internal sealed class NativeItemIdentityReader
             var child = childNodes[index];
             if (child == null || child.Kind != NativeIdentityGraphKind.Inventory || child.Inventory == null)
             {
-                throw new UnsupportedIdentityException(NativeItemIdentityFailure.UnsupportedGraph);
+                throw new UnsupportedIdentityException(NativeItemIdentityFailure.UnsupportedGraph, "slot_node_not_inventory");
             }
 
             var parentWindow = inventory.ParentWindow;
@@ -992,8 +1002,16 @@ internal sealed class NativeItemIdentityReader
 
     internal sealed class UnsupportedIdentityException : Exception
     {
-        internal UnsupportedIdentityException(NativeItemIdentityFailure failure) => Failure = failure;
+        internal UnsupportedIdentityException(NativeItemIdentityFailure failure, string? node = null)
+        {
+            Failure = failure;
+            Node = node;
+        }
+
         internal NativeItemIdentityFailure Failure { get; }
+
+        /// <summary>The kind or type name of the node that was not supported, or null. Names code, never values.</summary>
+        internal string? Node { get; }
     }
 
     internal sealed class StaleIdentityException : Exception
@@ -1214,7 +1232,7 @@ internal sealed class NativeIdentityAdapter
             type != typeof(GameSlotInventory))
         {
             throw new NativeItemIdentityReader.UnsupportedIdentityException(
-                NativeItemIdentityFailure.UnsupportedGraph);
+                NativeItemIdentityFailure.UnsupportedGraph, TypeName(type));
         }
         if (!_inventories.TryGetValue(inventory, out var source))
         {
@@ -1231,7 +1249,7 @@ internal sealed class NativeIdentityAdapter
         if (window.GetType() != typeof(PixelWindow))
         {
             throw new NativeItemIdentityReader.UnsupportedIdentityException(
-                NativeItemIdentityFailure.UnsupportedGraph);
+                NativeItemIdentityFailure.UnsupportedGraph, TypeName(window.GetType()));
         }
         if (!_windows.TryGetValue(window, out var source))
         {
@@ -1248,7 +1266,7 @@ internal sealed class NativeIdentityAdapter
         if (graph is not GameItem && graph is not GameInventory)
         {
             throw new NativeItemIdentityReader.UnsupportedIdentityException(
-                NativeItemIdentityFailure.UnsupportedGraph);
+                NativeItemIdentityFailure.UnsupportedGraph, TypeName(graph.GetType()));
         }
         if (!_graphs.TryGetValue(graph, out var source))
         {
@@ -1565,7 +1583,7 @@ internal sealed class NativeIdentityAdapter
                 if (_window.childElement is not GraphNodeStorage storage)
                 {
                     throw new NativeItemIdentityReader.UnsupportedIdentityException(
-                        NativeItemIdentityFailure.UnsupportedGraph);
+                        NativeItemIdentityFailure.UnsupportedGraph, TypeName(_window.childElement.GetType()));
                 }
 
                 return new[] { _owner.WrapGraph(storage) };
@@ -1683,13 +1701,16 @@ internal sealed class NativeIdentityAdapter
                     NativeItemIdentityFailure.UnsupportedMember);
             }
 
-            if (field.GetValue(_inventory) != null)
+            if (field.GetValue(_inventory) is { } stolen)
             {
                 throw new NativeItemIdentityReader.UnsupportedIdentityException(
-                    NativeItemIdentityFailure.UnsupportedGraph);
+                    NativeItemIdentityFailure.UnsupportedGraph, "slot_stolen_ui:" + TypeName(stolen.GetType()));
             }
         }
     }
+
+    // Type names, not object contents, name an unsupported node: they show which game or mod class to support.
+    private static string TypeName(Type type) => type.FullName ?? type.Name;
 
     private sealed class ReferenceComparer<T> : IEqualityComparer<T> where T : class
     {

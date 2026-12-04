@@ -14,7 +14,7 @@ internal sealed class TerminalFirstLoadTests
     {
         long tick = 0;
         var commits = 0;
-        using var load = new TerminalFirstLoad(Steps(), () => { commits++; return true; }, () => tick, 2);
+        using var load = new TerminalFirstLoad(Steps(), () => { commits++; return true; }, () => tick, () => 2);
         load.Advance(() => true);
         Assert.That(load.Progress.Completed, Is.EqualTo(2));
         Assert.That(load.State, Is.EqualTo(TerminalLoadState.Pending));
@@ -26,6 +26,9 @@ internal sealed class TerminalFirstLoadTests
         Assert.That(commits, Is.EqualTo(1));
         Assert.That(load.LongestSlice, Is.EqualTo(2));
         Assert.That(load.TicksFor(TerminalLoadStage.Icons), Is.EqualTo(3));
+        Assert.That(load.Slices, Is.EqualTo(2));
+        Assert.That(load.BusyTicks, Is.EqualTo(3));
+        Assert.That(load.ElapsedTicks, Is.EqualTo(3));
 
         IEnumerable<TerminalLoadProgress> Steps()
         {
@@ -35,6 +38,41 @@ internal sealed class TerminalFirstLoadTests
                 yield return new TerminalLoadProgress(TerminalLoadStage.Icons, i, 3);
             }
         }
+    }
+
+    [Test]
+    public void Advance_ReadsTheBudgetForEachSlice()
+    {
+        long tick = 0;
+        long budget = 1;
+        using var load = new TerminalFirstLoad(Steps(), () => true, () => tick, () => budget);
+        load.Advance(() => true);
+        Assert.That(load.Progress.Completed, Is.EqualTo(1));
+
+        budget = 3;
+        load.Advance(() => true);
+        Assert.That(load.Progress.Completed, Is.EqualTo(4));
+        Assert.That(load.LongestBudget, Is.EqualTo(3));
+
+        IEnumerable<TerminalLoadProgress> Steps()
+        {
+            for (var i = 1; i <= 6; i++)
+            {
+                tick++;
+                yield return new TerminalLoadProgress(TerminalLoadStage.Cells, i, 6);
+            }
+        }
+    }
+
+    [TestCase(0.004, 2)]
+    [TestCase(1 / 60d, 4.1667)]
+    [TestCase(1 / 14d, 12)]
+    [TestCase(0.5, 12)]
+    public void BudgetFor_TakesAQuarterOfTheLastFrameWithinItsBounds(double frameSeconds, double milliseconds)
+    {
+        const long frequency = 10_000_000;
+        Assert.That(TerminalFirstLoad.BudgetFor(frameSeconds, frequency) * 1000d / frequency,
+            Is.EqualTo(milliseconds).Within(0.001));
     }
 
     [TestCase(TerminalLayoutOutcome.Succeeded, 4)]
@@ -47,7 +85,7 @@ internal sealed class TerminalFirstLoadTests
         var ready = false;
         var polls = 0;
         TerminalFirstLoad? current = null;
-        using var load = new TerminalFirstLoad(Steps(), () => true, () => tick, 10);
+        using var load = new TerminalFirstLoad(Steps(), () => true, () => tick, () => 10);
         current = load;
         load.Advance(() => true);
         Assert.That(polls, Is.EqualTo(1));
@@ -89,7 +127,7 @@ internal sealed class TerminalFirstLoadTests
     {
         long tick = 17;
         TerminalFirstLoad? current = null;
-        using var load = new TerminalFirstLoad(Steps(), () => false, () => tick, 10);
+        using var load = new TerminalFirstLoad(Steps(), () => false, () => tick, () => 10);
         current = load;
         load.Advance(() => true);
         Assert.That(load.State, Is.EqualTo(TerminalLoadState.Obsolete));
@@ -111,13 +149,32 @@ internal sealed class TerminalFirstLoadTests
         }
     }
 
+    [TestCase(TerminalLoadStage.Keys)]
+    [TestCase(TerminalLoadStage.Layout)]
+    public void Advance_ObsoleteAfterWaitingForGrouping_RereadsAtTheSameAttemptWithoutBackgroundWork(TerminalLoadStage stage)
+    {
+        using var load = new TerminalFirstLoad(Steps(), () => false, () => 0, () => 1);
+        load.Advance(() => true);
+        load.Advance(() => true);
+
+        Assert.That(load.State, Is.EqualTo(TerminalLoadState.Obsolete));
+        Assert.That(load.LayoutOutcome, Is.EqualTo(TerminalLayoutOutcome.SyncOnly));
+        Assert.That(load.NextAttempt.Number, Is.EqualTo(1));
+        Assert.That(load.NextAttempt.AllowsBackgroundLayout, Is.False);
+
+        IEnumerable<TerminalLoadProgress> Steps()
+        {
+            yield return new TerminalLoadProgress(stage, yieldFrame: true);
+        }
+    }
+
     [TestCase(false, TerminalLayoutOutcome.Obsolete)]
     [TestCase(true, TerminalLayoutOutcome.Cancelled)]
     public void Advance_AbandoningPendingLayout_RecordsElapsedTime(bool cancelled, TerminalLayoutOutcome expected)
     {
         long tick = 17;
         TerminalFirstLoad? current = null;
-        using var load = new TerminalFirstLoad(Steps(), () => false, () => tick, 10);
+        using var load = new TerminalFirstLoad(Steps(), () => false, () => tick, () => 10);
         current = load;
         load.Advance(() => true);
         tick += 1000;
@@ -142,7 +199,7 @@ internal sealed class TerminalFirstLoadTests
         long tick = 0;
         var released = false;
         Action? cancel = null;
-        using var load = new TerminalFirstLoad(Steps(), () => throw new AssertionException("Unexpected commit."), () => tick, 1);
+        using var load = new TerminalFirstLoad(Steps(), () => throw new AssertionException("Unexpected commit."), () => tick, () => 1);
         cancel = load.Dispose;
         load.Advance(() => true);
         if (!duringStep) load.Advance(() => false);
@@ -172,7 +229,7 @@ internal sealed class TerminalFirstLoadTests
         {
             Assert.That(attempt.Number, Is.EqualTo(i));
             using var load = new TerminalFirstLoad(Array.Empty<TerminalLoadProgress>(),
-                () => ++commits == 2 && succeeds, () => 0, 1, attempt);
+                () => ++commits == 2 && succeeds, () => 0, () => 1, attempt);
             load.Advance(() => true);
             state = load.State;
             attempt = load.NextAttempt;
@@ -196,7 +253,7 @@ internal sealed class TerminalFirstLoadTests
         {
             numbers.Add(attempt.Number);
             TerminalFirstLoad? current = null;
-            using var load = new TerminalFirstLoad(Steps(), () => ++commits == 2 && succeeds, () => 0, 1, attempt);
+            using var load = new TerminalFirstLoad(Steps(), () => ++commits == 2 && succeeds, () => 0, () => 1, attempt);
             current = load;
             load.Advance(() => true);
             if (read == 0)
@@ -230,7 +287,7 @@ internal sealed class TerminalFirstLoadTests
     {
         var error = new InvalidOperationException("Fault injected.");
         TerminalFirstLoad? current = null;
-        using var load = new TerminalFirstLoad(Steps(), () => throw error, () => 0, 1);
+        using var load = new TerminalFirstLoad(Steps(), () => throw error, () => 0, () => 1);
         current = load;
         load.Advance(() => true);
         Assert.That(load.State, Is.EqualTo(TerminalLoadState.Pending));
@@ -251,7 +308,7 @@ internal sealed class TerminalFirstLoadTests
     public void Advance_ReadOrCommitThrows_ReportsFailureWithoutCompleting(bool atCommit)
     {
         var error = new InvalidOperationException("Fault injected.");
-        using var load = new TerminalFirstLoad(Steps(), () => throw error, () => 0, 1);
+        using var load = new TerminalFirstLoad(Steps(), () => throw error, () => 0, () => 1);
         load.Advance(() => true);
         Assert.That(load.State, Is.EqualTo(TerminalLoadState.Failed));
         Assert.That(load.Error, Is.SameAs(error));

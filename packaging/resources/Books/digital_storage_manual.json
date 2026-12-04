@@ -268,7 +268,7 @@
 
         {"type": "image", "id": "partition_controls_section_3", "sprite": "notebook_manual_section", "x": 57.9, "y": 202, "w": 223.25, "h": 14},
         {"type": "text", "loc": "manual_dock_display_heading", "x": 60.4, "y": 202, "w": 218.25, "h": 14, "style": "label", "fontSize": 10, "color": "#D5D2B8", "align": "center", "valign": "middle", "wrap": false},
-        {"type": "image", "x": 55, "y": 222, "w": 19, "h": 19, "fit": "fit", "id": "button_settings@partition_controls_2_0"},
+        {"type": "image", "x": 55, "y": 222, "w": 19, "h": 19, "fit": "fit", "id": "button_display_settings@partition_controls_2_0"},
         {"type": "text", "loc": "manual_dock_display", "x": 94, "y": 222, "w": 188, "h": 47, "style": "title", "fontSize": 7.5, "color": "#373541"},
 
         {"type": "image", "id": "partition_controls_section_4", "sprite": "notebook_manual_section", "x": 57.9, "y": 273, "w": 223.25, "h": 14},
@@ -302,7 +302,35 @@
 
         {"type": "image", "id": "partition_rules_section_4", "sprite": "notebook_manual_section", "x": 57.9, "y": 273, "w": 223.25, "h": 14},
         {"type": "text", "loc": "manual_rule_effect_heading", "x": 60.4, "y": 273, "w": 218.25, "h": 14, "style": "label", "fontSize": 10, "color": "#D5D2B8", "align": "center", "valign": "middle", "wrap": false},
-        {"type": "text", "loc": "manual_rule_effect", "x": 54, "y": 293, "w": 228, "h": 51, "style": "title", "fontSize": 7.5, "color": "#373541"}
+        {"type": "text", "loc": "manual_rule_effect", "x": 54, "y": 293, "w": 228, "h": 51, "style": "title", "fontSize": 7.5, "color": "#373541"},
+
+        {"type": "button", "id": "partition_rules_link_partition_examples", "sprite": "notebook_manual_section", "x": 81, "y": 350, "w": 177, "h": 14, "action": "goto:partition_examples"},
+        {"type": "text", "loc": "manual_partition_examples", "x": 83, "y": 350, "w": 173, "h": 14, "style": "label", "fontSize": 9.5, "color": "#D5D2B8", "align": "center", "valign": "middle", "wrap": false}
+      ]
+    },
+    {
+      "name": "partition_examples",
+      "elements": [
+        {"type": "text", "loc": "manual_partition_examples", "x": 50.02, "y": 38.6, "w": 225, "h": 20, "style": "header", "fontSize": 10, "color": "#373541", "align": "center", "wrap": false},
+
+        {"type": "image", "id": "partition_examples_section_1", "sprite": "notebook_manual_section", "x": 57.9, "y": 60, "w": 223.25, "h": 14},
+        {"type": "text", "loc": "manual_partition_medical_heading", "x": 60.4, "y": 60, "w": 218.25, "h": 14, "style": "label", "fontSize": 10, "color": "#D5D2B8", "align": "center", "valign": "middle", "wrap": false},
+        {"type": "image", "x": 55, "y": 80, "w": 26, "h": 26, "fit": "fit", "sprite": "items_medical/blue_blood_bag"},
+        {"type": "text", "loc": "manual_partition_medical", "x": 94, "y": 80, "w": 188, "h": 67, "style": "title", "fontSize": 7.5, "color": "#373541"},
+
+        {"type": "image", "id": "partition_examples_section_2", "sprite": "notebook_manual_section", "x": 57.9, "y": 151, "w": 223.25, "h": 14},
+        {"type": "text", "loc": "manual_partition_water_heading", "x": 60.4, "y": 151, "w": 218.25, "h": 14, "style": "label", "fontSize": 10, "color": "#D5D2B8", "align": "center", "valign": "middle", "wrap": false},
+        {"type": "image", "x": 55, "y": 171, "w": 26, "h": 26, "fit": "fit", "sprite": "items_amenities/water_test_container"},
+        {"type": "text", "loc": "manual_partition_water", "x": 94, "y": 171, "w": 188, "h": 67, "style": "title", "fontSize": 7.5, "color": "#373541"},
+
+        {"type": "image", "id": "partition_examples_section_3", "sprite": "notebook_manual_section", "x": 57.9, "y": 242, "w": 223.25, "h": 14},
+        {"type": "text", "loc": "manual_partition_routing_heading", "x": 60.4, "y": 242, "w": 218.25, "h": 14, "style": "label", "fontSize": 10, "color": "#D5D2B8", "align": "center", "valign": "middle", "wrap": false},
+        {"type": "image", "x": 49, "y": 262, "w": 26, "h": 26, "fit": "fit", "sprite": "digital_storage:item_storage_cell_1k"},
+        {"type": "image", "x": 68, "y": 262, "w": 26, "h": 26, "fit": "fit", "sprite": "digital_storage:item_storage_cell_4k"},
+        {"type": "text", "loc": "manual_partition_routing", "x": 98, "y": 262, "w": 184, "h": 77, "style": "title", "fontSize": 7.5, "color": "#373541"},
+
+        {"type": "button", "id": "partition_examples_link_partition_rules", "sprite": "notebook_manual_section", "x": 81, "y": 350, "w": 177, "h": 14, "action": "goto:partition_rules"},
+        {"type": "text", "loc": "manual_partition_rules", "x": 83, "y": 350, "w": 173, "h": 14, "style": "label", "fontSize": 9.5, "color": "#D5D2B8", "align": "center", "valign": "middle", "wrap": false}
       ]
     },
     {
@@ -370,9 +398,9 @@
         {"type": "text", "loc": "manual_terminal_dock_display", "x": 50.02, "y": 38.6, "w": 225, "h": 20, "style": "header", "fontSize": 10, "color": "#373541", "align": "center", "wrap": false},
 
         {"type": "image", "id": "terminal_dock_display_section_1", "sprite": "notebook_manual_section", "x": 57.9, "y": 60, "w": 223.25, "h": 14},
-        {"type": "text", "loc": "manual_dock_display_heading", "x": 60.4, "y": 60, "w": 218.25, "h": 14, "style": "label", "fontSize": 10, "color": "#D5D2B8", "align": "center", "valign": "middle", "wrap": false},
-        {"type": "image", "x": 55, "y": 80, "w": 19, "h": 19, "fit": "fit", "id": "button_settings@terminal_dock_display_0_0"},
-        {"type": "text", "loc": "manual_dock_display", "x": 94, "y": 80, "w": 188, "h": 47, "style": "title", "fontSize": 7.5, "color": "#373541"},
+        {"type": "text", "loc": "manual_terminal_display_open_heading", "x": 60.4, "y": 60, "w": 218.25, "h": 14, "style": "label", "fontSize": 10, "color": "#D5D2B8", "align": "center", "valign": "middle", "wrap": false},
+        {"type": "image", "x": 55, "y": 80, "w": 19, "h": 19, "fit": "fit", "id": "button_display_settings@terminal_dock_display_0_0"},
+        {"type": "text", "loc": "manual_terminal_display_open", "x": 94, "y": 80, "w": 188, "h": 47, "style": "title", "fontSize": 7.5, "color": "#373541"},
 
         {"type": "image", "id": "terminal_dock_display_section_2", "sprite": "notebook_manual_section", "x": 57.9, "y": 131, "w": 223.25, "h": 14},
         {"type": "text", "loc": "manual_dock_destination_heading", "x": 60.4, "y": 131, "w": 218.25, "h": 14, "style": "label", "fontSize": 10, "color": "#D5D2B8", "align": "center", "valign": "middle", "wrap": false},

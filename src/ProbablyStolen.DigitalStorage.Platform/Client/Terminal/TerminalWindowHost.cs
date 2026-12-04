@@ -125,7 +125,6 @@ internal class TerminalWindowHost : ITerminalHostView, ITerminalViewHost
     /// <summary>A fresh context of the window, or null while it is not open.</summary>
     internal TerminalContext? CurrentContext => _host?.Context;
 
-    /// <summary>Writes one diagnostic line to the mod log.</summary>
     /// <summary>Writes a trace of the window, at the interface log's verbose level.</summary>
     internal void WriteDiagnostic(string message) => _log.Verbose("terminal_trace", message);
 
@@ -155,6 +154,8 @@ internal class TerminalWindowHost : ITerminalHostView, ITerminalViewHost
     protected virtual bool EndDomainSessionOnClose => true;
 
     protected bool HasCurrentView => _currentView != null;
+
+    protected bool HasOpenActionGroup => _host?.Docks.OpenSelection is ActionGroupButton;
 
     protected virtual void OnHostOpened()
     {
@@ -232,7 +233,7 @@ internal class TerminalWindowHost : ITerminalHostView, ITerminalViewHost
     internal virtual void Open()
     {
         if (CustomUIManager.Instance == null) return;
-        if (!Icons.Ready)
+        if (!Icons.Ready || !_registry.IsFrozen)
         {
             Icons.ShowUnavailable(Text);
             return;
@@ -296,12 +297,14 @@ internal class TerminalWindowHost : ITerminalHostView, ITerminalViewHost
         _diagnostics.Record("input_shield", "native_node=true placement_target=false bounds=window");
 
         var handler = new UniversalTerminalHandler(_registry, CreateCurrentTerminalStore(), WriteDiagnostic);
-        var docks = new TerminalDocks(_registry, handler, WriteDiagnostic);
+        var docks = new TerminalDocks(_registry, handler, WriteWarning);
         _host = new TerminalHost(_registry, handler, docks, this, InstalledModules, _testViewEnabled, WriteDiagnostic, this,
             CreateFeatureData());
         var host = _host;
         foreach (var bar in docks.Bars)
-            _docks.Add(DockView.Create(_window, Text, Icons, _slots, bar, () => host.Context, RefreshButtons));
+            _docks.Add(DockView.Create(_window, Text, Icons, _slots, bar, () => host.Context,
+                () => !_closing && ReferenceEquals(host, _host) && _window is { IsVisible: true } && IsCurrentSession(),
+                RefreshButtons));
         _slotMetrics.Changed += OnSlotMetricsChanged;
     }
 

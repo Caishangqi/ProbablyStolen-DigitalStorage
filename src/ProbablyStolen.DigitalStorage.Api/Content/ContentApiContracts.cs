@@ -20,7 +20,7 @@ public interface IDigitalStorageContentApi
     IReadOnlyRegistry<ModuleBayBinding> ModuleBayBindings { get; }
     /// <summary>Gets the frozen builtin customer registry, <see cref="DigitalStorageRegistries.Customer"/>.</summary>
     IReadOnlyRegistry<CustomerDefinition> Customers { get; }
-    /// <summary>Looks up a frozen custom registry by identifier.</summary>
+    /// <summary>Looks up a frozen registry by identifier, including the terminal action and group registries.</summary>
     IReadOnlyRegistry<T> GetRegistry<T>(Identifier id);
     /// <summary>Gets the module-bay operations API.</summary>
     IModuleBayApi ModuleBaysApi { get; }
@@ -29,7 +29,10 @@ public interface IDigitalStorageContentApi
 /// <summary>Bootstrap operations accepted until the assets-loaded phase completes.</summary>
 public interface IDigitalStorageContentBootstrap
 {
-    /// <summary>Stages one atomic content contribution owned by <paramref name="sourceModId"/>.</summary>
+    /// <summary>
+    /// Stages one contribution from the calling assembly. Deferred declarations and factories run only if the loader
+    /// verifies that the assembly belongs to the enabled mod named by <paramref name="sourceModId"/>.
+    /// </summary>
     void RegisterBatch(string sourceModId, Action<IContentRegistrationBatch> register);
     /// <summary>Gets whether bootstrap is frozen.</summary>
     bool IsFrozen { get; }
@@ -88,7 +91,7 @@ public static class DigitalStorageContentKeys
     /// <summary>Gets the mod-loader service key.</summary>
     public const string ContentServiceKey = "content.v2";
     /// <summary>Gets the content API minor version.</summary>
-    public const int ContentApiMinor = 0;
+    public const int ContentApiMinor = 1;
 }
 
 /// <summary>Allows a dependent mod to contribute C# content during its enable lifecycle.</summary>

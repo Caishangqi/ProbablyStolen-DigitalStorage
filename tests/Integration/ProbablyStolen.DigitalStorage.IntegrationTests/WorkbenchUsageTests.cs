@@ -46,7 +46,7 @@ internal sealed class WorkbenchUsageTests
         using var fixture = new Fixture();
         var bench = fixture.Workbench(129);
         bench.Refresh.Refresh();
-        var row = bench.Cell.contentWindow!.childElement!;
+        var row = (MachineryPanelRow)bench.Cell.contentWindow!.childElement!;
         var before = row.ModulePanelReads;
         var summary = WorkbenchCellSummary.Render(bench.Cell, null, new ModText(), fixture.Usage.Find,
             error => throw new InvalidOperationException("summary failed", error));
@@ -61,7 +61,7 @@ internal sealed class WorkbenchUsageTests
     {
         using var fixture = new Fixture();
         var bench = fixture.Workbench(129);
-        var row = bench.Cell.contentWindow!.childElement!;
+        var row = (MachineryPanelRow)bench.Cell.contentWindow!.childElement!;
         var before = row.ModulePanelReads;
         var withModule = BasicCellHandler.LoadView(bench.Cell, CellWriteState.Writable);
         Assert.That((withModule.StorageTypeLimit, withModule.PartitionRuleLimit), Is.EqualTo((352, 142)));
@@ -368,7 +368,7 @@ internal sealed class WorkbenchUsageTests
         internal GameGridInventory Bay => CellUpgradeInventory.Bay(Cell)!;
         internal GameItem Module => Bay.childItems[0];
         internal int RootReads => CellInventoryFixture.Tabs(Cell).GetTabInventory(0)!.childItems.SnapshotReads;
-        internal int LayoutChecks => Cell.contentWindow!.childElement!.StorageReads;
+        internal int LayoutChecks => ((MachineryPanelRow)Cell.contentWindow!.childElement!).StorageReads;
 
         internal Bench(WorkbenchUsage usage, int types, long area)
         {

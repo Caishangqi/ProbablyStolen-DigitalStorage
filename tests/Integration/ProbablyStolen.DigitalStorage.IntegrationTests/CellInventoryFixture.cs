@@ -34,6 +34,6 @@ internal static class CellInventoryFixture
     }
 
     internal static MachineryTabs Tabs(GameItem cell) =>
-        (MachineryTabs)(cell.contentWindow?.childElement?.Pages?.content ??
+        (MachineryTabs)((cell.contentWindow?.childElement as MachineryPanelRow)?.Pages?.content ??
             throw new InvalidOperationException("Missing fixture page tabs."));
 }

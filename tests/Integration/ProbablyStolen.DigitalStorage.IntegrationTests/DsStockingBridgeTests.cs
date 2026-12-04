@@ -2,6 +2,9 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
+using System.Reflection.Emit;
+using HarmonyLib;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Api;
 using ProbablyStolen.DigitalStorage.Api.Config;
@@ -34,6 +37,7 @@ public sealed class DsStockingBridgeTests
     {
         GraphUtils.NativeTransfers.Clear();
         GraphUtils.NativeRemaining = 0;
+        global::DsStocking.KeepRules.HasWhitelist = false;
         _log = new RecordingIntegrationLog();
         _drive = new GameItem("digital_storage.storage_drive");
         var cell = new GameItem("digital_storage.cell_1k");
@@ -54,6 +58,7 @@ public sealed class DsStockingBridgeTests
     {
         DsStockingBridge.Attach(null);
         EmporiumEntry.Instance = null;
+        PatchProcessor.MethodBody = null;
     }
 
     private GameItem Stored(string id, int units)
@@ -83,13 +88,212 @@ public sealed class DsStockingBridgeTests
     {
         var plugin = new DsStockingPlugin();
         var registration = new IntegrationRegistration(version, _runtime, plugin.PluginUid, _log);
+        PatchProcessor.MethodBody = _ => Array.Empty<KeyValuePair<OpCode, object>>();
 
         Assert.That(((IIntegrationVersionPolicy)plugin).SupportsVersion(version), Is.True);
         plugin.Register(registration);
 
         Assert.That(_log.Lines.Any(line => line.StartsWith("ds_stocking_version_unverified ", StringComparison.Ordinal)), Is.EqualTo(warn));
-        Assert.That(registration.Failure, Is.EqualTo("a stocking method is missing, incompatible or ambiguous"));
+        Assert.That(registration.Failure, Is.EqualTo("the stocking calls do not match the resolved methods"));
         Assert.That(registration.Patches, Is.Empty);
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void BarterRegistration_RequiresTheScanAndTransferAndPatchesBothTogether(bool hasTransfer)
+    {
+        var stocker = DsStockingTargets.StockerMethods();
+        var notify = DsStockingTargets.RunAndNotify(stocker)!;
+        var run = DsStockingTargets.Run(stocker)!;
+        var putUp = DsStockingTargets.PutUp(stocker)!;
+        var sendBack = DsStockingTargets.SendBack(stocker)!;
+        var putBack = DsStockingTargets.PutBack(stocker)!;
+        Assert.That(DsStockingTargets.TryRunBarter(stocker, out var barter), Is.True);
+        var reserves = DsStockingTargets.ApplyReserves(stocker, typeof(global::DsStocking.Stocker.Candidate))!;
+        var scan = DsStockingPatches.FoundScan!;
+        var transfer = AccessTools.Method(typeof(GraphUtils), nameof(GraphUtils.TryAcceptAll));
+        var instructions = new Dictionary<MethodBase, MethodInfo[]>
+        {
+            [notify] = new[] { run },
+            [run] = new[] { scan, reserves, putUp, barter! },
+            [putUp] = new[] { transfer, sendBack },
+            [sendBack] = new[] { transfer, putBack },
+            [barter!] = hasTransfer ? new[] { scan, transfer } : new[] { scan }
+        };
+        PatchProcessor.MethodBody = method => instructions[method].Select(call => new KeyValuePair<OpCode, object>(OpCodes.Call, call));
+        var plugin = new DsStockingPlugin();
+        var registration = new IntegrationRegistration("0.7.1", _runtime, plugin.PluginUid, _log);
+
+        plugin.Register(registration);
+
+        if (!hasTransfer)
+        {
+            Assert.That(registration.Failure, Does.Contain("barter scan or transfer"));
+            Assert.That(registration.Patches, Is.Empty);
+            return;
+        }
+
+        Assert.That(registration.Failure, Is.Null);
+        Assert.That(registration.Patches.Single(patch => Equals(patch.Target, barter)).Transpiler,
+            Is.EqualTo(DsStockingPatches.AddNetworkGoodsToScanMethod));
+        Assert.That(registration.Patches.Single(patch => Equals(patch.Target, reserves)).Transpiler,
+            Is.EqualTo(DsStockingPatches.RespectWholeStacksInReservesMethod));
+        Assert.That(registration.Checks.Select(verify => verify()), Has.Some.Contains("barter"));
+
+        var barterCode = DsStockingPatches.AddNetworkGoodsToScan(new[]
+        {
+            new CodeInstruction(OpCodes.Call, scan), new CodeInstruction(OpCodes.Call, transfer)
+        }, barter!).ToArray();
+        var reserveCode = DsStockingPatches.RespectWholeStacksInReserves(ReserveInstructions(), reserves).ToArray();
+        var putUpCode = DsStockingPatches.RedirectTransfers(new[] { new CodeInstruction(OpCodes.Call, transfer) }, putUp).ToArray();
+        DsStockingPatches.AddNetworkGoodsToScan(new[] { new CodeInstruction(OpCodes.Call, scan) }, run).ToArray();
+        DsStockingPatches.RedirectTransfers(new[] { new CodeInstruction(OpCodes.Call, transfer) }, sendBack).ToArray();
+
+        Assert.That(((MethodInfo)barterCode[2].operand!).Name, Is.EqualTo(nameof(DsStockingPatches.AddBarterNetworkGoods)));
+        Assert.That(((MethodInfo)barterCode[3].operand!).Name, Is.EqualTo(nameof(DsStockingBridge.TryAcceptBarter)));
+        Assert.That(reserveCode[3].opcode, Is.EqualTo(OpCodes.Ldloc_0));
+        Assert.That(((MethodInfo)reserveCode[4].operand!).Name, Is.EqualTo(nameof(DsStockingPatches.ReserveAllowance)));
+        Assert.That(putUpCode[0].opcode, Is.EqualTo(OpCodes.Ldarg_0));
+        Assert.That(putUpCode[1].operand, Is.EqualTo(DsStockingTargets.MaxSellUnits()));
+        Assert.That(((MethodInfo)putUpCode[2].operand!).Name, Is.EqualTo(nameof(DsStockingBridge.TryAcceptPurchase)));
+        Assert.That(registration.Checks.Select(verify => verify()), Is.All.Null);
+    }
+
+    [Test]
+    public void ReserveRewrite_RejectsAUnitCapWhoseResultDoesNotReachTheAllocation()
+    {
+        var reserves = DsStockingTargets.ApplyReserves(DsStockingTargets.StockerMethods(), typeof(global::DsStocking.Stocker.Candidate))!;
+        Assert.That(DsStockingPatches.Resolve(DsStockingTargets.SourcesMethods(), maxSellUnits: DsStockingTargets.MaxSellUnits()), Is.Null);
+        var instructions = ReserveInstructions();
+        instructions[^1].operand = DsStockingTargets.CandidateUnits();
+
+        var rewritten = DsStockingPatches.RespectWholeStacksInReserves(instructions, reserves).ToArray();
+
+        Assert.That(rewritten[3].opcode, Is.EqualTo(OpCodes.Call));
+        Assert.That(DsStockingPatches.RewrittenIn(reserves).Calls, Is.Zero);
+    }
+
+    private static CodeInstruction[] ReserveInstructions() => new CodeInstruction[]
+    {
+        new(OpCodes.Ldloc_0), new(OpCodes.Ldfld, DsStockingTargets.CandidateUnits()), new(OpCodes.Ldloc_1),
+        new(OpCodes.Call, ((Func<int, int, int>)Math.Min).Method), new(OpCodes.Stloc_2),
+        new(OpCodes.Ldloc_1), new(OpCodes.Ldloc_2), new(OpCodes.Sub), new(OpCodes.Stloc_1),
+        new(OpCodes.Ldloc_0), new(OpCodes.Ldfld, DsStockingTargets.CandidateUnits()), new(OpCodes.Ldloc_2),
+        new(OpCodes.Sub), new(OpCodes.Stloc_3), new(OpCodes.Ldloc_0), new(OpCodes.Ldloc_2),
+        new(OpCodes.Stfld, DsStockingTargets.MaxSellUnits())
+    };
+
+    [Test]
+    public void Barter_OffersOnlySingleRootsAndUsesWholeRootExtraction()
+    {
+        var single = Stored("item.apple", 1);
+        var stack = Stored("item.pear", 3);
+        var candidates = new List<global::DsStocking.Found> { new() { Item = stack } };
+        DsStockingPatches.RunPrefix();
+
+        DsStockingPatches.AddBarterNetworkGoods(candidates);
+
+        Assert.That(candidates.Select(candidate => candidate.Item), Is.EqualTo(new[] { single }));
+        Assert.That(DsStockingBridge.TryAcceptBarter(_counter, stack, 1), Is.EqualTo(1));
+        Assert.That(DsStockingBridge.TryAcceptBarter(_counter, single, 1), Is.Zero);
+        Assert.That(_network.Calls, Is.EqualTo(new[] { "extract item.apple x1" }));
+        Assert.That(GraphUtils.NativeTransfers, Is.Empty);
+        Assert.That(Units, Is.EqualTo(4));
+    }
+
+    [Test]
+    public void PurchaseReserve_RejectsAStackThatExceedsTheCandidateAllowance()
+    {
+        var stack = Stored("item.pear", 3);
+        BeginRunWithOffer();
+
+        Assert.That(DsStockingBridge.TryAcceptPurchase(_counter, stack, 1, maxSellUnits: 2), Is.EqualTo(1));
+        Assert.That(DsStockingBridge.TryAcceptBarter(_counter, stack, 1), Is.EqualTo(1));
+        Assert.That(_network.Calls, Is.Empty);
+        Assert.That(stack.parentInventory, Is.SameAs(_page));
+        Assert.That(DsStockingBridge.TryAcceptPurchase(_counter, stack, 1, maxSellUnits: 3), Is.Zero);
+        Assert.That(_network.Calls, Is.EqualTo(new[] { "extract item.pear x3" }));
+        Assert.That(GraphUtils.NativeTransfers, Is.Empty);
+    }
+
+    [Test]
+    public void PurchaseReserve_LeavesTheQuotaForOrdinaryGoodsWhenANetworkStackCannotMoveWhole()
+    {
+        var stack = Stored("item.pear", 5);
+        var native = new GameItem(stack.identifier) { unitCount = 2 };
+        var reservedCandidate = new global::DsStocking.Stocker.Candidate { F = new global::DsStocking.Found { Item = stack } };
+        var nativeCandidate = new global::DsStocking.Stocker.Candidate { F = new global::DsStocking.Found { Item = native } };
+        Assert.That(DsStockingPatches.Resolve(DsStockingTargets.SourcesMethods(),
+            maxSellUnits: DsStockingTargets.MaxSellUnits()), Is.Null);
+        BeginRunWithOffer();
+        var available = stack.unitCount + native.unitCount - 3;
+
+        var stackQuota = DsStockingPatches.ReserveAllowance(stack.unitCount, available, reservedCandidate);
+        var nativeQuota = DsStockingPatches.ReserveAllowance(native.unitCount, available - stackQuota, nativeCandidate);
+
+        Assert.That(stackQuota, Is.Zero);
+        Assert.That(nativeQuota, Is.EqualTo(2));
+        Assert.That(DsStockingPatches.ReserveAllowance(native.unitCount, 1, nativeCandidate), Is.EqualTo(1));
+        Assert.That(_network.Calls, Is.Empty);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void SourceWhitelist_RequiresAnAllowedAncestorForBothTransactionKinds(bool barter)
+    {
+        global::DsStocking.KeepRules.HasWhitelist = true;
+        var allowed = Stored("item.pear", 1);
+        _drive.ModifyTag("STOCKING_WHITELIST", tag => tag.Enable());
+        var excluded = new GameItem("item.apple");
+        var otherDrive = new GameItem("another_drive");
+        var otherCell = new GameItem("another_cell");
+        new GameSlotInventory { Owner = otherDrive }.Place(otherCell);
+        new GameGridInventory { Owner = otherCell }.Place(excluded);
+        _network.Stored.Add(excluded);
+        var candidates = new List<global::DsStocking.Found> { new() { Item = excluded, Block = "outside whitelist" } };
+        DsStockingPatches.RunPrefix();
+
+        if (barter) DsStockingPatches.AddBarterNetworkGoods(candidates);
+        else DsStockingPatches.AddNetworkGoods(candidates);
+
+        Assert.That(candidates.Select(candidate => candidate.Item), Is.EqualTo(new[] { allowed }));
+        Assert.That(RunsMachineCheck(excluded), Is.True);
+        Assert.That(DsStockingBridge.TryAcceptAll(_counter, excluded, 1), Is.EqualTo(1));
+        Assert.That(GraphUtils.NativeTransfers, Is.Empty);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void SlotProhibition_UsesTheExactInventoryAndTakesPrecedenceOverWhitelisting(bool useRow)
+    {
+        var excluded = Stored("item.pear", 1);
+        var originalBay = new GameSlotInventory { Owner = _drive, identifier = "bay_1" };
+        originalBay.Place(_page.Owner!);
+        var otherBay = new GameGridInventory { Owner = _drive, identifier = "bay_2" };
+        var otherCell = new GameItem("another_cell");
+        otherBay.Place(otherCell);
+        var allowed = new GameItem("item.apple");
+        new GameGridInventory { Owner = otherCell }.Place(allowed);
+        _network.Stored.Add(allowed);
+        var modules = new MachineryPanel { content = new MachineryIntake { content = otherBay } };
+        _drive.ModifyTag("MACHINE", tag => tag.Enable());
+        var wrapper = new StockingInventories { Inventories = { originalBay, otherBay } };
+        _drive.contentWindow = new PixelWindow
+        {
+            childElement = useRow ? new MachineryPanelRow { Component = originalBay, Modules = modules } : wrapper
+        };
+        global::DsStocking.KeepRules.HasWhitelist = true;
+        _drive.ModifyTag("STOCKING_WHITELIST", tag => tag.Enable());
+        _drive.ModifyTag("deny_slot/bay_1", tag => tag.Enable());
+        var candidates = new List<global::DsStocking.Found> { new() { Item = excluded } };
+        DsStockingPatches.RunPrefix();
+
+        DsStockingPatches.AddNetworkGoods(candidates);
+
+        Assert.That(candidates.Select(candidate => candidate.Item), Is.EqualTo(new[] { allowed }));
+        Assert.That(RunsMachineCheck(excluded), Is.True);
+        Assert.That(DsStockingBridge.TryAcceptAll(_counter, excluded, 1), Is.EqualTo(1));
+        Assert.That(GraphUtils.NativeTransfers, Is.Empty);
     }
 
     [Test]
@@ -108,12 +312,17 @@ public sealed class DsStockingBridgeTests
     }
 
     [Test]
-    public void ARun_IsOneExternalAccessScope()
+    public void ARun_OpensExternalAccessOnlyOnceAndAfterItsStockingScan()
     {
+        Stored("item.apple", 1);
+        var candidates = new List<global::DsStocking.Found>();
         DsStockingBridge.BeginRun();
         Assert.That(DsStockingBridge.IsRunning, Is.True);
-        Assert.That(_runtime.Access.IsOpen, Is.True, "DS Stocking Helper's removal checks see stored roots.");
+        Assert.That(_runtime.Access.IsOpen, Is.False, "Water preparation runs before the stocking scan.");
 
+        DsStockingPatches.AddNetworkGoods(candidates);
+        Assert.That(_runtime.Access.IsOpen, Is.True, "DS Stocking Helper's removal checks see stored roots.");
+        DsStockingPatches.AddNetworkGoods(candidates);
         DsStockingBridge.EndRun();
 
         Assert.That(DsStockingBridge.IsRunning, Is.False);

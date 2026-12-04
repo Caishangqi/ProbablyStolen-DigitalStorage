@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
 using HarmonyLib;
@@ -17,15 +18,25 @@ public static class DsStockingPatches
 {
     private static readonly MethodInfo Original = AccessTools.Method(typeof(GraphUtils), nameof(GraphUtils.TryAcceptAll));
     private static readonly MethodInfo Replacement = AccessTools.Method(typeof(DsStockingBridge), nameof(DsStockingBridge.TryAcceptAll));
-    private static readonly Dictionary<MethodBase, int> Rewritten = new();
+    private static readonly MethodInfo PurchaseTransfer = AccessTools.Method(typeof(DsStockingBridge), nameof(DsStockingBridge.TryAcceptPurchase));
+    private static readonly MethodInfo BarterTransfer = AccessTools.Method(typeof(DsStockingBridge), nameof(DsStockingBridge.TryAcceptBarter));
+    private static readonly MethodInfo MinUnits = ((Func<int, int, int>)Math.Min).Method;
+    private static readonly Dictionary<MethodBase, (int Scans, int Calls)> Rewritten = new();
     private static Candidate? _candidate;
     private static MethodInfo? _collect;
     private static MethodInfo? _containerKept;
+    private static DsStockingSourceRules? _sourceRules;
+    private static MethodInfo? _barter;
+    private static MethodInfo? _purchase;
+    private static FieldInfo? _maxSellUnits;
+    private static FieldInfo? _candidateFound;
+    private static FieldInfo? _candidateUnits;
 
     internal static Func<bool> OfferStacks { get; set; } = () => true;
 
     /// <summary>Resolves the candidate type and scan together so the transpiler matches the checked call.</summary>
-    internal static string? Resolve(IReadOnlyList<MethodInfo> sources)
+    internal static string? Resolve(IReadOnlyList<MethodInfo> sources, MethodInfo? barter = null,
+        MethodInfo? purchase = null, FieldInfo? maxSellUnits = null)
     {
         var create = DsStockingTargets.FoundConstructor();
         var item = DsStockingTargets.FoundItem();
@@ -38,16 +49,37 @@ public static class DsStockingPatches
             return "the stocking candidate type changed";
         }
 
+        var candidateFound = maxSellUnits == null ? null : DsStockingTargets.CandidateFound();
+        var candidateUnits = maxSellUnits == null ? null : DsStockingTargets.CandidateUnits();
+        if (maxSellUnits != null && (maxSellUnits.DeclaringType is not { } candidateType ||
+            candidateFound is not { IsStatic: false } || candidateFound.DeclaringType != candidateType ||
+            candidateFound.FieldType != foundType || candidateUnits is not { IsStatic: false } ||
+            candidateUnits.DeclaringType != candidateType || candidateUnits.FieldType != typeof(int)))
+            return "the stock reserve candidate fields are incompatible or missing";
+
         var collect = DsStockingTargets.Collect(sources, foundType);
         if (collect == null) return "the candidate scan is missing, incompatible or ambiguous";
-        var containerKept = DsStockingTargets.ContainerKept();
+        var keepRules = DsStockingTargets.KeepRulesMethods();
+        var containerKept = DsStockingTargets.ContainerKept(keepRules);
         if (containerKept == null) return "the container keep rule is missing, incompatible or ambiguous";
+        if (DsStockingSourceRules.Resolve(sources, keepRules, out var sourceRules) is { } problem) return problem;
         _candidate = new Candidate(create, item!, holder!, where!);
         _collect = collect;
         _containerKept = containerKept;
+        _sourceRules = sourceRules;
+        _barter = barter;
+        _purchase = purchase;
+        _maxSellUnits = maxSellUnits;
+        _candidateFound = candidateFound;
+        _candidateUnits = candidateUnits;
         Rewritten.Clear();
         return null;
     }
+
+    internal static MethodInfo? FoundScan => _collect;
+
+    internal static bool HasTransfers(IEnumerable<KeyValuePair<OpCode, object>> instructions) =>
+        DsStockingTargets.CallsExpectedOverload(instructions, Original);
 
     /// <summary>Starts a run before DS Stocking Helper collects and puts up goods.</summary>
     public static void RunPrefix() => DsStockingBridge.BeginRun();
@@ -66,17 +98,26 @@ public static class DsStockingPatches
     public static IEnumerable<CodeInstruction> AddNetworkGoodsToScan(IEnumerable<CodeInstruction> instructions, MethodBase original)
     {
         var collect = _collect;
-        var count = 0;
+        var barter = Equals(original, _barter);
+        var addGoods = barter ? AddBarterNetworkGoodsMethod : AddNetworkGoodsMethod;
+        var scans = 0;
+        var transfers = 0;
         foreach (var instruction in instructions)
         {
+            if (barter && instruction.Calls(Original))
+            {
+                instruction.operand = BarterTransfer;
+                transfers++;
+            }
+
             yield return instruction;
             if (collect == null || !instruction.Calls(collect)) continue;
             yield return new CodeInstruction(OpCodes.Dup);
-            yield return new CodeInstruction(OpCodes.Call, AddNetworkGoodsMethod);
-            count++;
+            yield return new CodeInstruction(OpCodes.Call, addGoods);
+            scans++;
         }
 
-        Rewritten[original] = count;
+        Rewritten[original] = (scans, transfers);
     }
 
     /// <summary>
@@ -84,23 +125,34 @@ public static class DsStockingPatches
     /// uses the network candidate because the native one can carry an inherited machine slot refusal.
     /// Outside the store DS Stocking Helper scans only the player's pockets, so nothing is added.
     /// </summary>
-    public static void AddNetworkGoods(object? candidates)
+    public static void AddNetworkGoods(object? candidates) => Reconcile(candidates, barter: false);
+
+    /// <summary>The barter loop moves and counts one unit per exchange condition.</summary>
+    public static void AddBarterNetworkGoods(object? candidates) => Reconcile(candidates, barter: true);
+
+    private static void Reconcile(object? candidates, bool barter)
     {
         var shape = _candidate;
-        if (shape == null || candidates is not IList list || !DsStockingBridge.IsRunning) return;
+        if (shape == null || _sourceRules == null || candidates is not IList list || !DsStockingBridge.IsRunning) return;
         try
         {
             var entry = EmporiumEntry.Instance;
             if (entry == null || IsOutsideStore()) return;
             var goods = DsStockingBridge.StoredGoods(entry.invElement);
             if (goods.Count == 0) return;
-            var stacks = OfferStacks();
+            var stacks = !barter && OfferStacks();
+            var rules = _sourceRules.BeginScan();
             var pending = new Dictionary<GameItem, object?>(goods.Count, DsStockingBridge.RootIdentity);
+            var hasEligibleRoot = false;
             foreach (var (root, holder) in goods)
             {
-                pending.Add(root, IsOffered(root, stacks) && !IsInProtectedContainer(root, entry)
-                    ? shape.Create(root, holder) : null);
+                var candidate = IsOffered(root, stacks) && AllowsSource(root, entry, rules) ? shape.Create(root, holder) : null;
+                pending.Add(root, candidate);
+                hasEligibleRoot |= candidate != null;
             }
+
+            // Water preparation runs ahead of this scan and inspects removal permissions on the same pages.
+            if (hasEligibleRoot && !DsStockingBridge.OpenStockingAccess()) return;
 
             // Compact in place so discarding a run of ineligible roots does not shift the list for each root.
             var kept = 0;
@@ -143,6 +195,68 @@ public static class DsStockingPatches
         return false;
     }
 
+    /// <summary>Allocates no units to a network stack that cannot move whole, leaving the quota for other candidates.</summary>
+    public static int ReserveAllowance(int units, int available, object candidate)
+    {
+        var allowance = Math.Min(units, available);
+        if (allowance > 0 && allowance < units && _candidateFound?.GetValue(candidate) is { } offer &&
+            _candidate?.Item.GetValue(offer) is GameItem root && DsStockingBridge.WasOfferedThisRun(root)) return 0;
+        return allowance;
+    }
+
+    /// <summary>Passes the current candidate into the reserve allocator at its unit cap calculation.</summary>
+    public static IEnumerable<CodeInstruction> RespectWholeStacksInReserves(IEnumerable<CodeInstruction> instructions, MethodBase original)
+    {
+        var code = instructions.ToList();
+        var count = 0;
+        for (var index = 0; index < code.Count; index++)
+        {
+            var instruction = code[index];
+            if (index >= 3 && index + 13 < code.Count && _candidateUnits != null && _maxSellUnits != null &&
+                instruction.Calls(MinUnits) && instruction.blocks.Count == 0 &&
+                code[index - 2].opcode == OpCodes.Ldfld && Equals(code[index - 2].operand, _candidateUnits) &&
+                IsLocalLoad(code[index - 3].opcode) && IsLocalLoad(code[index - 1].opcode) && AssignsReserveQuota(code, index))
+            {
+                // The original call keeps its labels while the two integers remain on the stack.
+                var candidateLoad = code[index - 3];
+                instruction.opcode = candidateLoad.opcode;
+                instruction.operand = candidateLoad.operand;
+                yield return instruction;
+                yield return new CodeInstruction(OpCodes.Call, ReserveAllowanceMethod);
+                count++;
+                continue;
+            }
+
+            yield return instruction;
+        }
+
+        Rewritten[original] = (0, count);
+    }
+
+    private static bool AssignsReserveQuota(IReadOnlyList<CodeInstruction> code, int call)
+    {
+        var stack = code[call - 3];
+        var available = code[call - 1];
+        var quota = code[call + 1];
+        // The allocation reduces the remaining quota and sets the same value on this candidate.
+        return IsLocalStore(quota.opcode) && LoadsLocal(code[call + 2], available) && LoadsLocal(code[call + 3], quota) &&
+            code[call + 4].opcode == OpCodes.Sub && IsLocalStore(code[call + 5].opcode) &&
+            code[call + 5].LocalIndex() == available.LocalIndex() && LoadsLocal(code[call + 6], stack) &&
+            code[call + 7].opcode == OpCodes.Ldfld && Equals(code[call + 7].operand, _candidateUnits) &&
+            LoadsLocal(code[call + 8], quota) && code[call + 9].opcode == OpCodes.Sub && IsLocalStore(code[call + 10].opcode) &&
+            LoadsLocal(code[call + 11], stack) && LoadsLocal(code[call + 12], quota) &&
+            code[call + 13].opcode == OpCodes.Stfld && Equals(code[call + 13].operand, _maxSellUnits);
+    }
+
+    private static bool LoadsLocal(CodeInstruction instruction, CodeInstruction local) =>
+        IsLocalLoad(instruction.opcode) && instruction.LocalIndex() == local.LocalIndex();
+
+    private static bool IsLocalLoad(OpCode opcode) => opcode == OpCodes.Ldloc || opcode == OpCodes.Ldloc_S ||
+        opcode == OpCodes.Ldloc_0 || opcode == OpCodes.Ldloc_1 || opcode == OpCodes.Ldloc_2 || opcode == OpCodes.Ldloc_3;
+
+    private static bool IsLocalStore(OpCode opcode) => opcode == OpCodes.Stloc || opcode == OpCodes.Stloc_S ||
+        opcode == OpCodes.Stloc_0 || opcode == OpCodes.Stloc_1 || opcode == OpCodes.Stloc_2 || opcode == OpCodes.Stloc_3;
+
     /// <summary>Returns a root taken this run to its network instead of to its old slot on a cell page.</summary>
     public static bool PutBackPrefix(GameItem __0, ref bool __result)
     {
@@ -154,23 +268,39 @@ public static class DsStockingPatches
     /// <summary>Points every <see cref="GraphUtils.TryAcceptAll"/> call of the patched method at the bridge.</summary>
     public static IEnumerable<CodeInstruction> RedirectTransfers(IEnumerable<CodeInstruction> instructions, MethodBase original)
     {
+        var maxSellUnits = Equals(original, _purchase) ? _maxSellUnits : null;
         var count = 0;
+        var incomplete = false;
         foreach (var instruction in instructions)
         {
             if (instruction.Calls(Original))
             {
-                instruction.operand = Replacement;
-                count++;
+                if (maxSellUnits == null)
+                {
+                    instruction.operand = Replacement;
+                    count++;
+                }
+                else if (instruction.blocks.Count == 0)
+                {
+                    instruction.opcode = OpCodes.Ldarg_0;
+                    instruction.operand = null;
+                    yield return instruction;
+                    yield return new CodeInstruction(OpCodes.Ldfld, maxSellUnits);
+                    yield return new CodeInstruction(OpCodes.Call, PurchaseTransfer);
+                    count++;
+                    continue;
+                }
+                else incomplete = true;
             }
 
             yield return instruction;
         }
 
-        Rewritten[original] = count;
+        Rewritten[original] = (0, incomplete ? 0 : count);
     }
 
-    /// <summary>Gets how many calls a transpiler rewrote or followed in a method; 0 when it never ran.</summary>
-    internal static int RewrittenIn(MethodBase method) => Rewritten.TryGetValue(method, out var count) ? count : 0;
+    /// <summary>Gets the scan and call rewrites made for a method.</summary>
+    internal static (int Scans, int Calls) RewrittenIn(MethodBase method) => Rewritten.TryGetValue(method, out var count) ? count : default;
 
     private static bool IsCandidateField(FieldInfo? field, Type owner, Type fieldType) =>
         field is { IsStatic: false, IsInitOnly: false } && field.DeclaringType == owner && field.FieldType == fieldType;
@@ -193,20 +323,22 @@ public static class DsStockingPatches
         !root.IsTag("ITEM_HIDDEN_TAG") && !ItemPinHelper.IsPinned(root) && !GeneralHelper.IsItemLocked(root) &&
         !DebrisHelper.IsDebris(root) && !GeneralHelper.IsDisplayOnly(root);
 
-    private static bool IsInProtectedContainer(GameItem root, EmporiumEntry entry)
+    private static bool AllowsSource(GameItem root, EmporiumEntry entry, DsStockingSourceRules.Scan rules)
     {
+        var allowed = !rules.RequiresWhitelist;
         var inventory = root.parentInventory;
         for (var depth = 0; inventory != null && depth < 32; depth++)
         {
-            if (ReferenceEquals(inventory, entry.showcaseElement)) return true;
+            if (ReferenceEquals(inventory, entry.showcaseElement)) return false;
             var container = inventory.GetParentItem();
-            if (container == null) return false;
+            if (container == null) return allowed;
             if (ReferenceEquals(container, entry.selectedBackpack) || container.contentWindow?.isLocked == true ||
-                LockHelper.IsCurrentlyLocked(container) || IsKept(container)) return true;
+                LockHelper.IsCurrentlyLocked(container) || IsKept(container) || rules.IsForbidden(container, inventory)) return false;
+            allowed = allowed || rules.IsWhitelisted(container);
             inventory = container.parentInventory;
         }
 
-        return inventory != null;
+        return inventory == null && allowed;
     }
 
     private static bool IsKept(GameItem container)
@@ -233,10 +365,17 @@ public static class DsStockingPatches
     internal static MethodInfo AddNetworkGoodsToScanMethod =>
         AccessTools.Method(typeof(DsStockingPatches), nameof(AddNetworkGoodsToScan));
 
-    internal static MethodInfo AddNetworkGoodsMethod => AccessTools.Method(typeof(DsStockingPatches), nameof(AddNetworkGoods));
+    private static MethodInfo AddNetworkGoodsMethod => AccessTools.Method(typeof(DsStockingPatches), nameof(AddNetworkGoods));
+
+    private static MethodInfo AddBarterNetworkGoodsMethod => AccessTools.Method(typeof(DsStockingPatches), nameof(AddBarterNetworkGoods));
 
     internal static MethodInfo MachineWorkingReasonPrefixMethod =>
         AccessTools.Method(typeof(DsStockingPatches), nameof(MachineWorkingReasonPrefix));
+
+    private static MethodInfo ReserveAllowanceMethod => AccessTools.Method(typeof(DsStockingPatches), nameof(ReserveAllowance));
+
+    internal static MethodInfo RespectWholeStacksInReservesMethod =>
+        AccessTools.Method(typeof(DsStockingPatches), nameof(RespectWholeStacksInReserves));
 
     internal static MethodInfo PutBackPrefixMethod => AccessTools.Method(typeof(DsStockingPatches), nameof(PutBackPrefix));
 

@@ -30,6 +30,7 @@ internal static class GamePatchGroups
         BusNightWindowPatch.Group(),
         ImportBusOverflowPatch.Group(),
         BusTargetDiscoveryPatch.Group(),
+        CellContentsSavePatch.Group(),
         LocaleSelectionPatch.Group(),
         ModConfigWindowPatch.Group()
     };

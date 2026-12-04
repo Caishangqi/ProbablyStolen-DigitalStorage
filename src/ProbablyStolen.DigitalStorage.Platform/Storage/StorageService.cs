@@ -61,8 +61,12 @@ internal sealed partial class StorageService
     }
 
     private static readonly ConditionalWeakTable<GameItem, ItemKey> FallbackKeys = new();
+    private static readonly Dictionary<string, ItemKey> UnverifiedKeys = new(StringComparer.Ordinal);
     private static readonly Dictionary<ItemKey, FallbackReason> FallbackReasons = new();
-    private readonly HashSet<(string, FallbackReason)> _reportedFallbacks = new();
+    // Identify has no log, so each item ID and reason seen for the first time waits here for the next network read.
+    private static readonly HashSet<(string, FallbackReason, bool)> SeenFallbacks = new();
+    private static readonly List<(string ItemId, FallbackReason Reason, bool Unverified)> UnreportedFallbacks = new();
+    private static volatile bool _mergeUnreadable;
 
     /// <summary>Raised after a confirmed store. Listeners may only queue work for its mounted component.</summary>
     internal event Action<NativeGridSnapshot, Grid>? Stored;
@@ -77,8 +81,16 @@ internal sealed partial class StorageService
     private static long _nextFallback;
 
     /// <summary>
-    /// Gets an item's type. Items whose full state cannot be read get a fallback key that is unique to that item
-    /// for this session: they can still be stored, show as their own terminal entry, and never match a partition.
+    /// Sets whether unreadable items with the same identifier share one key. Called when a game loads, before its items
+    /// are read: the cells of a game keep the keys they were loaded with, so a change mid-game would no longer match
+    /// them and would only take effect at the next load anyway.
+    /// </summary>
+    internal static void SetMergeUnreadable(bool merge) => _mergeUnreadable = merge;
+
+    /// <summary>
+    /// Gets an item's type. Items whose full state cannot be read get a fallback key: by default one shared by every
+    /// unreadable item with the same identifier, or, with merging turned off, one unique to that item for this session.
+    /// Either way they can still be stored, never equal a key read in full, and match partitions by identifier only.
     /// Mod items get null and are never stored.
     /// </summary>
     internal static ItemKey? Identify(GameItem item) => Identify(item, out _);
@@ -102,6 +114,22 @@ internal sealed partial class StorageService
 
         failure = result.Failure;
         var reason = new FallbackReason(result.Failure, result.Rule, result.At);
+        var identifier = item.identifier;
+        var unverified = _mergeUnreadable && !string.IsNullOrWhiteSpace(identifier);
+        if (SeenFallbacks.Add((identifier ?? "", reason, unverified)))
+            UnreportedFallbacks.Add((identifier ?? "", reason, unverified));
+        if (unverified)
+        {
+            if (!UnverifiedKeys.TryGetValue(identifier!, out var shared))
+            {
+                shared = FallbackItemKey.CreateUnverified(identifier!);
+                UnverifiedKeys.Add(identifier!, shared);
+                FallbackReasons[shared] = reason;
+            }
+
+            return shared;
+        }
+
         return FallbackKeys.GetValue(item, unread =>
         {
             var key = FallbackItemKey.Create(unread.identifier, Interlocked.Increment(ref _nextFallback).ToString(CultureInfo.InvariantCulture));
@@ -116,18 +144,35 @@ internal sealed partial class StorageService
 
     private TerminalEntry ReadEntryText(ItemKey key, GameItem sample)
     {
-        if (_diagnostics.IsEnabled(LogVerbosity.Info) && FallbackReasons.TryGetValue(key, out var reason) &&
-            _reportedFallbacks.Add((sample.identifier, reason)))
-            _diagnostics.Write(LogVerbosity.Info, "identity_fallback", "Stored item identity uses a fallback.",
-                () => reason.Rule == null
-                    ? new[] { LogField.Of("item_id", sample.identifier), LogField.Of("reason", reason.Failure.ToString()) }
-                    : new[]
-                    {
-                        LogField.Of("item_id", sample.identifier), LogField.Of("reason", reason.Failure.ToString()),
-                        LogField.Of("rule", reason.Rule), LogField.Of("at", reason.At ?? "")
-                    });
+        ReportFallbacks();
         ReportAnomalies(key, sample.identifier);
         return Entry(key, 0, 0, sample);
+    }
+
+    // Items merged by identifier are a warning: one entry may then hold items whose states differ.
+    private void ReportFallbacks()
+    {
+        if (UnreportedFallbacks.Count == 0) return;
+        foreach (var (itemId, reason, unverified) in UnreportedFallbacks)
+        {
+            var level = unverified ? LogVerbosity.Warning : LogVerbosity.Info;
+            if (!_diagnostics.IsEnabled(level)) continue;
+            _diagnostics.Write(level, "identity_fallback", unverified
+                    ? "Item identity could not be read; it is merged with other unreadable items of the same ID."
+                    : "Stored item identity uses a fallback.",
+                () => FallbackFields(itemId, reason, unverified));
+        }
+
+        UnreportedFallbacks.Clear();
+    }
+
+    private static LogField[] FallbackFields(string itemId, FallbackReason reason, bool unverified)
+    {
+        var fields = new List<LogField> { LogField.Of("item_id", itemId), LogField.Of("reason", reason.Failure.ToString()) };
+        if (reason.Rule != null) fields.Add(LogField.Of("rule", reason.Rule));
+        if (reason.At != null) fields.Add(LogField.Of("at", reason.At));
+        if (unverified) fields.Add(LogField.Of("merged", true));
+        return fields.ToArray();
     }
 
     // Values other mods wrote that the game would not, such as NaN or a lone surrogate, are kept in the type as they
@@ -175,6 +220,7 @@ internal sealed partial class StorageService
 
     private MountedNetwork Mount(Network network, bool migratePending, TransferOperation? operation)
     {
+        ReportFallbacks();
         var storage = new NetworkStorage();
         var inventories = new List<(GameItem, BasicCellInventory)>();
         if (!network.Online) return new MountedNetwork(network, storage, inventories);

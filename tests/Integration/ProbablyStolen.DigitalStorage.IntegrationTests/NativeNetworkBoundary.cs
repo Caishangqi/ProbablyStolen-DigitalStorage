@@ -95,7 +95,7 @@ internal static class MachineryHelper
     }
 }
 
-public class GameItem
+public class GameItem : GraphNodeStorage
 {
     internal GameItem(string id)
     {
@@ -114,6 +114,7 @@ public class GameItem
 #nullable disable annotations
     internal GameInventory parentInventory;
 #nullable restore annotations
+    public override List<GraphNodeStorage> parents => parentInventory == null ? new() : new() { parentInventory };
     internal PixelWindow? contentWindow;
     internal readonly List<GameSlotInventory> Slots = new();
     internal int unitCount = 1;
@@ -132,6 +133,9 @@ public class GameItem
     internal bool Owned = true;
     internal Func<bool>? RemovalProbe;
     internal Func<string>? ReadIdentityComponent;
+    internal ProbablyStolen.DigitalStorage.Api.Stacks.ItemKey? CanonicalIdentity;
+    // When set, reading the item's identity fails as an unsupported structure at this place.
+    internal string? UnreadableAt;
     internal Func<GameItem, GameItem, bool>? mayStackItemFunc;
     internal Func<GameItem, GameItem, int, int>? maxSlotAmountItemFunc;
     internal int TagWrites;
@@ -199,6 +203,7 @@ public class ItemFeature
 /// <summary>Stands in for the native graph node base type.</summary>
 public class GraphNodeStorage
 {
+    public virtual List<GraphNodeStorage> parents { get; } = new();
 }
 
 internal sealed class InventoryRoots : List<GameItem>
@@ -218,7 +223,6 @@ public class GameInventory : GraphNodeStorage
     internal GameItem? Owner;
     internal GraphNodeStorage? parent;
     internal readonly InventoryRoots childItems = new();
-    internal readonly List<object> parents = new();
 #nullable disable annotations
     internal GameItem GetParentItem() => Owner ?? (parent switch
     {
@@ -273,7 +277,8 @@ public class GameInventory : GraphNodeStorage
         return true;
     }
 
-    internal virtual SlotMarker? TryFindOneValidInventorySlot(GameItem item) => null;
+    internal virtual SlotMarker? TryFindOneValidInventorySlot(GameItem item) =>
+        throw new InvalidOperationException("unexpected native automatic placement");
 
     internal SlotMarker? TryInventorySlot(GameItem item, int count, GridShape shape, TagSystem tags) =>
         this is GameGridInventory { SlotSearch: { } search } ? search(item) :
@@ -310,7 +315,8 @@ public sealed class GameGridInventory : GameInventory
     internal Func<GameItem, SlotMarker?>? SlotSearch { get; set; }
     internal Func<bool>? CapacityProbe { get; set; }
     internal bool CanTakeAnything() => CapacityProbe?.Invoke() ?? true;
-    internal override SlotMarker? TryFindOneValidInventorySlot(GameItem item) => TryFindOneValidInventorySlot(item, false);
+    internal override SlotMarker? TryFindOneValidInventorySlot(GameItem item) =>
+        TryFindOneValidInventorySlot(item, keepOrientation: false);
     internal SlotMarker? TryFindOneValidInventorySlot(GameItem item, bool keepOrientation) =>
         (SlotSearch ?? throw new InvalidOperationException("unexpected native grid search"))(item);
     private readonly List<(GameItem First, GameItem Second)> _contacts = new();
@@ -337,6 +343,8 @@ public sealed class GameGridInventory : GameInventory
         }
     }
 }
+
+internal class GameGridScrollableInventory : GameInventory { }
 
 internal sealed class GameSlotInventory : GameInventory
 {

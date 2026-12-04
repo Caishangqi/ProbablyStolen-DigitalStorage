@@ -27,10 +27,17 @@ internal sealed class DockView : MonoBehaviour
     private SlotMetrics _slots = SlotMetrics.Default;
     private VerticalButtonBar? _bar;
     private Func<TerminalContext>? _context;
+    private Func<bool>? _canInteract;
     private Action? _changed;
     private RectTransform? _rail;
+    private RectTransform? _dockPanel;
     private FlyoutView? _flyout;
+    private SelectionButton? _shownSelection;
+    private IReadOnlyList<ButtonState> _shownButtons = Array.Empty<ButtonState>();
+    private IReadOnlyList<ButtonState> _shownEntries = Array.Empty<ButtonState>();
     private bool _dirty = true;
+    private bool _pageChanged;
+    private float _nextContentRefresh;
 
     /// <summary>
     /// Adds the dock of <paramref name="bar"/> to <paramref name="window"/>, outside its frame on the bar's side with the
@@ -38,7 +45,7 @@ internal sealed class DockView : MonoBehaviour
     /// runs after a press, so every dock of the window rebuilds.
     /// </summary>
     internal static DockView Create(CustomUIWindow window, ModText text, ButtonIcons icons, SlotMetrics slots,
-        VerticalButtonBar bar, Func<TerminalContext> context, Action changed)
+        VerticalButtonBar bar, Func<TerminalContext> context, Func<bool> canInteract, Action changed)
     {
         var left = bar.Side == DockSide.Left;
         var dock = new GameObject(left ? "dock_left" : "dock_right", typeof(RectTransform)).GetComponent<RectTransform>();
@@ -67,6 +74,7 @@ internal sealed class DockView : MonoBehaviour
         view._slots = slots ?? throw new ArgumentNullException(nameof(slots));
         view._bar = bar;
         view._context = context;
+        view._canInteract = canInteract;
         view._changed = changed ?? throw new ArgumentNullException(nameof(changed));
         view._rail = rail;
         view._flyout = new FlyoutView(window, text, icons, slots, bar.Side);
@@ -74,7 +82,11 @@ internal sealed class DockView : MonoBehaviour
     }
 
     /// <summary>Asks for the buttons to be rebuilt; done after the current click so a pressed button is not destroyed.</summary>
-    internal void MarkDirty() => _dirty = true;
+    internal void MarkDirty()
+    {
+        if (!ReferenceEquals(_shownSelection, _bar?.OpenSelection)) HideFlyout();
+        _dirty = true;
+    }
 
     /// <summary>
     /// Builds the buttons now, so the dock shows in the same frame as the window. Only for a dock none of whose buttons
@@ -83,7 +95,7 @@ internal sealed class DockView : MonoBehaviour
     internal void RebuildNow()
     {
         _dirty = false;
-        Rebuild();
+        Refresh(force: true);
         LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)transform);
     }
 
@@ -91,45 +103,66 @@ internal sealed class DockView : MonoBehaviour
     {
         // A press outside the open panel and its button closes the panel. Only the panel is removed here; the buttons
         // are rebuilt after the release, so the press can still click another dock button.
-        if (_bar?.OpenSelection == null || _flyout == null || !Input.GetMouseButtonDown(0) || EventSystem.current == null)
-            return;
+        if (_bar?.OpenSelection is not { } open || _flyout == null || EventSystem.current == null ||
+            !(Input.GetMouseButtonDown(0) || open is ActionGroupButton && Input.GetMouseButtonDown(1))) return;
         _hits.Clear();
         EventSystem.current.RaycastAll(new PointerEventData(EventSystem.current) { position = Input.mousePosition }, _hits);
         var top = _hits.Count > 0 ? _hits[0].gameObject.transform : null;
-        if (top != null && (_flyout.Contains(top) ||
-                _buttons.TryGetValue(_bar.OpenSelection.Id, out var trigger) && top.IsChildOf(trigger)))
+        if (top != null && (_flyout.Contains(top) || _buttons.TryGetValue(open.Id, out var trigger) && top.IsChildOf(trigger)))
             return;
         _bar.CloseSelection();
-        _flyout.Hide();
+        HideFlyout();
         _changed?.Invoke();
     }
 
     private void LateUpdate()
     {
-        if (!_dirty || Input.GetMouseButton(0)) return;
-        _dirty = false;
-        Rebuild();
-    }
-
-    private void OnDestroy() => _flyout?.Hide();
-
-    private void Rebuild()
-    {
-        if (_window == null || _rail == null || _bar == null || _context == null || _text == null || _icons == null) return;
-        var context = _context();
-        var buttons = _bar.GetButtons(context);
-        CustomUIBuilder.ClearContainer(_rail);
-        _buttons.Clear();
-        _rail.gameObject.SetActive(buttons.Count > 0);
-        if (buttons.Count == 0)
+        if (Input.GetMouseButton(0) || Input.GetMouseButton(1)) return;
+        if (_dirty)
         {
-            _flyout?.Hide();
+            RebuildNow();
             return;
         }
+        if (_bar?.HasContentActions == true && Time.unscaledTime >= _nextContentRefresh && _canInteract?.Invoke() == true)
+        {
+            _nextContentRefresh = Time.unscaledTime + 0.2f;
+            Refresh(force: false);
+        }
+        if (_shownSelection is ActionGroupButton && (_pageChanged || _flyout?.ViewportChanged == true))
+            ShowFlyout(_shownSelection, _shownEntries);
+    }
+
+    private void OnEnable() => _dirty = true;
+
+    private void OnDisable() => HideFlyout();
+
+    private void Refresh(bool force)
+    {
+        if (_bar == null || _context == null) return;
+        var context = _context();
+        var buttons = _bar.GetButtons(context);
+        var open = _bar.OpenSelection;
+        var entries = force || open is ActionGroupButton ? _bar.GetOpenEntries(context) : _shownEntries;
+        var rebuild = force || !ButtonState.SamePresentation(_shownButtons, buttons);
+        if (rebuild) RebuildRail(context, buttons);
+        if (rebuild || !ReferenceEquals(_shownSelection, _bar.OpenSelection) ||
+            !ButtonState.SamePresentation(_shownEntries, entries)) ShowFlyout(_bar.OpenSelection, entries);
+    }
+
+    private void RebuildRail(TerminalContext context, IReadOnlyList<ButtonState> buttons)
+    {
+        if (_window == null || _rail == null || _bar == null || _text == null || _icons == null) return;
+        _shownButtons = buttons;
+        CustomUIBuilder.ClearContainer(_rail);
+        _buttons.Clear();
+        _dockPanel = null;
+        _rail.gameObject.SetActive(buttons.Count > 0);
+        if (buttons.Count == 0) return;
 
         var builder = new CustomUIBuilder(CustomUIManager.Instance, _window, _rail);
         builder.BeginPanel(TerminalWindowMetrics.GetDockWidth(_slots), -1f, TextAnchor.UpperCenter,
             TerminalWindowMetrics.DockPadding, TerminalWindowMetrics.DockSpacing);
+        _dockPanel = builder.CurrentContainer;
         builder.AddHeader(_text.Get(_bar.TitleKey(context)));
         TerminalControls.SetSize(builder.Last, TerminalWindowMetrics.GetDockButton(_slots), 18f);
         if (builder.Last.text != null)
@@ -142,39 +175,62 @@ internal sealed class DockView : MonoBehaviour
         foreach (var state in buttons)
         {
             var id = state.Id;
-            var button = TerminalButtonView.Add(builder, _text, _icons, _slots, state, () => Press(id));
+            var button = TerminalButtonView.Add(builder, _text, _icons, _slots, state, () => Press(context, id));
             _buttons[id] = button.root.GetComponent<RectTransform>();
         }
 
         builder.End();
-        ShowFlyout(context);
     }
 
-    private void ShowFlyout(TerminalContext context)
+    private void ShowFlyout(SelectionButton? open, IReadOnlyList<ButtonState> entries)
     {
         if (_flyout == null || _bar == null) return;
-        var open = _bar.OpenSelection;
-        if (open == null || !_buttons.TryGetValue(open.Id, out var trigger))
+        if (open == null || _dockPanel == null || !_buttons.TryGetValue(open.Id, out var trigger))
         {
-            _flyout.Hide();
+            HideFlyout();
             return;
         }
+        if (!ReferenceEquals(_shownSelection, open)) HideFlyout();
 
-        // The trigger's position is known only after the layout has run.
+        // The trigger and dock panel are measured after the layout has run.
         LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)transform);
-        _flyout.Show(trigger, _bar.GetOpenEntries(context), Select);
+        var group = open as ActionGroupButton;
+        _pageChanged = false;
+        if (_flyout.Show(trigger, _dockPanel, group?.Layout, entries, id => Select(open, id), () => _pageChanged = true))
+        {
+            _shownSelection = open;
+            _shownEntries = entries;
+        }
+        else if (group != null)
+        {
+            HideFlyout();
+            _bar.CloseSelection();
+            _dirty = true;
+        }
     }
 
-    private void Press(string id)
+    private void HideFlyout()
     {
-        if (_bar == null || _context == null) return;
-        _bar.Press(_context(), id, false);
+        _shownSelection = null;
+        _shownEntries = Array.Empty<ButtonState>();
+        _pageChanged = false;
+        _flyout?.Hide();
+    }
+
+    private void Press(TerminalContext drawn, string id)
+    {
+        if (_bar == null || _context == null || _canInteract?.Invoke() != true) return;
+        var current = _context();
+        if (current.CurrentTerminal == drawn.CurrentTerminal && current.ScreenId == drawn.ScreenId &&
+            current.ScreenDepth == drawn.ScreenDepth)
+            _bar.Press(current, id, false);
         _changed?.Invoke();
     }
 
-    private void Select(string entryId)
+    private void Select(SelectionButton selection, string entryId)
     {
-        if (_bar == null || _context == null) return;
+        if (_bar == null || _context == null || !ReferenceEquals(selection, _bar.OpenSelection) ||
+            _canInteract?.Invoke() != true) return;
         _bar.Select(_context(), entryId);
         _changed?.Invoke();
     }

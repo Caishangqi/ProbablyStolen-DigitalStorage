@@ -75,6 +75,9 @@ public enum GameFeature
     /// <summary>Offers native overflow remainders to linked import bus slots.</summary>
     ImportBusOverflow,
 
+    /// <summary>Writes each cell's contents record before the game encodes a save slot or a transit snapshot.</summary>
+    CellContentsRecord,
+
     /// <summary>Routes configured interface intakes to network storage.</summary>
     HopperInterfaceExport
 }

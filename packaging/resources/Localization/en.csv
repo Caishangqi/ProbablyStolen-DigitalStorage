@@ -58,6 +58,7 @@ terminal_storage_loading,Loading inventory...
 terminal_load_connect,Checking network
 terminal_load_cells,Reading storage cells
 terminal_load_entries,Preparing inventory entries
+terminal_load_keys,Working out stacking groups
 terminal_load_layout,Grouping and sorting
 terminal_load_icons,Preparing visible icons
 terminal_load_validate,Checking for changes
@@ -199,6 +200,10 @@ terminal_keep_open_desc,Keep the storage terminal open when you press Esc. The �
 terminal_keep_open_tip,Keep Open: {0}
 terminal_keep_open_enabled,On. Esc leaves the terminal open. Click × to close it.
 terminal_keep_open_disabled,Off. Esc can close the terminal.
+terminal_preparse_on_load_name,Read storage records after loading
+terminal_preparse_on_load_desc,"When on, the saved records of storage cells are read in the background after a save loads, so the first terminal you open loads faster. Turn off to skip this background work; terminals still read the records when first opened."
+terminal_merge_unreadable_name,Merge unreadable items
+terminal_merge_unreadable_desc,"When on, items whose state cannot be fully read (usually items changed by other mods) share one slot per item ID, and the one you take out may differ from the others in contents or features. When off, each such item takes its own slot. Takes effect after loading a save."
 terminal_extract_destination_name,Left-Click Destination
 terminal_extract_destination_desc,"Choose where items go first when you left-click in the storage terminal. If an item won't fit, the terminal tries the other destination. The back counter is available only while you're in your shop."
 terminal_extract_destination_tip,Left Click: {0}
@@ -443,6 +448,8 @@ terminal_dock_title,Functions
 terminal_dock_actions_title,Actions
 terminal_button_current_tip,Current terminal: {0}
 terminal_button_functions_tip,More functions
+terminal_functions_previous_page,Previous page
+terminal_functions_next_page,Next page
 terminal_view_storage,Storage
 terminal_view_diagnostics,Test
 terminal_button_diagnostics_rail_tip,Diagnostic test button. Only writes a log line.
@@ -458,6 +465,7 @@ module_stack_display_name,Stack Display Module
 module_stack_display_desc,Merges items in the terminal display using your rules. Install it in the terminal's module bay.
 terminal_button_stacking_tip,Stack display rules
 terminal_tooltip_total_units,{0} units in total
+terminal_tooltip_unverified,"Unverified: these items could not be fully read and are merged by item ID, so the one you take out may differ from the others"
 stacking_marker_color,Stack mark color
 stacking_marker_placeholder,#RRGGBB
 stacking_marker_color_tip,"Enter #RGB or #RRGGBB, or pick a swatch."
@@ -565,9 +573,14 @@ integration_itemdetails_label,Keep Item Details clear of Digital Storage tooltip
 integration_itemdetails_tooltip,Reserve space for the visible Item Details badge and contents panel. This option defaults on when Item Details is running.
 integration_dsstocking_section,DS Stocking Helper
 integration_dsstocking_label,Take goods from the digital network
-integration_dsstocking_tooltip,"One-click stocking can also take goods from online digital networks in the warehouse. DS Stocking Helper picks them with its own priorities, budget and keep settings, and leaves out drives or cells set to keep their contents. Offline networks and loose cells are not used. Goods leave and return through the network, as in terminal transfers. Vending machine refills and water bottling do not take from the network."
+integration_dsstocking_tooltip,"One-click stocking can take goods from online digital networks in the warehouse. DS Stocking Helper applies its priorities, budget and keep settings. Versions with source whitelists and blocked machine slots apply those rules to digital stock too. Loose cells are excluded. Goods move out and back through the network. Vending machine refills and water bottling use their usual sources."
 integration_dsstocking_stacks,Stock whole stacks
-integration_dsstocking_stacks_desc,"Also stock items that were already stacked when stored (one item with a count above 1). The stack is not split, so it keeps its purchase price and stolen mark. The whole stack goes on the counter, and DS Stocking Helper sends all of it back to the network if that goes over the budget. The terminal's stacking display has no effect here. When this is off, only single items are stocked."
+integration_dsstocking_stacks_desc,"For purchases, offer items that were already stacked when stored. Moving the whole stack preserves its purchase price and stolen mark. The helper tries to return stacks that go over budget. If the stock reserve leaves too few units to sell a whole stack, it stays in storage. With this option off, purchases use single items only. Barter always uses single items. The terminal's stacking display does not affect stocking."
+integration_nightrun_section,NightRun
+integration_nightrun_label,Return items to their digital network
+integration_nightrun_tooltip,"NightRun can return whole items from your main inventory or equipped backpack to their original digital network. If the network refuses an item, NightRun uses its usual return options."
+integration_nightrun_protect_stored_items,Protect stored items from ground loss
+integration_nightrun_protect_stored_items_desc,NightRun skips stored items when deciding what is lost on the ground or what spills from a lost container. A storage cell can still be lost with everything inside it.
 tooltip_scroll_hint,Hold Alt and use the mouse wheel to scroll
 terminal_search_tip_title,Search by item name
 terminal_search_tip_tags,Search tags with {0} ({0}material)
@@ -775,21 +788,30 @@ manual_module_distribution,Limits the area one type can take up so it cannot cro
 manual_module_remove_heading,Removing a module
 manual_module_remove,Remove modules in the workbench. A lower limit can block new deposits or new rules until usage drops. Already stored items and existing rules remain available.
 manual_partition_mode_heading,Whitelist or blacklist
-manual_partition_mode,Toggle the list mode for this cell. A whitelist accepts matches. A blacklist rejects matches. An empty list lets items through, subject to the cell’s other limits.
+manual_partition_mode,<b>Whitelist</b> accepts matches and rejects non-matches. <b>Blacklist</b> rejects matches and accepts non-matches. An empty list filters nothing in either mode; capacity limits still apply.
 manual_partition_height_heading,Window height
 manual_partition_height,Cycle Small, Medium, Tall and Full. This changes the partition window’s visible rows independently of the terminal height.
 manual_dock_display_heading,Display settings
-manual_dock_display,Choose grid slot size, the padding around each item icon and the toolbar button size. The window updates when you choose a value.
+manual_dock_display,Open Display settings from the sidebar. Adjust slot size, icon padding or toolbar button size to see the change right away.
+manual_terminal_display_open_heading,Display settings
+manual_terminal_display_open,Select More functions, then Display settings. Changes to slot size, icon padding and toolbar button size take effect right away.
 manual_partition_clear_heading,Clear partition
 manual_partition_clear,Removes all rules for the cell in the workbench. Check the cell first. Its current mode and stored items are kept.
 manual_rule_sample_heading,Start from a sample
-manual_rule_sample,Drop an item onto the partition grid to make a rule. The sample stays in your inventory. Click the rule to select it. Double-click to edit it.
+manual_rule_sample,Drop an item onto the partition grid to make a rule. The sample stays in your inventory. A regular drop matches its item ID. Hold Shift while dropping to add suggested details.
 manual_rule_conditions_heading,Conditions and sample data
-manual_rule_conditions,Use + to add a field, operator and value. Copy opens sample conditions. The sample icon shows captured attributes. All conditions in one rule must match.
+manual_rule_conditions,A rule card can have several conditions, and <b>all must match</b>. Across cards, <b>any matching card</b> counts. Put <b>type contains Medical</b> and <b>type does not contain Luxury</b> on one card to accept medical items except luxury items.
 manual_rule_slots_heading,Manage rules
 manual_rule_slots,Right-click a rule to remove it. Middle-click to copy it into a free slot. Drag to move or swap it. Valid edits are saved as you make them. Invalid changes leave the last valid rule in use.
 manual_rule_effect_heading,When a rule applies
-manual_rule_effect,A matching rule is enough for the list to register a match. Rules are checked when a new item enters this cell. A terminal’s stack rules cannot change those results.
+manual_rule_effect,Conditions on one card work as AND; separate cards work as OR. A separate <b>Type does not contain Luxury</b> card also matches other non-luxury items. It does not cancel matches from another card. The list is checked when new items enter. Unknown attributes refuse the item. Stored items remain available for withdrawal.
+manual_partition_examples,Partition examples
+manual_partition_medical_heading,Medical items, except luxury
+manual_partition_medical,Blue blood has both Medical and Luxury types. A whitelist card with <b>type contains Medical</b> and <b>type does not contain Luxury</b> refuses blue blood while accepting other medical items. To exclude only the pink injector, use a blacklist card that matches that item.
+manual_partition_water_heading,Filter by item type
+manual_partition_water,To accept water supplies, add one whitelist card with type <b>contains WATER_PURIFICATION_SUPPLY</b>. The water test kit has this type. The same condition on a blacklist rejects those items.
+manual_partition_routing_heading,When two cells both accept
+manual_partition_routing,If blue blood matches the whitelists on both A and B, both cells may accept it. The network tries the higher-priority drive first. At equal priority, mount order decides. Lists do not make the cells exclusive; adjust the rules or priority.
 manual_terminal_deposit_heading,Store
 manual_terminal_deposit,Drop an item you own onto the terminal grid. The border and hover message show whether it can be stored. Unaccepted items stay at their source. A whole stack counts as one piece in the terminal.
 manual_terminal_withdraw_heading,Withdraw

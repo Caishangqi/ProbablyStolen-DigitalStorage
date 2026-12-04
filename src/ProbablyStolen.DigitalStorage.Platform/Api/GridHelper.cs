@@ -41,7 +41,7 @@ internal sealed class GridHelper : IGridHelper
         if (item == null || !NativeNetworkScanner.IsNetworkMachine(item)) return false;
         var snapshot = _scanner.Capture(item);
         var grid = snapshot.FindGrid(item);
-        node = new NodeView(item, new GridView(item, IsOnline(snapshot, grid), _storageOf));
+        node = new NodeView(item, View(snapshot, grid, item));
         return true;
     }
 
@@ -67,28 +67,33 @@ internal sealed class GridHelper : IGridHelper
             var snapshot = _scanner.Capture(drive);
             var grid = snapshot.FindGrid(drive);
             foreach (var machine in grid.Nodes.Select(snapshot.FindMachine)) covered.Add(machine);
-            if (IsOnline(snapshot, grid)) result.Add(new GridView(drive, true, _storageOf));
+            var view = View(snapshot, grid, drive);
+            if (view.IsOnline) result.Add(view);
         }
 
         return result;
     }
 
-    private bool IsOnline(NativeGridSnapshot snapshot, Grid grid) =>
-        new GridStorage(grid, _isPowered(snapshot, grid)).GetStatus() == GridStorageStatus.Online;
+    private GridView View(NativeGridSnapshot snapshot, Grid grid, GameItem machine) =>
+        new(machine, new GridStorage(grid, _isPowered(snapshot, grid)).GetStatus() == GridStorageStatus.Online,
+            grid.ControllerCount == 1 ? snapshot.FindController(grid) : null, _storageOf);
 
-    private sealed class GridView : IGrid, IStorageService
+    private sealed class GridView : IGrid, IStorageService, IGridControllerIdentity
     {
         private readonly GameItem _machine;
         private readonly Func<GameItem, IStorage> _storageOf;
 
-        internal GridView(GameItem machine, bool online, Func<GameItem, IStorage> storageOf)
+        internal GridView(GameItem machine, bool online, GameItem? controller, Func<GameItem, IStorage> storageOf)
         {
             _machine = machine;
             IsOnline = online;
+            Controller = controller;
             _storageOf = storageOf;
         }
 
         public bool IsOnline { get; }
+
+        public GameItem? Controller { get; }
 
         public IStorageService GetStorageService() => this;
 

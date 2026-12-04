@@ -194,8 +194,8 @@ internal sealed class SampleDropHandler : EmptyActionHandler
             if (dragItem != null ? hit.gameObject.transform.IsChildOf(dragItem.fakeMiddle.rectTransform)
                     : hit.gameObject.GetComponentInParent<GameItemElement>() != null) continue;
             var transform = hit.gameObject.transform;
-            if (ReferenceEquals(hit.gameObject, shield.gameObject) || transform.IsChildOf(shield.transform) ||
-                transform.IsChildOf(window.root.transform)) return true;
+            if (!TerminalContentInputShield.Blocks(transform) && (ReferenceEquals(hit.gameObject, shield.gameObject) ||
+                transform.IsChildOf(shield.transform) || transform.IsChildOf(window.root.transform))) return true;
             blocker = hit.gameObject;
             return false;
         }

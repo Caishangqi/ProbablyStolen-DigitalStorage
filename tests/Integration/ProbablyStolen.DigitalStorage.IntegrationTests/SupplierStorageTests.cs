@@ -30,7 +30,7 @@ public sealed class SupplierStorageTests
         var key = StorageService.Identify(root)!;
         using var read = fixture.Storage.BeginTerminalRead(terminal);
         long tick = 0;
-        using var load = new TerminalFirstLoad(read.Load(), read.TryCommit, () => tick++, 1);
+        using var load = new TerminalFirstLoad(read.Load(), read.TryCommit, () => tick++, () => 1);
         var slices = 0;
         while (load.State == TerminalLoadState.Pending && slices++ < 100)
         {
@@ -45,6 +45,9 @@ public sealed class SupplierStorageTests
         Assert.That(entry.Amount, Is.EqualTo(2));
         Assert.That(entry.TotalUnits, Is.EqualTo(4));
         Assert.That(read.FindPreviewSample(key), Is.SameAs(root));
+        Assert.That(read.Report.CellsRead, Is.EqualTo(1));
+        Assert.That(read.Report.Reads.Roots, Is.EqualTo(2));
+        Assert.That(read.Report.Reads.Pages, Is.EqualTo(fixture.Pages(cell).Length));
     }
 
     [Test]
@@ -63,6 +66,8 @@ public sealed class SupplierStorageTests
 
         Assert.That(read.Snapshot!.Entries.Single().Amount, Is.EqualTo(2));
         Assert.That(roots.SnapshotReads, Is.EqualTo(reads));
+        Assert.That(read.Report.CellsRead, Is.Zero);
+        Assert.That(read.Report.Reads.Roots, Is.Zero);
     }
 
     [TestCase(false)]

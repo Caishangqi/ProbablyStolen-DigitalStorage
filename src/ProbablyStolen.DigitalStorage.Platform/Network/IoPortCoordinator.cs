@@ -299,11 +299,14 @@ internal sealed class IoPortCoordinator : IDisposable
         var settings = session.Settings;
         var rootsPerFee = Math.Max(1, _tuning.RootsPerFee);
         bool HasTime() => Stopwatch.GetTimestamp() < deadline;
+        // The first batch of a step runs even when the slice is already spent, and moves at least one root, so a slow
+        // start cannot stall the machine.
+        var batched = false;
         var next = state;
         TransferProfile.Resume();
         try
         {
-            for (var offset = 0; offset < SlotCount && session.Credits > 0 && HasTime(); offset++)
+            for (var offset = 0; offset < SlotCount && session.Credits > 0 && (!batched || HasTime()); offset++)
             {
                 var slot = (session.FirstSlot + offset) % SlotCount;
                 if (session.Finished[slot] || banks.Left[slot].childItem is not { } cell) continue;
@@ -321,6 +324,7 @@ internal sealed class IoPortCoordinator : IDisposable
                 var batch = settings.Direction == IoPortDirection.Forward
                     ? _transfer.Transfer(job, cellStorage, session.Mounted!.Storage, Actor, session.Energy!, session.Energy!.GetFeeSourceBlock, session.Credits, HasTime, cursor)
                     : _transfer.Transfer(job, session.Mounted!.Storage, cellStorage, Actor, session.Energy!, session.Energy!.GetFeeSourceBlock, session.Credits, HasTime, cursor);
+                batched = true;
                 session.Credits -= batch.MovedRoots;
                 session.Moved += batch.MovedRoots;
                 session.Last[slot] = batch;

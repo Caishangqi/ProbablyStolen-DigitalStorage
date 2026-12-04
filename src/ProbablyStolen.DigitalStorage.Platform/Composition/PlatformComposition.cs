@@ -5,6 +5,7 @@ using ProbablyStolen.DigitalStorage.Api;
 using ProbablyStolen.DigitalStorage.Api.Client.Tooltips;
 using ProbablyStolen.DigitalStorage.Api.Content;
 using ProbablyStolen.DigitalStorage.Client.Initialization;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Search;
 using ProbablyStolen.DigitalStorage.Common.Application.Events;
 using ProbablyStolen.DigitalStorage.Common.Diagnostics;
@@ -61,6 +62,7 @@ public sealed class PlatformComposition : IDisposable
     private readonly TerminalSearchComposition _search;
     private readonly ItemTypeBackfill _typeBackfill;
     private readonly DigitalStorageContentService _contentApi;
+    private readonly TerminalRegistry _terminalRegistry;
     private readonly DigitalStorageRuntime _runtime;
     private readonly IoPortCoordinator _ioPortCoordinator;
     private IoPortFrameDriver? _ioPortFrames;
@@ -87,7 +89,7 @@ public sealed class PlatformComposition : IDisposable
         NetworkSprites logisticsSprites,
         NativeCustomerCatalog customers,
         TerminalSearchComposition search, CellWorkbenchItem workbench,
-        DigitalStorageContentService contentApi, DigitalStorageRuntime runtime, IoPortCoordinator ioPortCoordinator,
+        DigitalStorageContentService contentApi, TerminalRegistry terminalRegistry, DigitalStorageRuntime runtime, IoPortCoordinator ioPortCoordinator,
         BusTickManagerService buses, ButtonIcons buttonIcons, SlotMetricsService slotMetrics, CompatibilityDiagnostics compatibility,
         IntegrationDecorationCatalog decorations)
     {
@@ -99,6 +101,7 @@ public sealed class PlatformComposition : IDisposable
         _ioPortCoordinator = ioPortCoordinator ?? throw new ArgumentNullException(nameof(ioPortCoordinator));
         _buses = buses ?? throw new ArgumentNullException(nameof(buses));
         _contentApi = contentApi ?? throw new ArgumentNullException(nameof(contentApi));
+        _terminalRegistry = terminalRegistry;
         _events = events;
         _settings = settings;
         _vendors = vendors;
@@ -300,7 +303,7 @@ public sealed class PlatformComposition : IDisposable
             new DigitalStorageNetwork(identity.Id, text, goods, logs.Content,
                 new DigitalLogisticsNetwork(identity.Id, text, goods, logs.Content), manualDistribution), networkSprites, logisticsSprites,
             customers, search, workbench,
-            contentApi,
+            contentApi, terminalRegistry,
             new DigitalStorageRuntime(networkPower, networkScanner, slotMetrics, logs.Comp.Sink(LogVerbosity.Warning, "public_api"),
                 () => eventBus.Post(new TransferRetry())), coordinator, buses,
             buttonIcons,
@@ -326,10 +329,11 @@ public sealed class PlatformComposition : IDisposable
             return;
         }
 
-        _contentApi.RegisterBatch("digital_storage", batch =>
+        _contentApi.RegisterBuiltinBatch(batch =>
         {
             BuiltinModuleBays.Register(batch.Registries);
             _vendors.RegisterCustomers(batch.Registries);
+            TerminalFeatures.RegisterContent(batch.Registries);
         });
         _contentApi.AddBakeCallback(DigitalStorageRegistries.Customer, _customers.Bind);
         _contentApi.AddBakeCallback(DigitalStorageRegistries.VolatileItemFeature, registry =>
@@ -348,6 +352,10 @@ public sealed class PlatformComposition : IDisposable
             ModHook.OnModAssetsLoaded += OnAssetsLoaded;
             ModHook.OnModConfigApplied += OnConfigApplied;
             SceneManager.sceneUnloaded += OnSceneUnloaded;
+            ApplyIdentitySettings();
+            // First, so every item of the game is read with the same choice.
+            ModHook.OnGameLoadedInit += ApplyIdentitySettings;
+            ModHook.OnNewGameStarted += ApplyIdentitySettingsForNewGame;
             ModHook.OnGameLoadedInit += _ioPortCoordinator.EndRun;
             ModHook.OnGameLoadedInit += _buses.Clear;
             ModHook.OnGameLoadedInit += _itemContent.BeginLoad;
@@ -360,6 +368,7 @@ public sealed class PlatformComposition : IDisposable
             ModHook.OnGameLoadedLate += _typeBackfill.Run;
             ModHook.OnGameLoadedLate += _migration.Run;
             ModHook.OnGameLoadedLate += _recovery.Run;
+            ModHook.OnGameLoadedLate += PreparseCellContents;
             ModHook.OnGameLoadedLate += _itemContent.FinishLoad;
             ModHook.OnGameLoadedLate += StartIoPortRun;
             ModHook.OnGameLoadedLate += _buses.QueuePostLoad;
@@ -421,6 +430,8 @@ public sealed class PlatformComposition : IDisposable
         _localeRegistration = null;
         ModHook.OnModConfigApplied -= OnConfigApplied;
         SceneManager.sceneUnloaded -= OnSceneUnloaded;
+        ModHook.OnGameLoadedInit -= ApplyIdentitySettings;
+        ModHook.OnNewGameStarted -= ApplyIdentitySettingsForNewGame;
         ModHook.OnGameLoadedInit -= _ioPortCoordinator.EndRun;
         ModHook.OnGameLoadedInit -= _buses.Clear;
         ModHook.OnGameLoadedInit -= _itemContent.BeginLoad;
@@ -433,6 +444,7 @@ public sealed class PlatformComposition : IDisposable
         ModHook.OnGameLoadedLate -= _typeBackfill.Run;
         ModHook.OnGameLoadedLate -= _migration.Run;
         ModHook.OnGameLoadedLate -= _recovery.Run;
+        ModHook.OnGameLoadedLate -= PreparseCellContents;
         ModHook.OnGameLoadedLate -= _itemContent.FinishLoad;
         ModHook.OnGameLoadedLate -= StartIoPortRun;
         ModHook.OnGameLoadedLate -= _buses.QueuePostLoad;
@@ -471,6 +483,8 @@ public sealed class PlatformComposition : IDisposable
         _contentApi.Dispose();
         VolatileFeatureRules.Reset();
         StoredRootKeys.Clear();
+        CellContentsTag.Clear();
+        TerminalPictures.Clear();
         if (PlatformLogs.Current == _logs) PlatformLogs.Activate(null);
         _vendors.Dispose();
         _network.Dispose();
@@ -506,6 +520,19 @@ public sealed class PlatformComposition : IDisposable
 
     private void OnNetworkUpgradeUnlocked(string upgradeId) => _buses.NotifyTargetsMayRecover();
 
+    private void ApplyIdentitySettings() => StorageService.SetMergeUnreadable(_settings.GetMergeUnreadable());
+
+    private void ApplyIdentitySettingsForNewGame(string scenarioId) => ApplyIdentitySettings();
+
+    private void PreparseCellContents()
+    {
+        if (!_isEnabled || _isDisposed || SaveManager.IsDecoding || EmporiumEntry.Instance == null ||
+            !_settings.GetPreparseOnLoad())
+            return;
+        CellContentsTag.Preparse(EmporiumEntry.Instance.GetAllItems().Where(item => CellPages.Tabs(item) != null).Distinct(),
+            _modId, static (modId, work) => ModHelper.RunInBackground(modId, work));
+    }
+
     private void StartIoPortRun()
     {
         if (!_isEnabled || _isDisposed || !PlayerStore.HasInstance || EmporiumEntry.Instance == null)
@@ -534,6 +561,8 @@ public sealed class PlatformComposition : IDisposable
         if (scene.name != "InventoryScene") return;
         _ioPortCoordinator.EndRun();
         _itemContent.EndGame();
+        CellContentsTag.Clear();
+        TerminalPictures.Clear();
         _integrations?.OnGameUnloaded();
     }
 
@@ -567,7 +596,7 @@ public sealed class PlatformComposition : IDisposable
 
     private void OnAssetsLoaded(LoadedMod mod)
     {
-        if (!_isEnabled || mod == null || mod.Manifest.ID != _modId)
+        if (!_isEnabled || _assetsReady || mod == null || mod.Manifest.ID != _modId)
         {
             return;
         }
@@ -585,8 +614,9 @@ public sealed class PlatformComposition : IDisposable
 
         _networkSprites.Load(mod);
         _logisticsSprites.Load(mod);
-        _assetsReady = true;
         FreezeContentRegistries();
+        TerminalFeatures.Complete(_terminalRegistry, _contentApi);
+        _assetsReady = true;
         _search.MarkAssetsReady();
         _settings.RefreshSectionNames();
         ValidateResources();

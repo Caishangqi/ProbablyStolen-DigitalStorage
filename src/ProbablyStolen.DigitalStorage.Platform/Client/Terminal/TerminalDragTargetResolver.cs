@@ -169,7 +169,7 @@ internal sealed class TerminalDragTargetResolver
         {
             var node = pending.Pop();
             if (!seen.Add(node)) continue;
-            if (node is GameGridInventory or GameSlotInventory)
+            if (node is GameInventory inventory && InventoryDropTarget.IsSupportedInventoryType(inventory))
             {
                 inventories.Add((GameInventory)node);
                 continue;
@@ -183,8 +183,10 @@ internal sealed class TerminalDragTargetResolver
 
     internal static GameInventory? ResolveContainerInventory(GraphNodeStorage? root)
     {
-        var inventories = ResolveSupportedInventories(root);
-        if (inventories.Count == 1) return inventories[0];
+        // The shared window-background fallback is also used by bus targeting.
+        var inventories = ResolveSupportedInventories(root)
+            .Where(inventory => inventory is not GameGridScrollableInventory).ToArray();
+        if (inventories.Length == 1) return inventories[0];
         var grid = inventories.OfType<GameGridInventory>().ToArray();
         return grid.Length == 1 ? grid[0] : null;
     }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
+using ProbablyStolen.DigitalStorage.Api.Storage;
 using ProbablyStolen.DigitalStorage.Common.Domain.Recipes;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Common.Diagnostics;
@@ -238,6 +239,7 @@ internal static partial class CellPages
         var seenRoots = new HashSet<GameItem>();
         for (var index = 0; index < pages.Count; index++)
         {
+            CellReadProfile.AddPage();
             var geometry = layout.Pages[index];
             var nativePage = pages[index];
             var roots = nativePage.childItems.ToArray();
@@ -263,7 +265,9 @@ internal static partial class CellPages
                     }
                 }
 
+                var identifyStart = CellReadProfile.BeginIdentify();
                 var key = identify(root);
+                CellReadProfile.EndIdentify(identifyStart);
                 if (key == null || root.unitCount <= 0)
                     protectedPage = true;
                 else
@@ -415,6 +419,7 @@ internal static partial class CellPages
         Action<GameGridInventory>? beforeAttach = null)
     {
         var page = new GameGridInventory(geometry.Width, geometry.Height).SetMachineryStyle();
+        CellPageIdentity.Mark(page);
         // Players reach page items only through the terminal: no drag in or out, and no "use" from the cell window.
         // Insertion uses the native lock because it is checked before HopperHelper.MayBypassGridRules; removal uses
         // callbacks instead of the native lock, because a page locked both ways makes every item tooltip show

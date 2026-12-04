@@ -1,4 +1,5 @@
 using System;
+using ProbablyStolen.DigitalStorage.Api.Client;
 
 namespace ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 
@@ -34,6 +35,9 @@ public sealed class ActionScope : IEquatable<ActionScope>
     public static ActionScope Screen(string screenId) =>
         new(ScopeKind.Screen, string.IsNullOrEmpty(screenId)
             ? throw new ArgumentException("A screen id is required.", nameof(screenId)) : screenId);
+
+    internal static ActionScope From(TerminalActionScope scope) => scope.ScreenId is { } screen ? Screen(screen)
+        : scope.ViewId is { } view ? View(view) : AllViews;
 
     /// <summary>Whether a button of this scope applies in <paramref name="context"/>.</summary>
     public bool Includes(TerminalContext context)

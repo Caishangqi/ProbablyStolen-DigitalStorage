@@ -27,13 +27,42 @@ internal static class StoredRootKeys
         if (_entries.TryGetValue(root, out var entry) && entry.Matches(root, page))
         {
             TransferProfile.Add(TransferPart.IdentifyKept, TransferProfile.Mark());
+            CellReadProfile.AddKept();
             return entry.Key;
         }
+        var lookup = CellReadProfile.Mark();
+        var found = CellContentsTag.TryIdentify(root, page, out var saved);
+        CellReadProfile.AddSavedLookup(lookup);
+        if (found)
+        {
+            CellReadProfile.AddSaved();
+            var keep = CellReadProfile.Mark();
+            Keep(root, page, saved);
+            CellReadProfile.AddKeep(keep);
+            return saved;
+        }
 
+        var read = CellReadProfile.Mark();
         var key = StorageService.Identify(root, out var failure);
+        CellReadProfile.AddFull(read);
+        var kept = CellReadProfile.Mark();
         if (key != null && failure == NativeItemIdentityFailure.None) Keep(root, page, key);
         else _entries.Remove(root);
+        CellReadProfile.AddKeep(kept);
         return key;
+    }
+
+    /// <summary>Gets the kept type of a root while it still applies, without reading the item.</summary>
+    internal static bool TryGetKept(GameItem root, out ItemKey key)
+    {
+        if (root.parentInventory is GameGridInventory page && _entries.TryGetValue(root, out var entry) &&
+            entry.Matches(root, page))
+        {
+            key = entry.Key;
+            return true;
+        }
+        key = null!;
+        return false;
     }
 
     /// <summary>Keeps the type of a root this mod just stored and confirmed.</summary>
@@ -45,12 +74,15 @@ internal static class StoredRootKeys
     /// <summary>Drops one root's kept type.</summary>
     internal static void Forget(GameItem? root)
     {
-        if (root != null) _entries.Remove(root);
+        if (root == null) return;
+        _entries.Remove(root);
+        CellContentsTag.RootChanged(root);
     }
 
     /// <summary>Drops the kept type of every root on a cell's pages.</summary>
     internal static void ForgetCell(GameItem cell)
     {
+        CellContentsTag.Distrust(cell);
         try
         {
             foreach (var page in CellPages.Pages(cell))
