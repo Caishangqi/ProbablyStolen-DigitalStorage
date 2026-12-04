@@ -32,7 +32,8 @@ internal sealed class HopperInterfacePorts : MachineryStack, MachineryContainer
     private readonly List<GraphNodeStorage> _storage = new();
     private readonly MachineryStack _recovery;
     private readonly ModText _text;
-    private bool _ready;
+    private readonly PortSync _sync = new();
+    internal bool Ready => _sync.Ready;
     internal Action? LayoutChanged;
 
     internal HopperInterfacePorts(GameItem machine, ModText text, Func<GameItem, Action<string>, int> export)
@@ -68,20 +69,20 @@ internal sealed class HopperInterfacePorts : MachineryStack, MachineryContainer
                 var button = _buttons[i] = new MachineryButton(width: 32, height: 13);
                 button.SetCallback(() =>
                 {
-                    if (!_ready || !GeneralHelper.IsItemOwned(machine) || slot.childItem is not { } intake) return;
+                    if (!Ready || !GeneralHelper.IsItemOwned(machine) || slot.childItem is not { } intake) return;
                     var enabled = !HopperInterfaceItem.Enabled(intake);
                     intake.ModifyTag(HopperInterfaceItem.EnabledTag, tag => tag.Enable().SetBool(enabled));
                     button.SetDescription(string.Empty);
                     RefreshButton(index);
                 });
-                HopperInterfaceRoutes.Register(slot, intake => _ready ? export(intake, message => button.SetDescription(message)) : 0);
+                HopperInterfaceRoutes.Register(slot, intake => Ready ? export(intake, message => button.SetDescription(message)) : 0);
                 inputs.Add(MachineryStack.Vertical(button, slot.SetMachineryStyle()));
                 RefreshButton(i);
             }
         }
         LockOutlets(_buffer);
         _buffer.overrideLockInsert = true;
-        _buffer.mayInventoryAddItemFunc = (item, _) => _ready && GeneralHelper.IsItemOwned(machine) &&
+        _buffer.mayInventoryAddItemFunc = (item, _) => Ready && GeneralHelper.IsItemOwned(machine) &&
             !HopperHelper.IsHopper(item) && StoreAdmission.Refusal(item) == null;
         _storage.Add(_buffer);
         _storage.Add(_outletRow);
@@ -121,17 +122,23 @@ internal sealed class HopperInterfacePorts : MachineryStack, MachineryContainer
         grid.maxSlotRemoveItemFunc = (item, _, _) => IsOutlet(item) ? 0 : item.unitCount;
     }
 
-    private void RefreshButton(int index)
+    private void RefreshButton(int index, bool portsRestored = false)
     {
         _buttons[index].SetText(_text.Get(HopperInterfaceItem.Enabled(_slots[index].childItem) ? "hopper_interface_on" : "hopper_interface_off"));
-        if (_ready && GamePatchStatus.IsActive(GameFeature.HopperInterfaceExport)) _buttons[index].Enable();
+        if ((Ready || portsRestored) && GamePatchStatus.IsActive(GameFeature.HopperInterfaceExport)) _buttons[index].Enable();
         else _buttons[index].Disable();
     }
 
-    internal void Sync()
+    internal void Sync(Action<string> report)
     {
-        if (_ready) return;
+        if (_sync.Ready) return;
+        _sync.Run(RestorePorts, report);
+    }
+
+    private void RestorePorts()
+    {
         _buffer.overrideLockInsert = true;
+        Array.Clear(_outlets, 0, _outlets.Length);
         RestoreOutlets();
         // A loaded reserve may have grown to hold cargo displaced by a previous downgrade.
         foreach (var reserve in _reserves)
@@ -170,12 +177,11 @@ internal sealed class HopperInterfacePorts : MachineryStack, MachineryContainer
             finally { if (outlet.parentInventory == null) outlet.Destroy(); }
         }
 
-        _ready = true;
-        _buffer.overrideLockInsert = false;
-        for (var i = 0; i < PairCount; i++) RefreshButton(i);
         RefreshRecovery();
         Validate();
         LayoutChanged?.Invoke();
+        for (var i = 0; i < PairCount; i++) RefreshButton(i, portsRestored: true);
+        _buffer.overrideLockInsert = false;
     }
 
     internal void RefreshRecovery()
@@ -250,5 +256,32 @@ internal sealed class HopperInterfacePorts : MachineryStack, MachineryContainer
             state.DisableTag(role);
             if (role == HopperHelper.INTAKE_TAG) state.DisableTag(HopperInterfaceItem.EnabledTag);
         }
+    }
+}
+
+// Native inventory and window callbacks may request another sync during restoration.
+internal sealed class PortSync
+{
+    private bool _running;
+    private string? _lastError;
+    internal bool Ready { get; private set; }
+
+    internal void Run(Action restore, Action<string> report)
+    {
+        if (Ready || _running) return;
+        _running = true;
+        try
+        {
+            restore();
+            Ready = true;
+            _lastError = null;
+        }
+        catch (Exception error)
+        {
+            var message = error.ToString();
+            if (_lastError != message) report(message);
+            _lastError = message;
+        }
+        finally { _running = false; }
     }
 }

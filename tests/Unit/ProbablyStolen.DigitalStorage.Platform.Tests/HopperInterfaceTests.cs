@@ -9,6 +9,27 @@ namespace ProbablyStolen.DigitalStorage.Platform.Tests;
 public sealed class HopperInterfaceTests
 {
     [Test]
+    public void PortSyncIgnoresNestedCallbacksAndRetriesFailedRestoration()
+    {
+        var sync = new PortSync();
+        var attempts = 0;
+        var reports = 0;
+        void Restore()
+        {
+            attempts++;
+            sync.Run(() => Assert.Fail("Reentered restoration"), _ => Assert.Fail());
+            if (attempts < 3) throw new System.InvalidOperationException("Cannot restore yet");
+        }
+        for (var i = 0; i < 4; i++)
+        {
+            sync.Run(Restore, _ => reports++);
+            Assert.That(sync.Ready, Is.EqualTo(i >= 2));
+        }
+        Assert.That(attempts, Is.EqualTo(3));
+        Assert.That(reports, Is.EqualTo(1));
+    }
+
+    [Test]
     public void FourLivePairsKeepTheOriginalExpansionSaveIndices()
     {
         Assert.That(HopperInterfacePorts.PairCount, Is.EqualTo(4));

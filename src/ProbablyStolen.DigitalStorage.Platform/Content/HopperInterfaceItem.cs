@@ -43,11 +43,12 @@ internal sealed partial class HopperInterfaceItem
             });
             var window = _createWindow();
             ports.LayoutChanged = window.RefreshPanel;
+            Action<string> reportSyncError = message => _log.Error("hopper_ports_sync_failed", message);
             void SyncPorts()
             {
                 if (SaveManager.IsDecoding || machine.parentInventory == null || !GeneralHelper.IsItemOwned(machine)) return;
                 if (machine.spritePath == IoPortItem.SpriteKey) _appearance.SetPreparedSprite(machine, SpriteKey);
-                ports.Sync();
+                ports.Sync(reportSyncError);
             }
             var lastDeposit = CellRootPort.DepositSequence;
             var placed = false;
@@ -64,6 +65,7 @@ internal sealed partial class HopperInterfaceItem
             {
                 if (SaveManager.IsDecoding || !GeneralHelper.IsItemOwned(machine) || MapUIManager.Instance?.IsOutside == true) return;
                 SyncPorts();
+                if (!ports.Ready) return;
                 var intakes = ports.EnabledIntakes.ToArray();
                 var onAdd = lastDeposit != CellRootPort.DepositSequence && intakes.Any(HopperHelper.IsOnAdd) &&
                     _storage.ReceivedDepositSince(machine, lastDeposit);
