@@ -204,9 +204,14 @@ internal sealed partial class StorageTerminalView : ITerminalView
         // The drop handler sits on the window root: its raycast treats every hit under that root as the terminal or
         // its frame. It answers only while this view is shown.
         _dropInput = Window.root.AddComponent<TerminalDropInputHandler>();
-        _dropInput.Initialize(Window, AcceptsContentInput, StoreSelection, Diagnostics,
-            ShowDragHint, StoreSingle, _services.StoreRefusals, SetDropHighlight, IsPointerOverSlots,
+        _dropInput.Initialize(Window, AcceptsContentInput, items => StoreSelection(items, useSources: false), Diagnostics,
+            ShowDragHint, (item, amount) => StoreSingle(item, amount, useSources: false),
+            (items, amount) => _services.StoreRefusals(items, amount, false), SetDropHighlight, IsPointerOverSlots,
             IsLoadingContent, BlocksIdleContentInput);
+        _dropInput.SetManagedDrop(new TerminalDropCallbacks<GameItem>(items => StoreSelection(items, useSources: true),
+            (item, amount) => StoreSingle(item, amount, useSources: true),
+            (items, amount) => _services.StoreRefusals(items, amount, true)),
+            _services.InventorySources.SelectTerminalDrop, () => _services.InventorySources.Revision);
         var dragLayer = Window.root.transform as RectTransform ?? throw new InvalidOperationException(
             "The terminal window root must be a RectTransform.");
         _dragGhost = new DragGhostView(dragLayer, _pictureCapture, slots);
@@ -892,20 +897,20 @@ internal sealed partial class StorageTerminalView : ITerminalView
             TerminalDropHint.Build(_services.Text, count, refused, refusal, pending));
     }
 
-    private void StoreSelection(IReadOnlyList<GameItem> items)
+    private void StoreSelection(IReadOnlyList<GameItem> items, bool useSources)
     {
         if (!AcceptsContentCommit()) return;
 
         var operation = _services.Transfers.Begin("store_selection", items.Count);
-        var result = Store(operation, () => _menu.HandleInsertion(() => _services.StoreSelection(items, operation)));
+        var result = Store(operation, () => _menu.HandleInsertion(() => _services.StoreSelection(items, operation, useSources)));
         ShowStoreResult(result);
     }
 
-    private void StoreSingle(GameItem item, int amount)
+    private void StoreSingle(GameItem item, int amount, bool useSources)
     {
         if (!AcceptsContentCommit()) return;
         var operation = _services.Transfers.Begin("store_single", 1);
-        var result = Store(operation, () => _menu.HandleInsertion(() => _services.StoreSingle(item, amount, operation)));
+        var result = Store(operation, () => _menu.HandleInsertion(() => _services.StoreSingle(item, amount, operation, useSources)));
         ShowStoreResult(result);
     }
 

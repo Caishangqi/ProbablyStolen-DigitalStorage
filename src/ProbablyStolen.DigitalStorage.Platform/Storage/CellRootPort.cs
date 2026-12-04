@@ -85,12 +85,13 @@ internal sealed class CellRootPort : ICellPagesPort
         var placementMark = TransferProfile.Mark();
         var placeable = target.CheckShapePlacement(item, shape, new List<GameItem>());
         TransferProfile.Add(TransferPart.PlacementCheck, placementMark);
-        if (!placeable) return TransferStep.Rejected(StoreRejection.PhysicalLimit);
+        var checks = (root.Origin as ItemListSource)?.MoveChecks ?? default;
+        if (!placeable || checks.BeforeDetach?.Invoke() == false) return TransferStep.Rejected(StoreRejection.PhysicalLimit);
 
         var source = item.parentInventory;
 
         var moveMark = TransferProfile.Mark();
-        var result = ItemMove.Run(NativeItemMove.Into(item, target, shape));
+        var result = ItemMove.Run(NativeItemMove.Into(item, target, shape, checks));
         TransferProfile.Add(TransferPart.NativeMove, moveMark);
         NativeItemMove.Report(result, item, "store", _operation);
         if (result.Outcome == ItemMoveOutcome.Moved)
@@ -268,12 +269,15 @@ internal sealed class ItemListSource : INativeRootSource
     private readonly ItemKey[] _keys;
 
     /// <summary>Creates a source; every item needs a type.</summary>
-    internal ItemListSource(IReadOnlyList<GameItem> items, IReadOnlyList<ItemKey> keys)
+    internal ItemListSource(IReadOnlyList<GameItem> items, IReadOnlyList<ItemKey> keys, NativeItemMove.Checks checks = default)
     {
         _items = items.ToArray();
         _keys = keys.ToArray();
         _homes = _items.Select(item => item.parentInventory).ToArray();
+        MoveChecks = checks;
     }
+
+    internal NativeItemMove.Checks MoveChecks { get; }
 
     public bool TryPeekFirst(out RootSnapshot root)
     {

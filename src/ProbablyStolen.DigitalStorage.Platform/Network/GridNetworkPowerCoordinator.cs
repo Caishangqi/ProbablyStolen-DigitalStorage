@@ -10,23 +10,21 @@ using ProbablyStolen.DigitalStorage.Common.Domain.Network.Pathing;
 using ProbablyStolen.DigitalStorage.Platform.Energy;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
+using ProbablyStolen.DigitalStorage.Platform.Integration;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Network;
 
 internal sealed class GridNetworkPowerCoordinator
 {
-    private const string WholeStackOnlyKey = "terminal_storage_whole_stack_only";
     private readonly NativeNetworkScanner _scanner;
     private readonly EnergyService _energyService = new();
     private readonly StorageService _storage;
-    private readonly Action<string> _nativeLog;
 
     internal GridNetworkPowerCoordinator(NativeNetworkScanner scanner, Action<string> nativeLog, Func<GameItem, bool> migrate,
-        CellDiagnostics diagnostics)
+        CellDiagnostics diagnostics, NativeInventorySources? inventorySources = null)
     {
         _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
-        _nativeLog = nativeLog;
-        _storage = new StorageService(scanner, IsPowered, nativeLog, migrate, diagnostics);
+        _storage = new StorageService(scanner, IsPowered, nativeLog, migrate, diagnostics, inventorySources);
     }
 
     /// <summary>Gets the storage operations shared by terminals and the public API.</summary>
@@ -41,47 +39,14 @@ internal sealed class GridNetworkPowerCoordinator
         _storage.BeginExport(bus, operation);
 
     internal TerminalInsertionResult StoreSelected(GameItem terminal, IReadOnlyList<GameItem> items,
-        TransferOperation operation) => _storage.Store(terminal, items, operation);
+        TransferOperation operation, bool useSources = true) => _storage.Store(terminal, items, operation, useSources: useSources);
 
-    /// <summary>Stores one dragged root; part of a stack is not split off, so a partial drag is rejected.</summary>
     internal TerminalInsertionResult StoreSingle(GameItem terminal, GameItem item, int amount,
-        TransferOperation? operation = null)
-    {
-        if (amount >= item.unitCount)
-        {
-            return _storage.Store(terminal, new[] { item }, operation);
-        }
+        TransferOperation? operation = null, bool useSources = true) =>
+        _storage.Store(terminal, new[] { item }, operation, amount, useSources: useSources);
 
-        if (operation == null)
-            _nativeLog($"Digital Storage: store rejected item={item.identifier} units={item.unitCount} dragged={amount} reason=PartialStack");
-        return TerminalInsertionResult.Create(TerminalInsertionStatus.Rejected, 0, WholeStackOnlyKey);
-    }
-
-    /// <summary>
-    /// Gets why each dragged item could not be stored as a text key, or null when it could, reading the network once.
-    /// A single drag passes its dragged <paramref name="amount"/>; a group drag passes null, as it moves whole stacks.
-    /// </summary>
-    internal string?[] StoreRefusals(GameItem terminal, IReadOnlyList<GameItem> items, int? amount)
-    {
-        var refusals = new string?[items.Count];
-        var whole = new List<GameItem>(items.Count);
-        var positions = new List<int>(items.Count);
-        for (var index = 0; index < items.Count; index++)
-        {
-            if ((amount ?? items[index].unitCount) < items[index].unitCount)
-            {
-                refusals[index] = WholeStackOnlyKey;
-                continue;
-            }
-
-            whole.Add(items[index]);
-            positions.Add(index);
-        }
-
-        var stored = whole.Count == 0 ? Array.Empty<string?>() : _storage.StoreRefusals(terminal, whole);
-        for (var index = 0; index < stored.Length; index++) refusals[positions[index]] = stored[index];
-        return refusals;
-    }
+    internal string?[] StoreRefusals(GameItem terminal, IReadOnlyList<GameItem> items, int? amount, bool useSources = true) =>
+        _storage.StoreRefusals(terminal, items, amount, useSources);
 
     internal TerminalExtractionResult ExtractPiecesToPlayer(GameItem terminal, ItemKey key, long pieces,
         ExtractionPriority priority, TransferOperation operation) =>

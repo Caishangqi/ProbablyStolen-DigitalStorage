@@ -7,7 +7,7 @@ using ProbablyStolen.DigitalStorage.Api.Integration;
 namespace ProbablyStolen.DigitalStorage.Platform.Integration;
 
 /// <summary>Collects what one plugin requests in its register phase; the host applies it afterwards.</summary>
-internal sealed class IntegrationRegistration : ITerminalDecorationRegistration
+internal sealed class IntegrationRegistration : ITerminalDecorationRegistration, INativeInventorySourceRegistration
 {
     private static readonly System.Text.RegularExpressions.Regex DecorationId =
         new("^[a-z0-9_.-]+$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
@@ -41,6 +41,22 @@ internal sealed class IntegrationRegistration : ITerminalDecorationRegistration
 
     /// <summary>Gets the first reason the plugin cannot work, or null.</summary>
     internal string? Failure { get; private set; }
+
+    internal bool SourceFailure { get; private set; }
+
+    internal INativeInventorySource? InventorySource { get; private set; }
+
+    public void AddInventorySource(INativeInventorySource source)
+    {
+        if (InventorySource != null) throw new InvalidOperationException("An inventory source is already registered.");
+        InventorySource = source ?? throw new ArgumentNullException(nameof(source));
+    }
+
+    public void FailInventorySource(string reason)
+    {
+        SourceFailure = true;
+        Fail(reason);
+    }
 
     internal IReadOnlyList<PatchRequest> Patches => _patches;
 

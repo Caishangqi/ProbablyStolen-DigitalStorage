@@ -6,6 +6,7 @@ using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Mod.Patches;
 using ProbablyStolen.DigitalStorage.Platform.Client;
 using ProbablyStolen.DigitalStorage.Platform.Compatibility;
+using ProbablyStolen.DigitalStorage.Platform.Composition;
 using UnityEngine;
 
 namespace ProbablyStolen.DigitalStorage.GameBindingTests;
@@ -66,6 +67,35 @@ internal sealed class GameBindingTests
     public void RenderHandlerAtlasCache_IsAnExactStaticSpriteCatalog() =>
         Assert.That(typeof(RenderHandler).GetField("atlasCache", BindingFlags.Static | BindingFlags.NonPublic)?.FieldType,
             Is.EqualTo(typeof(Dictionary<string, Dictionary<string, Sprite>>)));
+
+    [Test]
+    public void NativeUnitCountSetterOnlyWritesTheBackingField()
+    {
+        var setter = typeof(GameItem).GetProperty(nameof(GameItem.unitCount))!.SetMethod!;
+        var body = setter.GetMethodBody()!.GetILAsByteArray()!;
+
+        Assert.That(body.Length, Is.EqualTo(8));
+        Assert.That(body.Take(3), Is.EqualTo(new byte[] { 0x02, 0x03, 0x7d })); // ldarg.0, ldarg.1, stfld
+        Assert.That(body[7], Is.EqualTo(0x2a)); // ret
+        var field = setter.Module.ResolveField(BitConverter.ToInt32(body, 3));
+        Assert.That(field?.DeclaringType, Is.EqualTo(typeof(GameItem)));
+        Assert.That(field?.FieldType, Is.EqualTo(typeof(int)));
+    }
+
+    [Test]
+    public void TerminalDropInitializerPreservesTheLegacyDelegatePositions()
+    {
+        var handler = typeof(PlatformComposition).Assembly.GetType("ProbablyStolen.DigitalStorage.Platform.Client.TerminalDropInputHandler")!;
+        var initialize = handler.GetMethod("Initialize", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var parameters = initialize.GetParameters();
+
+        Assert.That(parameters[2].Name, Is.EqualTo("storeSelection"));
+        Assert.That(parameters[2].ParameterType, Is.EqualTo(typeof(Action<IReadOnlyList<GameItem>>)));
+        Assert.That(parameters[5].Name, Is.EqualTo("storeSingle"));
+        Assert.That(parameters[5].ParameterType, Is.EqualTo(typeof(Action<GameItem, int>)));
+        Assert.That(parameters[6].Name, Is.EqualTo("storeRefusals"));
+        Assert.That(parameters[6].ParameterType, Is.EqualTo(typeof(Func<IReadOnlyList<GameItem>, int?, IReadOnlyList<string>>)));
+    }
 
     private sealed class LookupOnly : IGamePatchApplier
     {

@@ -25,7 +25,8 @@ public sealed class IntegrationBoundaryTests
         ("prof.system", "TradeProficiency.", "ProficiencySystem"),
         ("hollow.clientdemandhighlight", "ClientDemandHighlight.", "ClientDemandHighlight"),
         ("ds_stocking", "DsStocking.", "DsStocking"),
-        ("nightrun", "NightRun.", "NightRun")
+        ("nightrun", "NightRun.", "NightRun"),
+        ("taotie.probably_industrial", "ProbablyIndustrial.", "ProbablyIndustrial")
     };
 
     private static string RepositoryRoot => typeof(IntegrationBoundaryTests).Assembly

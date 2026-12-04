@@ -12,7 +12,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Client.Bus;
 internal static class VisibleInventoryScanner
 {
     /// <summary>Enumerates distinct visible inventories currently active on screen.</summary>
-    internal static IEnumerable<GameInventory> EnumerateVisible(LiveInventoryRegistry registry)
+    internal static IEnumerable<GameInventory> EnumerateVisible(LiveInventoryRegistry registry, bool allowSourceInventory)
     {
         var seen = new HashSet<GameInventory>(ReferenceComparer.Instance);
 
@@ -32,7 +32,7 @@ internal static class VisibleInventoryScanner
                          store.afterhourPocketSlotInvRight,
                      })
             {
-                if (grid == null || !IsVisible(grid) || !seen.Add(grid)) continue;
+                if (grid == null || !IsVisible(grid) || !registry.SupportsInventory(grid, allowSourceInventory) || !seen.Add(grid)) continue;
                 registry.RegisterInventory(grid);
                 yield return grid;
             }
@@ -45,7 +45,7 @@ internal static class VisibleInventoryScanner
                 if (item?.contentWindow == null || !item.contentWindow.IsVisible()) continue;
                 foreach (var grid in BusTargetResolver.OwnGrids(item))
                 {
-                    if (!IsVisible(grid) || !seen.Add(grid)) continue;
+                    if (!IsVisible(grid) || !registry.SupportsInventory(grid, allowSourceInventory) || !seen.Add(grid)) continue;
                     registry.RegisterInventory(grid);
                     yield return grid;
                 }
@@ -62,7 +62,7 @@ internal static class VisibleInventoryScanner
                 if (nodes == null) continue;
                 foreach (var node in nodes)
                 {
-                    if (node?.element is not GameInventory grid || !IsVisible(grid) || !seen.Add(grid)) continue;
+                    if (node?.element is not GameInventory grid || !IsVisible(grid) || !registry.SupportsInventory(grid, allowSourceInventory) || !seen.Add(grid)) continue;
                     registry.RegisterInventory(grid);
                     yield return grid;
                 }
@@ -71,7 +71,7 @@ internal static class VisibleInventoryScanner
 
         foreach (var grid in registry.EnumerateLiveInventories())
         {
-            if (!IsVisible(grid) || !seen.Add(grid)) continue;
+            if (!IsVisible(grid) || !registry.SupportsInventory(grid, allowSourceInventory) || !seen.Add(grid)) continue;
             yield return grid;
         }
     }
@@ -80,7 +80,8 @@ internal static class VisibleInventoryScanner
     /// Returns the sole visible inventory rendered inside <paramref name="window"/> (including borrowed nodes), or null
     /// when none or more than one is visible.
     /// </summary>
-    internal static GameInventory? SingleVisibleGrid(PixelWindow? window)
+    internal static GameInventory? SingleVisibleGrid(PixelWindow? window,
+        LiveInventoryRegistry registry, bool allowSourceInventory)
     {
         if (window?.handler == null || !window.handler.gameObject.activeInHierarchy) return null;
         var nodes = window.handler.GetComponentsInChildren<TreeNodeRender>(includeInactive: false);
@@ -90,7 +91,7 @@ internal static class VisibleInventoryScanner
         foreach (var node in nodes)
         {
             if (node?.element is not GameInventory grid || !IsVisible(grid)) continue;
-            if (!BusInventoryEligibility.IsSupportedInventoryType(grid.GetType())) continue;
+            if (!registry.SupportsInventory(grid, allowSourceInventory)) continue;
             if (sole != null && !ReferenceEquals(sole, grid)) return null;
             sole = grid;
         }

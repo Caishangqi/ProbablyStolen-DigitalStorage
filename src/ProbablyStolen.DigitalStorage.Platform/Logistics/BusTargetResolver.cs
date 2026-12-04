@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
+using ProbablyStolen.DigitalStorage.Platform.Integration;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Logistics;
 
@@ -17,11 +18,13 @@ internal sealed class BusTargetResolver
         typeof(GameSlotInventory).GetField("tooltipName", BindingFlags.Instance | BindingFlags.NonPublic);
 
     private readonly ModText _text;
+    private readonly NativeInventorySources? _sources;
 
-    internal BusTargetResolver(ModText text, Func<int> frame)
+    internal BusTargetResolver(ModText text, Func<int> frame, NativeInventorySources? sources = null)
     {
         _text = text ?? throw new ArgumentNullException(nameof(text));
-        Registry = new LiveInventoryRegistry(frame ?? throw new ArgumentNullException(nameof(frame)));
+        _sources = sources;
+        Registry = new LiveInventoryRegistry(frame ?? throw new ArgumentNullException(nameof(frame)), sources);
     }
 
     /// <summary>Gets the live inventory registry backing this resolver.</summary>
@@ -40,16 +43,18 @@ internal sealed class BusTargetResolver
     internal void RegisterInventory(GameInventory? grid) => Registry.RegisterInventory(grid);
 
     /// <summary>Gets whether <paramref name="key"/> currently resolves to a valid inventory.</summary>
-    internal bool CanResolve(BusTargetKey key) => TryResolve(key, out var grid, out _) && grid != null;
+    internal bool CanResolve(BusTargetKey key, bool allowSourceInventory = false) =>
+        TryResolve(key, out var grid, out _, allowSourceInventory) && grid != null;
 
     /// <summary>
     /// Creates the key of a grid the player dropped the target button on, or returns the localization key of why the
     /// grid cannot be a target.
     /// </summary>
-    internal bool TryCreateKey(GameInventory? grid, out BusTargetKey key, out string? refusalKey)
+    internal bool TryCreateKey(GameInventory? grid, out BusTargetKey key, out string? refusalKey,
+        bool allowSourceInventory = false)
     {
         key = default;
-        if (!BusInventoryEligibility.TryValidate(grid, out refusalKey, out _)) return false;
+        if (!BusInventoryEligibility.TryValidate(grid, out refusalKey, out _, allowSourceInventory ? _sources : null)) return false;
 
         var target = grid!;
         Registry.RegisterInventory(target);
@@ -64,7 +69,7 @@ internal sealed class BusTargetResolver
 
             if (!string.IsNullOrWhiteSpace(target.identifier))
             {
-                if (Registry.CountNamedOwnerless(target.identifier!) > 1)
+                if (Registry.CountNamedOwnerless(target.identifier!, allowSourceInventory) > 1)
                 {
                     refusalKey = "bus_refuse_ambiguous_grid";
                     return false;
@@ -91,7 +96,8 @@ internal sealed class BusTargetResolver
     }
 
     /// <summary>Finds the grid of a key, or reports why it no longer resolves.</summary>
-    internal bool TryResolve(BusTargetKey key, out GameInventory? grid, out BusTargetLoss loss)
+    internal bool TryResolve(BusTargetKey key, out GameInventory? grid, out BusTargetLoss loss,
+        bool allowSourceInventory = false)
     {
         grid = null;
         GameInventory? candidate;
@@ -132,7 +138,7 @@ internal sealed class BusTargetResolver
                 break;
 
             case BusTargetKind.NamedInventory:
-                if (!Registry.TryResolveNamed(key.InventoryId, out candidate, out loss) || candidate == null) return false;
+                if (!Registry.TryResolveNamed(key.InventoryId, out candidate, out loss, allowSourceInventory) || candidate == null) return false;
                 break;
 
             case BusTargetKind.SessionInventory:
@@ -145,7 +151,7 @@ internal sealed class BusTargetResolver
                 return false;
         }
 
-        if (!BusInventoryEligibility.TryValidate(candidate, out _, out loss)) return false;
+        if (!BusInventoryEligibility.TryValidate(candidate, out _, out loss, allowSourceInventory ? _sources : null)) return false;
         grid = candidate;
         loss = BusTargetLoss.None;
         return true;

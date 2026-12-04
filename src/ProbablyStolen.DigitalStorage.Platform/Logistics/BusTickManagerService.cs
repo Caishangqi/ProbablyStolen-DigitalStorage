@@ -40,6 +40,7 @@ internal sealed class BusTickManagerService : IDisposable
 
     private bool _postLoadPending;
     private bool _recheckLost;
+    private bool _recheckImports;
     private bool _running;
     private bool _disposed;
 
@@ -59,7 +60,7 @@ internal sealed class BusTickManagerService : IDisposable
         _exportStrategy = new GridExportStrategy(power, resolver, events, transfers, Scope);
         _budgetTicks = (long)((frameBudget ?? TimeSpan.FromMilliseconds(1)).TotalSeconds * Stopwatch.Frequency);
         Subscriptions = new BusTargetSubscriptions(MarkDirty, Scope);
-        _storage = new StorageEvents(power.Storage, OnNetworkChanged, OnStored);
+        _storage = new StorageEvents(power.Storage, OnNetworkChanged, OnStored, () => _recheckImports = true);
 
         _networkEvents = events.Subscribe(_ => RetryTransfers());
         _transferRetry = events.SubscribeTransferRetry(RetryTransfers);
@@ -138,6 +139,7 @@ internal sealed class BusTickManagerService : IDisposable
         _dirty.Clear();
         _changed.Clear();
         _recheckLost = false;
+        _recheckImports = false;
         _postLoadPending = false;
         Resolver.ResetSession();
     }
@@ -213,6 +215,13 @@ internal sealed class BusTickManagerService : IDisposable
                 if (!part.IsGone) MarkAll(part.Bus);
         }
         if (MapUIManager.Instance != null && MapUIManager.Instance.IsOutside) return;
+        if (_recheckImports)
+        {
+            _recheckImports = false;
+            Resolver.Invalidate();
+            foreach (var part in _parts.Values.ToArray())
+                if (part.Kind == IOBusKind.Import && !part.IsGone) MarkAll(part.Bus);
+        }
         if (_recheckLost)
         {
             _recheckLost = false;
@@ -405,16 +414,19 @@ internal sealed class BusTickManagerService : IDisposable
         private readonly StorageService _storage;
         private readonly Action _handler;
         private readonly Action<NativeGridSnapshot, Grid> _stored;
+        private readonly Action _sourcesChanged;
 
-        internal StorageEvents(StorageService storage, Action handler, Action<NativeGridSnapshot, Grid> stored)
+        internal StorageEvents(StorageService storage, Action handler, Action<NativeGridSnapshot, Grid> stored, Action sourcesChanged)
         {
-            (_storage, _handler, _stored) = (storage, handler, stored);
+            (_storage, _handler, _stored, _sourcesChanged) = (storage, handler, stored, sourcesChanged);
+            _storage.InventorySources.Changed += _sourcesChanged;
             _storage.Extracted += _handler;
             _storage.Stored += _stored;
         }
 
         public void Dispose()
         {
+            _storage.InventorySources.Changed -= _sourcesChanged;
             _storage.Extracted -= _handler;
             _storage.Stored -= _stored;
         }

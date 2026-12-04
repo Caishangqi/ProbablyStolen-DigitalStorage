@@ -93,12 +93,14 @@ internal sealed class NativeItemIdentityReader
     private int _edges;
     private int _records;
     private readonly VolatileFeatureRules _rules;
+    private readonly bool _includeTransient;
     // The innermost item being read, so a refusal names the item it happened in.
     private string? _item;
 
-    private NativeItemIdentityReader(VolatileFeatureRules rules)
+    private NativeItemIdentityReader(VolatileFeatureRules rules, bool includeTransient)
     {
         _rules = rules;
+        _includeTransient = includeTransient;
     }
 
     /// <summary>
@@ -106,7 +108,13 @@ internal sealed class NativeItemIdentityReader
     /// the identity, so the same item stored in another orientation aggregates with it. Call on the main thread
     /// outside native inventory callbacks.
     /// </summary>
-    internal static NativeItemIdentityReadResult Read(GameItem root)
+    internal static NativeItemIdentityReadResult Read(GameItem root) => ReadNative(root, null, includeTransient: false);
+
+    // A validated source subclass may supply the root's outer membership, never an inventory in its stored graph.
+    internal static NativeItemIdentityReadResult ReadFromSource(GameItem root, GameInventory? source, bool exact) =>
+        ReadNative(root, source, exact);
+
+    private static NativeItemIdentityReadResult ReadNative(GameItem root, GameInventory? source, bool includeTransient)
     {
         if (root == null)
         {
@@ -115,7 +123,8 @@ internal sealed class NativeItemIdentityReader
 
         try
         {
-            return Read(new NativeIdentityAdapter().WrapItem(root));
+            var adapter = new NativeIdentityAdapter();
+            return Read(adapter.WrapItem(root, source), includeTransient: includeTransient);
         }
         catch (UnsupportedIdentityException exception)
         {
@@ -130,7 +139,9 @@ internal sealed class NativeItemIdentityReader
     /// <summary>Captures a source double without loading or executing target game code.</summary>
     /// <param name="root">The root item source.</param>
     /// <param name="rules">Features left out of the type; the session's rules when null.</param>
-    internal static NativeItemIdentityReadResult Read(INativeIdentityItemSource root, VolatileFeatureRules? rules = null)
+    /// <param name="includeTransient">Whether to include temporary features for an exact copy comparison.</param>
+    internal static NativeItemIdentityReadResult Read(INativeIdentityItemSource root, VolatileFeatureRules? rules = null,
+        bool includeTransient = false)
     {
         if (root == null)
         {
@@ -140,7 +151,7 @@ internal sealed class NativeItemIdentityReader
         NativeItemIdentityReader? reader = null;
         try
         {
-            reader = new NativeItemIdentityReader(rules ?? VolatileFeatureRules.Current);
+            reader = new NativeItemIdentityReader(rules ?? VolatileFeatureRules.Current, includeTransient);
             var input = reader.ReadItem(root, null, 0, 0);
             return NativeItemIdentityReadResult.Success(CanonicalIdentityEncoder.Encode(input));
         }
@@ -218,7 +229,7 @@ internal sealed class NativeItemIdentityReader
             throw new StaleIdentityException(NativeItemIdentityFailure.ReadException);
         }
 
-        featuresSource = WithoutTransient(featuresSource);
+        if (!_includeTransient) featuresSource = WithoutTransient(featuresSource);
 
         _budget.RequireStringCount(itemTypesSource.Count);
         RequireCount(tagsSource.Count, MaxRecords);
@@ -1207,7 +1218,9 @@ internal sealed class NativeIdentityAdapter
     private readonly Dictionary<TagState, NativeTagSource> _tags = new(ReferenceComparer<TagState>.Instance);
     private readonly Dictionary<GridShape, NativeShapeSource> _shapes = new(ReferenceComparer<GridShape>.Instance);
 
-    internal INativeIdentityItemSource WrapItem(GameItem item)
+    internal INativeIdentityItemSource WrapItem(GameItem item) => WrapItem(item, null);
+
+    internal INativeIdentityItemSource WrapItem(GameItem item, GameInventory? sourceInventory)
     {
         if (item == null) throw new ArgumentNullException(nameof(item));
         if (item.GetType() != typeof(GameItemElement))
@@ -1217,7 +1230,7 @@ internal sealed class NativeIdentityAdapter
         }
         if (!_items.TryGetValue(item, out var source))
         {
-            source = new NativeItemSource(this, item);
+            source = new NativeItemSource(this, item, sourceInventory);
             _items.Add(item, source);
         }
 
@@ -1356,7 +1369,9 @@ internal sealed class NativeIdentityAdapter
     {
         private readonly NativeIdentityAdapter _owner;
         private readonly GameItem _item;
-        internal NativeItemSource(NativeIdentityAdapter owner, GameItem item) { _owner = owner; _item = item; }
+        private readonly GameInventory? _sourceInventory;
+        internal NativeItemSource(NativeIdentityAdapter owner, GameItem item, GameInventory? sourceInventory) =>
+            (_owner, _item, _sourceInventory) = (owner, item, sourceInventory);
         public NativeIdentityItemKind Kind => _item.GetType() == typeof(GameItemElement)
             ? NativeIdentityItemKind.GameItemElement : NativeIdentityItemKind.Unsupported;
         public string Identifier => _item.identifier;
@@ -1390,7 +1405,8 @@ internal sealed class NativeIdentityAdapter
         public string? SpritePath => _item.spritePath;
         public int UnitCount => _item.unitCount;
         public int UniqueId => _item.uniqueId;
-        public INativeIdentityInventorySource? ParentInventory => _item.parentInventory == null ? null : _owner.WrapInventory(_item.parentInventory);
+        public INativeIdentityInventorySource? ParentInventory => _item.parentInventory is not { } inventory ? null :
+            ReferenceEquals(inventory, _sourceInventory) ? new NativeInventorySource(_owner, inventory, outerSource: true) : _owner.WrapInventory(inventory);
         public INativeIdentityShapeSource? Shape => _owner.WrapShape(_item.shape);
         public INativeIdentityShapeSource? ModifiedShape => _owner.WrapShape(_item.modifiedShape);
         public IReadOnlyList<INativeIdentityTagSource> Tags =>
@@ -1606,7 +1622,9 @@ internal sealed class NativeIdentityAdapter
     {
         private readonly NativeIdentityAdapter _owner;
         private readonly GameInventory _inventory;
-        internal NativeInventorySource(NativeIdentityAdapter owner, GameInventory inventory) { _owner = owner; _inventory = inventory; }
+        private readonly bool _outerSource;
+        internal NativeInventorySource(NativeIdentityAdapter owner, GameInventory inventory, bool outerSource = false) =>
+            (_owner, _inventory, _outerSource) = (owner, inventory, outerSource);
         public NativeIdentityInventoryKind Kind => _inventory.GetType() == typeof(GameGridInventory) ? NativeIdentityInventoryKind.Grid :
             _inventory.GetType() == typeof(GameGridScrollableInventory) ? NativeIdentityInventoryKind.Scrollable :
             _inventory.GetType() == typeof(GameSlotInventory) ? NativeIdentityInventoryKind.Slot : NativeIdentityInventoryKind.Unsupported;
@@ -1630,7 +1648,7 @@ internal sealed class NativeIdentityAdapter
                 return item == null ? Array.Empty<INativeIdentityItemSource>() : new[] { _owner.WrapItem(item) };
             }
 
-            var items = ReadItemField();
+            var items = _outerSource ? _inventory.childItems : ReadItemField();
             return items.Select(_owner.WrapItem).ToArray();
         }
 

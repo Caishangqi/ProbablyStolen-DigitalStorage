@@ -28,7 +28,7 @@ internal sealed class BusTargetHighlighter : IDisposable
         }
 
         _shown = slot;
-        if (slot?.Target is not { } key || !_owner.Resolver.TryResolve(key, out var grid, out _) || grid == null)
+        if (slot?.Target is not { } key || !_owner.Resolver.TryResolve(key, out var grid, out _, _owner.Kind == IOBusKind.Import) || grid == null)
         {
             _view.Hide();
             return;

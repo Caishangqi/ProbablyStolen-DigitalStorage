@@ -143,7 +143,7 @@ internal abstract class IOBusPart
             if (status != BusTargetStatus.Lost || ordinal >= limit) continue;
             if (_losses.TryGetValue(ordinal, out var loss) && loss == BusTargetLoss.SessionExpired) continue;
             if (!read.Config.TryGet(ordinal, out var slot) || slot.Target is not { } key) continue;
-            if (Service.Resolver.CanResolve(key)) Service.MarkDirty(this, ordinal);
+            if (Service.Resolver.CanResolve(key, Kind == IOBusKind.Import)) Service.MarkDirty(this, ordinal);
         }
     }
 
@@ -178,7 +178,7 @@ internal abstract class IOBusPart
             return false;
         }
 
-        if (!Service.Resolver.TryResolve(key, out var resolved, out var loss) || resolved == null)
+        if (!Service.Resolver.TryResolve(key, out var resolved, out var loss, Kind == IOBusKind.Import) || resolved == null)
         {
             Service.Subscriptions.Release(Bus, ordinal);
             SetLoss(ordinal, loss);

@@ -9,6 +9,7 @@ internal sealed class GameItemShape
     internal int height;
     internal int globalWidth => width;
     internal int globalHeight => height;
+    internal byte GetLocal(int x, int y) => 1;
 }
 
 internal static class ModHook
@@ -124,6 +125,7 @@ public class GameItem : GraphNodeStorage
     internal bool ContainerTooltip = false;
     internal bool Owned = true;
     internal Func<bool>? RemovalProbe;
+    internal int? RemovalLimit;
     internal Func<string>? ReadIdentityComponent;
     internal ProbablyStolen.DigitalStorage.Api.Stacks.ItemKey? CanonicalIdentity;
     // When set, reading the item's identity fails as an unsupported structure at this place.
@@ -146,7 +148,17 @@ public class GameItem : GraphNodeStorage
     internal string longDescription = string.Empty;
     internal IReadOnlyList<string> itemTypes = Array.Empty<string>();
     internal string GetDisplayName(bool preferCustomName = true) => identifier;
-    internal void Destroy() => throw new InvalidOperationException("unexpected item destruction");
+    internal bool AllowDetachedDestroy;
+    internal Action? OnValidate { get; set; }
+    internal void Validate() => OnValidate?.Invoke();
+
+    internal void Destroy()
+    {
+        if (AllowDetachedDestroy && parentInventory == null && this is GameItemElement element)
+            element.Destroyed = true;
+        else
+            throw new InvalidOperationException("unexpected item destruction");
+    }
     internal void ModifyTag(string key, Action<TagState> change, bool skipValidate = false)
     {
         TagWrites++;
@@ -161,7 +173,7 @@ public class GameItem : GraphNodeStorage
 
     internal void ValidateShapeState() => throw new InvalidOperationException("unexpected native shape validation");
     public bool MayRemove() => RemovalProbe?.Invoke() ?? throw new InvalidOperationException("unexpected removal probe");
-    public int MaxNumRemove() => MayRemove() ? unitCount : 0;
+    public int MaxNumRemove() => MayRemove() ? Math.Min(RemovalLimit ?? unitCount, unitCount) : 0;
     internal Func<GameItem, SlotMarker?>? StackSlotSearch { get; set; }
     internal SlotMarker? GetStackSlot(GameItem item) =>
         (StackSlotSearch ?? throw new InvalidOperationException("unexpected stack search"))(item);
@@ -224,6 +236,7 @@ public class GameInventory : GraphNodeStorage
     internal Action<GameItem, GameInventory, SlotMarker?>? onSlotRemoveItemEndFunc;
     internal Action<GameItem, GameInventory, SlotMarker?>? onSlotChangeAmountItemFunc;
     internal Action<GameItem, GameInventory, object?>? onSlotAddItemFunc = null;
+    internal Action<GameItem>? BeforeExpel = null;
     internal Action<GameItem>? AfterExpel = null;
     internal Action<GameItem>? BeforeAccept = null;
     internal Action<GameItem>? AfterAccept = null;
@@ -244,6 +257,7 @@ public class GameInventory : GraphNodeStorage
     internal bool Expel(GameItem item)
     {
         if (!ReferenceEquals(item.parentInventory, this) || !childItems.Contains(item)) return false;
+        BeforeExpel?.Invoke(item);
         Remove(item);
         onSlotRemoveItemEndFunc?.Invoke(item, this, null);
         AfterExpel?.Invoke(item);

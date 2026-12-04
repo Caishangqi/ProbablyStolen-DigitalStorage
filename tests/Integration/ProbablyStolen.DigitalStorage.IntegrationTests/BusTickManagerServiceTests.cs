@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using NUnit.Framework;
+using ProbablyStolen.DigitalStorage.Api.Integration;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Common.Application.Events;
@@ -223,6 +224,42 @@ public sealed class BusTickManagerServiceTests
             _ => new LogCategorySettings(true, LogVerbosity.Warning), (_, line) => Assert.Fail(line));
         return new BusTickManagerService(new GridNetworkPowerCoordinator { Storage = fixture.Storage }, fixture.Scanner, targets,
             BuiltinBusLayouts.Create(), new CategoryLog(logger, category), fixture.NetworkEvents, TimeSpan.FromMinutes(1));
+    }
+
+    [Test]
+    public void InventorySourceChangeRevalidatesAnAlreadyRegisteredImportLink()
+    {
+        using var fixture = new IoPortTransferFixture();
+        var targets = new BusTargetResolver();
+        using var buses = Create(fixture, targets);
+        var terminal = fixture.AddTerminal();
+        var stock = new GameGridInventory();
+        var part = Attach(buses, targets, fixture, IOBusDefinition.Import, 50, stock, terminal, "ore");
+        var key = BusTargetKey.NamedInventory("target-50");
+        targets.Targets.Remove(key);
+        buses.MarkAll(part.Bus);
+        buses.OnFrame();
+        Assert.That(part.Targets[0], Is.EqualTo(BusTargetStatus.Lost));
+
+        var provider = new InventorySource();
+        targets.Targets.Add(key, stock);
+        fixture.Storage.InventorySources.Activate("stock", provider);
+        buses.OnFrame();
+        Assert.That(part.Targets[0], Is.EqualTo(BusTargetStatus.Connected));
+
+        targets.Targets.Remove(key);
+        fixture.Storage.InventorySources.Withdraw("stock");
+        buses.OnFrame();
+        Assert.That(part.Targets[0], Is.EqualTo(BusTargetStatus.Lost));
+    }
+
+    private sealed class InventorySource : INativeInventorySource
+    {
+        public bool IsImportInventory(GameInventory inventory) => true;
+        public NativeSourceTransfer GetTransfer(GameItem root, bool automated) => NativeSourceTransfer.NoMatch;
+        public int? GetImportStock(GameInventory inventory, string itemId) => null;
+        public IDisposable? Reserve(GameItem root) => null;
+        public GameItem? CreateUnit(GameItem root) => null;
     }
 
     private static IOBusPart Attach(BusTickManagerService buses, BusTargetResolver targets, IoPortTransferFixture fixture,

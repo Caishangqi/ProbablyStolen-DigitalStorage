@@ -56,6 +56,45 @@ public sealed class ImportBusTransferPlannerTests
         Assert.That(Plan(3, Root("a1", "apple", 2), Root("a2", "apple", 2), Root("a3", "apple", 2)), Is.EqualTo(new[] { "a3" }));
     }
 
+    [TestCase(5, 9, 4)]
+    [TestCase(5, 2, 2)]
+    [TestCase(9, 9, 0)]
+    public void SplittableStock_LeavesExactKeepAndRespectsLiveRemoval(int keep, int removable, int expected)
+    {
+        var stock = new BusCandidate<string>("stock", 1, "ore", new ItemKey("ore"), 9, removable, null);
+
+        var plan = ImportBusTransferPlanner.PlanQuantities(new[] { stock }, All, keep, Eligible);
+
+        Assert.That(plan.Candidates.Sum(candidate => candidate.Units), Is.EqualTo(expected));
+    }
+
+    [TestCase(7, 6)]
+    [TestCase(4, 4)]
+    public void ManagedKeepCountsHeldStockButMovesOnlyLiveRemovableUnits(int removable, int expected)
+    {
+        var held = new BusCandidate<string>("held", 1, "ore", new ItemKey("ore"), 4, null, 11);
+        var stock = new BusCandidate<string>("stock", 2, "ore", new ItemKey("ore"), 7, removable, 11);
+
+        var plan = ImportBusTransferPlanner.PlanQuantities(new[] { held, stock }, All, 5,
+            root => root == "held" ? "locked" : null);
+
+        Assert.That(plan.Candidates, Is.EqualTo(new[] { ("stock", expected) }));
+        Assert.That(plan.RefusedUnits, Is.EqualTo(4));
+    }
+
+    [TestCase(9, 1)]
+    [TestCase(10, 0)]
+    public void SharedStock_UsesBackingCountOnceAndOnlyOffersVisibleUnits(int keep, int expected)
+    {
+        var first = new BusCandidate<string>("offer", 1, "ore", new ItemKey("ore"), 1, null, 10);
+        var second = new BusCandidate<string>("other", 2, "ore", new ItemKey("ore"), 1, null, 10);
+
+        var plan = ImportBusTransferPlanner.PlanQuantities(new[] { first, second }, All, keep, Eligible);
+
+        Assert.That(plan.Candidates.Sum(candidate => candidate.Units), Is.EqualTo(expected));
+        Assert.That(plan.Candidates.Select(candidate => candidate.Item), Does.Not.Contain("other"));
+    }
+
     [Test]
     public void ItemsWithoutIdentityOrFilteredOut_AreSkippedAndDoNotCountTowardKeep()
     {

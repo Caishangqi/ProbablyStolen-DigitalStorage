@@ -25,7 +25,10 @@ public enum NetworkChangeReason
     ConfigChanged,
 
     /// <summary>Item content metadata used by presentation and lookup was synchronized.</summary>
-    ItemMetadataChanged
+    ItemMetadataChanged,
+
+    /// <summary>A confirmed inventory source transfer changed stored contents.</summary>
+    ContentsChanged
 }
 
 /// <summary>

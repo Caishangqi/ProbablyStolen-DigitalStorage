@@ -35,6 +35,8 @@ internal sealed class BusTargetDragController : IDisposable
     /// <summary>Gets whether a drag is in progress.</summary>
     internal bool IsDragging { get; private set; }
 
+    private bool AllowsSourceInventory => _owner.Kind == IOBusKind.Import;
+
     /// <summary>Starts a drag from the target button.</summary>
     internal void Begin()
     {
@@ -56,12 +58,13 @@ internal sealed class BusTargetDragController : IDisposable
         var mouse = (Vector2)Input.mousePosition;
         var pointer = new PointerPoint(mouse.x, mouse.y);
         MoveGhost(mouse);
-        var grid = BusDropClassifier.Classify(pointer, _owner.CustomWindow.root.transform, _ghost?.transform);
+        var grid = BusDropClassifier.Classify(pointer, _owner.CustomWindow.root.transform, _ghost?.transform,
+            _owner.Resolver.Registry, AllowsSourceInventory);
         if (!ReferenceEquals(grid, _hovered))
         {
             _hovered = grid;
             if (grid == null) _hover.Hide();
-            else _hover.ShowWhole(grid, _owner.Resolver.TryCreateKey(grid, out _, out _)
+            else _hover.ShowWhole(grid, _owner.Resolver.TryCreateKey(grid, out _, out _, AllowsSourceInventory)
                 ? RenderHandler.BackgroundColor.Green : RenderHandler.BackgroundColor.Red);
         }
         else _hover.RetryIncompleteHighlight();
@@ -74,7 +77,7 @@ internal sealed class BusTargetDragController : IDisposable
             return;
         }
 
-        if (_owner.Resolver.TryCreateKey(grid, out var key, out var refusal)) _link(key, _owner.Resolver.Path(grid));
+        if (_owner.Resolver.TryCreateKey(grid, out var key, out var refusal, AllowsSourceInventory)) _link(key, _owner.Resolver.Path(grid));
         else _refuse(refusal ?? "bus_refuse_not_grid");
     }
 
@@ -100,9 +103,9 @@ internal sealed class BusTargetDragController : IDisposable
 
     private void ShowCandidates()
     {
-        foreach (var grid in VisibleInventoryScanner.EnumerateVisible(_owner.Resolver.Registry))
+        foreach (var grid in VisibleInventoryScanner.EnumerateVisible(_owner.Resolver.Registry, AllowsSourceInventory))
         {
-            if (!_owner.Resolver.TryCreateKey(grid, out _, out _)) continue;
+            if (!_owner.Resolver.TryCreateKey(grid, out _, out _, AllowsSourceInventory)) continue;
             var view = new NativeHighlightView();
             view.ShowWhole(grid, RenderHandler.BackgroundColor.Blue);
             _candidates.Add(view);

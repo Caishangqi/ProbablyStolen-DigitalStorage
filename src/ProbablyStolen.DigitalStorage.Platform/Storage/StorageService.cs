@@ -21,6 +21,7 @@ using ProbablyStolen.DigitalStorage.Common.Domain.Network;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Identity;
+using ProbablyStolen.DigitalStorage.Platform.Integration;
 using ProbablyStolen.DigitalStorage.Platform.Network;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Storage;
@@ -51,9 +52,10 @@ internal sealed partial class StorageService
     private bool? _restoreApplied;
 
     internal StorageService(NativeNetworkScanner scanner, Func<NativeGridSnapshot, Grid, bool> isPowered,
-        Action<string> nativeLog, Func<GameItem, bool> migrate, CellDiagnostics diagnostics)
+        Action<string> nativeLog, Func<GameItem, bool> migrate, CellDiagnostics diagnostics, NativeInventorySources? inventorySources = null)
     {
         _nativeLog = nativeLog;
+        InventorySources = inventorySources ?? new NativeInventorySources();
         _migrate = migrate ?? throw new ArgumentNullException(nameof(migrate));
         _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
         _isPowered = isPowered ?? throw new ArgumentNullException(nameof(isPowered));
@@ -68,8 +70,12 @@ internal sealed partial class StorageService
     private static readonly List<(string ItemId, FallbackReason Reason, bool Unverified)> UnreportedFallbacks = new();
     private static volatile bool _mergeUnreadable;
 
+    internal NativeInventorySources InventorySources { get; }
+
     /// <summary>Raised after a confirmed store. Listeners may only queue work for its mounted component.</summary>
     internal event Action<NativeGridSnapshot, Grid>? Stored;
+
+    internal event Action? InventorySourceTransferred;
 
     /// <summary>
     /// Raised after an extraction moved items out of the network, freeing room that refused stores may now use.
@@ -223,6 +229,9 @@ internal sealed partial class StorageService
         ReportFallbacks();
         var storage = new NetworkStorage();
         var inventories = new List<(GameItem, BasicCellInventory)>();
+        // A native callback can reenter through another storage entry point before a draft's source debit.
+        if (_sourceTransferActive)
+            return new MountedNetwork(new Network(network.Snapshot, network.Grid, false, true, Array.Empty<GameItem>()), storage, inventories);
         if (!network.Online) return new MountedNetwork(network, storage, inventories);
 
         foreach (var cell in network.Cells)
@@ -273,6 +282,11 @@ internal sealed partial class StorageService
     internal MountedNetwork MountCaptured(NativeGridSnapshot snapshot, Grid grid, IReadOnlyList<GameItem> localCells,
         out IReadOnlyList<(GameItem Cell, BasicCellInventory Inventory)> local)
     {
+        if (_sourceTransferActive)
+        {
+            local = Array.Empty<(GameItem, BasicCellInventory)>();
+            return Mount(Connect(snapshot, grid), migratePending: false, operation: null);
+        }
         _contentsUncertain = false;
         var mounted = Mount(Connect(snapshot, grid), migratePending: false, operation: null);
         var read = new List<(GameItem, BasicCellInventory)>(localCells.Count);
@@ -310,8 +324,24 @@ internal sealed partial class StorageService
     internal void MarkUncertain() => _contentsUncertain = true;
 
     /// <summary>Stores each item independently in selection order; stored items are never rolled back.</summary>
-    internal TerminalInsertionResult Store(GameItem terminal, IReadOnlyList<GameItem> items, TransferOperation? operation)
+    internal TerminalInsertionResult Store(GameItem terminal, IReadOnlyList<GameItem> items, TransferOperation? operation,
+        int? amount = null, IReadOnlyDictionary<GameItem, ImportRequest>? imports = null, int keep = 0, bool useSources = true)
     {
+        if (_sourceTransferActive) return TerminalInsertionResult.Create(TerminalInsertionStatus.Rejected, 0, SourceLockedKey);
+        if (SaveManager.IsDecoding) return TerminalInsertionResult.Create(TerminalInsertionStatus.Offline, 0, RestoreUnavailableKey);
+        var run = InventorySources.Run;
+        var sourceRevision = InventorySources.Revision;
+        NativeInventorySources.Match? singleMatch = null;
+        if (amount.HasValue && items.Count == 1 && items[0] is { } single)
+        {
+            singleMatch = useSources ? InventorySources.Inspect(single, automated: false) : default(NativeInventorySources.Match);
+            if (!singleMatch.Value.Claimed && amount < single.unitCount)
+            {
+                if (operation == null)
+                    _nativeLog($"Digital Storage: store rejected item={single.identifier} units={single.unitCount} dragged={amount} reason=PartialStack");
+                return TerminalInsertionResult.Create(TerminalInsertionStatus.Rejected, 0, WholeStackOnlyKey);
+            }
+        }
         if (!IsRestoreApplied())
         {
             return TerminalInsertionResult.Create(TerminalInsertionStatus.Offline, 0, RestoreUnavailableKey);
@@ -326,14 +356,18 @@ internal sealed partial class StorageService
         _contentsUncertain = false;
         long stored = 0;
         var storedOnMount = false;
+        var sourceTransferred = false;
         var candidates = 0;
         string? firstRejection = null;
         try
         {
             foreach (var item in items.Where(item => item != null).Distinct())
             {
+                if (!SameRun(run)) return TerminalInsertionResult.Create(TerminalInsertionStatus.Failed, stored, SourceFailedKey);
                 candidates++;
-                var units = item.unitCount;
+                var request = imports == null
+                    ? new ImportRequest(amount, singleMatch ?? (useSources ? InventorySources.Inspect(item, automated: false) : default))
+                    : imports[item];
                 if (_contentsUncertain || HasStaleView(mounted.Inventories))
                 {
                     var previous = mounted;
@@ -343,13 +377,15 @@ internal sealed partial class StorageService
                     mounted = GetInventory(terminal, migratePending: false, operation);
                 }
 
-                var rejection = TryStore(mounted, item, Actionable.Modulate, operation);
-                if (rejection == null)
-                {
-                    stored += units;
-                    storedOnMount = true;
-                }
-                else
+                if (!SameRun(run) || useSources && imports == null && sourceRevision != InventorySources.Revision)
+                    return TerminalInsertionResult.Create(TerminalInsertionStatus.Failed, stored, SourceFailedKey);
+                var result = StoreInput(mounted, item, request, imports != null, keep, operation);
+                stored += result.Units;
+                storedOnMount |= result.Units > 0;
+                sourceTransferred |= result.Units > 0 && request.Match.Claimed;
+                if (result.Stopped)
+                    return TerminalInsertionResult.Create(TerminalInsertionStatus.Failed, stored, result.Refusal ?? UnavailableKey);
+                if (result.Refusal is { } rejection)
                 {
                     firstRejection ??= rejection;
                     if (operation == null)
@@ -360,9 +396,15 @@ internal sealed partial class StorageService
         }
         finally
         {
-            SettleStore(mounted, storedOnMount);
+            if (SameRun(run))
+            {
+                try { SettleStore(mounted, storedOnMount); }
+                finally { if (sourceTransferred && SameRun(run)) InventorySourceTransferred?.Invoke(); }
+            }
+            else _contentsUncertain = false;
         }
 
+        if (!SameRun(run)) return TerminalInsertionResult.Create(TerminalInsertionStatus.Failed, stored, SourceFailedKey);
         if (candidates == 0)
         {
             return TerminalInsertionResult.Create(TerminalInsertionStatus.NoItems, 0, "terminal_storage_capacity_rejected");
@@ -409,13 +451,17 @@ internal sealed partial class StorageService
     /// checked alone against the current contents. The network is mounted once for the whole list, and not at all
     /// when every item is refused before storage is asked.
     /// </summary>
-    internal string?[] StoreRefusals(GameItem terminal, IReadOnlyList<GameItem> items)
+    internal string?[] StoreRefusals(GameItem terminal, IReadOnlyList<GameItem> items, int? amount = null, bool useSources = true)
     {
         var refusals = new string?[items.Count];
+        var matches = new NativeInventorySources.Match[items.Count];
         var pending = false;
         for (var index = 0; index < items.Count; index++)
         {
-            refusals[index] = IsRestoreApplied() ? StoreAdmission.Refusal(items[index]) : RestoreUnavailableKey;
+            var item = items[index];
+            matches[index] = useSources ? InventorySources.Inspect(item, automated: false) : default;
+            refusals[index] = !matches[index].Claimed && amount < item.unitCount ? WholeStackOnlyKey :
+                IsRestoreApplied() ? InputRefusal(item, matches[index], amount) : RestoreUnavailableKey;
             pending |= refusals[index] == null;
         }
 
@@ -424,7 +470,7 @@ internal sealed partial class StorageService
         for (var index = 0; index < items.Count; index++)
         {
             if (refusals[index] != null) continue;
-            refusals[index] = mounted.Network.Online ? TryStore(mounted, items[index], Actionable.Simulate) : UnavailableKey;
+            refusals[index] = mounted.Network.Online ? PreviewInput(mounted, items[index], matches[index]) : UnavailableKey;
         }
 
         return refusals;
@@ -606,14 +652,15 @@ internal sealed partial class StorageService
     }
 
     /// <summary>Stores or simulates one item; returns the rejection text key, or null when it went in.</summary>
-    private string? TryStore(MountedNetwork mounted, GameItem item, Actionable mode, TransferOperation? operation = null)
+    private string? TryStore(MountedNetwork mounted, GameItem item, Actionable mode, TransferOperation? operation = null,
+        ItemKey? sourceKey = null, NativeItemMove.Checks checks = default)
     {
         if (StoreAdmission.Refusal(item) is { } refusal) return refusal;
-        if (Identify(item) is not { } key) return StoreAdmission.UnsupportedKey;
+        if ((sourceKey ?? Identify(item)) is not { } key) return StoreAdmission.UnsupportedKey;
         if (mounted.Cells.Count == 0) return "terminal_storage_reject_no_cell";
         try
         {
-            var result = mounted.Storage.Insert(new ItemListSource(new[] { item }, new[] { key }), mode, Player);
+            var result = mounted.Storage.Insert(new ItemListSource(new[] { item }, new[] { key }, checks), mode, Player);
             return result.InsertedUnits > 0 ? null : MessageKey(result.StoppedBy, operation);
         }
         catch (Exception error)

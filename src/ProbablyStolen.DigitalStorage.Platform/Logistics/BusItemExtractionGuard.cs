@@ -11,9 +11,15 @@ internal static class BusItemExtractionGuard
     /// <summary>Returns the localization key refusing extraction of <paramref name="root"/>, or null when allowed.</summary>
     internal static string? Refusal(GameItem root)
     {
+        if (SourceRefusal(root) is { } refusal) return refusal;
+        return root.MaxNumRemove() < root.unitCount ? "bus_refuse_locked" : null;
+    }
+
+    internal static string? SourceRefusal(GameItem root)
+    {
         if (!GeneralHelper.IsItemOwned(root)) return "bus_refuse_not_owned";
         if (ItemPinHelper.IsPinned(root)) return "bus_refuse_pinned";
-        if (!root.MayRemove() || root.MaxNumRemove() < root.unitCount) return "bus_refuse_locked";
+        if (!root.MayRemove()) return "bus_refuse_locked";
         return StoreAdmission.Refusal(root);
     }
 

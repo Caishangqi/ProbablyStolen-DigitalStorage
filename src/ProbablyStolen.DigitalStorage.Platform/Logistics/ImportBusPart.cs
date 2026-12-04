@@ -89,7 +89,7 @@ internal sealed class ImportBusPart : IOBusPart
             var read = ReadConfig();
             if (read.State != BusConfigState.Readable || !read.Config.TryGet(ordinal, out var slot) ||
                 !ImportBusOverflowRouter.LinksSource(slot, source,
-                    key => Service.Resolver.TryResolve(key, out var target, out _) ? target : null))
+                    key => Service.Resolver.TryResolve(key, out var target, out _, allowSourceInventory: true) ? target : null))
                 return OverflowOutcome.PendingFallback;
 
             // MayRemove always refuses a detached root. Inventory removal checks belong to the placed-root path.
@@ -110,7 +110,14 @@ internal sealed class ImportBusPart : IOBusPart
     private (bool Moved, bool More) RunSlot(int ordinal, int limit)
     {
         if (!TryResolveSlot(ordinal, out var slot, out var grid)) return (false, false);
-        var (result, more) = _strategy.Run(Bus, grid, slot, Configs.Filter(Bus, slot), limit);
+        bool Links()
+        {
+            var read = ReadConfig();
+            return !IsGone && Bus.parentInventory != null && IsUnlocked(ordinal) && read.State == BusConfigState.Readable &&
+                read.Config.TryGet(ordinal, out var current) && ReferenceEquals(slot, current) && slot.Target is { } key &&
+                Service.Resolver.TryResolve(key, out var linked, out _, allowSourceInventory: true) && ReferenceEquals(grid, linked);
+        }
+        var (result, more) = _strategy.Run(Bus, grid, slot, Configs.Filter(Bus, slot), limit, Links);
         Record(ordinal, result);
         return (result.MovedUnits > 0, more);
     }

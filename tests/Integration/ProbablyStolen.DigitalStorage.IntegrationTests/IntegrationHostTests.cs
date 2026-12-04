@@ -623,6 +623,26 @@ public sealed class IntegrationHostTests
         Assert.That(plugin.Calls, Is.EqualTo(new[] { "settings" }));
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void InventorySourceSignatureMismatch_ReportsErrorWithoutApplyingPatches(bool versionPolicy)
+    {
+        var plugin = versionPolicy ? new RangePlugin() : new FakePlugin();
+        if (versionPolicy) _environment.Versions["other_mod"] = "3.6.8.6";
+        _settings.Values[Uid] = true;
+        plugin.Patch = registration =>
+        {
+            registration.Patch(Target, Prefix);
+            ((INativeInventorySourceRegistration)registration).FailInventorySource("stock_signature_mismatch");
+        };
+        using var host = Started(plugin);
+
+        Assert.That(host.StateOf(Uid), Is.EqualTo(IntegrationState.Incompatible));
+        Assert.That(_log.Single().Severity, Is.EqualTo(IntegrationSeverity.Error));
+        Assert.That(_log.Single().Reason, Is.EqualTo("stock_signature_mismatch"));
+        Assert.That(_patcher.Applied, Is.Empty);
+    }
+
     [Test]
     public void DefaultOnRangeVersion_WithMissingTarget_RemainsInactive()
     {

@@ -871,3 +871,8 @@ manual_bay_kit_stages_heading,Machine and cell limits
 manual_bay_kit_stages,The terminal supports up to ten expansions. An empty housing supports two. For the limit on an assembled cell, see the Storage Cells table.
 manual_bay_kit_difference_heading,Two upgrades with different jobs
 manual_bay_kit_difference,The kit grows the module bay. A Slot Expansion Module installed in that bay unlocks additional bus connections. Open Modules to install it after making space.
+integration_industrial_section,Probably Industrial
+integration_industrial_label,Import industrial stock
+integration_industrial_tooltip,"Import from supported stock and export grids through an import bus, a terminal window, or by dropping stock onto a terminal item. Bulk stock enters storage as singles when each unit's state can be preserved."
+terminal_storage_source_identity,This stock cannot be copied with its full item state
+terminal_storage_source_failed,The stock transfer stopped because its result could not be verified

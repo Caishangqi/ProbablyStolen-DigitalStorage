@@ -34,6 +34,7 @@ internal sealed class IntegrationHost : IDisposable
     private readonly Func<string, bool>? _overlayAvailable;
     private readonly Action<string, Action<IContentRegistrationBatch>>? _registerContent;
     private readonly Func<string, IIntegrationLog>? _pluginLog;
+    private readonly NativeInventorySources? _inventorySources;
     private bool _initialized;
     private bool _enabled;
     private bool _registered;
@@ -45,7 +46,7 @@ internal sealed class IntegrationHost : IDisposable
         Action<IntegrationNotice> log, IntegrationDecorationCatalog? decorations = null,
         Func<string, bool>? overlayAvailable = null,
         Action<string, Action<IContentRegistrationBatch>>? registerContent = null,
-        Func<string, IIntegrationLog>? pluginLog = null)
+        Func<string, IIntegrationLog>? pluginLog = null, NativeInventorySources? inventorySources = null)
     {
         _entries = (plugins ?? throw new ArgumentNullException(nameof(plugins))).Select(plugin => new Entry(plugin)).ToList();
         _environment = environment ?? throw new ArgumentNullException(nameof(environment));
@@ -57,6 +58,8 @@ internal sealed class IntegrationHost : IDisposable
         _overlayAvailable = overlayAvailable;
         _registerContent = registerContent;
         _pluginLog = pluginLog;
+        _inventorySources = inventorySources;
+        _inventorySources?.Bind(FaultInventorySource);
     }
 
     /// <summary>
@@ -141,6 +144,7 @@ internal sealed class IntegrationHost : IDisposable
     internal void OnGameLoaded()
     {
         if (_disposed) return;
+        _inventorySources?.AdvanceRun();
         foreach (var entry in _entries.Where(entry => entry.State == IntegrationState.Active))
         {
             if (!CheckRunning(entry)) continue;
@@ -155,6 +159,7 @@ internal sealed class IntegrationHost : IDisposable
     internal void OnGameUnloaded()
     {
         if (_disposed || !_gameLoaded) return;
+        _inventorySources?.AdvanceRun();
         _gameLoaded = false;
         foreach (var entry in _entries)
             if (entry.RuntimeAvailable) RuntimeUnavailable(entry);
@@ -196,6 +201,7 @@ internal sealed class IntegrationHost : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _inventorySources?.AdvanceRun();
         foreach (var entry in _entries)
         {
             if (entry.State == IntegrationState.Active)
@@ -299,10 +305,10 @@ internal sealed class IntegrationHost : IDisposable
             var reason = registration.Failure switch
             {
                 "a patch target was not found" => "patch_target_missing",
-                _ when entry.HasVersionPolicy && IsReasonCode(registration.Failure) => registration.Failure,
+                _ when (entry.HasVersionPolicy || registration.SourceFailure) && IsReasonCode(registration.Failure) => registration.Failure,
                 _ => "registration_rejected"
             };
-            Report(entry, reason, IntegrationSeverity.Warning);
+            Report(entry, reason, registration.SourceFailure ? IntegrationSeverity.Error : IntegrationSeverity.Warning);
             return;
         }
 
@@ -376,11 +382,13 @@ internal sealed class IntegrationHost : IDisposable
         if (!Call(entry, "runtime_attach", () => entry.Plugin.OnRuntimeAvailable(_runtime))) return;
         entry.RuntimeAvailable = true;
         _decorations?.Activate(pluginId, entry.Decorations);
+        if (registration.InventorySource is { } source) _inventorySources?.Activate(pluginId, source);
     }
 
     private void RuntimeUnavailable(Entry entry)
     {
         entry.RuntimeAvailable = false;
+        _inventorySources?.Withdraw(entry.Uid ?? string.Empty);
         entry.Registration?.EndDecorationScope();
         _decorations?.Withdraw(entry.Uid ?? string.Empty);
         Call(entry, "runtime_detach", entry.Plugin.OnRuntimeUnavailable);
@@ -414,6 +422,7 @@ internal sealed class IntegrationHost : IDisposable
 
     private void Fail(Entry entry, string reason, string? exceptionType, string? decorationId = null)
     {
+        _inventorySources?.Withdraw(entry.Uid ?? string.Empty);
         entry.Registration?.EndDecorationScope();
         entry.Registration = null;
         entry.Decorations = Array.Empty<IntegrationDecorationCatalog.Contribution>();
@@ -458,6 +467,12 @@ internal sealed class IntegrationHost : IDisposable
         entry.State = IntegrationState.Faulted;
         Report(entry, "patch_remove_failed", IntegrationSeverity.Error, failure);
         return false;
+    }
+
+    private void FaultInventorySource(string pluginId, string reason, string? errorType)
+    {
+        var entry = _entries.FirstOrDefault(value => value.Uid == pluginId);
+        if (entry is { State: IntegrationState.Active }) Fail(entry, reason, errorType);
     }
 
     private void FaultDecoration(string pluginId, string decorationId, string reason, string? errorType)

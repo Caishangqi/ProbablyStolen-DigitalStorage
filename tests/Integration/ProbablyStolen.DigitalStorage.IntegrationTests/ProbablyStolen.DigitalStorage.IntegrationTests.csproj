@@ -14,6 +14,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StorageService.NativeSources.cs" Link="Storage\StorageService.NativeSources.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Integration\NativeInventorySources.cs" Link="Integration\NativeInventorySources.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Integration\INativeInventorySource.cs" Link="Api\INativeInventorySource.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\ButtonIconImage.cs" Link="Client\ButtonIconImage.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\NativeTooltipDispatcher.cs" Link="Client\NativeTooltipDispatcher.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\NativeTooltipContext.cs" Link="Client\NativeTooltipContext.cs" />
@@ -80,6 +83,7 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StorageService.SupplierStorage.cs" Link="Storage\StorageService.SupplierStorage.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\TerminalLoadProgress.cs" Link="Storage\TerminalLoadProgress.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\Terminal\Features\StorageTerminal\TerminalFirstLoad.cs" Link="Client\TerminalFirstLoad.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\TerminalDropCallbacks.cs" Link="Client\TerminalDropCallbacks.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\TerminalDropRelease.cs" Link="Client\TerminalDropRelease.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\DetachedOverflowRoot.cs" Link="Storage\DetachedOverflowRoot.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\ImportBusOverflowRouter.cs" Link="Logistics\ImportBusOverflowRouter.cs" />

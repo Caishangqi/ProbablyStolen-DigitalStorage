@@ -11,7 +11,7 @@ using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 namespace ProbablyStolen.DigitalStorage.Platform.Client;
 
 /// <summary>
-/// Stores a whole stack dropped onto the terminal item itself, without opening the terminal. A drop onto an item
+/// Stores items dropped onto the terminal item itself, without opening the terminal. A drop onto an item
 /// first tries the native steps in their order: insert into the item, stack with it, then use the dragged item on it.
 /// Storing is the last step. Items without a use of their own reach it through the native "use item on item" hooks
 /// (<c>mayItemTargetThisFunc</c>, <c>canItemTargetThisFunc</c>, <c>onItemTargetThisFunc</c>). Items with a use of
@@ -180,7 +180,6 @@ internal sealed class TerminalItemDrop
         _cachedItem = null;
         try
         {
-            // Storage transfers whole roots regardless of the drag quantity; a partial drag is refused.
             var result = _store(source, amount);
             _log($"Digital Storage: {label} status={result.Status} units={source.unitCount} dragged={amount} stored={result.StoredAmount}");
         }

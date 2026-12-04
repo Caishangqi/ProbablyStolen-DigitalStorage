@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Platform.Compatibility;
+using ProbablyStolen.DigitalStorage.Platform.Integration;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Logistics;
 
@@ -14,6 +15,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Logistics;
 internal sealed class LiveInventoryRegistry
 {
     private readonly Func<int> _frame;
+    private readonly NativeInventorySources? _sources;
     private readonly List<WeakReference<GameInventory>> _liveInventories = new();
     private readonly ConditionalWeakTable<GameInventory, object> _seenInventories = new();
     private readonly Dictionary<int, WeakReference<GameItem>> _decodedItems = new();
@@ -25,11 +27,15 @@ internal sealed class LiveInventoryRegistry
     private RenderHandler? _seededRenderer;
     private long _nextRuntimeId;
 
-    internal LiveInventoryRegistry(Func<int> frame)
+    internal LiveInventoryRegistry(Func<int> frame, NativeInventorySources? sources = null)
     {
         _frame = frame ?? throw new ArgumentNullException(nameof(frame));
+        _sources = sources;
         SessionToken = NewSessionToken();
     }
+
+    internal bool SupportsInventory(GameInventory grid, bool allowSourceInventory) =>
+        BusInventoryEligibility.IsSupportedInventory(grid, allowSourceInventory ? _sources : null);
 
     /// <summary>Gets the 16-hex token of the currently loaded game session.</summary>
     internal string SessionToken { get; private set; }
@@ -110,13 +116,13 @@ internal sealed class LiveInventoryRegistry
     }
 
     /// <summary>Counts live ownerless inventories bearing <paramref name="identifier"/>.</summary>
-    internal int CountNamedOwnerless(string identifier)
+    internal int CountNamedOwnerless(string identifier, bool allowSourceInventory)
     {
         EnsureSeeded();
         var count = 0;
         foreach (var candidate in EnumerateLiveCore())
         {
-            if (!BusInventoryEligibility.IsSupportedInventoryType(candidate.GetType())) continue;
+            if (!SupportsInventory(candidate, allowSourceInventory)) continue;
             if (candidate.GetParentItem() != null) continue;
             if (string.Equals(candidate.identifier, identifier, StringComparison.Ordinal)) count++;
         }
@@ -125,7 +131,8 @@ internal sealed class LiveInventoryRegistry
     }
 
     /// <summary>Resolves a named ownerless inventory, rejecting missing or ambiguous matches.</summary>
-    internal bool TryResolveNamed(string? identifier, out GameInventory? grid, out BusTargetLoss loss)
+    internal bool TryResolveNamed(string? identifier, out GameInventory? grid, out BusTargetLoss loss,
+        bool allowSourceInventory)
     {
         grid = null;
         if (string.IsNullOrWhiteSpace(identifier))
@@ -138,7 +145,7 @@ internal sealed class LiveInventoryRegistry
         GameInventory? match = null;
         foreach (var candidate in EnumerateLiveCore())
         {
-            if (!BusInventoryEligibility.IsSupportedInventoryType(candidate.GetType())) continue;
+            if (!SupportsInventory(candidate, allowSourceInventory)) continue;
             if (candidate.GetParentItem() != null) continue;
             if (!string.Equals(candidate.identifier, identifier, StringComparison.Ordinal)) continue;
             if (match != null && !ReferenceEquals(match, candidate))

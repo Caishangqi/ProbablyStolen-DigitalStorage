@@ -17,11 +17,13 @@ internal sealed class NativeItemMove : IItemMovePort
     private readonly GameInventory? _target;
     private readonly GridShape? _targetShape;
     private readonly Func<GridShape?>? _checkedPlacement;
+    private readonly Checks _checks;
     private readonly Func<GridShape?>? _checkedReturnPlacement;
     private GridShape? _checkedShape;
 
     private NativeItemMove(GameItem item, GameInventory? source, GridShape originalShape, GameInventory? target,
-        GridShape? targetShape, Func<GridShape?>? checkedPlacement = null, Func<GridShape?>? checkedReturnPlacement = null)
+        GridShape? targetShape, Func<GridShape?>? checkedPlacement = null, Func<GridShape?>? checkedReturnPlacement = null,
+        Checks checks = default)
     {
         _item = item ?? throw new ArgumentNullException(nameof(item));
         _source = source;
@@ -29,29 +31,32 @@ internal sealed class NativeItemMove : IItemMovePort
         _target = target;
         _targetShape = targetShape;
         _checkedPlacement = checkedPlacement;
+        _checks = checks;
         _checkedReturnPlacement = checkedReturnPlacement;
     }
 
     /// <summary>A move of an item from its current inventory into a target at a planned shape.</summary>
-    internal static NativeItemMove Into(GameItem item, GameInventory target, GridShape targetShape) =>
-        new(item, item.parentInventory, item.modifiedShape, target, targetShape);
+    internal static NativeItemMove Into(GameItem item, GameInventory target, GridShape targetShape, Checks checks = default) =>
+        new(item, item.parentInventory, item.modifiedShape, target, targetShape, checks: checks);
 
     internal static NativeItemMove IntoCheckedSlot(GameItem item, GameSlotInventory target,
         Func<GridShape?> checkedPlacement, Func<GridShape?> checkedReturnPlacement) =>
         new(item, item.parentInventory, item.modifiedShape, target, null, checkedPlacement, checkedReturnPlacement);
 
     /// <summary>Recovery for an item that left <paramref name="source"/> at <paramref name="originalShape"/>.</summary>
-    internal static NativeItemMove ReturnTo(GameItem item, GameInventory? source, GridShape originalShape) =>
-        new(item, source, originalShape, null, null);
+    internal static NativeItemMove ReturnTo(GameItem item, GameInventory? source, GridShape originalShape, Checks checks = default) =>
+        new(item, source, originalShape, null, null, checks: checks);
 
     // Callbacks of this mod's own moves can change the moved item; the move confirms that root itself.
     public bool Detach()
     {
         using var quiet = StoredItemChanges.Silence();
-        return Mutate(_source, () => _source == null || _source.Expel(_item));
+        try { return Mutate(_source, () => _source == null || _source.Expel(_item)); }
+        finally { _checks.ObserveDetach?.Invoke(); }
     }
 
-    public bool CanAttach() => _checkedPlacement == null || (_checkedShape = _checkedPlacement()) != null;
+    public bool CanAttach() => (_checks.ApproveAttach?.Invoke() ?? true) &&
+        (_checkedPlacement == null || (_checkedShape = _checkedPlacement()) != null);
 
     public void Attach()
     {
@@ -91,9 +96,22 @@ internal sealed class NativeItemMove : IItemMovePort
             if (slot.childItem != null) return;
         }
         else return;
+        if (_checks.ApproveReturn?.Invoke() == false || _item.parentInventory != null) return;
         using var quiet = StoredItemChanges.Silence();
         _item.modifiedShape = shape;
         Mutate(_source, () => _source.UncheckedAccept(_item));
+    }
+
+    internal readonly struct Checks
+    {
+        internal Checks(Func<bool>? beforeDetach = null, Action? observeDetach = null,
+            Func<bool>? approveAttach = null, Func<bool>? approveReturn = null) =>
+            (BeforeDetach, ObserveDetach, ApproveAttach, ApproveReturn) = (beforeDetach, observeDetach, approveAttach, approveReturn);
+
+        internal Func<bool>? BeforeDetach { get; }
+        internal Action? ObserveDetach { get; }
+        internal Func<bool>? ApproveAttach { get; }
+        internal Func<bool>? ApproveReturn { get; }
     }
 
     private static readonly Dictionary<GameItem, int> Moving = new();

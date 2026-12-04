@@ -18,6 +18,7 @@ internal sealed class DetachedOverflowRoot : INativeRootSource
     private readonly string? _identifier;
     private readonly GridShape _original;
     private readonly Func<GameItem, ItemKey?> _identify;
+    private readonly Func<bool>? _approvePlacement;
     private GameItem? _cell;
     private GameGridInventory? _target;
     private GridShape? _placedShape;
@@ -25,10 +26,11 @@ internal sealed class DetachedOverflowRoot : INativeRootSource
     private bool _unsafe;
     private bool _identityUnreadable;
 
-    internal DetachedOverflowRoot(GameItem item, Func<GameItem, ItemKey?> identify)
+    internal DetachedOverflowRoot(GameItem item, Func<GameItem, ItemKey?> identify, Func<bool>? approvePlacement = null)
     {
         Item = item;
         _identify = identify;
+        _approvePlacement = approvePlacement;
         _units = item.unitCount;
         _uniqueId = item.uniqueId;
         _identifier = item.identifier;
@@ -40,6 +42,8 @@ internal sealed class DetachedOverflowRoot : INativeRootSource
     internal ItemKey? Key { get; private set; }
 
     internal Exception? Error { get; private set; }
+
+    internal bool IsPlacementInventory(GameInventory inventory) => ReferenceEquals(inventory, _target);
 
     internal bool CanOffer => !_identityUnreadable && Key != null;
 
@@ -85,6 +89,13 @@ internal sealed class DetachedOverflowRoot : INativeRootSource
             if (Observe() != OverflowOutcome.PendingFallback) return TransferStep.Unowned;
             if (!placeable || !CanOffer || target.onSlotAddItemFunc != null)
                 return TransferStep.Rejected(StoreRejection.PhysicalLimit);
+            if (_approvePlacement != null)
+            {
+                var approved = _approvePlacement();
+                if (Observe() != OverflowOutcome.PendingFallback) return TransferStep.Unowned;
+                if (!approved || !CanOffer || target.onSlotAddItemFunc != null)
+                    return TransferStep.Rejected(StoreRejection.PhysicalLimit);
+            }
 
             _cell = cell;
             _target = target;
@@ -105,6 +116,14 @@ internal sealed class DetachedOverflowRoot : INativeRootSource
             _ => TransferStep.Unowned
         };
     }
+
+    // A funded draft can leave the target through a callback. Refund only the exact surviving unit.
+    internal bool IsExactDraft(ItemKey identity, GameInventory? owner) =>
+        IsLive(Item) && Item.unitCount == _units && Item.uniqueId == _uniqueId && Item.identifier == _identifier &&
+        ReferenceEquals(Item.parentInventory, owner) &&
+        (owner == null || owner.childItems.Count(candidate => ReferenceEquals(candidate, Item)) == 1) &&
+        (_target == null || ReferenceEquals(owner, _target) || !_target.childItems.Any(candidate => ReferenceEquals(candidate, Item))) &&
+        identity.Equals(NativeItemIdentityReader.ReadFromSource(Item, owner, exact: true).Identity);
 
     internal void Record(Exception error) => Error ??= error;
 

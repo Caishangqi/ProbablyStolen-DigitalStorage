@@ -13,9 +13,9 @@ namespace ProbablyStolen.DigitalStorage.Platform.Logistics
         internal void ResetSession() => Targets.Clear();
         internal void RegisterDecodedTree(GameItem root) => throw new InvalidOperationException("unexpected discovery");
         internal void RegisterInventory(GameInventory grid) => throw new InvalidOperationException("unexpected discovery");
-        internal bool CanResolve(BusTargetKey key) => Targets.ContainsKey(key);
+        internal bool CanResolve(BusTargetKey key, bool allowSourceInventory = false) => Targets.ContainsKey(key);
 
-        internal bool TryResolve(BusTargetKey key, out GameInventory? grid, out BusTargetLoss loss)
+        internal bool TryResolve(BusTargetKey key, out GameInventory? grid, out BusTargetLoss loss, bool allowSourceInventory = false)
         {
             Resolving?.Invoke(key);
             loss = BusTargetLoss.None;

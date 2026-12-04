@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ProbablyStolen.DigitalStorage.Api.Integration;
+using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
+using ProbablyStolen.DigitalStorage.Platform.Integration;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
@@ -40,30 +43,91 @@ internal sealed class GridImportStrategy
     /// something, so more items may be waiting.
     /// </summary>
     internal (BusRunResult Result, bool More) Run(GameItem bus, GameInventory grid, BusSlotConfig slot,
-        BusFilter filter, int limit)
+        BusFilter filter, int limit, Func<bool> links)
     {
         try
         {
+            var storage = _power.Storage;
+            var sources = storage.InventorySources;
+            var run = sources.Run;
+            bool LinkInCurrentRun() => sources.Run == run && links() && sources.Run == run;
             var roots = grid.childItems.Where(item => item != null).ToList();
             var candidates = new List<BusCandidate<GameItem>>(roots.Count);
+            var matches = new Dictionary<GameItem, (NativeInventorySources.Match Match, ItemKey Key)>();
+            var refusals = new Dictionary<GameItem, string?>();
             foreach (var root in roots)
-                candidates.Add(new BusCandidate<GameItem>(root, root.GetUniqueID(), root.identifier ?? string.Empty,
-                    StorageService.Identify(root), root.unitCount));
+            {
+                if (!ReferenceEquals(root.parentInventory, grid) || matches.ContainsKey(root)) continue;
+                var match = sources.Inspect(root, automated: true);
+                if (match.Claimed && !sources.IsActive(match))
+                    return (new BusRunResult(0, root.unitCount, "terminal_storage_source_failed"), false);
+                var type = root.identifier ?? string.Empty;
+                var key = StorageService.ImportIdentity(root, grid, match);
+                if (key == null || !filter.Admits(key)) continue;
 
-            var plan = ImportBusTransferPlanner.Plan(candidates, filter, slot.Keep, Refusal);
+                var refusal = match.Transfer switch
+                {
+                    NativeSourceTransfer.Refused => "bus_refuse_locked",
+                    NativeSourceTransfer.Singles => BusItemExtractionGuard.SourceRefusal(root),
+                    _ => BusItemExtractionGuard.Refusal(root)
+                };
+                int? splitLimit = null;
+                int? shared = null;
+                if (match.Claimed)
+                {
+                    try { shared = match.Source!.GetImportStock(grid, type); }
+                    catch (Exception error)
+                    {
+                        sources.Fault(match, "inventory_source_stock_failed", error);
+                        return (new BusRunResult(0, root.unitCount, "terminal_storage_source_failed"), false);
+                    }
+                    if (refusal == null && match.Transfer == NativeSourceTransfer.Singles)
+                    {
+                        splitLimit = Math.Max(0, root.MaxNumRemove());
+                        if (splitLimit == 0) refusal = "bus_refuse_locked";
+                    }
+                }
+
+                matches.Add(root, (match, key));
+                refusals.Add(root, refusal);
+                candidates.Add(new BusCandidate<GameItem>(root, root.GetUniqueID(), type, key, root.unitCount, splitLimit, shared));
+            }
+
+            var plan = ImportBusTransferPlanner.PlanQuantities(candidates, filter, slot.Keep, root => refusals[root]);
             if (plan.Candidates.Count == 0) return (new BusRunResult(0, plan.RefusedUnits, plan.FirstRefusalKey), false);
 
-            var batch = plan.Candidates.Take(limit).ToList();
-            var units = batch.Sum(item => item.unitCount);
+            var batch = new List<GameItem>();
+            var requests = new Dictionary<GameItem, StorageService.ImportRequest>();
+            var units = 0L;
+            var budget = limit;
+            var more = false;
+            foreach (var (root, planned) in plan.Candidates)
+            {
+                if (budget == 0)
+                {
+                    more = true;
+                    break;
+                }
+                var (match, key) = matches[root];
+                var split = match.Transfer == NativeSourceTransfer.Singles;
+                var amount = split ? Math.Min(planned, budget) : planned;
+                budget -= split ? amount : 1;
+                more |= amount < planned;
+                batch.Add(root);
+                requests.Add(root, new StorageService.ImportRequest(amount, match, grid, key, LinkInCurrentRun));
+                units += amount;
+            }
+
             TerminalInsertionResult result;
             using (_scope.Enter(IOBusKind.Import))
-                result = _power.StoreSelected(bus, batch, new TransferOperation(++_operations, "import_bus", units));
+                result = storage.Store(bus, batch, new TransferOperation(++_operations, "import_bus", units),
+                    imports: requests, keep: slot.Keep);
             var moved = (int)Math.Min(int.MaxValue, Math.Max(0, result.StoredAmount));
-            var stuck = plan.RefusedUnits + Math.Max(0, units - moved);
+            var stuck = (int)Math.Min(int.MaxValue, plan.RefusedUnits + Math.Max(0, units - moved));
             var reason = moved < units ? result.MessageKey : plan.FirstRefusalKey;
             if (moved > 0) RetryTransfers();
             _transfers.Verbose("bus_run", $"Import bus slot {slot.Ordinal} stored {moved} of {units} units ({result.Status}).");
-            return (new BusRunResult(moved, stuck, reason), moved > 0 && plan.Candidates.Count > batch.Count);
+            return (new BusRunResult(moved, stuck, reason), moved > 0 && more && result.Status != TerminalInsertionStatus.Failed);
         }
         catch (Exception error)
         {
@@ -87,8 +151,6 @@ internal sealed class GridImportStrategy
         }
         return outcome;
     }
-
-    private static string? Refusal(GameItem root) => BusItemExtractionGuard.Refusal(root);
 
     private void RetryTransfers()
     {

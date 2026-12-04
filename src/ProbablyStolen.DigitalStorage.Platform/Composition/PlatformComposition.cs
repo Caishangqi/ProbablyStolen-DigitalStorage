@@ -71,6 +71,7 @@ public sealed class PlatformComposition : IDisposable
     private IDisposable? _busHooks;
     private readonly CompatibilityDiagnostics _compatibility;
     private readonly IntegrationDecorationCatalog _decorations;
+    private readonly NativeInventorySources _inventorySources;
     private IntegrationHost? _integrations;
     private IDisposable? _moduleBayHooks;
     private bool _runtimeExposed;
@@ -91,11 +92,12 @@ public sealed class PlatformComposition : IDisposable
         TerminalSearchComposition search, CellWorkbenchItem workbench,
         DigitalStorageContentService contentApi, TerminalRegistry terminalRegistry, DigitalStorageRuntime runtime, IoPortCoordinator ioPortCoordinator,
         BusTickManagerService buses, ButtonIcons buttonIcons, SlotMetricsService slotMetrics, CompatibilityDiagnostics compatibility,
-        IntegrationDecorationCatalog decorations)
+        IntegrationDecorationCatalog decorations, NativeInventorySources inventorySources)
     {
         _slotMetrics = slotMetrics ?? throw new ArgumentNullException(nameof(slotMetrics));
         _compatibility = compatibility;
         _decorations = decorations ?? throw new ArgumentNullException(nameof(decorations));
+        _inventorySources = inventorySources;
         _buttonIcons = buttonIcons;
         _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
         _ioPortCoordinator = ioPortCoordinator ?? throw new ArgumentNullException(nameof(ioPortCoordinator));
@@ -147,7 +149,7 @@ public sealed class PlatformComposition : IDisposable
         var plugins = IntegrationHost.Discover(pluginTypes ?? throw new ArgumentNullException(nameof(pluginTypes)), _compatibility.Report);
         _integrations = new IntegrationHost(plugins, new NativeIntegrationEnvironment(),
             new HarmonyIntegrationPatcher(_modId), _settings, _runtime, _compatibility.Report, _decorations,
-            _buttonIcons.HasOverlay, _contentApi.RegisterBatch, _compatibility.PluginLog);
+            _buttonIcons.HasOverlay, _contentApi.RegisterBatch, _compatibility.PluginLog, _inventorySources);
         _integrations.Initialize();
     }
 
@@ -209,6 +211,7 @@ public sealed class PlatformComposition : IDisposable
         var cellHealth = new CellHealth(text, cellDiagnostics);
         var migration = new LegacyMigration(cellHealth, cellDiagnostics);
         var recovery = new CellRecovery(cellHealth, cellDiagnostics);
+        var inventorySources = new NativeInventorySources();
         var transferDiagnostics = new TransferDiagnostics(diagnosticLogger, categories.Transfer);
         var networkPower = new GridNetworkPowerCoordinator(networkScanner, logs.Transfer.Sink(LogVerbosity.Info, "store_rejected"),
             cell =>
@@ -217,7 +220,7 @@ public sealed class PlatformComposition : IDisposable
             var migrated = migration.TryMigrate(cell);
             if (!migrated) cellHealth.WarnDoNotSave(1, "failed to migrate");
             return migrated;
-        }, cellDiagnostics);
+        }, cellDiagnostics, inventorySources);
         var eventBus = new StorageEventBus(logs.Network.Sink(LogVerbosity.Error, "event_handler_failed"));
         var networkEvents = new NativeNetworkEvents(eventBus);
         var cellHandler = new BasicCellHandler(text);
@@ -273,7 +276,13 @@ public sealed class PlatformComposition : IDisposable
         var ioPort = new IoPortItem(appearance, windows,
             _ => IoPortWindow.Create(text, networkPowerSettings, buttonIcons, slotMetrics, coordinator, logs.Ui),
             coordinator, text);
-        var busTargets = new BusTargetResolver(text, () => UnityEngine.Time.frameCount);
+        var busTargets = new BusTargetResolver(text, () => UnityEngine.Time.frameCount, inventorySources);
+        networkPower.Storage.InventorySourceTransferred += () =>
+        {
+            busTargets.Invalidate();
+            networkEvents.PostTransferRetry();
+            networkEvents.Post(NetworkChangeReason.ContentsChanged);
+        };
         var buses = new BusTickManagerService(networkPower, networkScanner, busTargets, BuiltinBusLayouts.Create(),
             logs.Transfer, networkEvents);
         var busDisplay = new IOBusDisplayReader(buses, networkPower, networkScanner);
@@ -305,7 +314,7 @@ public sealed class PlatformComposition : IDisposable
             new DigitalStorageRuntime(networkPower, networkScanner, slotMetrics, logs.Comp.Sink(LogVerbosity.Warning, "public_api"),
                 () => eventBus.Post(new TransferRetry())), coordinator, buses,
             buttonIcons,
-            slotMetrics, compatibility, decorations);
+            slotMetrics, compatibility, decorations, inventorySources);
         log.Log(statusPresenter.Present(ModuleStartupPhase.Initialized));
         return composition;
     }

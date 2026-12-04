@@ -871,3 +871,8 @@ manual_bay_kit_stages_heading,终端和元件的拓展上限
 manual_bay_kit_stages,终端最多拓展十次，空外壳最多拓展两次。已组装元件的上限见「存储元件」页的档位表。
 manual_bay_kit_difference_heading,两种拓展的区别
 manual_bay_kit_difference,套件扩大安装模块的格区。总线要增加连接槽，还要打开「模块」，安装槽位拓展模块。
+integration_industrial_section,可能是工业
+integration_industrial_label,导入工业库存
+integration_industrial_tooltip,可通过导入总线、终端窗口或拖到终端物品导入受支持的库存栏和出货栏物品。堆叠物品仅在能保留单件完整状态时按单件存入。
+terminal_storage_source_identity,无法保留该库存物品的完整状态
+terminal_storage_source_failed,无法确认库存转移结果，转移已停止

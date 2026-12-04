@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using ProbablyStolen.DigitalStorage.Client.Interaction.Drag;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -88,11 +89,13 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
     private CustomUIWindow? _window;
     private InputActionManager? _manager;
     private Func<bool>? _isCurrentSession;
-    private Action<IReadOnlyList<GameItem>>? _storeSelection;
-    private Action<GameItem, int>? _storeSingle;
+    private TerminalDropCallbacks<GameItem>? _legacyDrop;
+    private TerminalDropCallbacks<GameItem>? _managedDrop;
+    private Func<IReadOnlyList<GameItem>, bool?>? _selectManaged;
+    private Func<long>? _sourceRevision;
+    private long _previewSourceRevision;
     // Single-item previews may report a refusal; group previews remain pending until the release-time store.
     private const string UnknownRefusal = "terminal_storage_unsupported_item";
-    private Func<IReadOnlyList<GameItem>, int?, IReadOnlyList<string?>>? _storeRefusals;
     private GameItemElement[] _groupSelection = Array.Empty<GameItemElement>();
     private GameItem[] _groupItems = Array.Empty<GameItem>();
     private Action<TerminalDropHighlight>? _setHighlight;
@@ -138,6 +141,8 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
         KeyCode.Mouse1
     }.Distinct().ToList();
 
+    // External legacy binders intercept this method and wrap the three storage delegates.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     internal void Initialize(CustomUIWindow window, Func<bool> isCurrentSession,
         Action<IReadOnlyList<GameItem>> storeSelection, TerminalDiagnostics? diagnostics = null,
         Action<int, GameItem?, string?, bool>? showHint = null, Action<GameItem, int>? storeSingle = null,
@@ -147,9 +152,7 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
         ResetPreview();
         _window = window;
         _isCurrentSession = isCurrentSession;
-        _storeSelection = storeSelection;
-        _storeSingle = storeSingle;
-        _storeRefusals = storeRefusals;
+        _legacyDrop = new TerminalDropCallbacks<GameItem>(storeSelection, storeSingle, storeRefusals);
         _setHighlight = setHighlight;
         _isOverDropArea = isOverDropArea;
         _isLoadingContent = isLoadingContent;
@@ -158,6 +161,18 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
         _showHint = showHint;
         _diagnostics?.Record("input_created", "awaiting_registration=true");
     }
+
+    internal void SetManagedDrop(TerminalDropCallbacks<GameItem> callbacks,
+        Func<IReadOnlyList<GameItem>, bool?> selectManaged, Func<long> sourceRevision)
+    {
+        _managedDrop = callbacks;
+        _selectManaged = selectManaged;
+        _sourceRevision = sourceRevision;
+        ResetPreview();
+    }
+
+    private TerminalDropCallbacks<GameItem>? DropCallbacks(IReadOnlyList<GameItem> items) =>
+        TerminalDropCallbacks<GameItem>.Select(_legacyDrop, _managedDrop, _selectManaged == null ? false : _selectManaged(items));
 
     private bool IsCurrent => _window != null && _window.IsVisible && _isCurrentSession?.Invoke() == true;
 
@@ -210,13 +225,13 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
         amount = 0;
         if (groupDrag)
         {
-            // The selection does not change during a drag: the player inventories are walked once per selection.
+            // Keep the normal grid order and include selected roots outside the shop inventory walk.
             var selection = NativeTerminalDragAccess.GetGroupItems(group!);
             if (selection.Count == 0 || !selection.SequenceEqual(_groupSelection))
             {
                 _groupSelection = selection.ToArray();
-                _groupItems = EmporiumEntry.Instance?.GetAllItems().Where(group!.IsGroupDraggingItem).ToArray()
-                    ?? Array.Empty<GameItem>();
+                var inShop = EmporiumEntry.Instance?.GetAllItems().Where(group!.IsGroupDraggingItem) ?? Enumerable.Empty<GameItem>();
+                _groupItems = inShop.Concat(_groupSelection).Distinct().ToArray();
             }
 
             return _groupItems;
@@ -332,8 +347,9 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
             var cancelled = groupDrag ? group!.Cancel() : single != null && NativeTerminalDragAccess.CancelWithoutPlacement(single);
             _diagnostics?.Record("drop_dispatch", $"mode={(groupDrag ? "group" : "single")} selected={items.Length} amount={amount} native_cancelled={cancelled} target={target}");
             if (!cancelled || target != "terminal") return;
-            if (groupDrag) _storeSelection?.Invoke(items);
-            else _storeSingle?.Invoke(items[0], amount);
+            var callbacks = DropCallbacks(items);
+            if (groupDrag) callbacks?.Selection?.Invoke(items);
+            else callbacks?.Single?.Invoke(items[0], amount);
         }
         catch
         {
@@ -420,6 +436,12 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
             _diagnostics?.Record("release_unobserved", $"registered={_manager?.actionHandlers.Contains(this)} priority={priority}");
         }
 
+        var sourceRevision = _sourceRevision?.Invoke() ?? 0;
+        if (_previewSourceRevision != sourceRevision)
+        {
+            _previewSourceRevision = sourceRevision;
+            ResetPreview();
+        }
         if (Time.unscaledTime < _nextObservation)
         {
             var throttledTarget = items.Length > 0 ? PointerTarget(items) : "idle";
@@ -458,7 +480,7 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
             _previewAmount = amount;
             try
             {
-                _preview = TerminalDropPreview.Evaluate(items, groupDrag, amount, _storeRefusals, UnknownRefusal);
+                _preview = TerminalDropPreview.Evaluate(items, groupDrag, amount, DropCallbacks(items)?.Refusals, UnknownRefusal);
             }
             catch
             {
