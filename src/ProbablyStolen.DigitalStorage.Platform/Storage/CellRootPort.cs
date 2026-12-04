@@ -235,7 +235,8 @@ internal sealed class CellRootSource : INativeRootSource, IRootLookup
         if (_onlyPage is { } index)
         {
             var tabs = CellPages.Tabs(_cell);
-            if (tabs == null || tabs.count != _view!.Pages.Count || tabs.GetTabInventory(index) is not GameGridInventory page)
+            if (_view == null || tabs == null || tabs.count != _view.Pages.Count || index < 0 || index >= tabs.count ||
+                tabs.GetTabInventory(index) is not GameGridInventory page)
                 throw new InvalidOperationException("The cell view no longer matches its pages.");
             return IsAllowed(index) ? new[] { (index, page) } : Array.Empty<(int, GameGridInventory)>();
         }
