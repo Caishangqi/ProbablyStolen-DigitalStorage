@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 using ProbablyStolen.DigitalStorage.Platform.Client;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Events;
@@ -127,6 +128,7 @@ internal sealed partial class HopperInterfaceItem
     {
         if (SaveManager.IsDecoding || !GeneralHelper.IsItemOwned(machine, intake) || !Enabled(intake)) return 0;
         var timer = Stopwatch.StartNew();
+        var operation = new TransferOperation(++_operations, "hopper_export", HopperExport.MaxUnitsPerActivation);
         long lookupMs = 0;
         try
         {
@@ -143,7 +145,7 @@ internal sealed partial class HopperInterfaceItem
                 () => ReferenceEquals(outlet.parentInventory, target) && HopperHelper.IsOutlet(outlet) && Enabled(intake) &&
                     intake.GetTagReadonly(HopperHelper.LINK_INT).GetInt() == outlet.uniqueId &&
                     GeneralHelper.IsItemOwned(machine, intake) && GeneralHelper.IsItemOwned(outlet),
-                out var unavailable);
+                out var unavailable, operation);
             if (moved == 0) return Skipped(unavailable ?? "hopper_interface_no_transfer");
             _events.PostTransferRetry();
             report(_text.Get("hopper_interface_moved", moved));
@@ -152,7 +154,7 @@ internal sealed partial class HopperInterfaceItem
         }
         catch (Exception error)
         {
-            _log.Error("hopper_export_failed", $"Hopper interface transfer failed ({error.GetType().Name}: {error.Message}).");
+            _log.Error("hopper_export_failed", $"operation={operation.Id} unowned={operation.Unowned} error={operation.ExceptionType ?? error.GetType().Name} {error.Message}");
             report(_text.Get("hopper_interface_failed"));
             return 0;
         }

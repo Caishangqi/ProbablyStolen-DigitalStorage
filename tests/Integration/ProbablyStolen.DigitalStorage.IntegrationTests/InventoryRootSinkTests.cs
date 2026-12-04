@@ -195,6 +195,23 @@ public sealed class InventoryRootSinkTests
     private static TransferStep ProbeExport(GameInventory target) => ExportSink(target).Accept(Root, Actionable.Simulate, Player);
 
     [Test]
+    public void HopperDetectsAnUnaccountedCountChangeDuringNativePlacement()
+    {
+        using var fixture = new IoPortTransferFixture();
+        var machine = fixture.AddTerminal();
+        var item = new GameItem("apple") { unitCount = 3 };
+        new GameGridInventory().Place(item);
+        Assert.That(fixture.Store(machine, item).Status, Is.EqualTo(TerminalInsertionStatus.Success));
+        var target = new GameGridInventory { AfterAccept = accepted => accepted.unitCount++ };
+        target.SlotSearch = moving => new SlotMarker(target, moving, null, moving.unitCount);
+        var operation = new TransferOperation(1, "hopper_export", 63);
+        Action export = () => fixture.Storage.ExportHopperItems(machine, target, _ => true, 0, () => true, out _, operation);
+        Assert.Throws<InvalidOperationException>(export);
+        Assert.That(operation.Unowned, Is.True);
+        Assert.That(operation.ExceptionType, Is.EqualTo(nameof(InvalidOperationException)));
+    }
+
+    [Test]
     public void MoveAllStopsWhenTheOutletFillsAndCanUseNewSpaceOnTheNextClick()
     {
         using var fixture = new IoPortTransferFixture();

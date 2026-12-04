@@ -515,7 +515,7 @@ internal sealed partial class StorageService
 
     // A native hopper keeps units per item identifier, including variants with different storage keys.
     internal int ExportHopperItems(GameItem machine, GameInventory target, Func<string, bool> matches, int keep,
-        Func<bool> routeStillValid, out string? unavailable)
+        Func<bool> routeStillValid, out string? unavailable, TransferOperation? operation = null)
     {
         unavailable = null;
         var network = Connect(machine);
@@ -544,7 +544,7 @@ internal sealed partial class StorageService
             if (!CanReceive()) return 0;
             moved = (int)HopperExport.Move(OpenCells(), (cell, view, page) =>
                 new CellRootSource(cell, Identify, null, unslottedOnly: false, view, onlyPage: page),
-                matches, keep, limit => new HopperDestination(machine, target, routeStillValid, limit),
+                matches, keep, limit => new HopperDestination(machine, target, routeStillValid, limit, operation),
                 CanReceive, new MachineSource(machine.identifier));
             if (opened.Count == 0) unavailable = "hopper_interface_no_cells";
             return moved;

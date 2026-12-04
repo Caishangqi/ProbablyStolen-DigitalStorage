@@ -11,7 +11,7 @@ namespace ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 /// <summary>Each activation shares one unit limit across all matches and keeps stock per identifier.</summary>
 internal static class HopperExport
 {
-    private const int MaxUnitsPerActivation = 63;
+    internal const int MaxUnitsPerActivation = 63;
 
     internal static long Move<T>(IEnumerable<(T Cell, BasicCellInventory Inventory)> cells,
         Func<T, CellView, int, IRootSource> readPage, Func<string, bool> matches, int keep,
