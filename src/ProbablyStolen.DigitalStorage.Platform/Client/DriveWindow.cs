@@ -28,6 +28,7 @@ internal sealed class DriveWindow : MachinePanelWindow
     }
 
     protected override string PanelRole => MachineContentWindow.CellsPanelRole;
+    internal override string PanelLogName => "drive_cells";
 
     /// <summary>Creates the window of one drive with its own registry.</summary>
     internal static DriveWindow Create(ModText text, ITerminalViewSettings settings, ButtonIcons icons,

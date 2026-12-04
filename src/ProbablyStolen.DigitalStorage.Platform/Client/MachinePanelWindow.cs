@@ -19,6 +19,7 @@ internal abstract class MachinePanelWindow : TerminalWindowHost
         : base(registry, text, settings, () => false, log, null, icons, slotMetrics) { }
 
     protected abstract string PanelRole { get; }
+    internal virtual string PanelLogName => PanelRole;
     internal MachinePanelView CreatePanelView() => _view = new MachinePanelView(this, PanelRole);
     internal void RefreshPanel() => _view?.RefreshSize();
     internal void Release(MachinePanelView view) { if (ReferenceEquals(_view, view)) _view = null; }
@@ -38,7 +39,7 @@ internal sealed class MachinePanelView : ITerminalView
     {
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
         _role = role;
-        _panelHost = new MachineryPanelHost(owner.WriteDiagnostic, role, role + "_embed", role + "_restore");
+        _panelHost = new MachineryPanelHost(owner.WriteDiagnostic, role, owner.PanelLogName + "_embed", owner.PanelLogName + "_restore");
     }
 
     /// <summary>Sizes the window to the body; called once the window is visible.</summary>
@@ -67,7 +68,7 @@ internal sealed class MachinePanelView : ITerminalView
         if (_owner.Terminal.contentWindow?.childElement is not MachineryPanelRow row ||
             row.GetPanel(_role) is not { } panel)
         {
-            _owner.WriteWarning($"{_role} result=missing");
+            _owner.WriteWarning($"{_owner.PanelLogName} result=missing");
             return;
         }
 
