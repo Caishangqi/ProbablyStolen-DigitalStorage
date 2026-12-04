@@ -49,10 +49,14 @@ internal sealed class GameBindingTests
         GamePatchInstaller.Install(new[] { group }, applier);
         var binding = applier.Applied.Single();
         Assert.That(binding.Target, Is.EqualTo(expected));
+        Assert.That(group.Tier, Is.EqualTo(GamePatchTier.Enhancement));
+        Assert.That(expected.IsStatic, Is.True);
+        Assert.That(expected.ReturnType, Is.EqualTo(typeof(int)));
         var signature = binding.Patch.Prefix!.GetParameters();
         Assert.That(signature.Single(parameter => parameter.Name == "__result").ParameterType,
             Is.EqualTo(expected.ReturnType.MakeByRefType()));
         var guard = typeof(HopperHelper).GetField("transferring", BindingFlags.Static | BindingFlags.NonPublic)!;
+        Assert.That(guard.IsPrivate && !guard.IsInitOnly && guard.FieldType == typeof(bool), Is.True);
         Assert.That(signature.Single(parameter => parameter.Name == "___transferring").ParameterType,
             Is.EqualTo(guard.FieldType.MakeByRefType()));
     }
