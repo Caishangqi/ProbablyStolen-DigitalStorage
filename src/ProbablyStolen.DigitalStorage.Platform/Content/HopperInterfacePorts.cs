@@ -15,7 +15,11 @@ internal sealed class HopperInterfacePorts : MachineryStack, MachineryContainer
     internal const string Role = "hopper_ports";
     internal const int Rows = 10;
     internal const int PairCount = 4;
-    // The game restores inventories by index, including the expansion banks in older saves.
+    // Native saves restore CollectStorage entries by position. The expansion preview used five
+    // banks of [reserve, intake slots] with 4/2/2/2/2 intakes, then the buffer and outlet row.
+    // Keep those entries and decode them at their widest saved width before restoring the live
+    // eight-column layout. Removing even an empty bank shifts later inventories and their cargo.
+    // Only the first four pairs can route. A reserve with displaced cargo is exposed for recovery.
     private const int LegacyStages = 5;
     private const int LegacyPairsPerStage = 2;
     private const int LegacyPairs = PairCount + (LegacyStages - 1) * LegacyPairsPerStage;
