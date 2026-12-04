@@ -138,68 +138,6 @@ public sealed class InventoryRootSinkTests
 
     private static TransferStep ProbeExport(GameInventory target) => ExportSink(target).Accept(Root, Actionable.Simulate, Player);
 
-    [Test]
-    public void HopperCapsNativeContainerSearchBeforeDescentAndReleasesItsGuard()
-    {
-        using var fixture = new IoPortTransferFixture();
-        var machine = fixture.AddTerminal();
-        var item = new GameItem("apple");
-        new GameGridInventory().Place(item);
-        Assert.That(fixture.Store(machine, item).Status, Is.EqualTo(TerminalInsertionStatus.Success));
-        var target = new GameGridInventory();
-        var branch = target;
-        var containers = Enumerable.Range(0, 17).Select(_ => new GameItem("bag")).ToArray();
-        foreach (var bag in containers)
-        {
-            branch.Place(bag);
-            branch = new GameGridInventory { Owner = bag };
-        }
-        target.SlotSearch = moving =>
-        {
-            for (var i = 0; i < containers.Length; i++)
-                Assert.That(HopperDestination.CanSearchContainer(containers[i], moving), Is.EqualTo(i < 16));
-            for (var i = containers.Length; i < 32; i++)
-                Assert.That(HopperDestination.CanSearchContainer(containers[0], moving), Is.True);
-            Assert.That(HopperDestination.CanSearchContainer(containers[0], moving), Is.False);
-            return new SlotMarker(target, moving);
-        };
-        Assert.That(fixture.Storage.ExportHopperItems(machine, target, _ => true, 0, () => true, new HopperExport(), out _), Is.EqualTo(1));
-        Assert.That(HopperDestination.CanSearchContainer(containers[16], item), Is.True);
-    }
-
-    [Test]
-    public void ColdHopperStockLoadsInBatchesAndKeepsUnitsAcrossItemVariants()
-    {
-        using var fixture = new IoPortTransferFixture();
-        var machine = fixture.AddTerminal();
-        for (var i = 0; i < 96; i++)
-        {
-            var variant = i % 2 == 0 ? "a" : "b";
-            var item = new GameItem("apple") { ReadIdentityComponent = () => variant };
-            new GameGridInventory().Place(item);
-            Assert.That(fixture.Store(machine, item).Status, Is.EqualTo(TerminalInsertionStatus.Success));
-        }
-        BasicCellHandler.Invalidate(fixture.DriveCell!);
-        var target = new GameGridInventory();
-        target.SlotSearch = item => new SlotMarker(target, item);
-        var scan = new HopperExport();
-        int Run(out string? message) =>
-            fixture.Storage.ExportHopperItems(machine, target, _ => true, 3, () => true, scan, out message);
-        Assert.That(Run(out var loading), Is.Zero);
-        Assert.That(loading, Is.EqualTo("hopper_interface_loading"));
-        var moved = 0;
-        var calls = 0;
-        do
-        {
-            var batch = Run(out loading);
-            Assert.That(batch, Is.LessThanOrEqualTo(HopperExport.MaxAttempts));
-            moved += batch;
-            Assert.That(++calls, Is.LessThan(40));
-        } while (scan.HasMore || loading == "hopper_interface_loading");
-        Assert.That(moved, Is.EqualTo(93));
-        Assert.That(target.childItems.Count, Is.EqualTo(moved));
-    }
-
     [TestCase(true, 0, 7)]
     [TestCase(true, 2, 5)]
     [TestCase(false, 2, 0)]
@@ -220,7 +158,7 @@ public sealed class InventoryRootSinkTests
         var nested = new GameGridInventory { Owner = container };
         target.SlotSearch = nested.SlotSearch = moving => new SlotMarker(nested, moving, null, moving.unitCount);
 
-        var moved = fixture.Storage.ExportHopperItems(machine, target, id => id == "apple", keep, () => true, new HopperExport(), out _);
+        var moved = fixture.Storage.ExportHopperItems(machine, target, id => id == "apple", keep, () => true, out _);
 
         Assert.That(moved, Is.EqualTo(expected));
         Assert.That(nested.childItems.Sum(root => root.unitCount), Is.EqualTo(expected));
@@ -244,7 +182,7 @@ public sealed class InventoryRootSinkTests
         Assert.That(fixture.Storage.Mount(machine).Network.StorageUnavailable, Is.True);
         var target = new GameGridInventory();
         target.SlotSearch = moving => new SlotMarker(target, moving);
-        Assert.That(fixture.Storage.ExportHopperItems(machine, target, id => id == "apple", 0, () => true, new HopperExport(), out _), Is.EqualTo(1));
+        Assert.That(fixture.Storage.ExportHopperItems(machine, target, id => id == "apple", 0, () => true, out _), Is.EqualTo(1));
         Assert.That(item.parentInventory, Is.SameAs(target));
     }
 
@@ -265,7 +203,7 @@ public sealed class InventoryRootSinkTests
             if (!ReferenceEquals(moving, item)) linked = linkStaysActive;
             return new SlotMarker(target, moving, null, moving.unitCount);
         };
-        Assert.That(fixture.Storage.ExportHopperItems(machine, target, id => id == "apple", 2, () => linked, new HopperExport(), out _),
+        Assert.That(fixture.Storage.ExportHopperItems(machine, target, id => id == "apple", 2, () => linked, out _),
             Is.EqualTo(linkStaysActive ? 5 : 0));
         if (linkStaysActive) Assert.That(target.childItems[0].unitCount, Is.EqualTo(5));
         else Assert.That(target.childItems, Is.Empty);
@@ -296,7 +234,7 @@ public sealed class InventoryRootSinkTests
         target.SlotSearch = item => ReferenceEquals(item, first) ? null :
             new SlotMarker(target, item, item.identifier == "pear" ? pears : apples, item.unitCount);
         fixture.Powered = powered;
-        var moved = fixture.Storage.ExportHopperItems(machine, target, id => !blockApples || id != "apple", 2, () => true, new HopperExport(), out var unavailable);
+        var moved = fixture.Storage.ExportHopperItems(machine, target, id => !blockApples || id != "apple", 2, () => true, out var unavailable);
         Assert.That(moved, Is.EqualTo(movedApples + movedPears));
         Assert.That(unavailable, Is.EqualTo(powered ? null : "hopper_interface_offline"));
         Assert.That(apples.unitCount, Is.EqualTo(1 + movedApples));

@@ -678,7 +678,7 @@ def check_content(project: Path, output: Path) -> None:
     keys.update((
         "hopper_interface_ports", "hopper_interface_recovery", "hopper_interface_name", "hopper_interface_desc", "hopper_interface_receive", "hopper_interface_send",
         "hopper_interface_on", "hopper_interface_off", "hopper_interface_power_name", "hopper_interface_power_desc",
-        "hopper_interface_loading", "hopper_interface_scan_more", "hopper_interface_batch_moved", "hopper_interface_moved", "hopper_interface_need_allowlist", "hopper_interface_need_outlet",
+        "hopper_interface_moved", "hopper_interface_need_allowlist", "hopper_interface_need_outlet",
         "hopper_interface_offline", "hopper_interface_no_cells", "hopper_interface_no_transfer", "hopper_interface_failed",
     ))
     # Import bus keys (begin)

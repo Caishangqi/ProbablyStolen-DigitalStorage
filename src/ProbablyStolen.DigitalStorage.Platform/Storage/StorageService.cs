@@ -36,7 +36,6 @@ internal sealed partial class StorageService
     private const string UnavailableKey = "terminal_storage_unavailable";
     private const string RestoreUnavailableKey = "storage_restore_unavailable";
     private readonly NativeNetworkScanner _scanner;
-    private readonly ConditionalWeakTable<GameItem, IEnumerator<int>> _hopperLoads = new();
     private readonly Func<NativeGridSnapshot, Grid, bool> _isPowered;
     private readonly CellDiagnostics _diagnostics;
     private readonly Action<string> _nativeLog;
@@ -468,56 +467,12 @@ internal sealed partial class StorageService
     internal bool ReceivedDepositSince(GameItem machine, long sequence) =>
         Connect(machine).Cells.Any(cell => CellRootPort.LastDeposit(cell) > sequence);
 
-    private bool PrepareHopperCells(IReadOnlyList<GameItem> cells)
-    {
-        var steps = 64;
-        foreach (var cell in cells)
-        {
-            if (BasicCellHandler.IsLoaded(cell))
-            {
-                if (_hopperLoads.TryGetValue(cell, out var completed))
-                {
-                    completed.Dispose();
-                    _hopperLoads.Remove(cell);
-                }
-                continue;
-            }
-
-            var load = _hopperLoads.GetValue(cell, item => BasicCellHandler.LoadSteps(item, validateLinks: true).GetEnumerator());
-            try
-            {
-                while (steps > 0 && load.MoveNext()) steps--;
-                if (steps == 0) return false;
-            }
-            catch (Exception error) when (error is InvalidOperationException or ArgumentException)
-            {
-                CellHealth.Set(cell, new CellHealthState(CellHealthStatus.Unavailable, CellUnavailableReason.InvalidLayout));
-                _diagnostics.Write(LogVerbosity.Error, "cell_read_failed", "Hopper could not load cell contents.", error: error);
-            }
-            finally
-            {
-                if (steps > 0)
-                {
-                    load.Dispose();
-                    _hopperLoads.Remove(cell);
-                }
-            }
-            if (CellHealth.Get(cell).IsMountable && !BasicCellHandler.IsLoaded(cell)) return false;
-        }
-        return true;
-    }
-
+    // A native hopper keeps units per item identifier, including variants with different storage keys.
     internal int ExportHopperItems(GameItem machine, GameInventory target, Func<string, bool> matches, int keep,
-        Func<bool> routeStillValid, HopperExport scan, out string? unavailable)
+        Func<bool> routeStillValid, out string? unavailable)
     {
         unavailable = null;
-        var network = Connect(machine);
-        if (!PrepareHopperCells(network.Cells))
-        {
-            unavailable = "hopper_interface_loading";
-            return 0;
-        }
-        var mounted = Mount(network, migratePending: false, operation: null);
+        var mounted = Mount(machine);
         if (!mounted.Network.Online || mounted.Inventories.Count == 0)
         {
             unavailable = mounted.Network.Online ? "hopper_interface_no_cells" : "hopper_interface_offline";
@@ -526,13 +481,10 @@ internal sealed partial class StorageService
         var moved = 0;
         try
         {
-            var cells = mounted.Inventories.OrderBy(pair => pair.Inventory.View.Priority).ToArray();
-            var count = scan.Move(cells, (cell, view, page) =>
-                new CellRootSource(cell, Identify, null, unslottedOnly: false, view, onlyPage: page),
-                matches, keep, limit => new HopperDestination(machine, target, routeStillValid, limit),
+            var cells = mounted.Inventories.OrderBy(pair => pair.Inventory.View.Priority).Select(pair => pair.Inventory);
+            var count = HopperExport.Move(cells, matches, keep, limit => new HopperDestination(machine, target, routeStillValid, limit),
                 new MachineSource(machine.identifier));
             moved = (int)Math.Min(count, int.MaxValue);
-            if (moved == 0 && scan.HasMore) unavailable = "hopper_interface_scan_more";
             return moved;
         }
         catch
@@ -543,9 +495,11 @@ internal sealed partial class StorageService
         finally
         {
             Settle(mounted);
-            // Empty pages remain valid insertion targets. A normal terminal compaction can reclaim them
-            // without rebuilding every native inventory in the middle of a hopper activation.
-            if (moved > 0) Extracted?.Invoke();
+            if (moved > 0)
+            {
+                foreach (var cell in mounted.Cells) Compact(cell);
+                Extracted?.Invoke();
+            }
         }
     }
 

@@ -124,14 +124,12 @@ internal sealed class MemoryCellPages : ICellPagesPort
 
     internal sealed class StoredSource : IRootSource
     {
-        private readonly ItemKey? _key;
-        private readonly int? _page;
+        private readonly ItemKey _key;
 
-        internal StoredSource(MemoryCellPages owner, ItemKey? key, int? page = null)
+        internal StoredSource(MemoryCellPages owner, ItemKey key)
         {
             Owner = owner;
             _key = key;
-            _page = page;
         }
 
         internal MemoryCellPages Owner { get; }
@@ -146,7 +144,7 @@ internal sealed class MemoryCellPages : ICellPagesPort
         public IEnumerable<RootSnapshot> Snapshot()
         {
             if (Owner.FailRootSnapshot) throw new InvalidOperationException("The source view cannot be read.");
-            var ordered = Owner._roots.Where(root => (_key == null || root.Key.Equals(_key)) && (_page == null || root.Page == _page))
+            var ordered = Owner._roots.Where(root => root.Key.Equals(_key))
                 .Select(root => new RootSnapshot(root.Page, root.X, root.Y, root.Size, root.Key, root.Units, this,
                     root.PhysicalIdentity))
                 .ToList();

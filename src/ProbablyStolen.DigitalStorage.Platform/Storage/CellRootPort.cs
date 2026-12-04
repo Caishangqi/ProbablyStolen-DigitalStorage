@@ -141,17 +141,15 @@ internal sealed class CellRootSource : INativeRootSource, IRootLookup
     private readonly CellView? _view;
     private readonly Dictionary<GameItem, ItemKey?> _types = new();
     private readonly HashSet<GameItem> _confirmed = new();
-    private readonly int? _onlyPage;
 
     internal CellRootSource(GameItem cell, Func<GameItem, ItemKey?> identify, ItemKey? key, bool unslottedOnly,
-        CellView? view = null, int? onlyPage = null)
+        CellView? view = null)
     {
         _cell = cell;
         _identify = identify;
         _key = key;
         _unslottedOnly = unslottedOnly;
         _view = view;
-        _onlyPage = onlyPage;
     }
 
     public bool TryPeekFirst(out RootSnapshot root)
@@ -208,8 +206,8 @@ internal sealed class CellRootSource : INativeRootSource, IRootLookup
     /// </exception>
     public GameItem? Resolve(RootSnapshot root)
     {
-        var tabs = CellPages.Tabs(_cell);
-        var page = tabs != null && root.Page < tabs.count ? tabs.GetTabInventory(root.Page) as GameGridInventory : null;
+        var pages = CellPages.Pages(_cell);
+        var page = root.Page < pages.Count ? pages[root.Page] : null;
         var item = page?.childItems.FirstOrDefault(candidate =>
             candidate.modifiedShape.minX == root.X && candidate.modifiedShape.minY == root.Y);
         if (item != null && root.PhysicalIdentity != null && !ReferenceEquals(root.PhysicalIdentity, PhysicalIdentityOf(item)))
@@ -232,13 +230,6 @@ internal sealed class CellRootSource : INativeRootSource, IRootLookup
 
     private IEnumerable<(int Index, GameGridInventory Page)> AllowedPages()
     {
-        if (_onlyPage is { } index)
-        {
-            var tabs = CellPages.Tabs(_cell);
-            if (tabs == null || tabs.count != _view!.Pages.Count || tabs.GetTabInventory(index) is not GameGridInventory page)
-                throw new InvalidOperationException("The cell view no longer matches its pages.");
-            return IsAllowed(index) ? new[] { (index, page) } : Array.Empty<(int, GameGridInventory)>();
-        }
         var pages = CellPages.Pages(_cell);
         if (_view != null && pages.Count != _view.Pages.Count)
             throw new InvalidOperationException("The cell view no longer matches its pages.");
