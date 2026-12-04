@@ -308,6 +308,8 @@ public sealed class GameGridInventory : GameInventory
         PlacementProbe?.Invoke(item) != false && childItems.All(root => ReferenceEquals(root, item) ||
             root.modifiedShape.minX != shape.minX || root.modifiedShape.minY != shape.minY);
     internal Func<GameItem, SlotMarker?>? SlotSearch { get; set; }
+    internal Func<bool>? CapacityProbe { get; set; }
+    internal bool CanTakeAnything() => CapacityProbe?.Invoke() ?? true;
     internal override SlotMarker? TryFindOneValidInventorySlot(GameItem item) => TryFindOneValidInventorySlot(item, false);
     internal SlotMarker? TryFindOneValidInventorySlot(GameItem item, bool keepOrientation) =>
         (SlotSearch ?? throw new InvalidOperationException("unexpected native grid search"))(item);

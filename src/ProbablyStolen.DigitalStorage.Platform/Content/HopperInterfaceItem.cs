@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using ProbablyStolen.DigitalStorage.Platform.Client;
@@ -124,10 +125,14 @@ internal sealed partial class HopperInterfaceItem
     private int Export(GameItem machine, GameItem intake, Action<string> report)
     {
         if (SaveManager.IsDecoding || !GeneralHelper.IsItemOwned(machine, intake) || !Enabled(intake)) return 0;
+        var timer = Stopwatch.StartNew();
+        long lookupMs = 0;
         try
         {
             if (ReadExportFilter(intake) is not { } matches) return Skipped("hopper_interface_need_allowlist");
-            if (HopperHelper.FindOutlet(intake) is not { parentInventory: { } target } outlet ||
+            var outlet = HopperHelper.FindOutlet(intake);
+            lookupMs = timer.ElapsedMilliseconds;
+            if (outlet?.parentInventory is not { } target ||
                 GraphUtils.FindParentEquals(target, machine)) return Skipped("hopper_interface_need_outlet");
             var destination = target is HopperInterfacePorts.OutletRow row ? row.Buffer : target;
             var moved = _storage.ExportHopperItems(machine, destination, matches, HopperHelper.GetKeep(intake),
@@ -146,6 +151,11 @@ internal sealed partial class HopperInterfaceItem
             _log.Error("hopper_export_failed", $"Hopper interface transfer failed ({error.GetType().Name}: {error.Message}).");
             report(_text.Get("hopper_interface_failed"));
             return 0;
+        }
+        finally
+        {
+            if (timer.ElapsedMilliseconds >= 1000)
+                _log.Warning("hopper_export_slow", $"intake={intake.uniqueId} outlet_lookup_ms={lookupMs} total_ms={timer.ElapsedMilliseconds}");
         }
 
         int Skipped(string reason)

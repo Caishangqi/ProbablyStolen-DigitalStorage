@@ -155,8 +155,6 @@ public sealed class BasicCellInventory : IStorageCell
         return ExtractSnapshot(stored, root, destination, source);
     }
 
-    internal IRootSource StoredRoots(ItemKey key) => _pages.StoredRoots(key);
-
     internal ExtractResult ExtractSnapshot(IRootSource stored, RootSnapshot root, IRootSink destination, IActionSource source)
     {
         var changes = new StorageChangeSet();

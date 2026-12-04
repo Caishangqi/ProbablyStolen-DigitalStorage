@@ -138,6 +138,37 @@ public sealed class InventoryRootSinkTests
 
     private static TransferStep ProbeExport(GameInventory target) => ExportSink(target).Accept(Root, Actionable.Simulate, Player);
 
+    [Test]
+    public void MoveAllStopsWhenTheOutletFillsAndCanUseNewSpaceOnTheNextClick()
+    {
+        using var fixture = new IoPortTransferFixture();
+        var machine = fixture.AddTerminal();
+        for (var i = 0; i < 96; i++)
+        {
+            var item = new GameItem("apple");
+            new GameGridInventory().Place(item);
+            Assert.That(fixture.Store(machine, item).Status, Is.EqualTo(TerminalInsertionStatus.Success));
+        }
+        var target = new GameGridInventory();
+        var capacity = 12;
+        var attempts = 0;
+        target.CapacityProbe = () => target.childItems.Count < capacity;
+        target.SlotSearch = item =>
+        {
+            attempts++;
+            Assert.That(target.childItems.Count, Is.LessThan(capacity));
+            return new SlotMarker(target, item);
+        };
+        int Run() => fixture.Storage.ExportHopperItems(machine, target, _ => true, 0, () => true, out _);
+        Assert.That(Run(), Is.EqualTo(12));
+        Assert.That(Run(), Is.Zero);
+        capacity = 100;
+        Assert.That(Run(), Is.EqualTo(63));
+        Assert.That(Run(), Is.EqualTo(21));
+        Assert.That(attempts, Is.EqualTo(96));
+        Assert.That(target.childItems.Count, Is.EqualTo(96));
+    }
+
     [TestCase(127, 0)]
     [TestCase(40, 87)]
     public void HopperSharesThe63UnitLimitAcrossStacksAndResetsItOnTheNextActivation(int apples, int pears)

@@ -49,18 +49,50 @@ public sealed class NetworkStorageTests
     [TestCase(true, 3, 10, 5, 2)]
     public void HopperActivationVisitsEveryMatchAcrossCells(bool enabled, int keep, int space, int apples, int pears)
     {
-        var cells = Enumerable.Range(0, 2).Select(_ => new BasicCellInventory(
-            MemoryCellPages.EmptyView(StorageCellTier.All[0]), new MemoryCellPages())).ToArray();
+        var mounted = Enumerable.Range(0, 2).Select(_ => new MemoryCellPages())
+            .Select(pages => (Cell: pages, Inventory: new BasicCellInventory(
+                MemoryCellPages.EmptyView(StorageCellTier.All[0]), pages))).ToArray();
+        var cells = mounted.Select(pair => pair.Inventory).ToArray();
         foreach (var cell in cells)
             cell.Insert(new MemoryInventory().With(OneByOne, Apple, 4), Actionable.Modulate, Player);
         cells[1].Insert(new MemoryInventory().With(OneByOne, Pear, 5).With(OneByOne, "other", 1), Actionable.Modulate, Player);
         var allowed = new System.Collections.Generic.HashSet<string>();
         if (enabled) allowed.UnionWith(new[] { Apple.Identifier, Pear.Identifier });
-        var moved = HopperExport.Move(cells, allowed.Contains, keep, limit => new HopperTestSink(limit, () => space-- > 0), Player);
+        var moved = HopperExport.Move(mounted, (pages, _, page) => new MemoryCellPages.StoredSource(pages, null, page),
+            allowed.Contains, keep, limit => new HopperTestSink(limit, () => space-- > 0), () => space > 0, Player);
         Assert.That(moved, Is.EqualTo(apples + pears));
         Assert.That(cells.Sum(cell => Stacks(cell).Get(Apple)), Is.EqualTo(8 - apples));
         Assert.That(cells.Sum(cell => Stacks(cell).Get(Pear)), Is.EqualTo(5 - pears));
         Assert.That(Stacks(cells[1]).Get(new ItemKey("other")), Is.EqualTo(1));
+    }
+
+    [TestCase(12, 1)]
+    [TestCase(63, 4)]
+    public void MoveAllReadsOnlyThePagesNeededForTheOutlet(int expected, int expectedPages)
+    {
+        var pages = new MemoryCellPages();
+        var cell = new BasicCellInventory(MemoryCellPages.EmptyView(StorageCellTier.All[2]), pages);
+        var stock = new MemoryInventory();
+        for (var i = 0; i < 1024; i++) stock.With(OneByOne, Apple, 1);
+        cell.Insert(stock, Actionable.Modulate, Player);
+        Assert.That(pages.Roots.Count, Is.EqualTo(1024));
+
+        System.Collections.Generic.IEnumerable<(MemoryCellPages, BasicCellInventory)> Cells()
+        {
+            yield return (pages, cell);
+            throw new InvalidOperationException("The next cell should not be opened.");
+        }
+        var reads = 0;
+        var room = expected;
+        var moved = HopperExport.Move(Cells(), (memory, _, index) =>
+        {
+            reads++;
+            return new MemoryCellPages.StoredSource(memory, null, index);
+        }, _ => true, 0, limit => new HopperTestSink(limit, () => room-- > 0), () => room > 0, Player);
+
+        Assert.That(moved, Is.EqualTo(expected));
+        Assert.That(reads, Is.EqualTo(expectedPages));
+        Assert.That(Stacks(cell).Get(Apple), Is.EqualTo(1024 - expected));
     }
 
     private sealed class HopperTestSink : IRootSink

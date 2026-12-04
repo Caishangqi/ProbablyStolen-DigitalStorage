@@ -4,6 +4,7 @@ using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Networking.Security;
 using ProbablyStolen.DigitalStorage.Common.Application.Storage;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 
 namespace ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 
@@ -12,28 +13,48 @@ internal static class HopperExport
 {
     private const int MaxUnitsPerActivation = 63;
 
-    internal static long Move(IEnumerable<BasicCellInventory> cells, Func<string, bool> matches, int keep,
-        Func<long, IRootSink> destination, IActionSource source)
+    internal static long Move<T>(IEnumerable<(T Cell, BasicCellInventory Inventory)> cells,
+        Func<T, CellView, int, IRootSource> readPage, Func<string, bool> matches, int keep,
+        Func<long, IRootSink> destination, Func<bool> canReceive, IActionSource source)
     {
-        var roots = (from cell in cells
-                     from key in cell.View.Usage.Types.Keys
-                     where matches(key.Identifier)
-                     let stored = cell.StoredRoots(key)
-                     from root in stored.Snapshot()
-                     select (cell, stored, root)).ToLookup(entry => entry.root.Key.Identifier);
-        long moved = 0;
-        foreach (var group in roots)
+        Dictionary<string, long>? stock = null;
+        if (keep > 0)
         {
-            var remaining = Math.Min(group.Sum(entry => entry.root.Units) - keep, MaxUnitsPerActivation - moved);
-            foreach (var (cell, stored, root) in group)
+            cells = cells.ToArray();
+            stock = new Dictionary<string, long>(StringComparer.Ordinal);
+            foreach (var mounted in cells)
+            foreach (var pair in mounted.Inventory.View.Usage.Types)
+                if (matches(pair.Key.Identifier))
+                {
+                    stock.TryGetValue(pair.Key.Identifier, out var units);
+                    stock[pair.Key.Identifier] = checked(units + pair.Value.Units);
+                }
+        }
+        long moved = 0;
+        foreach (var (cell, inventory) in cells)
+        {
+            var view = inventory.View;
+            for (var page = 0; page < view.Pages.Count; page++)
             {
-                if (remaining <= 0) break;
-                var result = cell.ExtractSnapshot(stored, root, destination(Math.Min(root.Units, remaining)), source);
-                if (result.StoppedBy.Outcome == TransferOutcome.Unowned)
-                    throw new InvalidOperationException("Lost track of a hopper transfer.");
-                moved += result.ExtractedUnits;
-                if (moved == MaxUnitsPerActivation) return moved;
-                remaining -= result.ExtractedUnits;
+                if (view.Pages[page].IsEmpty || view.Pages[page].IsProtected) continue;
+                var stored = readPage(cell, view, page);
+                foreach (var root in stored.Snapshot())
+                {
+                    var id = root.Key.Identifier;
+                    if (!matches(id)) continue;
+                    var limit = Math.Min(root.Units, MaxUnitsPerActivation - moved);
+                    if (stock != null)
+                    {
+                        if (!stock.TryGetValue(id, out var units) || units <= keep) continue;
+                        limit = Math.Min(limit, units - keep);
+                    }
+                    var result = inventory.ExtractSnapshot(stored, root, destination(limit), source);
+                    if (result.StoppedBy.Outcome == TransferOutcome.Unowned)
+                        throw new InvalidOperationException("Lost track of a hopper transfer.");
+                    moved += result.ExtractedUnits;
+                    if (moved == MaxUnitsPerActivation || result.ExtractedUnits > 0 && !canReceive()) return moved;
+                    if (stock != null) stock[id] -= result.ExtractedUnits;
+                }
             }
         }
         return moved;

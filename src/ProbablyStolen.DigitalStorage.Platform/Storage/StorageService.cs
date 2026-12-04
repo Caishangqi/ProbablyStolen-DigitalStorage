@@ -472,19 +472,35 @@ internal sealed partial class StorageService
         Func<bool> routeStillValid, out string? unavailable)
     {
         unavailable = null;
-        var mounted = Mount(machine);
-        if (!mounted.Network.Online || mounted.Inventories.Count == 0)
+        var network = Connect(machine);
+        if (!network.Online || network.Cells.Count == 0)
         {
-            unavailable = mounted.Network.Online ? "hopper_interface_no_cells" : "hopper_interface_offline";
+            unavailable = network.Online ? "hopper_interface_no_cells" : "hopper_interface_offline";
             return 0;
         }
+        var opened = new List<(GameItem Cell, BasicCellInventory Inventory)>();
+        IEnumerable<(GameItem, BasicCellInventory)> OpenCells()
+        {
+            foreach (var cell in network.Cells.OrderBy(DrivePriorityTag.ReadForCell))
+            {
+                if (ReadCell(cell) is not { } inventory) continue;
+                opened.Add((cell, inventory));
+                yield return (cell, inventory);
+            }
+        }
+        // A custom inventory may forward slot searches outside its own grid.
+        bool CanReceive() => routeStillValid() && !target.IsInsertLocked() &&
+            (target.GetType() != typeof(GameGridInventory) || ((GameGridInventory)target).CanTakeAnything());
+
         var moved = 0;
         try
         {
-            var cells = mounted.Inventories.OrderBy(pair => pair.Inventory.View.Priority).Select(pair => pair.Inventory);
-            var count = HopperExport.Move(cells, matches, keep, limit => new HopperDestination(machine, target, routeStillValid, limit),
-                new MachineSource(machine.identifier));
-            moved = (int)Math.Min(count, int.MaxValue);
+            if (!CanReceive()) return 0;
+            moved = (int)HopperExport.Move(OpenCells(), (cell, view, page) =>
+                new CellRootSource(cell, Identify, null, unslottedOnly: false, view, onlyPage: page),
+                matches, keep, limit => new HopperDestination(machine, target, routeStillValid, limit),
+                CanReceive, new MachineSource(machine.identifier));
+            if (opened.Count == 0) unavailable = "hopper_interface_no_cells";
             return moved;
         }
         catch
@@ -494,12 +510,11 @@ internal sealed partial class StorageService
         }
         finally
         {
-            Settle(mounted);
-            if (moved > 0)
-            {
-                foreach (var cell in mounted.Cells) Compact(cell);
-                Extracted?.Invoke();
-            }
+            Settle(opened);
+            _contentsUncertain = false;
+            // Empty slots can be reused. Rebuilding all the native pages here also invalidates
+            // the stock cache and forces the following activation to read the whole cell again.
+            if (moved > 0) Extracted?.Invoke();
         }
     }
 
