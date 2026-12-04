@@ -130,6 +130,9 @@ internal sealed partial class HopperInterfaceItem
         try
         {
             if (ReadExportFilter(intake) is not { } matches) return Skipped("hopper_interface_need_allowlist");
+            // Pairing belongs to the native hopper UI. HopperHelper.Link writes outlet.GetUniqueID()
+            // to the intake's LINK_INT, Unlink clears it, and FindOutlet resolves it in the player's store.
+            // Recheck that same link during delivery in case a native callback unpairs or redirects the intake.
             var outlet = HopperHelper.FindOutlet(intake);
             lookupMs = timer.ElapsedMilliseconds;
             if (outlet?.parentInventory is not { } target ||
