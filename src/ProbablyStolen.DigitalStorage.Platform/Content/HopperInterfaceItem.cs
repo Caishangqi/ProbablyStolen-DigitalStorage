@@ -64,21 +64,20 @@ internal sealed partial class HopperInterfaceItem
             {
                 if (SaveManager.IsDecoding || !GeneralHelper.IsItemOwned(machine) || MapUIManager.Instance?.IsOutside == true) return;
                 SyncPorts();
-                var pending = ports.Cargo.Where(item => BusItemExtractionGuard.Refusal(item) == null).ToList();
-                if (pending.Count > 0 && _storage.Store(machine, pending,
-                    new TransferOperation(++_operations, "hopper_interface", pending.Count)).StoredAmount > 0)
-                    _events.PostTransferRetry();
-
-                var sequence = CellRootPort.DepositSequence;
-                ports.RefreshRecovery();
-                var intakes = ports.EnabledIntakes;
-                var onAdd = lastDeposit != sequence && intakes.Any(HopperHelper.IsOnAdd) &&
+                var intakes = ports.EnabledIntakes.ToArray();
+                var onAdd = lastDeposit != CellRootPort.DepositSequence && intakes.Any(HopperHelper.IsOnAdd) &&
                     _storage.ReceivedDepositSince(machine, lastDeposit);
-                lastDeposit = sequence;
+                var pending = ports.Cargo.Where(item => BusItemExtractionGuard.Refusal(item) == null).ToList();
+                var stored = pending.Count > 0 && _storage.Store(machine, pending,
+                    new TransferOperation(++_operations, "hopper_interface", pending.Count)).StoredAmount > 0;
+                // Consume our own deposit before notifying other machines. Their subsequent writes count next tick.
+                lastDeposit = CellRootPort.DepositSequence;
+                if (stored) _events.PostTransferRetry();
+                ports.RefreshRecovery();
                 var onMove = placed;
                 placed = false;
                 if (!onAdd && !onMove) return;
-                foreach (var intake in intakes.ToArray())
+                foreach (var intake in intakes)
                     if ((onAdd && HopperHelper.IsOnAdd(intake)) || (onMove && HopperHelper.IsOnMove(intake)))
                         HopperHelper.RunAndRecord(intake);
             };
