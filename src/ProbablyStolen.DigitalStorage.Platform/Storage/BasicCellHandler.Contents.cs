@@ -79,10 +79,23 @@ internal sealed partial class BasicCellHandler
     /// it again. A cell loaded meanwhile by another use keeps that result.
     /// </summary>
     /// <exception cref="InvalidOperationException">The pages cannot be read.</exception>
-    internal static IEnumerable<int> LoadSteps(GameItem cell)
+    internal static IEnumerable<int> LoadSteps(GameItem cell, bool validateLinks = false)
     {
         if (Loaded.TryGetValue(cell, out _)) yield break;
         var version = Version(cell);
+        if (validateLinks)
+        {
+            var tabs = CellPages.Tabs(cell);
+            if (tabs == null || !CellTags.TryReadLayout(cell, out var layout))
+                throw new InvalidOperationException("The cell layout cannot be read.");
+            using var links = CellPages.CheckLinks(cell, tabs, layout!).GetEnumerator();
+            while (Version(cell) == version && links.MoveNext())
+            {
+                if (links.Current is { } issue) throw new InvalidOperationException(issue);
+                yield return 0;
+            }
+            if (Version(cell) != version) yield break;
+        }
         IReadOnlyList<PageView>? pages = null;
         CellUsage? usage = null;
         foreach (var step in CellPages.ReadContentSteps(cell, StoredRootKeys.Identify,

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 using ProbablyStolen.DigitalStorage.Platform.Client;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Events;
@@ -23,6 +24,7 @@ internal sealed partial class HopperInterfaceItem
     private readonly CategoryLog _log;
     private readonly Func<HopperInterfaceWindow> _createWindow;
     private long _operations;
+    private readonly ConditionalWeakTable<GameItem, HopperExport> _scans = new();
 
     internal HopperInterfaceItem(ItemAppearance appearance, MachineContentWindow windows, ModText text,
         StorageService storage, NativeNetworkEvents events, CategoryLog log, Func<HopperInterfaceWindow> createWindow) =>
@@ -130,14 +132,15 @@ internal sealed partial class HopperInterfaceItem
             if (HopperHelper.FindOutlet(intake) is not { parentInventory: { } target } outlet ||
                 GraphUtils.FindParentEquals(target, machine)) return Skipped("hopper_interface_need_outlet");
             var destination = target is HopperInterfacePorts.OutletRow row ? row.Buffer : target;
+            var scan = _scans.GetValue(intake, _ => new HopperExport());
             var moved = _storage.ExportHopperItems(machine, destination, matches, HopperHelper.GetKeep(intake),
                 () => ReferenceEquals(outlet.parentInventory, target) && HopperHelper.IsOutlet(outlet) && Enabled(intake) &&
                     intake.GetTagReadonly(HopperHelper.LINK_INT).GetInt() == outlet.uniqueId &&
                     GeneralHelper.IsItemOwned(machine, intake) && GeneralHelper.IsItemOwned(outlet),
-                out var unavailable);
+                scan, out var unavailable);
             if (moved == 0) return Skipped(unavailable ?? "hopper_interface_no_transfer");
             _events.PostTransferRetry();
-            report(_text.Get("hopper_interface_moved", moved));
+            report(_text.Get(scan.HasMore ? "hopper_interface_batch_moved" : "hopper_interface_moved", moved));
             _log.Verbose("hopper_export", $"intake={intake.uniqueId} outlet={outlet.uniqueId} moved={moved}");
             return moved;
         }
@@ -162,6 +165,10 @@ public static class HopperInterfaceRoutes
 {
     private static readonly ConditionalWeakTable<GameInventory, Func<GameItem, int>> Routes = new();
     internal static void Register(GameInventory slot, Func<GameItem, int> export) => Routes.Add(slot, export);
+
+    /// <summary>Limits native container descent while an interface is searching for an outlet slot.</summary>
+    public static bool CanSearchContainer(GameItem container, GameItem moving) =>
+        HopperDestination.CanSearchContainer(container, moving);
 
     /// <summary>Handles the native manual, scheduled and outlet-triggered entry point using the game's transfer guard.</summary>
     public static bool TryRun(GameItem intake, ref bool transferring, out int moved)

@@ -47,7 +47,7 @@ internal sealed class GameBindingTests
         var expected = typeof(HopperHelper).GetMethod(nameof(HopperHelper.RunAndRecord), new[] { typeof(GameItem) })!;
         var applier = new LookupOnly();
         GamePatchInstaller.Install(new[] { group }, applier);
-        var binding = applier.Applied.Single();
+        var binding = applier.Applied.Single(entry => entry.Target == expected);
         Assert.That(binding.Target, Is.EqualTo(expected));
         var signature = binding.Patch.Prefix!.GetParameters();
         Assert.That(signature.Single(parameter => parameter.Name == "__result").ParameterType,

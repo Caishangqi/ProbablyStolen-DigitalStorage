@@ -29,6 +29,7 @@ public readonly struct TypeUsage
 public sealed class CellUsage
 {
     private readonly Dictionary<ItemKey, TypeUsage> _types = new();
+    private readonly Dictionary<string, long> _unitsByIdentifier = new(StringComparer.Ordinal);
 
     /// <summary>Gets the area units of an item root: <c>units * w * h</c>, checked.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The units are negative.</exception>
@@ -53,11 +54,14 @@ public sealed class CellUsage
     /// <summary>Gets the usage of a type, or zero when it is not stored.</summary>
     public TypeUsage Get(ItemKey key) => key != null && _types.TryGetValue(key, out var usage) ? usage : default;
 
+    internal long UnitsOfIdentifier(string id) => _unitsByIdentifier.TryGetValue(id, out var units) ? units : 0;
+
     /// <summary>Gets an independent copy.</summary>
     public CellUsage Clone()
     {
         var copy = new CellUsage { AreaUnits = AreaUnits };
         foreach (var entry in _types) copy._types.Add(entry.Key, entry.Value);
+        foreach (var entry in _unitsByIdentifier) copy._unitsByIdentifier.Add(entry.Key, entry.Value);
         return copy;
     }
 
@@ -69,9 +73,11 @@ public sealed class CellUsage
         if (units <= 0 || areaUnits <= 0) throw new ArgumentException("A stored root has positive units and area.");
         var current = Get(key);
         var total = checked(AreaUnits + areaUnits);
+        var identifierUnits = checked(UnitsOfIdentifier(key.Identifier) + units);
         _types[key] = new TypeUsage(checked(current.Units + units), checked(current.AreaUnits + areaUnits),
             checked(current.Pieces + 1));
         AreaUnits = total;
+        _unitsByIdentifier[key.Identifier] = identifierUnits;
     }
 
     /// <summary>Records one whole root leaving the cell; the type stops counting once its last units leave.</summary>
@@ -92,6 +98,7 @@ public sealed class CellUsage
                 Math.Max(1, current.Pieces - 1));
         }
 
+        SubtractUnits(key.Identifier, units);
         AreaUnits -= areaUnits;
     }
 
@@ -102,7 +109,15 @@ public sealed class CellUsage
         if (current.Units == units)
             throw new InvalidOperationException("A root that stays stored keeps at least one unit.");
         _types[key] = new TypeUsage(current.Units - units, current.AreaUnits - areaUnits, current.Pieces);
+        SubtractUnits(key.Identifier, units);
         AreaUnits -= areaUnits;
+    }
+
+    private void SubtractUnits(string id, long units)
+    {
+        var remaining = _unitsByIdentifier[id] - units;
+        if (remaining == 0) _unitsByIdentifier.Remove(id);
+        else _unitsByIdentifier[id] = remaining;
     }
 
     private TypeUsage Require(ItemKey key, long units, long areaUnits)

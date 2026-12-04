@@ -10,6 +10,12 @@ namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 /// <summary>Uses native stacking and slot search after releasing the locked cell root. Any remainder goes home.</summary>
 internal sealed class HopperDestination : IRootSink
 {
+    private const int MaxPlacementsPerStack = 4;
+    private const int MaxContainerDepth = 16;
+    private const int MaxContainerVisits = 32;
+    [ThreadStatic] private static HopperDestination? _search;
+    private GameItem? _searchItem;
+    private int _visits;
     private readonly GameInventory _target;
     private readonly GameItem _machine;
     private readonly Func<bool> _route;
@@ -34,9 +40,10 @@ internal sealed class HopperDestination : IRootSink
             using var quiet = StoredItemChanges.Silence();
             if (NativeItemMove.Mutate(page, () => page.Expel(item)))
             {
-                while (moved < _limit && item.parentInventory == null && item.unitCount > 0 && _route() && !_target.IsInsertLocked())
+                for (var attempt = 0; attempt < MaxPlacementsPerStack && moved < _limit &&
+                    item.parentInventory == null && item.unitCount > 0 && _route() && !_target.IsInsertLocked(); attempt++)
                 {
-                    var slot = _target.TryFindOneValidInventorySlot(item);
+                    var slot = FindSlot(item);
                     if (slot == null || slot.numTransfer <= 0 || !IsReachable(slot.inventory) ||
                         !ReferenceEquals(slot.item, item) || !_route() || _target.IsInsertLocked()) break;
                     var units = (int)Math.Min(_limit - moved, slot.numTransfer);
@@ -61,9 +68,10 @@ internal sealed class HopperDestination : IRootSink
     }
 
     // Native searches may select a slot in a container inside the outlet's inventory.
-    private bool IsReachable(GameInventory? destination)
+    private bool IsReachable(GameInventory? destination, int maxDepth = MaxContainerDepth)
     {
-        for (var inventory = destination; inventory != null;)
+        var inventory = destination;
+        for (var depth = 0; inventory != null && depth <= maxDepth; depth++)
         {
             if (inventory.IsInsertLocked()) return false;
             if (ReferenceEquals(inventory, _target)) return true;
@@ -72,6 +80,28 @@ internal sealed class HopperDestination : IRootSink
             inventory = owner.parentInventory;
         }
         return false;
+    }
+
+    private SlotMarker? FindSlot(GameItem item)
+    {
+        var previous = _search;
+        _search = this;
+        _searchItem = item;
+        _visits = 0;
+        try { return _target.TryFindOneValidInventorySlot(item); }
+        finally
+        {
+            _searchItem = null;
+            _search = previous;
+        }
+    }
+
+    internal static bool CanSearchContainer(GameItem container, GameItem moving)
+    {
+        var search = _search;
+        return search == null || !ReferenceEquals(search._searchItem, moving) ||
+            search._visits++ < MaxContainerVisits && !ReferenceEquals(container, search._machine) &&
+            search.IsReachable(container.parentInventory, MaxContainerDepth - 1);
     }
 
     // Vanilla splits create a fresh item from its factory. Keep the source's tags and only release a

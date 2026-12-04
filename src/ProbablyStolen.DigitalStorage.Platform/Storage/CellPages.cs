@@ -229,17 +229,18 @@ internal static partial class CellPages
     {
         _ = StorageCellTier.FromCellId(cell.identifier) ?? throw new InvalidOperationException("Unknown storage cell tier.");
         if (!CellTags.TryReadLayout(cell, out var layout)) throw new InvalidOperationException("The cell layout cannot be read.");
-        var pages = Pages(cell);
-        if (pages.Count != layout!.Pages.Count)
-            throw new InvalidOperationException($"The cell pages do not match its layout. expected_pages={layout.Pages.Count} actual_pages={pages.Count}");
+        var tabs = Tabs(cell);
+        if (tabs == null || tabs.count != layout!.Pages.Count)
+            throw new InvalidOperationException($"The cell pages do not match its layout. expected_pages={layout!.Pages.Count} actual_pages={tabs?.count ?? 0}");
 
         var usage = new CellUsage();
-        var views = new List<PageView>(pages.Count);
+        var views = new List<PageView>(layout.Pages.Count);
         var seenRoots = new HashSet<GameItem>();
-        for (var index = 0; index < pages.Count; index++)
+        for (var index = 0; index < layout.Pages.Count; index++)
         {
             var geometry = layout.Pages[index];
-            var nativePage = pages[index];
+            if (tabs.GetTabInventory(index) is not GameGridInventory nativePage)
+                throw new InvalidOperationException($"The cell page is missing. page={index}");
             var roots = nativePage.childItems.ToArray();
             var slots = new List<(int Slot, ItemKey? Key)>();
             var accepted = new List<(ItemKey Key, int Units, BoundingSize Size)>();
