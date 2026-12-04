@@ -61,14 +61,17 @@ public sealed class HopperInterfaceTests
         Assert.That(busy, Is.False);
     }
 
-    [TestCase(null, HopperHelper.FILTER_ALLOW, "apple", false)]
-    [TestCase(false, HopperHelper.FILTER_ALLOW, "apple", false)]
-    [TestCase(true, HopperHelper.FILTER_ALL, "apple", false)]
-    [TestCase(true, HopperHelper.FILTER_BLOCK, "apple", false)]
-    [TestCase(true, HopperHelper.FILTER_ALLOW, "", false)]
-    [TestCase(true, HopperHelper.FILTER_ALLOW, "intake_hopper;outlet_hopper", false)]
-    [TestCase(true, HopperHelper.FILTER_ALLOW, "apple;outlet_hopper", true)]
-    public void ExportRequiresExplicitEnableAndANonemptyNativeAllowlist(bool? enabled, int mode, string list, bool exports)
+    [TestCase(null, HopperHelper.FILTER_ALL, "", "")]
+    [TestCase(false, HopperHelper.FILTER_ALL, "", "")]
+    [TestCase(false, HopperHelper.FILTER_ALLOW, "apple", "")]
+    [TestCase(false, HopperHelper.FILTER_BLOCK, "", "")]
+    [TestCase(true, HopperHelper.FILTER_ALL, "apple", "apple;pear")]
+    [TestCase(true, HopperHelper.FILTER_BLOCK, "", "apple;pear")]
+    [TestCase(true, HopperHelper.FILTER_BLOCK, "apple;intake_hopper", "pear")]
+    [TestCase(true, HopperHelper.FILTER_ALLOW, "", "")]
+    [TestCase(true, HopperHelper.FILTER_ALLOW, "intake_hopper;outlet_hopper", "")]
+    [TestCase(true, HopperHelper.FILTER_ALLOW, "apple;outlet_hopper", "apple")]
+    public void OutputSwitchAndNativeFilterSelectCargo(bool? enabled, int mode, string list, string expected)
     {
         var intake = (GameItemElement)RuntimeHelpers.GetUninitializedObject(typeof(GameItemElement));
         intake.modifiedState = new TagSystem();
@@ -76,8 +79,8 @@ public sealed class HopperInterfaceTests
             intake.modifiedState.GetTag("digital_storage.hopper_interface.output_enabled").Enable().SetBool(enabled.Value);
         intake.modifiedState.GetTag(HopperHelper.FILTER_MODE_INT).Enable().SetInt(mode);
         intake.modifiedState.GetTag(HopperHelper.FILTER_STRING).Enable().SetString(list);
-        var allowed = HopperInterfaceItem.ReadExportFilter(intake);
-        if (exports) Assert.That(allowed, Is.EquivalentTo(new[] { "apple" }));
-        else Assert.That(allowed, Is.Null);
+        var matches = HopperInterfaceItem.ReadExportFilter(intake);
+        var stock = new[] { "apple", "pear", HopperHelper.INTAKE_ID, HopperHelper.OUTLET_ID };
+        Assert.That(string.Join(";", stock.Where(id => matches?.Invoke(id) == true)), Is.EqualTo(expected));
     }
 }

@@ -104,13 +104,21 @@ internal sealed partial class HopperInterfaceItem
 
     internal static bool Enabled(GameItem? intake) => intake?.IsTag(EnabledTag) == true && intake.GetTagReadonly(EnabledTag).GetBool();
 
-    internal static HashSet<string>? ReadExportFilter(GameItem intake)
+    internal static Func<string, bool>? ReadExportFilter(GameItem intake)
     {
-        if (!Enabled(intake) || HopperHelper.GetFilterMode(intake) != HopperHelper.FILTER_ALLOW) return null;
-        var allowed = new HashSet<string>(HopperHelper.GetFilterList(intake), StringComparer.Ordinal);
-        allowed.Remove(HopperHelper.INTAKE_ID);
-        allowed.Remove(HopperHelper.OUTLET_ID);
-        return allowed.Count == 0 ? null : allowed;
+        if (!Enabled(intake)) return null;
+        var mode = HopperHelper.GetFilterMode(intake);
+        if (mode == HopperHelper.FILTER_ALL) return IsCargoId;
+
+        var listed = new HashSet<string>(HopperHelper.GetFilterList(intake).Where(IsCargoId), StringComparer.Ordinal);
+        return mode switch
+        {
+            HopperHelper.FILTER_BLOCK => id => IsCargoId(id) && !listed.Contains(id),
+            HopperHelper.FILTER_ALLOW when listed.Count > 0 => listed.Contains,
+            _ => null
+        };
+
+        static bool IsCargoId(string id) => id != HopperHelper.INTAKE_ID && id != HopperHelper.OUTLET_ID;
     }
 
     private int Export(GameItem machine, GameItem intake, Action<string> report)
@@ -118,11 +126,11 @@ internal sealed partial class HopperInterfaceItem
         if (SaveManager.IsDecoding || !GeneralHelper.IsItemOwned(machine, intake) || !Enabled(intake)) return 0;
         try
         {
-            if (ReadExportFilter(intake) is not { } allowed) return Skipped("hopper_interface_need_allowlist");
+            if (ReadExportFilter(intake) is not { } matches) return Skipped("hopper_interface_need_allowlist");
             if (HopperHelper.FindOutlet(intake) is not { parentInventory: { } target } outlet ||
                 GraphUtils.FindParentEquals(target, machine)) return Skipped("hopper_interface_need_outlet");
             var destination = target is HopperInterfacePorts.OutletRow row ? row.Buffer : target;
-            var moved = _storage.ExportHopperItems(machine, destination, allowed, HopperHelper.GetKeep(intake),
+            var moved = _storage.ExportHopperItems(machine, destination, matches, HopperHelper.GetKeep(intake),
                 () => ReferenceEquals(outlet.parentInventory, target) && HopperHelper.IsOutlet(outlet) && Enabled(intake) &&
                     intake.GetTagReadonly(HopperHelper.LINK_INT).GetInt() == outlet.uniqueId &&
                     GeneralHelper.IsItemOwned(machine, intake) && GeneralHelper.IsItemOwned(outlet),

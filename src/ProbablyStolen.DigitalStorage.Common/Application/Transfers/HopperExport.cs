@@ -10,12 +10,12 @@ namespace ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 /// <summary>One native activation visits each matching physical stack once, sharing its keep across variants and cells.</summary>
 internal static class HopperExport
 {
-    internal static long Move(IEnumerable<BasicCellInventory> cells, ISet<string> allowed, int keep,
+    internal static long Move(IEnumerable<BasicCellInventory> cells, Func<string, bool> matches, int keep,
         Func<long, IRootSink> destination, IActionSource source)
     {
         var roots = (from cell in cells
                      from key in cell.View.Usage.Types.Keys
-                     where allowed.Contains(key.Identifier)
+                     where matches(key.Identifier)
                      let stored = cell.StoredRoots(key)
                      from root in stored.Snapshot()
                      select (cell, stored, root)).ToLookup(entry => entry.root.Key.Identifier);

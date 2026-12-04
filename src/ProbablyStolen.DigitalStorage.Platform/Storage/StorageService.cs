@@ -468,7 +468,7 @@ internal sealed partial class StorageService
         Connect(machine).Cells.Any(cell => CellRootPort.LastDeposit(cell) > sequence);
 
     // A native hopper keeps units per item identifier, including variants with different storage keys.
-    internal int ExportHopperItems(GameItem machine, GameInventory target, HashSet<string> allowed, int keep,
+    internal int ExportHopperItems(GameItem machine, GameInventory target, Func<string, bool> matches, int keep,
         Func<bool> routeStillValid, out string? unavailable)
     {
         unavailable = null;
@@ -482,7 +482,7 @@ internal sealed partial class StorageService
         try
         {
             var cells = mounted.Inventories.OrderBy(pair => pair.Inventory.View.Priority).Select(pair => pair.Inventory);
-            var count = HopperExport.Move(cells, allowed, keep, limit => new HopperDestination(machine, target, routeStillValid, limit),
+            var count = HopperExport.Move(cells, matches, keep, limit => new HopperDestination(machine, target, routeStillValid, limit),
                 new MachineSource(machine.identifier));
             moved = (int)Math.Min(count, int.MaxValue);
             return moved;

@@ -590,7 +590,7 @@ stacking_rule_same_as_global,与全局规则相同
 stacking_item_overrides,覆盖了 {0} 个属性的全局规则
 stacking_global_overridden_by,有 {0} 个物品规则覆盖了此项
 hopper_interface_name,ME 料斗接口
-hopper_interface_desc,将外部进料斗与内置出料斗配对即可存入物品。要取出物品，将内置进料斗与外部出料斗配对，在内置进料斗中设置白名单，再开启对应输出。每次触发会搬运所有符合白名单的物品，直至达到保留数量或目标装满。内置 4 对固定料斗。
+hopper_interface_desc,内置 4 对固定料斗。将外部进料斗与内置出料斗配对即可存入物品。要取出物品，将内置进料斗与外部出料斗配对，选择搬运所有物品、白名单或黑名单，再开启对应输出。每次触发会搬运所有符合条件的物品，直至达到保留数量或目标装满。
 hopper_interface_ports,料斗接口
 hopper_interface_recovery,待取回物品
 hopper_interface_receive,OUT · 出料斗与缓冲区
@@ -598,11 +598,11 @@ hopper_interface_send,IN · 进料斗
 hopper_interface_on,已开
 hopper_interface_off,已关
 hopper_interface_moved,上次搬运了 {0} 件物品。
-hopper_interface_need_allowlist,上次搬运未执行：请选择白名单并添加物品。
+hopper_interface_need_allowlist,白名单中没有可搬运的物品。请添加物品或切换过滤模式。
 hopper_interface_need_outlet,上次搬运未执行：请配对一个外部出料斗。
 hopper_interface_offline,上次搬运时网络离线。
 hopper_interface_no_cells,上次搬运时没有可读取的存储元件。
-hopper_interface_no_transfer,上次搬运了 0 件。请检查白名单物品的库存、保留数量和出料斗的可用空间。
+hopper_interface_no_transfer,上次搬运了 0 件。请检查符合过滤条件的库存、保留数量和出料斗的可用空间。
 hopper_interface_failed,上次搬运出错，详见游戏日志。
 hopper_interface_power_name,ME 料斗接口耗电
 hopper_interface_power_desc,每台联网的 ME 料斗接口每晚消耗的功率，默认为 2。

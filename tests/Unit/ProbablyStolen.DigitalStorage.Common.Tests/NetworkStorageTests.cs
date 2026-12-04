@@ -56,7 +56,7 @@ public sealed class NetworkStorageTests
         cells[1].Insert(new MemoryInventory().With(OneByOne, Pear, 5).With(OneByOne, "other", 1), Actionable.Modulate, Player);
         var allowed = new System.Collections.Generic.HashSet<string>();
         if (enabled) allowed.UnionWith(new[] { Apple.Identifier, Pear.Identifier });
-        var moved = HopperExport.Move(cells, allowed, keep, limit => new HopperTestSink(limit, () => space-- > 0), Player);
+        var moved = HopperExport.Move(cells, allowed.Contains, keep, limit => new HopperTestSink(limit, () => space-- > 0), Player);
         Assert.That(moved, Is.EqualTo(apples + pears));
         Assert.That(cells.Sum(cell => Stacks(cell).Get(Apple)), Is.EqualTo(8 - apples));
         Assert.That(cells.Sum(cell => Stacks(cell).Get(Pear)), Is.EqualTo(5 - pears));
