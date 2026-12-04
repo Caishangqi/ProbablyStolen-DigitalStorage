@@ -2,6 +2,8 @@
 
 The terminal prepares more inventory data in the background and reuses stacking groups and item icons when you reopen it.
 
+- The ME Hopper Interface connects storage to vanilla hoppers through four fixed pairs. Unlock it with Logistics Basics.
+
 - The mod records cell contents when you save so it can skip identifying unchanged items. It reads these records in the background after you load a save. Turn off Read storage records after loading in the terminal settings to read them when you first open a terminal instead.
 - The terminal adjusts how much loading work it does per frame to match the frame rate. The loading screen shows progress while stacking groups are calculated in the background, and the first-load log breaks down the time spent.
 - Fixed boxes failing to group under stacking rules when several items inside a box share the same feature ID.

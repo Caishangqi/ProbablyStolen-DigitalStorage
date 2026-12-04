@@ -45,7 +45,7 @@ internal sealed class GridNetworkTooltipPresenter : INativeTooltipContributor
         context.Builder.Status(_text.Get("network_tooltip_state", _text.Get(GetStatusKey(status))));
 
         var node = snapshot.FindNode(item);
-        if (node.Kind is GridNodeKind.Drive or GridNodeKind.Terminal or GridNodeKind.ImportBus or GridNodeKind.ExportBus)
+        if (node.Kind is GridNodeKind.Drive or GridNodeKind.Terminal or GridNodeKind.ImportBus or GridNodeKind.ExportBus or GridNodeKind.HopperInterface)
         {
             if (!context.IsActive) return;
             context.Builder.Detail(_text.Get("network_tooltip_device_power", node.PowerUsage));

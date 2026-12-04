@@ -61,6 +61,7 @@ internal sealed class StorageGoods
             StorageGood.IoPort => DirectoryMaster.Item(IoPortItem.ItemId),
             StorageGood.ImportBus => DirectoryMaster.Item(IOBusDefinition.ImportItemId),
             StorageGood.ExportBus => DirectoryMaster.Item(IOBusDefinition.ExportItemId),
+            StorageGood.HopperInterface => DirectoryMaster.Item(HopperInterfaceItem.ItemId),
             StorageGood.SlotExpansionModule => DirectoryMaster.Item(BusModuleFactory.SlotExpansionId),
             _ => throw new ArgumentOutOfRangeException(nameof(offer), offer.Good, "Unknown storage good.")
         };

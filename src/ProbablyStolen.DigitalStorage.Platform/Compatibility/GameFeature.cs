@@ -76,5 +76,8 @@ public enum GameFeature
     ImportBusOverflow,
 
     /// <summary>Writes each cell's contents record before the game encodes a save slot or a transit snapshot.</summary>
-    CellContentsRecord
+    CellContentsRecord,
+
+    /// <summary>Routes configured interface intakes to network storage.</summary>
+    HopperInterfaceExport
 }

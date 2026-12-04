@@ -19,6 +19,9 @@ public enum GridNodeKind
     ImportBus,
 
     /// <summary>An export bus that moves items from the network into linked shop grids.</summary>
-    ExportBus
+    ExportBus,
+
+    /// <summary>A network interface with fixed native hoppers.</summary>
+    HopperInterface
 }
 

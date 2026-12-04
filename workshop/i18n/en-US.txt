@@ -11,7 +11,7 @@ Advanced Data Management provides a Cell Workbench and starter modules for item 
 
 Expert Data Management grants an IO Port. Both merchants then try to stock IO Ports and components.
 
-Buy Logistics Basics from Wild's Logistics card to get an Import Bus, an Export Bus, and a Slot Expansion Module. The Data Scientist tries to stock all three on future visits. Already bought the upgrade? Look for the Export Bus in the scientist's stock.
+Buy Logistics Basics from Wild's Logistics card to get an Import Bus, an Export Bus, a Slot Expansion Module, and an ME Hopper Interface. The Data Scientist tries to stock all four on future visits, including for players who already bought the upgrade.
 
 [h2]Machines and setup[/h2]
 [list]
@@ -21,6 +21,7 @@ Buy Logistics Basics from Wild's Logistics card to get an Import Bus, an Export 
 [*]Cell Workbench: configures partitions and cell modules. It needs no power or network connection.
 [*]Import Bus: moves items from linked inventories into the network.
 [*]Export Bus: restocks linked inventories from the network.
+[*]ME Hopper Interface: links four pairs of built-in hoppers to external hoppers. Each output starts switched off and can move up to 63 units per activation.
 [/list]
 
 Put a component in an Item Cell Housing to assemble a cell of the same tier. Load it into a drive and connect the drive and terminal to a powered controller. The workbench takes usable, assembled cells you own in a valid format. Cells in the workbench stay outside the network.

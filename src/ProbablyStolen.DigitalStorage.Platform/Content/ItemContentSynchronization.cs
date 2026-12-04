@@ -213,6 +213,7 @@ internal static class ItemContentDefinitions
             [IoPortItem.ItemId] = new(IoPortItem.ItemId, IoPortItem.NameKey, IoPortItem.DescriptionKey, ItemPrices.IoPort),
             [IOBusDefinition.ImportItemId] = new(IOBusDefinition.ImportItemId, IOBusDefinition.Import.NameKey, IOBusDefinition.Import.DescriptionKey, ItemPrices.ImportBus),
             [IOBusDefinition.ExportItemId] = new(IOBusDefinition.ExportItemId, IOBusDefinition.Export.NameKey, IOBusDefinition.Export.DescriptionKey, ItemPrices.ExportBus),
+            [HopperInterfaceItem.ItemId] = new(HopperInterfaceItem.ItemId, "hopper_interface_name", "hopper_interface_desc", ItemPrices.HopperInterface),
             [BusModuleFactory.SlotExpansionId] = new(BusModuleFactory.SlotExpansionId, BusModuleFactory.SlotExpansionNameKey,
                 BusModuleFactory.SlotExpansionDescriptionKey, ItemPrices.SlotExpansionModule),
             [MaterialItem.ItemId] = new(MaterialItem.ItemId, MaterialItem.NameKey, MaterialItem.DescriptionKey, ItemPrices.CellHousing),

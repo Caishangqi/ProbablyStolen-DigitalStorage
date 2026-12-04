@@ -510,6 +510,60 @@ internal sealed partial class StorageService
         return new FallbackRootSink(sinks);
     }
 
+    internal bool ReceivedDepositSince(GameItem machine, long sequence) =>
+        Connect(machine).Cells.Any(cell => CellRootPort.LastDeposit(cell) > sequence);
+
+    // A native hopper keeps units per item identifier, including variants with different storage keys.
+    internal int ExportHopperItems(GameItem machine, GameInventory target, Func<string, bool> matches, int keep,
+        Func<bool> routeStillValid, out string? unavailable, TransferOperation? operation = null)
+    {
+        unavailable = null;
+        var network = Connect(machine);
+        if (!network.Online || network.Cells.Count == 0)
+        {
+            unavailable = network.Online ? "hopper_interface_no_cells" : "hopper_interface_offline";
+            return 0;
+        }
+        var opened = new List<(GameItem Cell, BasicCellInventory Inventory)>();
+        IEnumerable<(GameItem, BasicCellInventory)> OpenCells()
+        {
+            foreach (var cell in network.Cells.OrderBy(DrivePriorityTag.ReadForCell))
+            {
+                if (ReadCell(cell) is not { } inventory) continue;
+                opened.Add((cell, inventory));
+                yield return (cell, inventory);
+            }
+        }
+        // A custom inventory may forward slot searches outside its own grid.
+        bool CanReceive() => routeStillValid() && !target.IsInsertLocked() &&
+            (target.GetType() != typeof(GameGridInventory) || ((GameGridInventory)target).CanTakeAnything());
+
+        var moved = 0;
+        try
+        {
+            if (!CanReceive()) return 0;
+            moved = (int)HopperExport.Move(OpenCells(), (cell, view, page) =>
+                new CellRootSource(cell, Identify, null, unslottedOnly: false, view, onlyPage: page),
+                matches, keep, limit => new HopperDestination(machine, target, routeStillValid, limit, operation),
+                CanReceive, new MachineSource(machine.identifier));
+            if (opened.Count == 0) unavailable = "hopper_interface_no_cells";
+            return moved;
+        }
+        catch
+        {
+            MarkUncertain();
+            throw;
+        }
+        finally
+        {
+            Settle(opened);
+            _contentsUncertain = false;
+            // Empty slots can be reused. Rebuilding all the native pages here also invalidates
+            // the stock cache and forces the following activation to read the whole cell again.
+            if (moved > 0) Extracted?.Invoke();
+        }
+    }
+
     /// <summary>Moves a display-ordered batch of whole roots into the resolved destination.</summary>
     internal TerminalExtractionResult ExtractBatchTo(GameItem terminal, TerminalDragBatch batch,
         InventoryDropTarget target, TransferOperation operation)

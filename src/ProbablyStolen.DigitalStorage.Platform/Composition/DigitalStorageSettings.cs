@@ -61,6 +61,7 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
     private readonly ConfigEntry<int> _ioPortPowerUsage;
     private readonly ConfigEntry<int> _importBusPowerUsage;
     private readonly ConfigEntry<int> _exportBusPowerUsage;
+    private readonly ConfigEntry<int> _hopperInterfacePowerUsage;
     private readonly ConfigEntry<int> _ioPortRootsPerSecond;
     private readonly ConfigEntry<int> _ioPortRootsPerFee;
     private readonly ConfigEntry<bool> _itemIdentityLog;
@@ -126,6 +127,8 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
             () => text.Get("network_power_terminal_name"), tooltip: () => text.Get("network_power_terminal_desc"));
         _ioPortPowerUsage = config.Define("io_port_power_usage", 0, power,
             () => text.Get("network_power_io_port_name"), tooltip: () => text.Get("network_power_io_port_desc"));
+        _hopperInterfacePowerUsage = config.Define("hopper_interface_power_usage", 2, power,
+            () => text.Get("hopper_interface_power_name"), tooltip: () => text.Get("hopper_interface_power_desc"));
         _importBusPowerUsage = config.Define("import_bus_power_usage", 2, power,
             () => text.Get("network_power_import_bus_name"), tooltip: () => text.Get("network_power_import_bus_desc"));
         _exportBusPowerUsage = config.Define("export_bus_power_usage", 2, power,
@@ -196,6 +199,7 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
         foreach (var (entry, section) in new (ConfigEntry, string)[]
         {
             (_controllerPowerUsage, power), (_drivePowerUsage, power), (_terminalPowerUsage, power), (_ioPortPowerUsage, power), (_importBusPowerUsage, power), (_exportBusPowerUsage, power),
+            (_hopperInterfacePowerUsage, power),
             (_ioPortRootsPerSecond, ioPort), (_ioPortRootsPerFee, ioPort),
             (_showCellPages, debug), (_itemIdentityLog, debug), (_terminalTestView, debug),
             (_pinyinKeyboard, search), (_pinyinMode, search), (_zh2z, search), (_sh2s, search), (_ch2c, search),
@@ -562,6 +566,7 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
         GridNodeKind.Drive => _drivePowerUsage.Value,
         GridNodeKind.Terminal => _terminalPowerUsage.Value,
         GridNodeKind.IoPort => _ioPortPowerUsage.Value,
+        GridNodeKind.HopperInterface => _hopperInterfacePowerUsage.Value,
         GridNodeKind.ImportBus => _importBusPowerUsage.Value,
         GridNodeKind.ExportBus => _exportBusPowerUsage.Value,
         _ => throw new ArgumentOutOfRangeException(nameof(kind))

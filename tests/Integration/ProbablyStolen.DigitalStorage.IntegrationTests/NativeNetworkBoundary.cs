@@ -50,6 +50,16 @@ internal static class SaveManager
     internal static bool IsDecoding { get; set; }
 }
 
+internal static class HopperHelper
+{
+    internal const string INTAKE_ID = "intake_hopper", OUTLET_ID = "outlet_hopper";
+    internal const int FILTER_ALL = 0, FILTER_ALLOW = 1, FILTER_BLOCK = 2;
+    internal static int GetFilterMode(GameItem intake) => Math.Clamp(intake.GetTagReadonly("HOPPER_FILTER_MODE_INT").GetInt(), 0, 2);
+    internal static int GetKeep(GameItem intake) => Math.Clamp(intake.GetTagReadonly("HOPPER_KEEP_INT").GetInt(), 0, 20);
+    internal static string[] GetFilterList(GameItem intake) =>
+        intake.GetTagReadonly("HOPPER_FILTER_STRING").GetString().Split(';', StringSplitOptions.RemoveEmptyEntries);
+}
+
 public sealed class TagState
 {
     public int valueInt;
@@ -118,6 +128,14 @@ public class GameItem : GraphNodeStorage
     internal PixelWindow? contentWindow;
     internal readonly List<GameSlotInventory> Slots = new();
     internal int unitCount = 1;
+    internal long unitBaseValue, unitValue, lateUnitValue, backupUnitValue;
+    private bool _split;
+    internal GameItem GetSplitItem(int units)
+    {
+        unitCount -= units;
+        return new GameItem(identifier) { unitCount = units, _split = true };
+    }
+    internal GameItem SetUnitCount(int units) { unitCount = units; return this; }
     internal GameItemShape shape = new() { width = 1, height = 2 };
     internal bool Stuck = false;
     internal bool ReceivingModuleBonus = false;
@@ -146,7 +164,11 @@ public class GameItem : GraphNodeStorage
     internal string longDescription = string.Empty;
     internal IReadOnlyList<string> itemTypes = Array.Empty<string>();
     internal string GetDisplayName(bool preferCustomName = true) => identifier;
-    internal void Destroy() => throw new InvalidOperationException("unexpected item destruction");
+    internal void Destroy()
+    {
+        if (!_split || parentInventory != null) throw new InvalidOperationException("unexpected item destruction");
+        unitCount = 0;
+    }
     internal void ModifyTag(string key, Action<TagState> change, bool skipValidate = false)
     {
         TagWrites++;
@@ -269,7 +291,8 @@ public class GameInventory : GraphNodeStorage
         throw new InvalidOperationException("unexpected native automatic placement");
 
     internal SlotMarker? TryInventorySlot(GameItem item, int count, GridShape shape, TagSystem tags) =>
-        throw new InvalidOperationException("unexpected native inventory search");
+        this is GameGridInventory { SlotSearch: { } search } ? search(item) :
+            throw new InvalidOperationException("unexpected native inventory search");
 
     internal SlotMarker? TryInventorySlot(GameItem item, int count, int center, GridShape shape, TagSystem tags) =>
         throw new InvalidOperationException("unexpected native point placement");
@@ -300,6 +323,8 @@ public sealed class GameGridInventory : GameInventory
         PlacementProbe?.Invoke(item) != false && childItems.All(root => ReferenceEquals(root, item) ||
             root.modifiedShape.minX != shape.minX || root.modifiedShape.minY != shape.minY);
     internal Func<GameItem, SlotMarker?>? SlotSearch { get; set; }
+    internal Func<bool>? CapacityProbe { get; set; }
+    internal bool CanTakeAnything() => CapacityProbe?.Invoke() ?? true;
     internal override SlotMarker? TryFindOneValidInventorySlot(GameItem item) =>
         TryFindOneValidInventorySlot(item, keepOrientation: false);
     internal SlotMarker? TryFindOneValidInventorySlot(GameItem item, bool keepOrientation) =>

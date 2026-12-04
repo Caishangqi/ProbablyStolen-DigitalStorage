@@ -31,6 +31,12 @@ internal interface INativeRootSource : IRootSource
 /// </summary>
 internal sealed class CellRootPort : ICellPagesPort
 {
+    private sealed class DepositStamp { internal long Sequence; }
+    private static readonly ConditionalWeakTable<GameItem, DepositStamp> Deposits = new();
+    internal static long DepositSequence { get; private set; }
+    internal static long LastDeposit(GameItem cell) => Deposits.TryGetValue(cell, out var stamp) ? stamp.Sequence : 0;
+    private void RecordDeposit() => Deposits.GetOrCreateValue(_cell).Sequence = ++DepositSequence;
+
     private readonly GameItem _cell;
     private readonly Func<GameItem, ItemKey?> _identify;
     private readonly CellView? _view;
@@ -77,7 +83,11 @@ internal sealed class CellRootPort : ICellPagesPort
         if (root.Origin is DetachedOverflowRoot overflow)
         {
             var step = overflow.Place(_cell, target, shape);
-            if (step.IsMoved) StoredRootKeys.Remember(item, root.Key);
+            if (step.IsMoved)
+            {
+                StoredRootKeys.Remember(item, root.Key);
+                RecordDeposit();
+            }
             return step;
         }
 
@@ -101,6 +111,7 @@ internal sealed class CellRootPort : ICellPagesPort
             // Native detach and attach callbacks can change a root's features without changing its slot or units.
             if (root.Key.Equals(_identify(item))) StoredRootKeys.Remember(item, root.Key);
             else BasicCellHandler.Invalidate(_cell);
+            RecordDeposit();
             return TransferStep.Moved;
         }
 
@@ -130,15 +141,17 @@ internal sealed class CellRootSource : INativeRootSource, IRootLookup
     private readonly CellView? _view;
     private readonly Dictionary<GameItem, ItemKey?> _types = new();
     private readonly HashSet<GameItem> _confirmed = new();
+    private readonly int? _onlyPage;
 
     internal CellRootSource(GameItem cell, Func<GameItem, ItemKey?> identify, ItemKey? key, bool unslottedOnly,
-        CellView? view = null)
+        CellView? view = null, int? onlyPage = null)
     {
         _cell = cell;
         _identify = identify;
         _key = key;
         _unslottedOnly = unslottedOnly;
         _view = view;
+        _onlyPage = onlyPage;
     }
 
     public bool TryPeekFirst(out RootSnapshot root)
@@ -195,8 +208,7 @@ internal sealed class CellRootSource : INativeRootSource, IRootLookup
     /// </exception>
     public GameItem? Resolve(RootSnapshot root)
     {
-        var pages = CellPages.Pages(_cell);
-        var page = root.Page < pages.Count ? pages[root.Page] : null;
+        var page = ResolvePage(root.Page);
         var item = page?.childItems.FirstOrDefault(candidate =>
             candidate.modifiedShape.minX == root.X && candidate.modifiedShape.minY == root.Y);
         if (item != null && root.PhysicalIdentity != null && !ReferenceEquals(root.PhysicalIdentity, PhysicalIdentityOf(item)))
@@ -213,12 +225,31 @@ internal sealed class CellRootSource : INativeRootSource, IRootLookup
         throw new StoredRootIdentityMismatch(reason, root.Key.Identifier, nativeId, _cell.uniqueId, root.Page, slot);
     }
 
+    private GameGridInventory? ResolvePage(int index)
+    {
+        if (index < 0 || CellPages.Tabs(_cell) is not { } tabs) return null;
+        // The single-page path accepts only a complete grid-only view. Other sources enumerate
+        // CellPages.Pages, whose indices skip non-grid tabs, so resolve against that same order.
+        if (_onlyPage is { } selected)
+            return selected == index && _view != null && tabs.count == _view.Pages.Count && index < tabs.count
+                ? tabs.GetTabInventory(index) as GameGridInventory : null;
+        return CellPages.Pages(_cell).ElementAtOrDefault(index);
+    }
+
     private static bool Before(GameItem item, GameItem other) =>
         item.modifiedShape.minY < other.modifiedShape.minY ||
         item.modifiedShape.minY == other.modifiedShape.minY && item.modifiedShape.minX < other.modifiedShape.minX;
 
     private IEnumerable<(int Index, GameGridInventory Page)> AllowedPages()
     {
+        if (_onlyPage is { } index)
+        {
+            var tabs = CellPages.Tabs(_cell);
+            if (_view == null || tabs == null || tabs.count != _view.Pages.Count || index < 0 || index >= tabs.count ||
+                tabs.GetTabInventory(index) is not GameGridInventory page)
+                throw new InvalidOperationException("The cell view no longer matches its pages.");
+            return IsAllowed(index) ? new[] { (index, page) } : Array.Empty<(int, GameGridInventory)>();
+        }
         var pages = CellPages.Pages(_cell);
         if (_view != null && pages.Count != _view.Pages.Count)
             throw new InvalidOperationException("The cell view no longer matches its pages.");
