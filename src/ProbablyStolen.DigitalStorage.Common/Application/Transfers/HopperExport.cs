@@ -7,9 +7,11 @@ using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
 
 namespace ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 
-/// <summary>One native activation visits each matching physical stack once, sharing its keep across variants and cells.</summary>
+/// <summary>Each activation shares one unit limit across all matches and keeps stock per identifier.</summary>
 internal static class HopperExport
 {
+    private const int MaxUnitsPerActivation = 63;
+
     internal static long Move(IEnumerable<BasicCellInventory> cells, Func<string, bool> matches, int keep,
         Func<long, IRootSink> destination, IActionSource source)
     {
@@ -22,7 +24,7 @@ internal static class HopperExport
         long moved = 0;
         foreach (var group in roots)
         {
-            var remaining = group.Sum(entry => entry.root.Units) - keep;
+            var remaining = Math.Min(group.Sum(entry => entry.root.Units) - keep, MaxUnitsPerActivation - moved);
             foreach (var (cell, stored, root) in group)
             {
                 if (remaining <= 0) break;
@@ -30,6 +32,7 @@ internal static class HopperExport
                 if (result.StoppedBy.Outcome == TransferOutcome.Unowned)
                     throw new InvalidOperationException("Lost track of a hopper transfer.");
                 moved += result.ExtractedUnits;
+                if (moved == MaxUnitsPerActivation) return moved;
                 remaining -= result.ExtractedUnits;
             }
         }

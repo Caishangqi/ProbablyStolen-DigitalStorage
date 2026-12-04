@@ -138,6 +138,27 @@ public sealed class InventoryRootSinkTests
 
     private static TransferStep ProbeExport(GameInventory target) => ExportSink(target).Accept(Root, Actionable.Simulate, Player);
 
+    [TestCase(127, 0)]
+    [TestCase(40, 87)]
+    public void HopperSharesThe63UnitLimitAcrossStacksAndResetsItOnTheNextActivation(int apples, int pears)
+    {
+        using var fixture = new IoPortTransferFixture();
+        var machine = fixture.AddTerminal();
+        foreach (var (id, count) in new[] { ("apple", apples), ("pear", pears) })
+        {
+            if (count == 0) continue;
+            var item = new GameItem(id) { unitCount = count };
+            new GameGridInventory().Place(item);
+            Assert.That(fixture.Store(machine, item).Status, Is.EqualTo(TerminalInsertionStatus.Success));
+        }
+        var target = new GameGridInventory();
+        target.SlotSearch = item => new SlotMarker(target, item, null, item.unitCount);
+        foreach (var expected in new[] { 63, 63, 1, 0 })
+            Assert.That(fixture.Storage.ExportHopperItems(machine, target, _ => true, 0, () => true, out _), Is.EqualTo(expected));
+        Assert.That(target.childItems.Where(item => item.identifier == "apple").Sum(item => item.unitCount), Is.EqualTo(apples));
+        Assert.That(target.childItems.Where(item => item.identifier == "pear").Sum(item => item.unitCount), Is.EqualTo(pears));
+    }
+
     [TestCase(true, 0, 7)]
     [TestCase(true, 2, 5)]
     [TestCase(false, 2, 0)]

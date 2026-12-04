@@ -590,7 +590,7 @@ stacking_rule_same_as_global,Same as the global rule
 stacking_item_overrides,Overrides global rules for {0} attributes
 stacking_global_overridden_by,{0} item rules override this rule
 hopper_interface_name,ME Hopper Interface
-hopper_interface_desc,"Contains four fixed hopper pairs. Link an external intake to a built-in outlet to deposit items. To withdraw, link a built-in intake to an external outlet, choose all items, allowlist or blocklist, and enable its output. Each activation moves all matching items that fit above the keep amount."
+hopper_interface_desc,"Contains four fixed hopper pairs. Link an external intake to a built-in outlet to deposit items. To withdraw, link a built-in intake to an external outlet, choose all items, allowlist or blocklist, and enable its output. Each intake moves up to 63 matching units per activation, subject to the keep amount and available space."
 hopper_interface_ports,Hopper ports
 hopper_interface_recovery,Recovered cargo
 hopper_interface_receive,OUT · Outlets and buffer

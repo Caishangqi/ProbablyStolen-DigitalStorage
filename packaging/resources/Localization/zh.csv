@@ -590,7 +590,7 @@ stacking_rule_same_as_global,与全局规则相同
 stacking_item_overrides,覆盖了 {0} 个属性的全局规则
 stacking_global_overridden_by,有 {0} 个物品规则覆盖了此项
 hopper_interface_name,ME 料斗接口
-hopper_interface_desc,内置 4 对固定料斗。将外部进料斗与内置出料斗配对即可存入物品。要取出物品，将内置进料斗与外部出料斗配对，选择搬运所有物品、白名单或黑名单，再开启对应输出。每次触发会搬运所有符合条件的物品，直至达到保留数量或目标装满。
+hopper_interface_desc,内置 4 对固定料斗。将外部进料斗与内置出料斗配对即可存入物品。要取出物品，将内置进料斗与外部出料斗配对，选择搬运所有物品、白名单或黑名单，再开启对应输出。每个进料斗每次最多输出 63 件符合条件的物品，并遵守保留数量和目标容量。
 hopper_interface_ports,料斗接口
 hopper_interface_recovery,待取回物品
 hopper_interface_receive,OUT · 出料斗与缓冲区
