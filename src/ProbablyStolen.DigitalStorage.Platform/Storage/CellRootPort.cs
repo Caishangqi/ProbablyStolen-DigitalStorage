@@ -208,8 +208,7 @@ internal sealed class CellRootSource : INativeRootSource, IRootLookup
     /// </exception>
     public GameItem? Resolve(RootSnapshot root)
     {
-        var tabs = CellPages.Tabs(_cell);
-        var page = tabs != null && root.Page < tabs.count ? tabs.GetTabInventory(root.Page) as GameGridInventory : null;
+        var page = ResolvePage(root.Page);
         var item = page?.childItems.FirstOrDefault(candidate =>
             candidate.modifiedShape.minX == root.X && candidate.modifiedShape.minY == root.Y);
         if (item != null && root.PhysicalIdentity != null && !ReferenceEquals(root.PhysicalIdentity, PhysicalIdentityOf(item)))
@@ -224,6 +223,17 @@ internal sealed class CellRootSource : INativeRootSource, IRootLookup
         CellPages.QueueInventoryChange(_cell);
         var slot = _view == null ? -1 : StripLayout.SlotIndexAt(_view.Pages[root.Page].Geometry, root.X, root.Y);
         throw new StoredRootIdentityMismatch(reason, root.Key.Identifier, nativeId, _cell.uniqueId, root.Page, slot);
+    }
+
+    private GameGridInventory? ResolvePage(int index)
+    {
+        if (index < 0 || CellPages.Tabs(_cell) is not { } tabs) return null;
+        // The single-page path accepts only a complete grid-only view. Other sources enumerate
+        // CellPages.Pages, whose indices skip non-grid tabs, so resolve against that same order.
+        if (_onlyPage is { } selected)
+            return selected == index && _view != null && tabs.count == _view.Pages.Count && index < tabs.count
+                ? tabs.GetTabInventory(index) as GameGridInventory : null;
+        return CellPages.Pages(_cell).ElementAtOrDefault(index);
     }
 
     private static bool Before(GameItem item, GameItem other) =>
