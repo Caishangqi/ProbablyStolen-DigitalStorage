@@ -194,6 +194,40 @@ public sealed class InventoryRootSinkTests
 
     private static TransferStep ProbeExport(GameInventory target) => ExportSink(target).Accept(Root, Actionable.Simulate, Player);
 
+    [TestCase(HopperHelper.FILTER_ALLOW, 5, 0)]
+    [TestCase(HopperHelper.FILTER_BLOCK, 0, 3)]
+    [TestCase(HopperHelper.FILTER_ALL, 5, 3)]
+    public void InterfaceDepositsBufferCargoThenWithdrawsUsingTheIntakeSettings(int mode, int apples, int pears)
+    {
+        using var fixture = new IoPortTransferFixture();
+        var machine = new GameItem(HopperInterfaceItem.ItemId);
+        fixture.Grid.Place(machine);
+        fixture.Grid.Touch(machine, fixture.Controller);
+        var buffer = new GameGridInventory();
+        var apple = new GameItem("apple") { unitCount = 7 };
+        var pear = new GameItem("pear") { unitCount = 5 };
+        buffer.Place(apple);
+        buffer.Place(pear);
+        Assert.That(fixture.Storage.Store(machine, buffer.childItems.ToArray(), null).StoredAmount, Is.EqualTo(12));
+        Assert.That(buffer.childItems, Is.Empty);
+
+        var intake = new GameItem(HopperHelper.INTAKE_ID);
+        intake.modifiedState.GetTag("HOPPER_FILTER_MODE_INT").Enable().SetInt(mode);
+        intake.modifiedState.GetTag("HOPPER_FILTER_STRING").Enable().SetString("apple");
+        intake.modifiedState.GetTag("HOPPER_KEEP_INT").Enable().SetInt(2);
+        Assert.That(HopperInterfaceItem.ReadExportFilter(intake), Is.Null);
+        intake.modifiedState.GetTag(HopperInterfaceItem.EnabledTag).Enable();
+        var output = new GameGridInventory();
+        output.SlotSearch = item => new SlotMarker(output, item, null, item.unitCount);
+        var moved = fixture.Storage.ExportHopperItems(machine, output, HopperInterfaceItem.ReadExportFilter(intake)!,
+            HopperHelper.GetKeep(intake), () => true, out _);
+        Assert.That(moved, Is.EqualTo(apples + pears));
+        Assert.That(output.childItems.Where(i => i.identifier == "apple").Sum(i => i.unitCount), Is.EqualTo(apples));
+        Assert.That(output.childItems.Where(i => i.identifier == "pear").Sum(i => i.unitCount), Is.EqualTo(pears));
+        Assert.That(apple.unitCount, Is.EqualTo(7 - apples));
+        Assert.That(pear.unitCount, Is.EqualTo(5 - pears));
+    }
+
     [Test]
     public void HopperDetectsAnUnaccountedCountChangeDuringNativePlacement()
     {

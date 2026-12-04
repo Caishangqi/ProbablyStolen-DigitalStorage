@@ -50,6 +50,16 @@ internal static class SaveManager
     internal static bool IsDecoding { get; set; }
 }
 
+internal static class HopperHelper
+{
+    internal const string INTAKE_ID = "intake_hopper", OUTLET_ID = "outlet_hopper";
+    internal const int FILTER_ALL = 0, FILTER_ALLOW = 1, FILTER_BLOCK = 2;
+    internal static int GetFilterMode(GameItem intake) => Math.Clamp(intake.GetTagReadonly("HOPPER_FILTER_MODE_INT").GetInt(), 0, 2);
+    internal static int GetKeep(GameItem intake) => Math.Clamp(intake.GetTagReadonly("HOPPER_KEEP_INT").GetInt(), 0, 20);
+    internal static string[] GetFilterList(GameItem intake) =>
+        intake.GetTagReadonly("HOPPER_FILTER_STRING").GetString().Split(';', StringSplitOptions.RemoveEmptyEntries);
+}
+
 public sealed class TagState
 {
     public int valueInt;

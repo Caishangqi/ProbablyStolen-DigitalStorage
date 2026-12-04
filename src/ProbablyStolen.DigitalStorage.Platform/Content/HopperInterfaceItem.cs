@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -16,7 +15,6 @@ namespace ProbablyStolen.DigitalStorage.Platform.Content;
 internal sealed partial class HopperInterfaceItem
 {
     internal const string SpriteKey = "hopper_interface";
-    internal const string EnabledTag = "digital_storage.hopper_interface.output_enabled";
     private readonly ItemAppearance _appearance;
     private readonly MachineContentWindow _windows;
     private readonly ModText _text;
@@ -103,25 +101,6 @@ internal sealed partial class HopperInterfaceItem
             if (!slot.UncheckedAccept(intake)) throw new InvalidOperationException("Cannot place the built-in intake.");
         }
         finally { if (intake.parentInventory == null) intake.Destroy(); }
-    }
-
-    internal static bool Enabled(GameItem? intake) => intake?.IsTag(EnabledTag) == true && intake.GetTagReadonly(EnabledTag).GetBool();
-
-    internal static Func<string, bool>? ReadExportFilter(GameItem intake)
-    {
-        if (!Enabled(intake)) return null;
-        var mode = HopperHelper.GetFilterMode(intake);
-        if (mode == HopperHelper.FILTER_ALL) return IsCargoId;
-
-        var listed = new HashSet<string>(HopperHelper.GetFilterList(intake).Where(IsCargoId), StringComparer.Ordinal);
-        return mode switch
-        {
-            HopperHelper.FILTER_BLOCK => id => IsCargoId(id) && !listed.Contains(id),
-            HopperHelper.FILTER_ALLOW when listed.Count > 0 => listed.Contains,
-            _ => null
-        };
-
-        static bool IsCargoId(string id) => id != HopperHelper.INTAKE_ID && id != HopperHelper.OUTLET_ID;
     }
 
     private int Export(GameItem machine, GameItem intake, Action<string> report)

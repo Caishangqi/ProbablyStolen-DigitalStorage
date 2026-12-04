@@ -60,6 +60,7 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Content\IoPortItem.Identity.cs" Link="Content\IoPortItem.Identity.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Content\IOBusDefinition.cs" Link="Content\IOBusDefinition.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Content\HopperInterfaceItem.Identity.cs" Link="Content\HopperInterfaceItem.Identity.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Content\HopperInterfaceItem.Filter.cs" Link="Content\HopperInterfaceItem.Filter.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\NativeNetworkScanner.cs" Link="NativeNetwork\NativeNetworkScanner.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\IoPortCoordinator.cs" Link="NativeNetwork\IoPortCoordinator.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\IIoPortTuning.cs" Link="NativeNetwork\IIoPortTuning.cs" />
