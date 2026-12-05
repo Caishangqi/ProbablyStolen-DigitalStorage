@@ -1,3 +1,14 @@
+0.9.18
+
+Adds the Category Terminal Module. Install it in a terminal to get a Category Terminal view that filters the grid by item type or by categories you define.
+
+- Dr. Jackson and the data scientist sell the Category Terminal Module, and unlocking Advanced Data Management in Wild's network gives you one. Once it is installed, a switch button on the terminal's left rail moves between the storage view and the Category Terminal, and the terminal remembers the last view.
+- The Category Terminal lists categories in a column left of the grid: your own first, then every item type in the game. Click or drag to select, right-click to deselect, and double right-click to clear. With several selected, the grid shows items in any of them. Search only looks through the filtered items, and stacking display still applies.
+- The Edit categories page adds, renames and deletes categories and sets each one's color and rule cards. Rule cards work like partition rules, and an item belongs to a category when any card matches. Drag an item from your backpack or another terminal onto the edit page to use it as a sample; the item stays where it is.
+- Type conditions in partition, bus and category rules can now check several types. An item matches when it has any of them.
+- Bus and category rules that can't be read are now removed when the settings load, and the rest keep working. The page tells you, and your next change saves the settings without them. Before, one such rule made the whole bus slot or category list read-only.
+- The stacking rules, display settings, bus and partition pages now use the label plates and panels of the game's machine windows. When you drag an item over a page, only the slot it would land in is highlighted. Hover over a cut-off title or note to read it in full.
+
 0.9.17
 
 The terminal prepares more inventory data in the background and reuses stacking groups and item icons when you reopen it.
