@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
+using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
@@ -17,10 +18,10 @@ public sealed class StoragePresentationPipelineTests
     private static readonly TerminalEntry Pear = new(new ItemKey("pear"), 1, "Pear", "p");
 
     [Test]
-    public void NoActiveProjector_UsesIdentityProjection()
+    public void NoActiveProjection_UsesIdentityProjection()
     {
         var log = new List<string>();
-        var pipeline = Pipeline(log, new FakeProjector("p", active: false, groups: null));
+        var pipeline = Pipeline(log, new FakeProjection(active: false, groups: null));
 
         var groups = pipeline.Project(new[] { Apple, Apple2, Pear }, Context(), EntryAttributes.Empty);
 
@@ -29,9 +30,9 @@ public sealed class StoragePresentationPipelineTests
     }
 
     [Test]
-    public void OneActiveProjector_GroupsEntries()
+    public void OneActiveProjection_GroupsEntries()
     {
-        var pipeline = Pipeline(new List<string>(), new FakeProjector("p", true,
+        var pipeline = Pipeline(new List<string>(), new FakeProjection(true,
             entries => new[] { new ProjectedGroup("apples", new[] { Apple, Apple2 }), new ProjectedGroup("pear", new[] { Pear }) }));
 
         var groups = pipeline.Project(new[] { Apple, Apple2, Pear }, Context(), EntryAttributes.Empty);
@@ -40,11 +41,11 @@ public sealed class StoragePresentationPipelineTests
     }
 
     [Test]
-    public void SeveralActiveProjectors_FallBackToIdentityAndLog()
+    public void SeveralActiveProjections_FallBackToIdentityAndLog()
     {
         var log = new List<string>();
-        var merge = new FakeProjector("a", true, _ => new[] { new ProjectedGroup("all", new[] { Apple, Apple2 }) });
-        var pipeline = Pipeline(log, merge, new FakeProjector("b", true, _ => Array.Empty<ProjectedGroup>()));
+        var merge = new FakeProjection(true, _ => new[] { new ProjectedGroup("all", new[] { Apple, Apple2 }) });
+        var pipeline = Pipeline(log, merge, new FakeProjection(true, _ => Array.Empty<ProjectedGroup>()));
 
         var groups = pipeline.Project(new[] { Apple, Apple2 }, Context(), EntryAttributes.Empty);
 
@@ -56,10 +57,10 @@ public sealed class StoragePresentationPipelineTests
     [TestCase("duplicate")]
     [TestCase("mixed_items")]
     [TestCase("throws")]
-    public void InvalidOrFailingProjector_FallsBackToIdentity(string mode)
+    public void InvalidOrFailingProjection_FallsBackToIdentity(string mode)
     {
         var log = new List<string>();
-        var projector = new FakeProjector("p", true, _ => mode switch
+        var projection = new FakeProjection(true, _ => mode switch
         {
             "missing" => new[] { new ProjectedGroup("a", new[] { Apple }) },
             "duplicate" => new[] { new ProjectedGroup("a", new[] { Apple, Apple }), new ProjectedGroup("b", new[] { Pear }) },
@@ -67,22 +68,62 @@ public sealed class StoragePresentationPipelineTests
             _ => throw new InvalidOperationException()
         });
 
-        var groups = Pipeline(log, projector).Project(new[] { Apple, Pear }, Context(), EntryAttributes.Empty);
+        var groups = Pipeline(log, projection).Project(new[] { Apple, Pear }, Context(), EntryAttributes.Empty);
 
         Assert.That(groups.Select(group => group.Members.Single()), Is.EqualTo(new[] { Apple, Pear }));
         Assert.That(log, Has.Count.EqualTo(1));
     }
 
     [Test]
-    public void Decorations_StackByOrderKeepEachDecoratorsOrderAndSkipFailures()
+    public void Filters_ListAnEntryOnlyWhenEveryActiveFilterListsIt()
+    {
+        var pipeline = TestPipelines.Of(new FakeFilter(entry => entry != Pear), new FakeFilter(entry => entry != Apple2),
+            new FakeFilter(_ => false, active: false));
+
+        var filter = pipeline.CreateFilter(Context())!;
+
+        Assert.That(new[] { Apple, Apple2, Pear }.Where(filter), Is.EqualTo(new[] { Apple }));
+        Assert.That(TestPipelines.Of(new FakeFilter(null)).CreateFilter(Context()), Is.Null, "A stage may list everything.");
+        Assert.That(pipeline.CreateFilter(null), Is.Null);
+    }
+
+    [Test]
+    public void FailingFilter_ListsEverythingAndReportsOnce()
     {
         var log = new List<string>();
-        var pipeline = new StoragePresentationPipeline(Array.Empty<IStorageEntryProjector>(), new ISlotDecorator[]
+        var pipeline = TestPipelines.Named(new (string, IStorageStage)[]
         {
-            new FakeDecorator("late", 10, new SlotDecoration("top", 0xFFFFFF)),
-            new FakeDecorator("early", 1, new SlotDecoration("bottom", 0x00FF00), new SlotDecoration("middle", 0x0000FF)),
-            new FakeDecorator("broken", 5, null)
-        }, Array.Empty<IEntryTooltipContributor>(), Array.Empty<TooltipPanelDefinition>(), log.Add);
+            ("broken", new FakeFilter(entry => entry == Pear ? throw new InvalidOperationException() : false)),
+            ("kept", new FakeFilter(entry => entry != Apple2))
+        }, log: log.Add);
+
+        var filter = pipeline.CreateFilter(Context())!;
+
+        Assert.That(new[] { Apple, Apple2, Pear, Apple }.Where(filter), Is.EqualTo(new[] { Pear, Apple }),
+            "The broken stage lists everything after it failed; the other stage keeps filtering.");
+        Assert.That(log.Single(), Does.Contain("failed=filter id=broken"));
+    }
+
+    [Test]
+    public void DetachedFilter_ThrowsSoTheCallerFiltersOnTheMainThread()
+    {
+        var pipeline = TestPipelines.Of(new FakeFilter(_ => throw new InvalidOperationException()));
+
+        var filter = pipeline.DetachFilter(Context())!;
+
+        Assert.Throws<InvalidOperationException>(new Action(() => filter(Apple)));
+    }
+
+    [Test]
+    public void Decorations_StackByOrderKeepEachStagesOrderAndSkipFailures()
+    {
+        var log = new List<string>();
+        var pipeline = TestPipelines.Named(new (string, IStorageStage)[]
+        {
+            ("late", new FakeDecorator(10, new SlotDecoration("top", 0xFFFFFF))),
+            ("early", new FakeDecorator(1, new SlotDecoration("bottom", 0x00FF00), new SlotDecoration("middle", 0x0000FF))),
+            ("broken", new FakeDecorator(5, null))
+        }, log: log.Add);
 
         var decorations = pipeline.Decorate(DisplayEntry.Single(Apple), Context());
 
@@ -104,13 +145,12 @@ public sealed class StoragePresentationPipelineTests
     {
         var log = new List<string>();
         var info = new TooltipPanelDefinition("info", 10);
-        var pipeline = new StoragePresentationPipeline(Array.Empty<IStorageEntryProjector>(), Array.Empty<ISlotDecorator>(),
-            new IEntryTooltipContributor[]
-            {
-                new FakeContributor("b", 2, "info", "second"), new FakeContributor("a", 1, TooltipPanelDefinition.HintId, "first"),
-                new FakeContributor("c", 3, "info", "third"), new FakeContributor("x", 0, "info", null),
-                new FakeContributor("lost", 4, "nobody", "lost")
-            }, new[] { info }, log.Add);
+        var pipeline = TestPipelines.Named(new (string, IStorageStage)[]
+        {
+            ("b", new FakeContributor(2, "info", "second")), ("a", new FakeContributor(1, TooltipPanelDefinition.HintId, "first")),
+            ("c", new FakeContributor(3, "info", "third")), ("x", new FakeContributor(0, "info", null)),
+            ("lost", new FakeContributor(4, "nobody", "lost"))
+        }, new[] { info }, log.Add);
 
         var panels = pipeline.Tooltip(DisplayEntry.Single(Apple), Context());
 
@@ -124,9 +164,8 @@ public sealed class StoragePresentationPipelineTests
     [Test]
     public void Tooltip_PanelWithoutLinesIsNotShown()
     {
-        var pipeline = new StoragePresentationPipeline(Array.Empty<IStorageEntryProjector>(), Array.Empty<ISlotDecorator>(),
-            new IEntryTooltipContributor[] { new FakeContributor("a", 0, "info", "line") },
-            new[] { new TooltipPanelDefinition("info", 10), new TooltipPanelDefinition("quiet", 20) }, _ => { });
+        var pipeline = TestPipelines.Named(new (string, IStorageStage)[] { ("a", new FakeContributor(0, "info", "line")) },
+            new[] { new TooltipPanelDefinition("info", 10), new TooltipPanelDefinition("quiet", 20) });
 
         Assert.That(pipeline.Tooltip(DisplayEntry.Single(Apple), Context()).Select(panel => panel.Definition.Id),
             Is.EqualTo(new[] { "info" }));
@@ -143,84 +182,197 @@ public sealed class StoragePresentationPipelineTests
     }
 
     [Test]
-    public void NoContext_MeansNoExtensions()
+    public void NoContext_MeansNoStages()
     {
-        var pipeline = Pipeline(new List<string>(), new FakeProjector("p", true, _ => throw new InvalidOperationException()));
-        Assert.That(pipeline.ActiveProjector(null), Is.Null);
+        var pipeline = Pipeline(new List<string>(), new FakeProjection(true, _ => throw new InvalidOperationException()));
+        Assert.That(pipeline.ActiveProjection(null), Is.Null);
         Assert.That(pipeline.Project(new[] { Apple }, null, EntryAttributes.Empty), Has.Count.EqualTo(1));
+        Assert.That(pipeline.Active<IStorageStage>(null), Is.Empty);
     }
 
     [Test]
-    public void Invalidate_ChangesTheRevision()
+    public void Invalidate_ChangesOnlyItsRevision()
     {
         var pipeline = StoragePresentationPipeline.Empty;
-        var before = pipeline.Revision;
+        var revision = pipeline.Revision;
+        var filterRevision = pipeline.FilterRevision;
+
         pipeline.Invalidate();
-        Assert.That(pipeline.Revision, Is.Not.EqualTo(before));
+        Assert.That(pipeline.Revision, Is.Not.EqualTo(revision));
+        Assert.That(pipeline.FilterRevision, Is.EqualTo(filterRevision));
+        pipeline.InvalidateFilter();
+        Assert.That(pipeline.FilterRevision, Is.Not.EqualTo(filterRevision));
     }
 
     [Test]
-    public void Registry_RefusesDuplicateExtensionIdsAndRegistrationAfterFreeze()
+    public void Attach_FollowsTheShownViewAndItsBaseViews()
+    {
+        var registry = TerminalFixtures.Registry();
+        registry.AddTerminal(TerminalFixtures.Storage());
+        registry.AddTerminal(TerminalFixtures.Derived("category", TerminalRegistry.StorageTerminalName));
+        registry.AddTerminal(TerminalFixtures.View("diagnostics"));
+        var storage = new CountingProvider("storage_stage", TerminalActionScope.View(TerminalRegistry.StorageTerminalName));
+        var category = new CountingProvider("category_stage", TerminalActionScope.View("category"));
+        registry.AddStorageStage(storage);
+        registry.AddStorageStage(category);
+        registry.Freeze();
+        var pipeline = registry.CreateStoragePipeline(_ => { });
+
+        Assert.That(pipeline.Attach(TerminalRegistry.StorageTerminalName), Is.True);
+        Assert.That(Attached(pipeline), Is.EqualTo(new[] { "storage_stage" }));
+        var revision = pipeline.Revision;
+        Assert.That(pipeline.Attach("category"), Is.True);
+        Assert.That(Attached(pipeline), Is.EqualTo(new[] { "category_stage", "storage_stage" }));
+        Assert.That(storage.Attached, Is.EqualTo(1), "A stage stays attached while its view's lineage is shown.");
+        Assert.That(pipeline.Revision, Is.Not.EqualTo(revision));
+        Assert.That(pipeline.Attach("category"), Is.False);
+
+        Assert.That(pipeline.Attach("diagnostics"), Is.True);
+        Assert.That(Attached(pipeline), Is.Empty);
+        Assert.That(storage.Disposed + category.Disposed, Is.EqualTo(2));
+        pipeline.Attach("category");
+        Assert.That(category.Attached, Is.EqualTo(2), "Showing the view again attaches a new stage.");
+        pipeline.DetachAll();
+        Assert.That(Attached(pipeline), Is.Empty);
+        Assert.That(category.Disposed, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void FailingAttachOrDispose_SkipsThatStageOnly()
+    {
+        var log = new List<string>();
+        var broken = new CountingProvider("broken", TerminalActionScope.AllViews) { FailAttach = true };
+        var noisy = new CountingProvider("noisy", TerminalActionScope.AllViews) { FailDispose = true };
+        var pipeline = new StoragePresentationPipeline(new IStorageStageProvider[] { broken, noisy },
+            Array.Empty<TooltipPanelDefinition>(), TestPipelines.SameView, log.Add);
+
+        pipeline.Attach(TerminalRegistry.StorageTerminalName);
+        Assert.That(Attached(pipeline), Is.EqualTo(new[] { "noisy" }));
+        pipeline.DetachAll();
+
+        Assert.That(Attached(pipeline), Is.Empty);
+        Assert.That(log, Is.EqualTo(new[] { "storage_pipeline failed=attach id=broken error=InvalidOperationException",
+            "storage_pipeline failed=detach id=noisy error=InvalidOperationException" }));
+    }
+
+    [Test]
+    public void StoredState_ReachesTheStageAttachedAfterARebuild()
+    {
+        var provider = new CountingProvider("kept", TerminalActionScope.AllViews);
+        var pipeline = new StoragePresentationPipeline(new IStorageStageProvider[] { provider },
+            Array.Empty<TooltipPanelDefinition>(), TestPipelines.SameView, _ => { });
+        pipeline.Attach(TerminalRegistry.StorageTerminalName);
+        provider.Last!.State = "chosen";
+
+        var states = pipeline.StoreState();
+        pipeline.DetachAll();
+        pipeline.RestoreState(states);
+        pipeline.Attach(TerminalRegistry.StorageTerminalName);
+
+        Assert.That(provider.Last!.State, Is.EqualTo("chosen"));
+        pipeline.DetachAll();
+        pipeline.Attach(TerminalRegistry.StorageTerminalName);
+        Assert.That(provider.Last!.State, Is.Null, "A state is given to one attachment only.");
+    }
+
+    [Test]
+    public void Active_ListsAttachedActiveStagesWithTheCapabilityByStageId()
+    {
+        var on = new FakeFilter(null);
+        var off = new FakeFilter(null, active: false);
+        var pipeline = TestPipelines.Named(new (string, IStorageStage)[]
+        {
+            ("b", on), ("c", off), ("a", new FakeDecorator(0))
+        });
+
+        Assert.That(pipeline.Active<IEntryFilterStage>(Context()), Is.EqualTo(new[] { on }));
+        Assert.That(pipeline.Active<IStorageStage>(Context()).Count, Is.EqualTo(2));
+        Assert.That(pipeline.StageId(on), Is.EqualTo("b"));
+        Assert.That(pipeline.StageId(new FakeFilter(null)), Is.Null);
+    }
+
+    [Test]
+    public void Registry_RefusesDuplicateStageIdsScreenScopesAndRegistrationAfterFreeze()
     {
         var log = new List<string>();
         var registry = new TerminalRegistry(new MemoryConfig(), log.Add);
         registry.AddTerminal(new TerminalDefinition(TerminalRegistry.StorageTerminalName, 0, "s", _ => true, window => window));
 
-        Assert.That(registry.AddStorageProjector(new FakeProjector("x", true, null)), Is.True);
-        Assert.That(registry.AddSlotDecorator(new FakeDecorator("x", 0, null)), Is.False);
-        Assert.That(registry.AddTooltipContributor(new FakeContributor("y", 0, "info", "line")), Is.True);
+        Assert.That(registry.AddStorageStage(StorageStages.Shared("x", TerminalActionScope.AllViews,
+            new FakeProjection(true, null))), Is.True);
+        Assert.That(registry.AddStorageStage(StorageStages.Shared("x", TerminalActionScope.AllViews,
+            new FakeDecorator(0))), Is.False);
         Assert.That(log.Single(), Does.Contain("id=x"));
+        Assert.Throws<ArgumentException>(new Action(() => registry.AddStorageStage(
+            StorageStages.Shared("screen", TerminalActionScope.Screen("page"), new FakeDecorator(0)))));
         Assert.That(registry.AddTooltipPanel(new TooltipPanelDefinition("info", 10)), Is.True);
         Assert.That(registry.AddTooltipPanel(new TooltipPanelDefinition(TooltipPanelDefinition.HintId, 5)), Is.False);
         Assert.That(registry.TooltipPanels.Select(panel => panel.Id), Is.EqualTo(new[] { TooltipPanelDefinition.HintId, "info" }));
+        Assert.That(registry.StorageStages.Select(stage => stage.Id), Is.EqualTo(new[] { "x" }));
         registry.Freeze();
-        Assert.Throws<InvalidOperationException>((Action)(() => registry.AddSlotDecorator(new FakeDecorator("z", 0, null))));
-        Assert.Throws<InvalidOperationException>((Action)(() =>
-            registry.AddTooltipPanel(new TooltipPanelDefinition("late", 0))));
-        Assert.That(registry.CreateStoragePipeline(_ => { }).ActiveProjector(Context()), Is.Not.Null);
+        Assert.Throws<InvalidOperationException>(new Action(() => registry.AddStorageStage(
+            StorageStages.Shared("z", TerminalActionScope.AllViews, new FakeDecorator(0)))));
+        Assert.Throws<InvalidOperationException>(new Action(() => registry.AddTooltipPanel(new TooltipPanelDefinition("late", 0))));
+        var pipeline = registry.CreateStoragePipeline(_ => { });
+        Assert.That(pipeline.ActiveProjection(Context()), Is.Null, "Nothing runs before a view attaches the stages.");
+        pipeline.Attach(TerminalRegistry.StorageTerminalName);
+        Assert.That(pipeline.ActiveProjection(Context()), Is.Not.Null);
     }
 
-    private static StoragePresentationPipeline Pipeline(List<string> log, params IStorageEntryProjector[] projectors) =>
-        new(projectors, Array.Empty<ISlotDecorator>(), Array.Empty<IEntryTooltipContributor>(),
-            Array.Empty<TooltipPanelDefinition>(), log.Add);
+    private static IEnumerable<string> Attached(StoragePresentationPipeline pipeline) =>
+        pipeline.Active<IStorageStage>(Context()).Select(stage => pipeline.StageId(stage)!);
 
-    private static TerminalContext Context() =>
-        new(Array.Empty<string>(), false, TerminalRegistry.StorageTerminalName, new NoCommands(), new object());
+    private static StoragePresentationPipeline Pipeline(List<string> log, params IStorageStage[] stages) =>
+        TestPipelines.Named(stages.Select((stage, index) => ("p" + index, stage)), log: log.Add);
 
-    private sealed class FakeProjector : IStorageEntryProjector
+    private static TerminalContext Context() => TerminalFixtures.Context();
+
+    private abstract class FakeStage : IStorageStage
     {
         private readonly bool _active;
+
+        protected FakeStage(bool active) => _active = active;
+
+        public bool IsActive(TerminalContext context) => _active;
+
+        public void Dispose()
+        {
+        }
+    }
+
+    private sealed class FakeProjection : FakeStage, IProjectionStage
+    {
         private readonly Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? _groups;
 
-        internal FakeProjector(string id, bool active, Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? groups)
-        {
-            Id = id;
-            _active = active;
-            _groups = groups;
-        }
+        internal FakeProjection(bool active, Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? groups)
+            : base(active) => _groups = groups;
 
-        public string Id { get; }
         public IReadOnlyCollection<string> RequiredAttributes => Array.Empty<string>();
-        public bool IsActive(TerminalContext context) => _active;
 
         public IReadOnlyList<ProjectedGroup> Project(IReadOnlyList<TerminalEntry> entries, TerminalContext context,
             EntryAttributes attributes) => _groups!(entries);
     }
 
-    private sealed class FakeDecorator : ISlotDecorator
+    private sealed class FakeFilter : FakeStage, IEntryFilterStage
+    {
+        private readonly Func<TerminalEntry, bool>? _lists;
+
+        internal FakeFilter(Func<TerminalEntry, bool>? lists, bool active = true) : base(active) => _lists = lists;
+
+        public Func<TerminalEntry, bool>? CreateFilter(TerminalContext context) => _lists;
+    }
+
+    private sealed class FakeDecorator : FakeStage, ISlotDecorationStage
     {
         private readonly SlotDecoration[]? _decorations;
 
-        internal FakeDecorator(string id, int order, params SlotDecoration[]? decorations)
+        internal FakeDecorator(int order, params SlotDecoration[]? decorations) : base(true)
         {
-            Id = id;
             Order = order;
             _decorations = decorations;
         }
 
-        public string Id { get; }
         public int Order { get; }
-        public bool IsActive(TerminalContext context) => true;
 
         public void Decorate(DisplayEntry entry, TerminalContext context, SlotDecorationSink sink)
         {
@@ -229,22 +381,19 @@ public sealed class StoragePresentationPipelineTests
         }
     }
 
-    private sealed class FakeContributor : IEntryTooltipContributor
+    private sealed class FakeContributor : FakeStage, ITooltipStage
     {
         private readonly string _panel;
         private readonly string? _line;
 
-        internal FakeContributor(string id, int order, string panel, string? line)
+        internal FakeContributor(int order, string panel, string? line) : base(true)
         {
-            Id = id;
             Order = order;
             _panel = panel;
             _line = line;
         }
 
-        public string Id { get; }
         public int Order { get; }
-        public bool IsActive(TerminalContext context) => true;
 
         public void Contribute(DisplayEntry entry, TerminalContext context, EntryAttributes attributes, EntryTooltipSink sink)
         {
@@ -253,15 +402,54 @@ public sealed class StoragePresentationPipelineTests
         }
     }
 
-    private sealed class NoCommands : ITerminalCommands
+    private sealed class CountingProvider : IStorageStageProvider
     {
-        public void PushScreen(ITerminalScreen screen) { }
-        public void PopScreen() { }
-        public void PopToView() { }
-        public void ClearSelection() { }
-        public void ShowMessage(string textKey) { }
-        public void StoreState() { }
-        public void Switch(string terminalName) { }
-        public void NotifySettingChanged(string settingName) { }
+        internal CountingProvider(string id, TerminalActionScope scope)
+        {
+            Id = id;
+            Scope = scope;
+        }
+
+        public string Id { get; }
+
+        public TerminalActionScope Scope { get; }
+
+        internal bool FailAttach { get; set; }
+
+        internal bool FailDispose { get; set; }
+
+        internal int Attached { get; private set; }
+
+        internal int Disposed { get; private set; }
+
+        internal StoredStage? Last { get; private set; }
+
+        public IStorageStage Attach(StorageStageHost host)
+        {
+            if (FailAttach) throw new InvalidOperationException();
+            Attached++;
+            return Last = new StoredStage(this);
+        }
+
+        internal sealed class StoredStage : IStoredStage
+        {
+            private readonly CountingProvider _owner;
+
+            internal StoredStage(CountingProvider owner) => _owner = owner;
+
+            internal string? State { get; set; }
+
+            public bool IsActive(TerminalContext context) => true;
+
+            public object? StoreState() => State;
+
+            public void RestoreState(object? state) => State = (string?)state;
+
+            public void Dispose()
+            {
+                _owner.Disposed++;
+                if (_owner.FailDispose) throw new InvalidOperationException();
+            }
+        }
     }
 }

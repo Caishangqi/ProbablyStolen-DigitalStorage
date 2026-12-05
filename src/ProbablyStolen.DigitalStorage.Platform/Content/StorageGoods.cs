@@ -1,4 +1,5 @@
 using System;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.CategoryTerminal;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Stacking;
 using ProbablyStolen.DigitalStorage.Common.Domain.Commerce;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Upgrades;
@@ -57,6 +58,7 @@ internal sealed class StorageGoods
             StorageGood.Component => DirectoryMaster.Item(offer.Tier!.ComponentId),
             StorageGood.EqualDistributionModule => DirectoryMaster.Item(CellUpgradeInventory.EqualDistributionId),
             StorageGood.StackDisplayModule => DirectoryMaster.Item(StackingModule.ModuleId),
+            StorageGood.CategoryTerminalModule => DirectoryMaster.Item(CategoryTerminalModule.ModuleId),
             StorageGood.TypeLimitModule => CreateTypeLimit(offer.Quality),
             StorageGood.IoPort => DirectoryMaster.Item(IoPortItem.ItemId),
             StorageGood.ImportBus => DirectoryMaster.Item(IOBusDefinition.ImportItemId),

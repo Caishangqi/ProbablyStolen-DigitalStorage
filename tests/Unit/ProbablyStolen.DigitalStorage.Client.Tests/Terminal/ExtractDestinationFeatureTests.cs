@@ -1,3 +1,4 @@
+using ProbablyStolen.DigitalStorage.Api.Client;
 using System;
 using System.Linq;
 using NUnit.Framework;
@@ -38,8 +39,8 @@ public sealed class ExtractDestinationFeatureTests
         registry.Freeze();
 
         var button = registry.Buttons.Single(entry => entry.Button.Id == ExtractDestinationFeature.ActionId);
-        Assert.That(button.Scope, Is.EqualTo(ActionScope.View(TerminalRegistry.StorageTerminalName)));
-        Assert.That(button.Placement, Is.EqualTo(ActionPlacement.Rail));
+        Assert.That(button.Scope, Is.EqualTo(TerminalActionScope.View(TerminalRegistry.StorageTerminalName)));
+        Assert.That(button.Target.GroupId, Is.Null);
         var appearance = button.Button.GetAppearance(Context());
         Assert.That((appearance.IconKey, appearance.TooltipKey, appearance.TooltipArgKey),
             Is.EqualTo(("button_extract_warehouse", ExtractDestinationFeature.TooltipKey, "terminal_extract_warehouse_first")));

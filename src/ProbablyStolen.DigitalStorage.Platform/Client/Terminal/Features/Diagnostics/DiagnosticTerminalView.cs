@@ -7,7 +7,7 @@ using UnityEngine;
 namespace ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Diagnostics;
 
 /// <summary>
-/// The diagnostic test view: placeholder text only, so view switching and view-owned rail and picker buttons can be
+/// The diagnostic test view: placeholder text only, so view switching and view-owned rail buttons and groups can be
 /// checked in game before any module exists. It reads and changes no items.
 /// </summary>
 internal sealed class DiagnosticTerminalView : ITerminalView
@@ -73,7 +73,7 @@ internal sealed class DiagnosticTerminalView : ITerminalView
     }
 }
 
-/// <summary>The placeholder page opened by the diagnostic picker button.</summary>
+/// <summary>The placeholder page opened from the diagnostic button group.</summary>
 internal sealed class DiagnosticScreen : SubScreen
 {
     internal DiagnosticScreen(TerminalWindowHost window) : base(window)

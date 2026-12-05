@@ -38,15 +38,16 @@ public sealed class MoreFunctionsFeatureTests
             () => _priority, value => _priority = value, () => _keepOpen, value => _keepOpen = value);
         TerminalContent.AddGroup(registry, TerminalActionGroupDefinition.MoreFunctionsId, MoreFunctionsFeature.Definition,
             _ => true, MoreFunctionsFeature.Appearance);
-        registry.AddAction(Action(StackingFeature.ActionId, 20, scope: ActionScope.View(TerminalRegistry.StorageTerminalName)));
+        registry.AddAction(Action(StackingFeature.ActionId, 20, scope: TerminalActionScope.View(TerminalRegistry.StorageTerminalName)));
         registry.AddTerminal(View("diagnostics", 1));
+        registry.AddTerminal(Derived("category", TerminalRegistry.StorageTerminalName, 2));
         registry.Freeze();
 
         var handler = new UniversalTerminalHandler(registry, new MemoryStore(), _ => { });
         var docks = new TerminalDocks(registry, handler, _ => { });
         _host = new TerminalHost(registry, handler, docks, new RecordingHostView(), () => Array.Empty<string>(),
             () => true, _ => { }, Window);
-        _rail = docks.Find(DockSide.Left)!;
+        _rail = docks.Find(TerminalRailSide.Left)!;
         _host.Open();
     }
 
@@ -102,6 +103,22 @@ public sealed class MoreFunctionsFeatureTests
         _host.PopScreen();
         Assert.That(_rail.OpenSelection, Is.Null);
         Assert.That(_rail.GetButtons(_host.Context).Single(button => button.Id == GroupId).Selected, Is.False);
+    }
+
+    [Test]
+    public void DerivedView_InheritsTheGroupWithoutRailCopies()
+    {
+        _host.Switch("category");
+
+        var ids = _rail.GetButtons(_host.Context).Select(button => button.Id).ToArray();
+        Assert.That(ids, Does.Contain(GroupId));
+        Assert.That(ids, Has.None.EqualTo(DisplaySettingsFeature.ActionId + ".rail")
+            .And.None.EqualTo(KeepOpenFeature.ActionId + ".rail"));
+        _rail.Press(_host.Context, GroupId, false);
+        Assert.That(_rail.GetOpenEntries(_host.Context).Select(button => button.Id), Is.EqualTo(new[]
+        {
+            DisplaySettingsFeature.ActionId, ExtractDestinationFeature.ActionId, KeepOpenFeature.ActionId
+        }));
     }
 
     [Test]

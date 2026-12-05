@@ -632,7 +632,79 @@
       }
     },
     {
+      "path": "Textures/Items/module_category_terminal.png",
+      "image": {
+        "source": [
+          32,
+          32
+        ],
+        "runtime": [
+          32,
+          32
+        ],
+        "interface": false,
+        "visible": false,
+        "sheetCells": 0,
+        "openCenters": false,
+        "sheetCellSize": null
+      }
+    },
+    {
       "path": "Textures/button_stack.png",
+      "image": {
+        "source": [
+          16,
+          16
+        ],
+        "runtime": [
+          16,
+          16
+        ],
+        "interface": true,
+        "visible": true,
+        "sheetCells": 0,
+        "openCenters": false,
+        "sheetCellSize": null
+      }
+    },
+    {
+      "path": "Textures/button_category_config.png",
+      "image": {
+        "source": [
+          16,
+          16
+        ],
+        "runtime": [
+          16,
+          16
+        ],
+        "interface": true,
+        "visible": true,
+        "sheetCells": 0,
+        "openCenters": false,
+        "sheetCellSize": null
+      }
+    },
+    {
+      "path": "Textures/button_terminal_category.png",
+      "image": {
+        "source": [
+          16,
+          16
+        ],
+        "runtime": [
+          16,
+          16
+        ],
+        "interface": true,
+        "visible": true,
+        "sheetCells": 0,
+        "openCenters": false,
+        "sheetCellSize": null
+      }
+    },
+    {
+      "path": "Textures/button_terminal_storage.png",
       "image": {
         "source": [
           16,

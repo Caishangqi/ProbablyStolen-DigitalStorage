@@ -26,21 +26,16 @@ internal static class RuleCardWidgets
     /// <summary>The fill of an alternate table row.</summary>
     internal static readonly Color StripeFill = new(1f, 1f, 1f, 0.04f);
 
-    /// <summary>The inner padding of a rule list box.</summary>
-    internal const float ListPadding = 4f;
+    /// <summary>The inner padding of a rule list box: the native intake inset.</summary>
+    internal const float ListPadding = MachineryBox.RecessInset;
 
     /// <summary>
-    /// Opens the light box that holds a rule list, shown even when empty so players see where rules will appear;
-    /// the caller closes it.
+    /// Opens the intake that holds a rule list, shown even when empty so players see where rules will appear; the
+    /// caller closes it.
     /// </summary>
-    internal static void BeginListBox(CustomUIBuilder builder, float gap, float width, Color? fill = null)
+    internal static void BeginListBox(CustomUIBuilder builder, float gap, float width)
     {
-        builder.BeginColumn(gap);
-        var box = builder.CurrentContainer.gameObject;
-        Fill(box, fill ?? StripeFill);
-        if (box.GetComponent<VerticalLayoutGroup>() is { } column)
-            column.padding = new RectOffset((int)ListPadding, (int)ListPadding, (int)ListPadding, (int)ListPadding);
-        FixWidth(box, width);
+        var box = MachinerySection.BeginIntake(builder, width, gap).gameObject;
         var layout = box.GetComponent<LayoutElement>()!;
         layout.minHeight = ControlHeight + 2 * CardPadding + 2 * ListPadding;
     }

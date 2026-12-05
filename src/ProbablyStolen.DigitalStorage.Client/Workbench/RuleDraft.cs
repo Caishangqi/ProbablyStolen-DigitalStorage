@@ -133,6 +133,9 @@ public sealed class RuleDraft
     /// <summary>Clears the sample used to seed future rows without changing rows already being edited.</summary>
     public void ClearSample() => _sample = null;
 
+    /// <summary>Takes a sample whose values later added conditions start from; the conditions so far stay as they are.</summary>
+    public void UseSample(ItemAttributeSet sample) => _sample = sample ?? throw new ArgumentNullException(nameof(sample));
+
     /// <summary>Gets why the rule cannot be completed, or null: a rule needs at least one complete condition.</summary>
     public PartitionIssue? Validate()
     {

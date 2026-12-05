@@ -16,7 +16,7 @@ public sealed class GroupPresentationTests
     {
         var menu = MenuWith(("fillet#1", "Fish Fillet (Large)", 30), ("fillet#2", "Fish Fillet (Large)", 59),
             ("apple", "Apple", 50));
-        menu.SetProjection(ByIdentifier);
+        menu.SetPlan(new StorageViewPlan(null, ByIdentifier));
         menu.SetSort(TerminalSortOrder.Amount, TerminalSortDirection.Descending);
 
         var groups = menu.GetEntries();
@@ -29,7 +29,7 @@ public sealed class GroupPresentationTests
     public void MembersFollowTheCurrentSortAndTheFirstIsTheRepresentative()
     {
         var menu = MenuWith(("bottle#full", "Bottle", 4), ("bottle#half", "Bottle", 5), ("bottle#empty", "Bottle", 2));
-        menu.SetProjection(ByIdentifier);
+        menu.SetPlan(new StorageViewPlan(null, ByIdentifier));
 
         menu.SetSort(TerminalSortOrder.Amount, TerminalSortDirection.Descending);
         var descending = menu.GetEntries().Single();
@@ -46,7 +46,7 @@ public sealed class GroupPresentationTests
     public void NameSortTiesFollowIdentityOrder()
     {
         var menu = MenuWith(("bottle#b", "Bottle", 1), ("bottle#a", "Bottle", 1));
-        menu.SetProjection(ByIdentifier);
+        menu.SetPlan(new StorageViewPlan(null, ByIdentifier));
         Assert.That(menu.GetEntries().Single().Members.Select(Variant), Is.EqualTo(new[] { "a", "b" }));
     }
 
@@ -61,7 +61,7 @@ public sealed class GroupPresentationTests
     public void PausedView_KeepsGroupPositionsAndResortsOnResume()
     {
         var menu = MenuWith(("a#1", "A", 1), ("b#1", "B", 5));
-        menu.SetProjection(ByIdentifier);
+        menu.SetPlan(new StorageViewPlan(null, ByIdentifier));
         menu.SetSort(TerminalSortOrder.Amount, TerminalSortDirection.Descending);
         menu.SetPaused(true);
         menu.BroadcastChanges(Snapshot(("a#1", "A", 1), ("a#2", "A", 9), ("b#1", "B", 5)));
@@ -78,7 +78,7 @@ public sealed class GroupPresentationTests
         var menu = MenuWith(("a#1", "A", 1), ("a#2", "A", 2), ("b#1", "B", 5));
         menu.SetPaused(true);
 
-        menu.SetProjection(ByIdentifier);
+        menu.SetPlan(new StorageViewPlan(null, ByIdentifier));
 
         Assert.That(menu.GetEntries().Select(group => group.Total), Is.EquivalentTo(new long[] { 3, 5 }));
         Assert.That(menu.GetEntries().All(group => group.Total > 0), Is.True);
@@ -105,7 +105,7 @@ public sealed class GroupPresentationTests
     public void GroupInteraction_TakesMembersInOrderUntilTheRequestIsMet()
     {
         var menu = MenuWith(("bottle#full", "Bottle", 4), ("bottle#half", "Bottle", 5), ("bottle#empty", "Bottle", 2));
-        menu.SetProjection(ByIdentifier);
+        menu.SetPlan(new StorageViewPlan(null, ByIdentifier));
         menu.SetSort(TerminalSortOrder.Amount, TerminalSortDirection.Descending);
         var asked = new List<(string Variant, long Pieces)>();
 
@@ -126,7 +126,7 @@ public sealed class GroupPresentationTests
     public void GroupInteraction_MemberFailureStopsAndPreservesActualMovedCount(int movedOnFailure)
     {
         var menu = MenuWith(("bottle#a", "Bottle", 2), ("bottle#b", "Bottle", 1), ("bottle#c", "Bottle", 1));
-        menu.SetProjection(ByIdentifier);
+        menu.SetPlan(new StorageViewPlan(null, ByIdentifier));
         menu.SetSort(TerminalSortOrder.Amount, TerminalSortDirection.Descending);
         var calls = 0;
 
@@ -150,7 +150,7 @@ public sealed class GroupPresentationTests
     public void GroupInteraction_StopsAtTheFirstShortMemberAndKeepsWhatMoved()
     {
         var menu = MenuWith(("bottle#a", "Bottle", 2), ("bottle#b", "Bottle", 2));
-        menu.SetProjection(ByIdentifier);
+        menu.SetPlan(new StorageViewPlan(null, ByIdentifier));
         var calls = 0;
 
         var result = menu.HandleGroupInteraction(menu.GetEntries().Single(), 4, (member, pieces) =>
@@ -170,7 +170,7 @@ public sealed class GroupPresentationTests
     public void GroupInteraction_RefusesAGroupWhoseMembersChanged()
     {
         var menu = MenuWith(("bottle#a", "Bottle", 2));
-        menu.SetProjection(ByIdentifier);
+        menu.SetPlan(new StorageViewPlan(null, ByIdentifier));
         var shown = menu.GetEntries().Single();
         menu.BroadcastChanges(Snapshot(("bottle#a", "Bottle", 2), ("bottle#b", "Bottle", 1)));
         var invoked = false;

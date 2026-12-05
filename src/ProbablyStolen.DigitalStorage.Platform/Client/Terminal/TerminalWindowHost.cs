@@ -47,6 +47,8 @@ internal class TerminalWindowHost : ITerminalHostView, ITerminalViewHost
     private readonly List<ScreenPage> _pages = new();
     private TerminalHost? _host;
     private ITerminalView? _currentView;
+    // The left column width the window size includes; the window is built for the view shown at that time.
+    private int _sizedSideSpan;
     private GameGridInventory? _bay;
     private IDisposable? _configSubscription;
     private Vector2? _sizeBeforeSubScreen;
@@ -115,7 +117,10 @@ internal class TerminalWindowHost : ITerminalHostView, ITerminalViewHost
 
     bool ITerminalViewHost.IsCurrentSession() => IsCurrentSession();
 
-    /// <summary>The storage extensions of this window, created once from the frozen registry.</summary>
+    /// <summary>
+    /// The storage stages of this window, created once from the frozen registry. Stages attach when a view in their
+    /// scope is shown and detach when the window closes.
+    /// </summary>
     internal StoragePresentationPipeline StoragePipeline => _pipeline ??= _registry.CreateStoragePipeline(WriteDiagnostic);
 
     StoragePresentationPipeline ITerminalViewHost.Pipeline => StoragePipeline;
@@ -139,7 +144,10 @@ internal class TerminalWindowHost : ITerminalHostView, ITerminalViewHost
 
     protected virtual int HostHeight => TerminalWindowMetrics.GetHeight(_slots, _rows);
 
-    protected virtual float HostWidth => TerminalWindowMetrics.GetWidth(_slots);
+    protected virtual float HostWidth => TerminalWindowMetrics.GetWidth(_slots, CurrentSideSpan);
+
+    private int CurrentSideSpan => _pipeline == null ? 0
+        : StorageSidePanels.Span(StorageSidePanels.Active(_pipeline, _host?.Context), _slots);
 
     protected virtual GameItem? PositionOwner => _terminal;
 
@@ -274,6 +282,7 @@ internal class TerminalWindowHost : ITerminalHostView, ITerminalViewHost
             "overlay", null, CustomUIManager.Style.Machinery);
         if (builder == null) return;
 
+        _sizedSideSpan = CurrentSideSpan;
         builder.SetDraggable(true).SetCloseOnEscape(false)
             .SetSize(HostWidth, HostHeight)
             .OnClose(ClearControls);
@@ -359,7 +368,7 @@ internal class TerminalWindowHost : ITerminalHostView, ITerminalViewHost
         // registered docks count as part of the window when it is fitted into the viewport, so they never end up off
         // screen sideways.
         if (NativeWindowLayer.Attach(_window, HostLayerId, Back, _diagnostics, raised: true,
-                leftExtent: DockExtent(DockSide.Left), rightExtent: DockExtent(DockSide.Right)) == null) return;
+                leftExtent: DockExtent(TerminalRailSide.Left), rightExtent: DockExtent(TerminalRailSide.Right)) == null) return;
         _diagnostics?.Record("drag_rebound", "native_canvas=true parent=private_viewport clamp=window_and_dock focus=viewport");
     }
 
@@ -369,10 +378,12 @@ internal class TerminalWindowHost : ITerminalHostView, ITerminalViewHost
         var position = _window.Rect.anchoredPosition;
         var terminal = _host.CurrentTerminal;
         var state = _currentView?.StoreState();
+        var stages = _pipeline?.StoreState();
         var top = TopPage?.Screen;
         _rebuilding = true;
         try { _window.Close(); }
         finally { _rebuilding = false; }
+        if (stages != null) StoragePipeline.RestoreState(stages);
         Open();
         if (_window == null || _host == null) return;
         _window.Rect.anchoredPosition = position;
@@ -445,11 +456,13 @@ internal class TerminalWindowHost : ITerminalHostView, ITerminalViewHost
             }
 
             DisposeCurrentView();
+            StoragePipeline.Attach(terminal.TerminalName);
             view.Build(_viewHost);
             NativeWindowLayer.RebindTerminalDrag(_window!);
             view.Resume();
             view.RestoreState(state);
             _currentView = view;
+            ApplyHostSize();
             _diagnostics?.Record("terminal_view", $"name={terminal.TerminalName} result=shown");
             return true;
         }
@@ -461,6 +474,28 @@ internal class TerminalWindowHost : ITerminalHostView, ITerminalViewHost
             if (ReferenceEquals(_currentView, view)) _currentView = null;
             return false;
         }
+    }
+
+    /// <summary>
+    /// Gives the window the width of the shown view, for example after switching to a view with a left column. The
+    /// height stays; the native window sizer keeps the window inside the viewport.
+    /// </summary>
+    protected void ApplyHostSize()
+    {
+        // Only a change of the left column resizes, so windows that fit their own body keep their width.
+        var span = CurrentSideSpan;
+        if (_window == null || span == _sizedSideSpan) return;
+        var delta = span - _sizedSideSpan;
+        _sizedSideSpan = span;
+        // Under a page the view's size is restored later, so the change goes into that kept size.
+        if (_sizeBeforeSubScreen is { } kept)
+        {
+            _sizeBeforeSubScreen = new Vector2(kept.x + delta, kept.y);
+            return;
+        }
+
+        _window.SetSize(_window.Rect.sizeDelta.x + delta, _window.Rect.sizeDelta.y);
+        LayoutRebuilder.ForceRebuildLayoutImmediate(_window.Rect);
     }
 
     /// <inheritdoc />
@@ -581,7 +616,7 @@ internal class TerminalWindowHost : ITerminalHostView, ITerminalViewHost
 
     private ScreenPage? TopPage => _pages.Count == 0 ? null : _pages[_pages.Count - 1];
 
-    private float DockExtent(DockSide side) =>
+    private float DockExtent(TerminalRailSide side) =>
         _registry.FindDock(side) == null ? 0f : TerminalWindowMetrics.GetDockWidth(_slots) + TerminalWindowMetrics.DockGap;
 
     private static RectTransform CreatePageContainer(CustomUIWindow window, RectTransform host)
@@ -708,6 +743,7 @@ internal class TerminalWindowHost : ITerminalHostView, ITerminalViewHost
             // Close already released them; this covers a host that failed before getting there.
             for (var index = _pages.Count - 1; index >= 0; index--) RemovePage(_pages[index]);
             DisposeCurrentView();
+            _pipeline?.DetachAll();
             _configSubscription?.Dispose();
             _configSubscription = null;
             if (_bay != null)

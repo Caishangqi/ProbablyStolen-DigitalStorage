@@ -1,3 +1,5 @@
+using ProbablyStolen.DigitalStorage.Api.Client;
+using ProbablyStolen.DigitalStorage.Api.Registries;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -35,10 +37,10 @@ public sealed class VerticalButtonBarTests
     public void StorageView_ShowsSharedButtonsThenItsOwnByOrderThenId()
     {
         _registry.AddAction(Action("modules", 0));
-        _registry.AddSetting(ShadeSetting("size"), 10, DockSide.Left, ActionPlacement.Rail, ActionScope.AllViews);
-        _registry.AddSetting(ShadeSetting("sort"), 0, DockSide.Left, ActionPlacement.Rail, ActionScope.View("storage"));
-        _registry.AddSetting(ShadeSetting("direction"), 10, DockSide.Left, ActionPlacement.Rail, ActionScope.View("storage"));
-        _registry.AddAction(Action("test.rail", 0, scope: ActionScope.View("test")));
+        _registry.AddSetting(ShadeSetting("size"), 10, TerminalActionPlacement.Rail(TerminalRailSide.Left), TerminalActionScope.AllViews);
+        _registry.AddSetting(ShadeSetting("sort"), 0, TerminalActionPlacement.Rail(TerminalRailSide.Left), TerminalActionScope.View("storage"));
+        _registry.AddSetting(ShadeSetting("direction"), 10, TerminalActionPlacement.Rail(TerminalRailSide.Left), TerminalActionScope.View("storage"));
+        _registry.AddAction(Action("test.rail", 0, scope: TerminalActionScope.View("test")));
         Freeze();
 
         Assert.That(Ids(Context()), Is.EqualTo(new[] { "modules", "size", "sort", "direction" }));
@@ -50,40 +52,54 @@ public sealed class VerticalButtonBarTests
     {
         _registry.AddAction(Action("b-shared", 5));
         _registry.AddAction(Action("a-shared", 5));
-        _registry.AddAction(Action("own", -100, scope: ActionScope.View("storage")));
+        _registry.AddAction(Action("own", -100, scope: TerminalActionScope.View("storage")));
         Freeze();
 
         Assert.That(Ids(Context()), Is.EqualTo(new[] { "a-shared", "b-shared", "own" }));
     }
 
     [Test]
-    public void ActionSelection_AppearsOnlyWithAPickerButtonForTheShownView()
+    public void DerivedView_ShowsSharedThenInheritedThenItsOwnButtons()
     {
-        _registry.AddAction(Action("other.picker", placement: ActionPlacement.Picker, scope: ActionScope.View("test")));
+        _registry.AddTerminal(Derived("category", "storage", 2));
+        _registry.AddAction(Action("own", -100, scope: TerminalActionScope.View("category")));
+        _registry.AddAction(Action("sort", 5, scope: TerminalActionScope.View("storage")));
+        _registry.AddAction(Action("modules", 10));
         Freeze();
-        Assert.That(Ids(Context()), Does.Not.Contain(ActionSelectionButton.ButtonId),
-            "A picker button of another view does not count.");
-        Assert.That(Ids(Context("test")), Does.Contain(ActionSelectionButton.ButtonId));
-        Assert.That(_bar.GetPickerButtons(Context("test")).Single().Id, Is.EqualTo("other.picker"));
+
+        Assert.That(Ids(Context("category")),
+            Is.EqualTo(new[] { "modules", "sort", "own", TerminalSelectionButton.ButtonId }));
+        Assert.That(Ids(Context()), Is.EqualTo(new[] { "modules", "sort", TerminalSelectionButton.ButtonId }));
+    }
+
+    [Test]
+    public void ActionGroup_AppearsOnlyWithAMemberForTheShownView()
+    {
+        _registry.AddActionGroup(Group("g"));
+        _registry.AddAction(Action("other.member", target: InGroup("g"), scope: TerminalActionScope.View("test")));
+        Freeze();
+        Assert.That(Ids(Context()), Does.Not.Contain("test:g"), "A member of another view does not count.");
+        Assert.That(Ids(Context("test")), Does.Contain("test:g"));
+        Assert.That(_bar.GetGroupButtons(Identifier.Parse("test:g"), Context("test")).Single().Id, Is.EqualTo("other.member"));
     }
 
     [Test]
     public void TerminalSelection_AppearsWithTwoAvailableViewsAndComesLast()
     {
-        _registry.AddAction(Action("p", placement: ActionPlacement.Picker));
+        _registry.AddActionGroup(Group("g", order: 100));
+        _registry.AddAction(Action("p", target: InGroup("g")));
         Freeze();
         Assert.That(Ids(Context()), Does.Not.Contain(TerminalSelectionButton.ButtonId));
 
         _testAvailable = true;
-        Assert.That(Ids(Context()).TakeLast(2),
-            Is.EqualTo(new[] { ActionSelectionButton.ButtonId, TerminalSelectionButton.ButtonId }));
+        Assert.That(Ids(Context()).TakeLast(2), Is.EqualTo(new[] { "test:g", TerminalSelectionButton.ButtonId }));
     }
 
     [Test]
     public void FailingButtons_AreSkippedAndLoggedOnce()
     {
         _registry.AddAction(Action("bad", visible: _ => throw new InvalidOperationException()));
-        _registry.AddAction(new TerminalAction("ugly", 0, DockSide.Left, ActionPlacement.Rail, ActionScope.AllViews, _ => true,
+        _registry.AddAction(new TerminalAction("ugly", 0, TerminalActionPlacement.Rail(TerminalRailSide.Left), TerminalActionScope.AllViews, _ => true,
             _ => throw new InvalidOperationException(), _ => { }));
         _registry.AddAction(Action("good"));
         Freeze();
@@ -111,34 +127,34 @@ public sealed class VerticalButtonBarTests
     [Test]
     public void SelectionPanels_ToggleAndExcludeEachOther()
     {
-        _registry.AddAction(Action("p", placement: ActionPlacement.Picker));
+        _registry.AddActionGroup(Group("g"));
+        _registry.AddAction(Action("p", target: InGroup("g")));
         _testAvailable = true;
         Freeze();
 
-        _bar.Press(Context(), ActionSelectionButton.ButtonId, false);
-        Assert.That(_bar.ActionSelection.MenuOpen, Is.True);
-        Assert.That(_bar.GetButtons(Context()).Single(b => b.Id == ActionSelectionButton.ButtonId).Selected, Is.True);
+        _bar.Press(Context(), "test:g", false);
+        Assert.That(_bar.OpenSelection?.Id, Is.EqualTo("test:g"));
+        Assert.That(_bar.GetButtons(Context()).Single(b => b.Id == "test:g").Selected, Is.True);
 
         _bar.Press(Context(), TerminalSelectionButton.ButtonId, false);
-        Assert.That(_bar.ActionSelection.MenuOpen, Is.False);
-        Assert.That(_bar.TerminalSelection!.MenuOpen, Is.True);
+        Assert.That(_bar.OpenSelection, Is.SameAs(_bar.TerminalSelection));
 
         _bar.Press(Context(), TerminalSelectionButton.ButtonId, false);
         Assert.That(_bar.OpenSelection, Is.Null);
     }
 
     [Test]
-    public void ActionSelection_ClosesBeforeRunningTheChosenButton()
+    public void ActionGroup_StaysOpenWhileRunningAMember()
     {
         bool? openWhilePressed = null;
-        _registry.AddAction(Action("p", placement: ActionPlacement.Picker,
-            press: _ => openWhilePressed = _bar.OpenSelection != null));
+        _registry.AddActionGroup(Group("g"));
+        _registry.AddAction(Action("p", target: InGroup("g"), press: _ => openWhilePressed = _bar.OpenSelection != null));
         Freeze();
 
-        _bar.Press(Context(), ActionSelectionButton.ButtonId, false);
+        _bar.Press(Context(), "test:g", false);
         _bar.Select(Context(), "p");
 
-        Assert.That(openWhilePressed, Is.False);
+        Assert.That(openWhilePressed, Is.True, "Group members such as settings cycle with the panel open.");
     }
 
     [Test]
@@ -197,7 +213,7 @@ public sealed class VerticalButtonBarTests
             _ => new object()));
         registry.Freeze();
         var bar = new TerminalDocks(registry,
-            new UniversalTerminalHandler(registry, new MemoryStore(), _log.Add), _log.Add).Find(DockSide.Left)!;
+            new UniversalTerminalHandler(registry, new MemoryStore(), _log.Add), _log.Add).Find(TerminalRailSide.Left)!;
         var context = Context(current);
 
         var trigger = bar.GetButtons(context).Single(button => button.Id == TerminalSelectionButton.ButtonId).Appearance;
@@ -232,7 +248,7 @@ public sealed class VerticalButtonBarTests
     public void EachDock_ShowsOnlyItsOwnSideAndTitle()
     {
         _registry.AddAction(Action("left"));
-        _registry.AddAction(Action("right", side: DockSide.Right));
+        _registry.AddAction(Action("right", side: TerminalRailSide.Right));
         Freeze();
 
         Assert.That(Ids(Context()), Is.EqualTo(new[] { "left" }));
@@ -246,7 +262,7 @@ public sealed class VerticalButtonBarTests
     public void RightDock_CollapsesWithoutVisibleButtons()
     {
         var shown = false;
-        _registry.AddAction(Action("maybe", visible: _ => shown, side: DockSide.Right));
+        _registry.AddAction(Action("maybe", visible: _ => shown, side: TerminalRailSide.Right));
         Freeze();
 
         Assert.That(RightIds(Context()), Is.Empty);
@@ -255,39 +271,43 @@ public sealed class VerticalButtonBarTests
     }
 
     [Test]
-    public void RightDock_HasItsOwnPickerButton()
+    public void RightDock_ShowsOnlyItsOwnGroups()
     {
-        _registry.AddAction(Action("lp", placement: ActionPlacement.Picker));
-        _registry.AddAction(Action("rp", placement: ActionPlacement.Picker, side: DockSide.Right));
+        _registry.AddActionGroup(Group("lg"));
+        _registry.AddActionGroup(Group("rg", side: TerminalRailSide.Right));
+        _registry.AddAction(Action("lp", target: InGroup("lg")));
+        _registry.AddAction(Action("rp", target: InGroup("rg")));
         Freeze();
 
-        Assert.That(Ids(Context()), Is.EqualTo(new[] { ActionSelectionButton.ButtonId }));
-        Assert.That(RightIds(Context()), Is.EqualTo(new[] { ActionSelectionButton.IdFor(DockSide.Right) }));
-        Assert.That(_right.GetPickerButtons(Context()).Single().Id, Is.EqualTo("rp"));
+        Assert.That(Ids(Context()), Is.EqualTo(new[] { "test:lg" }));
+        Assert.That(RightIds(Context()), Is.EqualTo(new[] { "test:rg" }));
+        Assert.That(_right.GetGroupButtons(Identifier.Parse("test:rg"), Context()).Single().Id, Is.EqualTo("rp"));
     }
 
     [Test]
     public void SelectionPanels_ExcludeEachOtherAcrossDocks()
     {
-        _registry.AddAction(Action("lp", placement: ActionPlacement.Picker));
-        _registry.AddAction(Action("rp", placement: ActionPlacement.Picker, side: DockSide.Right));
+        _registry.AddActionGroup(Group("lg"));
+        _registry.AddActionGroup(Group("rg", side: TerminalRailSide.Right));
+        _registry.AddAction(Action("lp", target: InGroup("lg")));
+        _registry.AddAction(Action("rp", target: InGroup("rg")));
         Freeze();
 
-        _bar.Press(Context(), ActionSelectionButton.ButtonId, false);
-        _right.Press(Context(), ActionSelectionButton.IdFor(DockSide.Right), false);
+        _bar.Press(Context(), "test:lg", false);
+        _right.Press(Context(), "test:rg", false);
 
         Assert.That(_bar.OpenSelection, Is.Null);
-        Assert.That(_right.OpenSelection, Is.SameAs(_right.ActionSelection));
-        Assert.That(_docks.OpenSelection, Is.SameAs(_right.ActionSelection));
+        Assert.That(_right.OpenSelection?.Id, Is.EqualTo("test:rg"));
+        Assert.That(_docks.OpenSelection, Is.SameAs(_right.OpenSelection));
     }
 
     [Test]
     public void SubScreen_ShowsOnlyButtonsOfThatScreen()
     {
         _registry.AddAction(Action("modules"));
-        _registry.AddAction(Action("sort", scope: ActionScope.View("storage")));
-        _registry.AddAction(Action("apply", scope: ActionScope.Screen("editor"), side: DockSide.Right));
-        _registry.AddAction(Action("other", scope: ActionScope.Screen("list"), side: DockSide.Right));
+        _registry.AddAction(Action("sort", scope: TerminalActionScope.View("storage")));
+        _registry.AddAction(Action("apply", scope: TerminalActionScope.Screen("editor"), side: TerminalRailSide.Right));
+        _registry.AddAction(Action("other", scope: TerminalActionScope.Screen("list"), side: TerminalRailSide.Right));
         _testAvailable = true;
         Freeze();
 
@@ -301,7 +321,7 @@ public sealed class VerticalButtonBarTests
     public void Press_FindsOnlyButtonsOfItsOwnDock()
     {
         var pressed = 0;
-        _registry.AddAction(Action("right", press: _ => pressed++, side: DockSide.Right));
+        _registry.AddAction(Action("right", press: _ => pressed++, side: TerminalRailSide.Right));
         Freeze();
 
         _bar.Press(Context(), "right", false);
@@ -315,8 +335,8 @@ public sealed class VerticalButtonBarTests
         _registry.Freeze();
         _handler = new UniversalTerminalHandler(_registry, _store, _log.Add);
         _docks = new TerminalDocks(_registry, _handler, _log.Add);
-        _bar = _docks.Find(DockSide.Left)!;
-        _right = _docks.Find(DockSide.Right)!;
+        _bar = _docks.Find(TerminalRailSide.Left)!;
+        _right = _docks.Find(TerminalRailSide.Right)!;
     }
 
     private IEnumerable<string> RightIds(TerminalContext context) =>

@@ -52,14 +52,16 @@ public static class DisplaySettingsFeature
         var rail = TerminalActionPlacement.Rail(TerminalRailSide.Left);
         if (storagePlacement == null)
         {
-            registry.AddAction(new TerminalAction(ActionId, order, rail, ActionScope.AllViews, _ => true, _ => appearance, Open));
+            registry.AddAction(new TerminalAction(ActionId, order, rail, TerminalActionScope.AllViews, _ => true, _ => appearance, Open));
         }
         else
         {
-            registry.AddAction(new TerminalAction(ActionId, order, storagePlacement, ActionScope.View(TerminalRegistry.StorageTerminalName),
+            // The views derived from the storage view inherit its group, so only the others get the rail button.
+            var storageScope = TerminalActionScope.View(TerminalRegistry.StorageTerminalName);
+            registry.AddAction(new TerminalAction(ActionId, order, storagePlacement, storageScope,
                 _ => true, _ => appearance, Open));
-            registry.AddAction(new TerminalAction(ActionId + ".rail", order, rail, ActionScope.AllViews,
-                context => context.CurrentTerminal != TerminalRegistry.StorageTerminalName, _ => appearance, Open));
+            registry.AddAction(new TerminalAction(ActionId + ".rail", order, rail, TerminalActionScope.AllViews,
+                context => !registry.CoversView(storageScope, context.CurrentTerminal), _ => appearance, Open));
         }
         ScreenBackButton.Register(registry, ScreenId, StorageTerminalFeature.RightDockTitleKey);
     }

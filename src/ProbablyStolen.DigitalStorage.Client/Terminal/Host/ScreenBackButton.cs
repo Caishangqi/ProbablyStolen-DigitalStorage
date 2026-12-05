@@ -1,3 +1,4 @@
+using ProbablyStolen.DigitalStorage.Api.Client;
 using System;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
@@ -31,10 +32,10 @@ public static class ScreenBackButton
     public static void Register(TerminalRegistry registry, string screenId, string dockTitleKey)
     {
         if (registry == null) throw new ArgumentNullException(nameof(registry));
-        var scope = ActionScope.Screen(screenId);
+        var scope = TerminalActionScope.Screen(screenId);
         var appearance = new ButtonAppearance(IconKey, TooltipKey);
-        registry.AddDockTitle(DockSide.Left, scope, dockTitleKey);
-        registry.AddAction(new TerminalAction(ActionIdFor(screenId), 0, DockSide.Left, ActionPlacement.Rail, scope, _ => true,
+        registry.AddDockTitle(TerminalRailSide.Left, scope, dockTitleKey);
+        registry.AddAction(new TerminalAction(ActionIdFor(screenId), 0, TerminalActionPlacement.Rail(TerminalRailSide.Left), scope, _ => true,
             _ => appearance, context => context.Commands.PopScreen()));
     }
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.CategoryTerminal;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Stacking;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Upgrades;
@@ -223,7 +224,9 @@ internal static class ItemContentDefinitions
             [CellUpgradeInventory.EqualDistributionId] = new(CellUpgradeInventory.EqualDistributionId,
                 "module_equal_distribution_name", "module_equal_distribution_desc", ItemPrices.EqualDistributionModule),
             [StackingModule.ModuleId] = new(StackingModule.ModuleId, "module_stack_display_name",
-                "module_stack_display_desc", ItemPrices.StackDisplayModule)
+                "module_stack_display_desc", ItemPrices.StackDisplayModule),
+            [CategoryTerminalModule.ModuleId] = new(CategoryTerminalModule.ModuleId, "module_category_terminal_name",
+                "module_category_terminal_desc", ItemPrices.CategoryTerminalModule)
         };
         foreach (var tier in StorageCellTier.All)
         {

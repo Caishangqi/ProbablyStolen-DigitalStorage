@@ -52,10 +52,13 @@ public static class TerminalWindowMetrics
     public static int GetGridHeight(SlotMetrics slots, int rows) => rows * Slot(slots) + (rows - 1) * CellSpacing;
 
     /// <summary>
-    /// Gets the outer width in design units: grid, gap and scrollbar plus window padding. The docks sit outside the
-    /// frame, so they take no width here.
+    /// Gets the outer width in design units: columns left of the grid, the grid, gap and scrollbar plus window
+    /// padding. The docks sit outside the frame, so they take no width here.
     /// </summary>
-    public static int GetWidth(SlotMetrics slots) => HorizontalChrome + GetGridWidth(slots) + ScrollbarGap + ScrollbarWidth;
+    /// <param name="slots">The slot size in use.</param>
+    /// <param name="sideColumn">The width of the columns left of the grid with their gaps; zero without any.</param>
+    public static int GetWidth(SlotMetrics slots, int sideColumn) =>
+        HorizontalChrome + Math.Max(0, sideColumn) + GetGridWidth(slots) + ScrollbarGap + ScrollbarWidth;
 
     /// <summary>Gets the outer height for a row count; the docks are outside the frame and set no floor.</summary>
     public static int GetHeight(SlotMetrics slots, int rows) => GetChrome(slots) + GetGridHeight(slots, rows);
@@ -118,7 +121,7 @@ public static class TerminalWindowMetrics
         for (var tier = requested; tier > SizeTier.Default; tier--)
         {
             var slots = SlotMetrics.Create(tier, tier, IconMarginTier.Standard, SizeTier.Default);
-            if (GetScale(viewportWidth, viewportHeight, canvasScale, GetWidth(slots), GetHeight(slots, MinimumRows)) >=
+            if (GetScale(viewportWidth, viewportHeight, canvasScale, GetWidth(slots, 0), GetHeight(slots, MinimumRows)) >=
                 NativeScale)
                 return tier;
         }

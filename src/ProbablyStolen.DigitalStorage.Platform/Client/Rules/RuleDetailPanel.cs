@@ -55,7 +55,6 @@ internal interface IRuleDetailHost
 internal sealed class RuleDetailPanel
 {
     private const float Gap = 3f;
-    private const float CountWidth = 110f;
     private const float ControlHeight = RuleCardWidgets.ControlHeight;
     // The rule page header keeps the original slot size; only the overview grid follows the slot size setting.
     private const float RulePicturePixels = SlotMetrics.BaseSlotPixels;
@@ -80,6 +79,7 @@ internal sealed class RuleDetailPanel
     private ScrollRect? _scroll;
     private ItemAttributeSet? _sample;
     private ItemKey? _displayKey;
+    private Func<IReadOnlyList<ItemKey>>? _knownItems;
     private float _bodyWidth;
 
     /// <param name="text">The rule texts.</param>
@@ -94,6 +94,12 @@ internal sealed class RuleDetailPanel
         _host = host ?? throw new ArgumentNullException(nameof(host));
     }
 
+    /// <summary>
+    /// Gets the hidden native border around the rule picture, the slot a dropped sample fills; pages that take samples
+    /// show it while an item is dragged. Null before the first build.
+    /// </summary>
+    internal Image? SampleHighlight { get; private set; }
+
     /// <summary>Gets or sets whether the sample attribute table is shown.</summary>
     internal bool ShowSample { get; set; }
 
@@ -106,6 +112,7 @@ internal sealed class RuleDetailPanel
     internal void Reset()
     {
         _layers.Clear();
+        SampleHighlight = null;
         _diagnostics = null;
         _diagnosticsRequestedFrame = null;
         _scroll = null;
@@ -118,30 +125,26 @@ internal sealed class RuleDetailPanel
     /// <param name="displayKey">The sample identity, whose exposed features become extra fields, or null.</param>
     /// <param name="picture">The picture shown in the header, or null.</param>
     /// <param name="bodyWidth">The width of the page body.</param>
+    /// <param name="knownItems">
+    /// Reads items whose features and tags the field list offers besides the sample's, such as everything stored; read
+    /// only when the list opens. Null offers the fixed fields and the sample's.
+    /// </param>
     internal void Build(CustomUIBuilder builder, RuleDraft rule, ItemAttributeSet? sample, ItemKey? displayKey,
-        ItemPicture? picture, float bodyWidth)
+        ItemPicture? picture, float bodyWidth, Func<IReadOnlyList<ItemKey>>? knownItems = null)
     {
         Reset();
         _sample = sample;
         _displayKey = displayKey;
-        _bodyWidth = Mathf.Max(bodyWidth, TerminalWindowMetrics.GetGridWidth(SlotMetrics.Default) + 36f);
+        _knownItems = knownItems;
+        _bodyWidth = WidthFor(bodyWidth);
         BuildHeader(builder, rule, picture);
 
-        builder.BeginRow(Gap);
-        builder.AddLabel(_text.Get("partition_all_conditions"));
-        SetWidth(builder.Last, _bodyWidth - Gap - CountWidth);
-        builder.AddLabel(_text.Get("partition_condition_count", rule.Rows.Count));
-        SetWidth(builder.Last, CountWidth);
-        if (builder.Last.text != null)
-        {
-            builder.Last.text.alignment = TextAlignmentOptions.TopRight;
-            builder.Last.text.color = MachineryStyle.BUTTON_TEXT_DISABLED;
-        }
-        builder.End();
+        PageTitle.Add(builder, _text.Get("partition_all_conditions"), _bodyWidth,
+            _text.Get("partition_condition_count", rule.Rows.Count));
 
         var cardHeight = ControlHeight + 2 * CardPadding;
         var innerWidth = _bodyWidth - 2 * ListPadding;
-        BeginListBox(builder, Gap, _bodyWidth, CardFill);
+        BeginListBox(builder, Gap, _bodyWidth);
         var parent = builder.CurrentContainer;
         builder.BeginScroll(VisibleCards * (cardHeight + Gap) - Gap);
         var view = parent.GetChild(parent.childCount - 1).gameObject;
@@ -183,6 +186,9 @@ internal sealed class RuleDetailPanel
         if (frame == null) frame = root.AddComponent<TerminalInventoryRefreshHandler>();
         frame.Initialize(Tick, hidden: () => dropdown?.Close());
     }
+
+    /// <summary>Gets the width the panel takes for a page body: never narrower than the default page.</summary>
+    internal static float WidthFor(float bodyWidth) => Mathf.Max(bodyWidth, TerminalWindowMetrics.GetGridWidth(SlotMetrics.Default) + 36f);
 
     /// <summary>Scrolls the condition list back to an offset from its top after a redraw.</summary>
     internal void RestoreScroll(float offset)
@@ -235,6 +241,18 @@ internal sealed class RuleDetailPanel
         Stretch(view);
         _layers.Clear();
         _pictures.Show(view, _layers, icon, picture, true);
+
+        var highlight = new GameObject("partition_rule_drop", typeof(RectTransform)).AddComponent<Image>();
+        highlight.transform.SetParent(slot.transform, false);
+        var rect = highlight.rectTransform;
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.offsetMin = new Vector2(-2f, -2f);
+        rect.offsetMax = new Vector2(2f, 2f);
+        highlight.type = Image.Type.Sliced;
+        highlight.raycastTarget = false;
+        highlight.enabled = false;
+        SampleHighlight = highlight;
     }
 
     private void BuildCard(CustomUIBuilder builder, RuleDraft rule, int index, float width)
@@ -277,11 +295,10 @@ internal sealed class RuleDetailPanel
             case PartitionFieldKind.Enum:
                 var values = row.Field.EnumValues!;
                 AddChoice(builder, rule, index, values.Select(value => _text.EnumText(row.Field, value)).ToList(), values,
-                    row.Target?.Text, searchable: false);
+                    row.Target?.Text);
                 break;
             case PartitionFieldKind.TypeSet:
-                var types = RuleText.TypeChoices(row.Target?.Text, _sample);
-                AddChoice(builder, rule, index, types.Select(RuleText.TypeName).ToList(), types, row.Target?.Text, searchable: true);
+                AddTypeChoice(builder, rule, index, row.Target);
                 break;
             case PartitionFieldKind.Number:
                 CustomUIElement? lower = null;
@@ -313,6 +330,7 @@ internal sealed class RuleDetailPanel
                     builder.AddLabel(_text.Get(row.Field.UnitKey));
                     SetSize(builder.Last, UnitWidth, ControlHeight);
                     Ellipsis(builder.Last);
+                    EllipsisHint.Attach(builder.Last, _text.Get(row.Field.UnitKey));
                 }
                 break;
             case PartitionFieldKind.ItemId:
@@ -342,7 +360,7 @@ internal sealed class RuleDetailPanel
 
     /// <summary>A value chosen from a list; the first entry asks the player to choose and clears the value.</summary>
     private void AddChoice(CustomUIBuilder builder, RuleDraft rule, int index, IReadOnlyList<string> labels,
-        IReadOnlyList<string> values, string? current, bool searchable)
+        IReadOnlyList<string> values, string? current)
     {
         var options = new List<DropdownOption> { new(_text.Get("partition_choose")) };
         options.AddRange(labels.Select((label, i) => new DropdownOption(TooltipLiteralText.ForRichText(label),
@@ -355,8 +373,45 @@ internal sealed class RuleDetailPanel
                 rule.SetTarget(index, choice == 0 ? null : PartitionValue.Of(values[choice - 1]));
                 _host.Save();
                 _host.Refresh();
-            }, searchable ? _text.Get("partition_search_value") : null));
+            }));
         TerminalTooltipPresenter.SetButtonText(field, options[selected].Label);
+    }
+
+    /// <summary>
+    /// The types of a type condition, ticked in a list: the condition holds for an item of any ticked type. Confirming
+    /// with nothing ticked clears the value.
+    /// </summary>
+    private void AddTypeChoice(CustomUIBuilder builder, RuleDraft rule, int index, PartitionValue? current)
+    {
+        var chosen = current?.Texts ?? Array.Empty<string>();
+        var types = RuleText.TypeChoices(chosen, _sample);
+        var label = TooltipLiteralText.ForRichText(current == null ? _text.Get("partition_choose") : _text.TypeNames(current));
+        CustomUIElement? field = null;
+        field = PopupDropdown.AddField(builder, label, ValueWidth, () =>
+        {
+            var dropdown = _host.Dropdown;
+            if (dropdown == null || !_host.IsActive) return;
+            if (dropdown.IsOpenFor(field!))
+            {
+                dropdown.Close();
+                return;
+            }
+
+            var options = types.Select(type =>
+            {
+                var name = RuleText.TypeName(type);
+                return new DropdownOption(TooltipLiteralText.ForRichText(name), searchLabel: name + " " + type);
+            }).ToList();
+            dropdown.OpenChecklist(field!, options, types.Select(chosen.Contains).ToList(),
+                count => _text.Get("partition_type_confirm", count), ticked =>
+                {
+                    if (_host.Detail != rule) return;
+                    rule.SetTarget(index, ticked.Count == 0 ? null : PartitionValue.OfAny(ticked.Select(choice => types[choice])));
+                    _host.Save();
+                    _host.Refresh();
+                }, _text.Get("partition_search_value"));
+        });
+        TerminalTooltipPresenter.SetButtonText(field, label);
     }
 
     /// <summary>
@@ -395,7 +450,7 @@ internal sealed class RuleDetailPanel
     /// <summary>Opens the field list for a condition, or for a new condition when <paramref name="row"/> is -1.</summary>
     private void OpenFieldPicker(CustomUIElement anchor, int row)
     {
-        var fields = MenuFields().ToList();
+        var fields = MenuFields(includeKnown: true).ToList();
         var options = fields.Select(field =>
         {
             var name = _text.FieldName(field);
@@ -486,14 +541,16 @@ internal sealed class RuleDetailPanel
     /// </summary>
     private void BuildSampleTable(CustomUIBuilder builder)
     {
-        var fields = MenuFields().ToList();
-        var width = _bodyWidth;
+        var fields = MenuFields(includeKnown: false).ToList();
+        // The attributes are a readout, so they sit in an intake like the condition list.
+        MachinerySection.BeginIntake(builder, _bodyWidth, SampleGap);
+        var width = MachinerySection.IntakeInner(_bodyWidth);
         if (fields.Count > SampleRowsBeforeScroll)
         {
             var parent = builder.CurrentContainer;
             builder.BeginScroll(SampleRowsBeforeScroll * (SampleRowHeight + SampleGap) - SampleGap);
             var view = parent.GetChild(parent.childCount - 1).gameObject;
-            width = RuleCardWidgets.ConfigureListScroll(view, _bodyWidth, SampleGap);
+            width = RuleCardWidgets.ConfigureListScroll(view, width, SampleGap);
         }
         else builder.BeginColumn(SampleGap);
 
@@ -528,17 +585,15 @@ internal sealed class RuleDetailPanel
         }
 
         builder.End();
+        builder.End();
     }
 
-    private IEnumerable<PartitionField> MenuFields()
+    // The sample's fields, and with includeKnown also those of the page's known items, after the fixed fields.
+    private IReadOnlyList<PartitionField> MenuFields(bool includeKnown)
     {
-        foreach (var field in PartitionFieldRegistry.All) yield return field;
-        var summary = _host.Detail == null ? null : _displayKey?.ReadSummary();
-        if (summary == null) yield break;
-        foreach (var feature in summary.Features.Where(feature => feature.Exposed && !feature.Disabled))
-            yield return PartitionFieldRegistry.Find(PartitionFieldRegistry.FeatureField(feature.Identifier))!;
-        foreach (var tagKey in summary.Tags.Keys.Where(key => !string.IsNullOrEmpty(key)).OrderBy(key => key, StringComparer.Ordinal))
-            yield return PartitionFieldRegistry.Find(PartitionFieldRegistry.TagField(tagKey))!;
+        var items = new List<ItemKey?> { _host.Detail == null ? null : _displayKey };
+        if (includeKnown && _knownItems != null) items.AddRange(_knownItems());
+        return RuleFieldCatalog.Fields(items);
     }
 
     private static void SetWidth(CustomUIElement control, float width)

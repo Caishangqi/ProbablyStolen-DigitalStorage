@@ -1,3 +1,4 @@
+using ProbablyStolen.DigitalStorage.Api.Client;
 using System;
 using ProbablyStolen.DigitalStorage.Client.Machines.IoPort;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Modules;
@@ -37,10 +38,10 @@ public static class IoPortTerminalFeature
         if (setCompletion == null) throw new ArgumentNullException(nameof(setCompletion));
 
         var registry = new TerminalRegistry(config, diagnostic, TerminalName);
-        registry.AddDock(DockSide.Left, StorageTerminal.StorageTerminalFeature.LeftDockTitleKey);
+        registry.AddDock(TerminalRailSide.Left, StorageTerminal.StorageTerminalFeature.LeftDockTitleKey);
         registry.AddTerminal(new TerminalDefinition(TerminalName, 0, "io_port_name", _ => true, createView));
         ModulesFeature.Register(registry, createModulesScreen);
-        registry.AddAction(new TerminalAction(CompletionActionId, 1, DockSide.Left, ActionPlacement.Rail, ActionScope.AllViews,
+        registry.AddAction(new TerminalAction(CompletionActionId, 1, TerminalActionPlacement.Rail(TerminalRailSide.Left), TerminalActionScope.AllViews,
             context => readCompletion(context).HasValue,
             context => readCompletion(context) is { } mode
                 ? new ButtonAppearance(IoPortPanelState.CompletionIcon(mode), "io_finish_button", IoPortPanelState.CompletionKey(mode))

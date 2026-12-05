@@ -36,6 +36,8 @@ internal sealed partial class StorageTerminalView : ITerminalView
     private const int Columns = TerminalWindowMetrics.Columns;
     private const float PreviewRefreshInterval = 0.2f;
     private const float Gap = 4f;
+    // Between the search, grid and status rows; part of TerminalWindowMetrics.GetChrome.
+    private const int RowGap = 6;
 
     private readonly StorageTerminalServices _services;
     private readonly ITerminalViewHost _host;
@@ -50,6 +52,8 @@ internal sealed partial class StorageTerminalView : ITerminalView
     private const int MaxDumpedMembers = 4;
     private readonly EntryAttributeReader _attributes;
     private long _pipelineRevision = -1;
+    private long _filterRevision = -1;
+    private readonly List<IStorageSidePanelView> _sidePanels = new();
     private DisplayEntry? _hoverHintGroup;
     private long _hoverHintRevision = -1;
     private IReadOnlyList<string>? _hoverSelectionIds;
@@ -125,6 +129,34 @@ internal sealed partial class StorageTerminalView : ITerminalView
 
     private TerminalDiagnostics? Diagnostics => _host.Diagnostics;
 
+    private void BuildSidePanel(IStorageSidePanel panel, CustomUIBuilder builder, StorageSidePanelLayout layout)
+    {
+        try
+        {
+            _sidePanels.Add(panel.Build(builder, _host, layout));
+        }
+        catch (Exception error)
+        {
+            // The grid stays usable without the column.
+            _services.WriteWarning($"storage side panel failed to build ({error.GetType().Name})");
+        }
+    }
+
+    private void ForEachSidePanel(Action<IStorageSidePanelView> action, string step)
+    {
+        foreach (var panel in _sidePanels)
+        {
+            try
+            {
+                action(panel);
+            }
+            catch (Exception error)
+            {
+                _services.WriteWarning($"storage side panel failed to {step} ({error.GetType().Name})");
+            }
+        }
+    }
+
     /// <inheritdoc />
     public void Build(RectTransform container)
     {
@@ -137,11 +169,24 @@ internal sealed partial class StorageTerminalView : ITerminalView
         var gridWidth = TerminalWindowMetrics.GetGridWidth(slots);
         var gridHeight = TerminalWindowMetrics.GetGridHeight(slots, rows);
         var bodyWidth = gridWidth + Gap + TerminalWindowMetrics.ScrollbarWidth;
+        var searchHeight = TerminalWindowMetrics.GetSearchHeight(slots);
         var builder = new CustomUIBuilder(CustomUIManager.Instance, Window, container);
-        builder.BeginColumn(spacing: 6f);
+        builder.BeginColumn(spacing: RowGap);
+
+        _screen.SetSearchText(_services.SearchText);
+        // Side panels are read once per build; showing another view builds a new storage view. They stand beside both
+        // the search box and the grid, so no space is left empty above them.
+        var sidePanels = StorageSidePanels.Active(_host.Pipeline, _host.Context);
+        var sideSpan = StorageSidePanels.Span(sidePanels, slots);
+        if (sideSpan > 0)
+        {
+            builder.BeginRow(spacing: StorageSidePanels.Gap);
+            var layout = new StorageSidePanelLayout(searchHeight, searchHeight + RowGap, gridHeight);
+            foreach (var panel in sidePanels) BuildSidePanel(panel, builder, layout);
+            builder.BeginColumn(spacing: RowGap);
+        }
 
         // As wide as the grid, not over the scrollbar, so the search box and the grid share their edges.
-        _screen.SetSearchText(_services.SearchText);
         builder.AddInput(text.Get("terminal_storage_search_placeholder"), _services.SearchText,
             onTyping: query =>
             {
@@ -155,7 +200,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
         _searchInput = builder.Last.input;
         _inputHighlighter = _searchInput == null ? null : new TerminalInputHighlighter(_searchInput, _services.Search,
             query => _ready && _screen.HasSearchResults(query));
-        TerminalControls.SetSize(builder.Last, gridWidth, TerminalWindowMetrics.GetSearchHeight(slots));
+        TerminalControls.SetSize(builder.Last, gridWidth, searchHeight);
         TerminalControls.GrowText(builder.Last, TerminalWindowMetrics.TextStep(slots));
 
         builder.BeginRow(spacing: Gap);
@@ -185,11 +230,16 @@ internal sealed partial class StorageTerminalView : ITerminalView
                 FollowBandScroll();
             });
         builder.End();
+        if (sideSpan > 0)
+        {
+            builder.End();
+            builder.End();
+        }
 
         builder.AddLabel(string.Empty);
         _status = builder.Last;
         // One line; the full text stays in the tooltip. Part of TerminalWindowMetrics.GetChrome.
-        TerminalControls.SetSize(_status, bodyWidth, TerminalWindowMetrics.GetStatusHeight(slots));
+        TerminalControls.SetSize(_status, bodyWidth + sideSpan, TerminalWindowMetrics.GetStatusHeight(slots));
         if (_status.text != null)
         {
             _status.text.fontSize = TerminalWindowMetrics.GetStatusFontSize(slots);
@@ -237,6 +287,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
         CancelDrag();
         if (_ready) _loadScrollRow = _screen.ScrollRow;
         _suspended = false;
+        ForEachSidePanel(panel => panel.Resume(), "resume");
         _networkSubscription?.Dispose();
         _networkSubscription = _services.SubscribeNetwork(change =>
         {
@@ -255,6 +306,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
     public void Suspend()
     {
         _suspended = true;
+        ForEachSidePanel(panel => panel.Suspend(), "suspend");
         ContentHidden();
         CancelDrag();
         _hoverTooltip?.Dispose();
@@ -324,6 +376,8 @@ internal sealed partial class StorageTerminalView : ITerminalView
     public void Dispose()
     {
         _suspended = true;
+        ForEachSidePanel(panel => panel.Dispose(), "dispose");
+        _sidePanels.Clear();
         ContentHidden();
         CancelDrag();
         _hoverTooltip?.Dispose();
@@ -971,6 +1025,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
             Refresh();
         }
         if (_pipelineRevision != _host.Pipeline.Revision) Regroup();
+        else if (_filterRevision != _host.Pipeline.FilterRevision) Refilter();
         ApplyWheel();
         // Releasing Shift during a drag must not reorder its source slot.
         var viewChanged = _menu.SetPaused(IsShiftHeld() || _dragController?.PausesResort == true);
@@ -1052,7 +1107,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
                 entry.SpriteWidth, entry.SpriteHeight, entry.Serial, Prepared(entry.Document), entry.TotalUnits);
         }
         var updated = _menu.ApplyChanges(entries);
-        if (updated || !samplesChanged || _host.Pipeline.ActiveProjector(_host.Context) == null) return updated;
+        if (updated || !samplesChanged || _host.Pipeline.ActiveProjection(_host.Context) == null) return updated;
         _menu.Reproject();
         return true;
     }
@@ -1131,7 +1186,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
     {
         if (entries.Count == 0) return Array.Empty<ProjectedGroup>();
         var context = _host.Context;
-        var projector = _host.Pipeline.ActiveProjector(context);
+        var projector = _host.Pipeline.ActiveProjection(context);
         var start = Stopwatch.GetTimestamp();
         var attributes = projector == null ? EntryAttributes.Empty : _attributes.Read(entries, projector.RequiredAttributes);
         var read = Stopwatch.GetTimestamp();
@@ -1144,17 +1199,40 @@ internal sealed partial class StorageTerminalView : ITerminalView
         return groups;
     }
 
-    /// <summary>Groups and sorts again, for example after the stacking rules or the installed modules changed.</summary>
+    /// <summary>The plan of the main thread: the pipeline's guarded filter and the projection through this view.</summary>
+    private StorageViewPlan MainPlan()
+    {
+        var context = _host.Context;
+        return new StorageViewPlan(_host.Pipeline.CreateFilter(context),
+            _host.Pipeline.ActiveProjection(context) == null ? null : Project);
+    }
+
+    /// <summary>Filters, groups and sorts again, for example after the stacking rules or the installed modules changed.</summary>
     private void Regroup()
     {
         if (_container == null) return;
         CancelDrag();
         _pipelineRevision = _host.Pipeline.Revision;
+        _filterRevision = _host.Pipeline.FilterRevision;
         _attributes.Clear();
         _hoverPanels = null;
-        _menu.SetProjection(_host.Pipeline.ActiveProjector(_host.Context) == null ? null : Project);
+        _menu.SetPlan(MainPlan());
         _screen.InvalidatePage();
         ApplyMenuView(preserveView: true);
+    }
+
+    /// <summary>
+    /// Lists entries again after a filter stage changed what it lists. Read attributes stay valid; the page starts over
+    /// because the player chose another set of entries.
+    /// </summary>
+    private void Refilter()
+    {
+        if (_container == null) return;
+        CancelDrag();
+        _filterRevision = _host.Pipeline.FilterRevision;
+        _menu.SetPlan(MainPlan());
+        _screen.InvalidatePage();
+        ApplyMenuView(preserveView: false);
     }
 
     /// <summary>
@@ -1273,7 +1351,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
         _hoverHintRevision = _host.Pipeline.Revision;
         _hoverSelectionIds = selectionIds;
         var attributes = EntryAttributes.Empty;
-        if ((selection != null || group.IsMixed) && _host.Pipeline.ActiveProjector(_host.Context) is { } projector)
+        if ((selection != null || group.IsMixed) && _host.Pipeline.ActiveProjection(_host.Context) is { } projector)
         {
             var members = selection == null ? group.Members : selection.SelectMany(selected => selected.Members);
             attributes = _attributes.Read(members, projector.RequiredAttributes);

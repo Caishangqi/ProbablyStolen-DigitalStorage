@@ -19,7 +19,6 @@ internal sealed class StackingRulesScreen : SubScreen
 {
     private const float Gap = 4f;
     private const float ColorInputWidth = 84f;
-    private const float CountWidth = 110f;
     private const float ToggleWidth = 72f;
     private const float ModeWidth = 96f;
     // Both lists keep this many rows of height whatever they hold, so the page does not resize as rules come and go.
@@ -82,11 +81,13 @@ internal sealed class StackingRulesScreen : SubScreen
         }
 
         var config = _editor.Config;
+        MachinerySection.BeginPanel(builder, text.Get("stacking_display_title"), BodyWidth);
         BuildMarker(builder, config);
         builder.AddToggle(text.Get("stacking_advanced"), config.Advanced, on => Edit(() => _editor.SetAdvanced(on)));
         TerminalTooltipPresenter.SetText(builder.Last, text.Get("stacking_advanced_tip"));
+        builder.End();
         BuildGlobals(builder, config);
-        BuildListHeader(builder, "stacking_item_rules", config.Items.Count);
+        BeginSection(builder, "stacking_item_rules", config.Items.Count);
         builder.AddInput(text.Get("stacking_item_search"), _query, onTyping: typed =>
         {
             _query = typed ?? string.Empty;
@@ -100,6 +101,7 @@ internal sealed class StackingRulesScreen : SubScreen
         RebuildRows();
         builder.End();
         BuildButtons(builder, config);
+        builder.End();
         builder.AddLabel(text.Get(_editor.LastError ?? "stacking_saved_immediately"));
         StackingPageText.Muted(builder.Last);
         return true;
@@ -159,9 +161,9 @@ internal sealed class StackingRulesScreen : SubScreen
     private void BuildGlobals(CustomUIBuilder builder, StackingConfig config)
     {
         var text = Window.Text;
-        BuildListHeader(builder, "stacking_global_rules", config.Globals.Count);
+        BeginSection(builder, "stacking_global_rules", config.Globals.Count);
         _visibleFieldIds = config.Advanced ? null : new HashSet<string>(StackingRulesEditor.GlobalMenuOptions(config,
-            StackingPageText.StoredKeys(Window, _storage), includeHidden: false).Select(option => option.Field.Id),
+            _storage.StoredKeys(), includeHidden: false).Select(option => option.Field.Id),
             StringComparer.Ordinal);
         builder.AddInput(text.Get("stacking_rule_search"), _globalQuery, onTyping: typed =>
         {
@@ -187,6 +189,7 @@ internal sealed class StackingRulesScreen : SubScreen
         add = TerminalButtonView.AddIcon(builder, Window.ButtonIcons, ButtonIcons.Add, false,
             () => OpenGlobalPicker(add!), RuleCardWidgets.ControlHeight);
         TerminalTooltipPresenter.SetButtonText(add, text.Get("stacking_global_add"));
+        builder.End();
         builder.End();
     }
 
@@ -216,7 +219,7 @@ internal sealed class StackingRulesScreen : SubScreen
     /// <summary>Opens a fixed-height list box with its scroll view; the caller closes both. Returns the row width.</summary>
     private static float BeginList(CustomUIBuilder builder, int count, out ScrollRect? scroll)
     {
-        RuleCardWidgets.BeginListBox(builder, Gap, BodyWidth, RuleCardWidgets.CardFill);
+        RuleCardWidgets.BeginListBox(builder, Gap, BodyWidth);
         var inner = BodyWidth - 2 * RuleCardWidgets.ListPadding;
         var parent = builder.CurrentContainer;
         builder.BeginScroll(VisibleRows * (RowHeight + Gap) - Gap);
@@ -273,7 +276,7 @@ internal sealed class StackingRulesScreen : SubScreen
 
         var text = Window.Text;
         var config = _editor.Config;
-        var options = StackingRulesEditor.GlobalMenuOptions(config, StackingPageText.StoredKeys(Window, _storage), config.Advanced)
+        var options = StackingRulesEditor.GlobalMenuOptions(config, _storage.StoredKeys(), config.Advanced)
             .Where(option => config.FindGlobal(option.Field.Id) == null).ToArray();
         var absence = text.Get("stacking_field_absent");
         var hidden = text.Get("stacking_field_hidden");
@@ -306,22 +309,12 @@ internal sealed class StackingRulesScreen : SubScreen
         ? StackingPageText.FieldName(Window.Text, fieldId)
         : Window.Text.Get("stacking_field_hidden");
 
-    private void BuildListHeader(CustomUIBuilder builder, string titleKey, int count)
+    /// <summary>Opens the panel of one rule list; the caller closes it.</summary>
+    private void BeginSection(CustomUIBuilder builder, string titleKey, int count)
     {
         var text = Window.Text;
-        builder.BeginRow(Gap);
-        builder.AddLabel(text.Get(titleKey));
-        RuleCardWidgets.FixWidth(builder.Last.root, BodyWidth - Gap - CountWidth);
         // The bulk actions apply to every saved rule, so the count stays the total while searching.
-        builder.AddLabel(text.Get("stacking_item_rule_count", count));
-        RuleCardWidgets.FixWidth(builder.Last.root, CountWidth);
-        if (builder.Last.text != null)
-        {
-            builder.Last.text.alignment = TMPro.TextAlignmentOptions.TopRight;
-            builder.Last.text.color = MachineryStyle.BUTTON_TEXT_DISABLED;
-        }
-
-        builder.End();
+        MachinerySection.BeginPanel(builder, text.Get(titleKey), BodyWidth, text.Get("stacking_item_rule_count", count));
     }
 
     private void RebuildRows()
@@ -408,7 +401,7 @@ internal sealed class StackingRulesScreen : SubScreen
 
         var names = _names;
         var config = _editor.Config;
-        var items = StackingRulesEditor.StoredItems(StackingPageText.StoredKeys(Window, _storage))
+        var items = StackingRulesEditor.StoredItems(_storage.StoredKeys())
             .OrderBy(id => names.Of(id), StringComparer.CurrentCulture).ThenBy(id => id, StringComparer.Ordinal).ToArray();
         var existing = Window.Text.Get("stacking_item_has_rule");
         var labels = items.Select(id => new DropdownOption(TooltipLiteralText.ForRichText(names.Of(id)),

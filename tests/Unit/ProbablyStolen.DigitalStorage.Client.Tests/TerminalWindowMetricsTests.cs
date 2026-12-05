@@ -21,7 +21,7 @@ public sealed class TerminalWindowMetricsTests
     [TestCase(300, 200, 1f)]
     public void Scale_RespectsViewportBoundsWithoutUpscaling(float width, float height, float canvas)
     {
-        var windowWidth = TerminalWindowMetrics.GetWidth(Default);
+        var windowWidth = TerminalWindowMetrics.GetWidth(Default, 0);
         var windowHeight = TerminalWindowMetrics.GetHeight(Default, TerminalWindowMetrics.Rows);
         var scale = TerminalWindowMetrics.GetScale(width, height, canvas, windowWidth, windowHeight);
         Assert.That(scale, Is.GreaterThan(0).And.LessThanOrEqualTo(0.5f));
@@ -66,7 +66,7 @@ public sealed class TerminalWindowMetricsTests
     {
         Assert.That(TerminalWindowMetrics.Columns * TerminalWindowMetrics.Rows, Is.EqualTo(36));
         Assert.That(TerminalWindowMetrics.GetGridWidth(Default) + TerminalWindowMetrics.ScrollbarGap +
-            TerminalWindowMetrics.ScrollbarWidth, Is.EqualTo(TerminalWindowMetrics.GetWidth(Default) - 32));
+            TerminalWindowMetrics.ScrollbarWidth, Is.EqualTo(TerminalWindowMetrics.GetWidth(Default, 0) - 32));
         // Search row, grid and status row with the content spacing fill the frame exactly: no extra space below the
         // status row. 74 is the title, rule and the frame padding above and below.
         Assert.That(32 + TerminalWindowMetrics.GetGridHeight(Default, TerminalWindowMetrics.Rows) + 20 + 2 * 6,
@@ -115,7 +115,15 @@ public sealed class TerminalWindowMetricsTests
         var slots = At(tier);
         Assert.That(TerminalWindowMetrics.GetGridWidth(slots), Is.EqualTo(grid));
         // No button column inside the frame, and 16 units of frame padding on each side.
-        Assert.That(TerminalWindowMetrics.GetWidth(slots), Is.EqualTo(16 + grid + 4 + 12 + 16).And.EqualTo(window));
+        Assert.That(TerminalWindowMetrics.GetWidth(slots, 0), Is.EqualTo(16 + grid + 4 + 12 + 16).And.EqualTo(window));
+    }
+
+    [Test]
+    public void SideColumns_AddTheirWidthBesideTheGrid()
+    {
+        var slots = At(SizeTier.Default);
+        Assert.That(TerminalWindowMetrics.GetWidth(slots, 130), Is.EqualTo(TerminalWindowMetrics.GetWidth(slots, 0) + 130));
+        Assert.That(TerminalWindowMetrics.GetWidth(slots, -5), Is.EqualTo(TerminalWindowMetrics.GetWidth(slots, 0)));
     }
 
     [TestCase(SizeTier.Default, 40, 52, 32)]
@@ -142,7 +150,7 @@ public sealed class TerminalWindowMetricsTests
     {
         var plain = SlotMetrics.Create(SizeTier.Large, SizeTier.Large, IconMarginTier.Standard, SizeTier.Default);
         var largeDock = SlotMetrics.Create(SizeTier.Large, SizeTier.Large, IconMarginTier.Standard, SizeTier.Large);
-        Assert.That(TerminalWindowMetrics.GetWidth(largeDock), Is.EqualTo(TerminalWindowMetrics.GetWidth(plain)));
+        Assert.That(TerminalWindowMetrics.GetWidth(largeDock, 0), Is.EqualTo(TerminalWindowMetrics.GetWidth(plain, 0)));
         Assert.That(TerminalWindowMetrics.GetHeight(largeDock, 4), Is.EqualTo(TerminalWindowMetrics.GetHeight(plain, 4)));
         Assert.That(TerminalWindowMetrics.Resolve(SizeTier.Large, IconMarginTier.Standard, SizeTier.Large, 700f, 4000f, 1f)
             .EffectiveTier, Is.EqualTo(SizeTier.Small), "Only the slot size steps down; the dock is outside the frame.");
@@ -180,7 +188,7 @@ public sealed class TerminalWindowMetricsTests
             var slots = At(tier);
             var rows = TerminalWindowMetrics.GetRows(TerminalSize.Full, slots, height, canvas);
             var windowHeight = TerminalWindowMetrics.GetHeight(slots, rows);
-            var windowWidth = TerminalWindowMetrics.GetWidth(slots);
+            var windowWidth = TerminalWindowMetrics.GetWidth(slots, 0);
             var scale = TerminalWindowMetrics.GetScale(width, height, canvas, windowWidth, windowHeight);
             Assert.That(windowHeight * scale * canvas, Is.LessThanOrEqualTo(height), tier.ToString());
             // The counted rows already fit, so height never shrinks the window more than the width bound does.

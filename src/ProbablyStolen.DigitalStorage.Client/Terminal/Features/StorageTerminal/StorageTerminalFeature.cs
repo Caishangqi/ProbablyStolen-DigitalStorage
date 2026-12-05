@@ -1,4 +1,6 @@
+using ProbablyStolen.DigitalStorage.Api.Client;
 using System;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
@@ -49,12 +51,13 @@ public static class StorageTerminalFeature
     public static void Register(TerminalRegistry registry, Func<object, object> createView)
     {
         if (registry == null) throw new ArgumentNullException(nameof(registry));
-        registry.AddDock(DockSide.Left, LeftDockTitleKey);
-        registry.AddDock(DockSide.Right, RightDockTitleKey);
+        registry.AddDock(TerminalRailSide.Left, LeftDockTitleKey);
+        registry.AddDock(TerminalRailSide.Right, RightDockTitleKey);
         registry.AddTerminal(new TerminalDefinition(TerminalRegistry.StorageTerminalName, int.MinValue, TranslationKey,
-            _ => true, createView));
-        registry.AddSetting(SortBy, 0, DockSide.Left, ActionPlacement.Rail, ActionScope.View(TerminalRegistry.StorageTerminalName));
-        registry.AddSetting(SortDirection, 10, DockSide.Left, ActionPlacement.Rail, ActionScope.View(TerminalRegistry.StorageTerminalName));
-        registry.AddTooltipContributor(new UnitTotalTooltip());
+            "button_terminal_storage", _ => true, createView));
+        registry.AddSetting(SortBy, 0, TerminalActionPlacement.Rail(TerminalRailSide.Left), TerminalActionScope.View(TerminalRegistry.StorageTerminalName));
+        registry.AddSetting(SortDirection, 10, TerminalActionPlacement.Rail(TerminalRailSide.Left), TerminalActionScope.View(TerminalRegistry.StorageTerminalName));
+        registry.AddStorageStage(StorageStages.Shared(UnitTotalTooltip.ContributorId,
+            TerminalActionScope.View(TerminalRegistry.StorageTerminalName), new UnitTotalTooltip()));
     }
 }

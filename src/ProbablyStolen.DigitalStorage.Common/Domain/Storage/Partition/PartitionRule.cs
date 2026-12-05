@@ -92,7 +92,10 @@ public sealed class PartitionCondition : IEquatable<PartitionCondition>
         if (!field.HasTarget) return null;
 
         var expected = field.Kind == PartitionFieldKind.Number ? PartitionValueKind.Number : PartitionValueKind.Text;
-        if (Target!.Kind != expected || (Upper != null && Upper.Kind != expected)) return PartitionIssue.InvalidValue;
+        // Only a type condition may name several types; it matches an item having any of them.
+        var targetFits = Target!.Kind == expected ||
+            (field.Kind == PartitionFieldKind.TypeSet && Target.Kind == PartitionValueKind.TextSet);
+        if (!targetFits || (Upper != null && Upper.Kind != expected)) return PartitionIssue.InvalidValue;
         if (field.EnumValues != null && !field.EnumValues.Contains(Target.Text)) return PartitionIssue.InvalidValue;
         return null;
     }
@@ -108,8 +111,8 @@ public sealed class PartitionCondition : IEquatable<PartitionCondition>
             PartitionOperator.IsNot when Target == null => !value.Flag,
             PartitionOperator.Is => string.Equals(value.Text, Target!.Text, StringComparison.Ordinal),
             PartitionOperator.IsNot => !string.Equals(value.Text, Target!.Text, StringComparison.Ordinal),
-            PartitionOperator.Contains => value.Texts.Contains(Target!.Text!),
-            PartitionOperator.NotContains => !value.Texts.Contains(Target!.Text!),
+            PartitionOperator.Contains => Target!.Texts.Any(value.Texts.Contains),
+            PartitionOperator.NotContains => !Target!.Texts.Any(value.Texts.Contains),
             PartitionOperator.Eq => value.Number == Target!.Number,
             PartitionOperator.Ne => value.Number != Target!.Number,
             PartitionOperator.Gt => value.Number > Target!.Number,

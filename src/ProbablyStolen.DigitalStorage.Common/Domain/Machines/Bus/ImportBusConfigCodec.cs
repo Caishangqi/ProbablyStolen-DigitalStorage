@@ -20,10 +20,14 @@ public static class ImportBusConfigCodec
         return builder.ToString();
     }
 
-    /// <summary>Decodes the active format.</summary>
-    public static bool TryDecode(string? text, out BusConfig config, out BusConfigFailure failure)
+    /// <summary>
+    /// Decodes the active format; a damaged slot line refuses the whole text, while rules that cannot be used are
+    /// dropped and counted in <paramref name="droppedRules"/>.
+    /// </summary>
+    public static bool TryDecode(string? text, out BusConfig config, out BusConfigFailure failure, out int droppedRules)
     {
         config = BusConfig.Empty;
+        droppedRules = 0;
         if (text == null)
         {
             failure = BusConfigFailure.MissingTag;
@@ -37,7 +41,7 @@ public static class ImportBusConfigCodec
             return false;
         }
 
-        failure = BusSlotLineCodec.DecodeSlots(lines, 1, out var slots);
+        failure = BusSlotLineCodec.DecodeSlots(lines, 1, out var slots, out droppedRules);
         if (failure != BusConfigFailure.None) return false;
         config = BusConfig.Of(slots);
         return true;

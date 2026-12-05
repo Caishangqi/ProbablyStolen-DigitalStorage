@@ -1,3 +1,4 @@
+using ProbablyStolen.DigitalStorage.Api.Client;
 using System;
 using System.Linq;
 using NUnit.Framework;
@@ -68,7 +69,7 @@ public sealed class IoPortPanelStateTests
             _ => mode, (_, next) => mode = next);
 
         var rail = new TerminalDocks(registry,
-            new UniversalTerminalHandler(registry, new MemoryStore(), _ => { }), _ => { }).Find(DockSide.Left)!;
+            new UniversalTerminalHandler(registry, new MemoryStore(), _ => { }), _ => { }).Find(TerminalRailSide.Left)!;
         var context = TerminalFixtures.Context(IoPortTerminalFeature.TerminalName);
 
         Assert.That(registry.DefaultTerminal.TerminalName, Is.EqualTo(IoPortTerminalFeature.TerminalName));

@@ -39,6 +39,7 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
     private BusDraft? _draft;
     private BusTags _draftTags;
     private BusConfigState _draftState;
+    private int _draftDroppedRules;
     private bool _subscribed;
 
     private IOBusWindow(IOBusDefinition definition, TerminalRegistry registry, ModText text, ITerminalViewSettings settings, ButtonIcons icons,
@@ -95,6 +96,7 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
     {
         BusConfigState.LegacyReset => "bus_status_reconfigure_legacy",
         BusConfigState.Unreadable => "bus_status_config_unreadable",
+        BusConfigState.Readable when _draftDroppedRules > 0 => "bus_status_rules_dropped",
         _ => null
     };
 
@@ -171,13 +173,22 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
 
     private BusDraft CreateDraft()
     {
-        var read = Part.ReadConfig(out _draftTags);
-        _draftState = read.State;
+        var read = Track(Part.ReadConfig(out _draftTags));
         var draft = new BusDraft(Kind, read.Config, !read.Usable, CurrentSlots, () => Guid.NewGuid().ToString("N"));
         draft.Changed += Save;
         if (!read.Usable)
             _log.Warning("import_bus_config_unreadable", $"Import bus configuration is unreadable ({read.Failure}); the panel is read-only.");
+        else if (read.DroppedRules > 0)
+            _log.Warning("bus_rules_dropped", $"{read.DroppedRules} stored bus rules could not be used and were left out.");
         return draft;
+    }
+
+    // Rules that could not be used stay out of the draft, so the next save stores the list without them.
+    private BusReadResult Track(BusReadResult read)
+    {
+        _draftState = read.State;
+        _draftDroppedRules = read.DroppedRules;
+        return read;
     }
 
     protected override void OnHostOpened()
@@ -213,7 +224,7 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
         if (_draft == null || _bus == null) return;
         if (Part.Save(_draftTags, _draft.Config))
         {
-            _draftState = Part.ReadConfig(out _draftTags).State;
+            Track(Part.ReadConfig(out _draftTags));
             Overview?.Refresh();
             SlotScreen?.RefreshConfigNotice();
             return;
@@ -221,8 +232,7 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
 
         // The stored tags changed or cannot be written; show what is stored instead of a copy that was not saved.
         _log.Warning("import_bus_save_failed", "Import bus configuration was not saved.");
-        var read = Part.ReadConfig(out _draftTags);
-        _draftState = read.State;
+        var read = Track(Part.ReadConfig(out _draftTags));
         if (_draft.IsReadOnly == read.Usable)
         {
             var ordinal = _draft.EditingOrdinal;

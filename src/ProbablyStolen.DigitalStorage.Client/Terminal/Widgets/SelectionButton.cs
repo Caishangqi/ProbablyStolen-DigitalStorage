@@ -6,7 +6,7 @@ namespace ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
 
 /// <summary>
 /// A dock button that opens a panel of entries beside it. Shared by <see cref="TerminalSelectionButton"/> and
-/// <see cref="ActionSelectionButton"/>; the open state belongs to <see cref="TerminalDocks"/> so at most one panel is
+/// <see cref="ActionGroupButton"/>; the open state belongs to <see cref="TerminalDocks"/> so at most one panel is
 /// open across both sides.
 /// </summary>
 public abstract class SelectionButton : TerminalButton

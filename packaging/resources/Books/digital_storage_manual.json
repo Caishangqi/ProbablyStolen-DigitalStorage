@@ -491,8 +491,35 @@
         {"type": "image", "x": 68, "y": 262, "w": 19, "h": 19, "fit": "fit", "id": "button_delete_global@stacking_item_rules_2_1"},
         {"type": "text", "loc": "manual_stacking_item_shortcuts", "x": 94, "y": 262, "w": 188, "h": 77, "style": "title", "fontSize": 7.5, "color": "#373541"},
 
-        {"type": "button", "id": "stacking_item_rules_link_stacking_global_rules", "sprite": "notebook_manual_section", "x": 81, "y": 350, "w": 177, "h": 14, "action": "goto:stacking_global_rules"},
-        {"type": "text", "loc": "manual_stacking_global_rules", "x": 83, "y": 350, "w": 173, "h": 14, "style": "label", "fontSize": 9.5, "color": "#D5D2B8", "align": "center", "valign": "middle", "wrap": false}
+        {"type": "button", "id": "stacking_item_rules_link_stacking_global_rules", "sprite": "notebook_manual_section", "x": 53, "y": 350, "w": 113, "h": 14, "action": "goto:stacking_global_rules"},
+        {"type": "text", "loc": "manual_stacking_global_rules", "x": 55, "y": 350, "w": 109, "h": 14, "style": "label", "fontSize": 9.5, "color": "#D5D2B8", "align": "center", "valign": "middle", "wrap": false},
+        {"type": "button", "id": "stacking_item_rules_link_terminal_category", "sprite": "notebook_manual_section", "x": 174, "y": 350, "w": 113, "h": 14, "action": "goto:terminal_category"},
+        {"type": "text", "loc": "manual_terminal_category", "x": 176, "y": 350, "w": 109, "h": 14, "style": "label", "fontSize": 9.5, "color": "#D5D2B8", "align": "center", "valign": "middle", "wrap": false}
+      ]
+    },
+    {
+      "name": "terminal_category",
+      "elements": [
+        {"type": "text", "loc": "manual_terminal_category", "x": 50.02, "y": 38.6, "w": 225, "h": 20, "style": "header", "fontSize": 10, "color": "#373541", "align": "center", "wrap": false},
+
+        {"type": "image", "id": "terminal_category_section_1", "sprite": "notebook_manual_section", "x": 57.9, "y": 60, "w": 223.25, "h": 14},
+        {"type": "text", "loc": "manual_category_install_heading", "x": 60.4, "y": 60, "w": 218.25, "h": 14, "style": "label", "fontSize": 10, "color": "#D5D2B8", "align": "center", "valign": "middle", "wrap": false},
+        {"type": "image", "x": 55, "y": 80, "w": 26, "h": 26, "fit": "fit", "sprite": "digital_storage:module_category_terminal"},
+        {"type": "text", "loc": "manual_category_install", "x": 94, "y": 80, "w": 188, "h": 67, "style": "title", "fontSize": 7.5, "color": "#373541"},
+
+        {"type": "image", "id": "terminal_category_section_2", "sprite": "notebook_manual_section", "x": 57.9, "y": 151, "w": 223.25, "h": 14},
+        {"type": "text", "loc": "manual_category_select_heading", "x": 60.4, "y": 151, "w": 218.25, "h": 14, "style": "label", "fontSize": 10, "color": "#D5D2B8", "align": "center", "valign": "middle", "wrap": false},
+        {"type": "image", "x": 49, "y": 171, "w": 19, "h": 19, "fit": "fit", "id": "button_terminal_storage@terminal_category_1_0"},
+        {"type": "image", "x": 68, "y": 171, "w": 19, "h": 19, "fit": "fit", "id": "button_terminal_category@terminal_category_1_1"},
+        {"type": "text", "loc": "manual_category_select", "x": 94, "y": 171, "w": 188, "h": 67, "style": "title", "fontSize": 7.5, "color": "#373541"},
+
+        {"type": "image", "id": "terminal_category_section_3", "sprite": "notebook_manual_section", "x": 57.9, "y": 242, "w": 223.25, "h": 14},
+        {"type": "text", "loc": "manual_category_custom_heading", "x": 60.4, "y": 242, "w": 218.25, "h": 14, "style": "label", "fontSize": 10, "color": "#D5D2B8", "align": "center", "valign": "middle", "wrap": false},
+        {"type": "image", "x": 55, "y": 262, "w": 19, "h": 19, "fit": "fit", "id": "button_category_config@terminal_category_2_0"},
+        {"type": "text", "loc": "manual_category_custom", "x": 94, "y": 262, "w": 188, "h": 77, "style": "title", "fontSize": 7.5, "color": "#373541"},
+
+        {"type": "button", "id": "terminal_category_link_terminal", "sprite": "notebook_manual_section", "x": 81, "y": 350, "w": 177, "h": 14, "action": "goto:terminal"},
+        {"type": "text", "loc": "manual_terminal", "x": 83, "y": 350, "w": 173, "h": 14, "style": "label", "fontSize": 9.5, "color": "#D5D2B8", "align": "center", "valign": "middle", "wrap": false}
       ]
     },
     {

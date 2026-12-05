@@ -5,8 +5,8 @@ using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 
 namespace ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
 
-/// <summary>A projector whose costly part can be computed ahead of <see cref="IStorageEntryProjector.Project"/>.</summary>
-internal interface IPrecomputedProjector : IStorageEntryProjector
+/// <summary>A projection whose costly part can be computed ahead of <see cref="IProjectionStage.Project"/>.</summary>
+internal interface IPrecomputedProjection : IProjectionStage
 {
     /// <summary>
     /// Takes, on the main thread, what grouping these entries still needs computed; null when nothing is missing.
@@ -16,7 +16,7 @@ internal interface IPrecomputedProjector : IStorageEntryProjector
     /// <summary>
     /// Gives, on the main thread, this grouping of these entries as a function that needs neither the window nor the
     /// game, so a view can be built from it on any thread; null while some of it is not computed yet. The function
-    /// accepts these entries or some of them and groups them as <see cref="IStorageEntryProjector.Project"/> would.
+    /// accepts these entries or some of them and groups them as <see cref="IProjectionStage.Project"/> would.
     /// </summary>
     Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? Detach(IReadOnlyList<TerminalEntry> entries,
         TerminalContext context, EntryAttributes attributes);
@@ -37,6 +37,6 @@ internal interface IProjectionWork
     /// <summary>Computes one item; safe on any thread, alongside other items.</summary>
     void Compute(int index);
 
-    /// <summary>Hands the computed items back to the projector; main thread only. Returns how many were taken.</summary>
+    /// <summary>Hands the computed items back to the projection; main thread only. Returns how many were taken.</summary>
     int Apply();
 }

@@ -1,3 +1,5 @@
+using ProbablyStolen.DigitalStorage.Api.Client;
+using ProbablyStolen.DigitalStorage.Api.Registries;
 using System;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
@@ -5,8 +7,8 @@ using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
 namespace ProbablyStolen.DigitalStorage.Client.Terminal.Features.Diagnostics;
 
 /// <summary>
-/// A placeholder view with one rail and one picker button of its own, so view switching, the current terminal button
-/// and the function selection button can be checked in game before any real module exists. It is only available while
+/// A placeholder view with one rail button and one button group of its own, so view switching, the current terminal
+/// button and group panels can be checked in game before any real module exists. It is only available while
 /// <see cref="TerminalContext.TestViewEnabled"/> is true.
 /// </summary>
 public static class DiagnosticsFeature
@@ -17,8 +19,11 @@ public static class DiagnosticsFeature
     /// <summary>The rail button id.</summary>
     public const string RailActionId = "diagnostics.rail";
 
-    /// <summary>The picker button id.</summary>
-    public const string PickerActionId = "diagnostics.picker";
+    /// <summary>The id of the view's button group.</summary>
+    public static readonly Identifier GroupId = Identifier.Parse("digital_storage:diagnostics");
+
+    /// <summary>The id of the group member that opens the placeholder page.</summary>
+    public const string PageActionId = "diagnostics.page";
 
     /// <summary>Registers the view and its two buttons.</summary>
     /// <param name="registry">The registry.</param>
@@ -34,11 +39,14 @@ public static class DiagnosticsFeature
         registry.AddTerminal(new TerminalDefinition(TerminalName, 1000, "terminal_view_diagnostics",
             context => context.TestViewEnabled, createView));
         var rail = new ButtonAppearance("button_placeholder", "terminal_button_diagnostics_rail_tip");
-        registry.AddAction(new TerminalAction(RailActionId, 0, DockSide.Left, ActionPlacement.Rail, ActionScope.View(TerminalName),
+        registry.AddAction(new TerminalAction(RailActionId, 0, TerminalActionPlacement.Rail(TerminalRailSide.Left), TerminalActionScope.View(TerminalName),
             context => context.TestViewEnabled, _ => rail, _ => log("diagnostics_rail pressed")));
-        var picker = new ButtonAppearance("button_placeholder", "terminal_button_diagnostics_picker_tip");
-        registry.AddAction(new TerminalAction(PickerActionId, 0, DockSide.Left, ActionPlacement.Picker, ActionScope.View(TerminalName),
-            context => context.TestViewEnabled, _ => picker,
+        var group = new ButtonAppearance("button_functions", "terminal_button_diagnostics_group_tip");
+        registry.AddActionGroup(new RegisteredActionGroup(GroupId, TerminalRailSide.Left, TerminalActionScope.View(TerminalName), 10,
+            TerminalActionGroupLayout.Default, context => context.TestViewEnabled, _ => group));
+        var page = new ButtonAppearance("button_placeholder", "terminal_button_diagnostics_page_tip");
+        registry.AddAction(new TerminalAction(PageActionId, 0, TerminalActionPlacement.Group(GroupId), TerminalActionScope.View(TerminalName),
+            context => context.TestViewEnabled, _ => page,
             context => context.Commands.PushScreen(createScreen(context.Window))));
     }
 }

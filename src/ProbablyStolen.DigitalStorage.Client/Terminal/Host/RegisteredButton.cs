@@ -7,15 +7,14 @@ namespace ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 /// <summary>A button in the registry with where and when it shows.</summary>
 public sealed class RegisteredButton
 {
-    internal RegisteredButton(TerminalButton button, int order, TerminalActionPlacement target, ActionScope scope,
-        Func<TerminalContext, bool> isVisible, bool isPicker)
+    internal RegisteredButton(TerminalButton button, int order, TerminalActionPlacement target, TerminalActionScope scope,
+        Func<TerminalContext, bool> isVisible)
     {
         Button = button;
         Order = order;
         Target = target;
         Scope = scope;
         IsVisible = isVisible;
-        IsPicker = isPicker;
     }
 
     /// <summary>Gets the button.</summary>
@@ -24,19 +23,14 @@ public sealed class RegisteredButton
     /// <summary>Gets the sort order within its group; ties sort by id.</summary>
     public int Order { get; }
 
-    /// <summary>Gets the side of a rail or legacy picker button.</summary>
-    public DockSide? Side => (DockSide?)Target.Side;
+    /// <summary>Gets the side of a rail button; null for a group member.</summary>
+    public TerminalRailSide? Side => Target.Side;
 
     /// <summary>Gets the rail or group that contains the button.</summary>
     public TerminalActionPlacement Target { get; }
 
-    /// <summary>Gets the legacy rail or picker placement. Named group members use <see cref="Target"/>.</summary>
-    public ActionPlacement? Placement => Side == null ? null : IsPicker ? ActionPlacement.Picker : ActionPlacement.Rail;
-
-    internal bool IsPicker { get; }
-
     /// <summary>Gets the views or sub-screen it applies to.</summary>
-    public ActionScope Scope { get; }
+    public TerminalActionScope Scope { get; }
 
     /// <summary>Gets whether it shows in a context.</summary>
     public Func<TerminalContext, bool> IsVisible { get; }

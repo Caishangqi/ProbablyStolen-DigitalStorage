@@ -20,17 +20,16 @@ public sealed class StorageMenu
     public void BroadcastChanges(TerminalInventorySnapshot snapshot) => BroadcastChanges(snapshot, null);
 
     /// <summary>
-    /// Builds a menu of one snapshot, grouped by a projection that must not touch the window or the game, so it can
-    /// run off the main thread. Null groups each entry alone.
+    /// Builds a menu of one snapshot with a plan whose filter and projection touch neither the window nor the game, so
+    /// it can run off the main thread.
     /// </summary>
     internal static StorageMenu BuildSnapshot(TerminalInventorySnapshot snapshot, TerminalSortOrder order,
-        TerminalSortDirection direction, Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? project,
-        Action checkCancellation)
+        TerminalSortDirection direction, StorageViewPlan plan, Action checkCancellation)
     {
         checkCancellation();
         var menu = new StorageMenu();
         menu.SetSort(order, direction);
-        if (project != null) menu.SetProjection(project);
+        menu.SetPlan(plan);
         menu.BroadcastChanges(snapshot, checkCancellation);
         checkCancellation();
         return menu;
@@ -166,18 +165,16 @@ public sealed class StorageMenu
     /// <summary>Changes the repository ordering used by <see cref="GetEntries"/>.</summary>
     public void SetSort(TerminalSortOrder order, TerminalSortDirection direction) => _repository.SetSort(order, direction);
 
-    /// <summary>Replaces how entries are grouped; the view is rebuilt unless paused.</summary>
-    public void SetProjection(Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? project) =>
-        _repository.SetProjection(project);
+    /// <inheritdoc cref="Repo.SetPlan" />
+    public void SetPlan(StorageViewPlan plan) => _repository.SetPlan(plan);
 
     internal void Reproject() => _repository.UpdateView();
 
     /// <summary>
-    /// Replaces the projection without grouping again; only for one that groups the current entries exactly as the
-    /// projection it replaces.
+    /// Replaces the plan without filtering or grouping again; only for one that lists and groups the current entries
+    /// exactly as the plan it replaces.
     /// </summary>
-    internal void BindProjection(Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>> project) =>
-        _repository.BindProjection(project);
+    internal void BindPlan(StorageViewPlan plan) => _repository.BindPlan(plan);
 
     /// <summary>Returns the current display groups in view order, placeholders included while paused.</summary>
     public IReadOnlyList<DisplayEntry> GetEntries() => _repository.GetView();

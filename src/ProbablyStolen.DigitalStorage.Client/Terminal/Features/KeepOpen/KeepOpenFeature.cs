@@ -35,14 +35,16 @@ public static class KeepOpenFeature
         registry.AddFinalBackGuard(GuardId, () => !getValue());
         if (storagePlacement == null)
         {
-            registry.AddAction(new TerminalAction(ActionId, 20, rail, ActionScope.AllViews, _ => true, Appearance, Toggle));
+            registry.AddAction(new TerminalAction(ActionId, 20, rail, TerminalActionScope.AllViews, _ => true, Appearance, Toggle));
         }
         else
         {
-            registry.AddAction(new TerminalAction(ActionId, 20, storagePlacement, ActionScope.View(TerminalRegistry.StorageTerminalName),
+            // The views derived from the storage view inherit its group, so only the others get the rail button.
+            var storageScope = TerminalActionScope.View(TerminalRegistry.StorageTerminalName);
+            registry.AddAction(new TerminalAction(ActionId, 20, storagePlacement, storageScope,
                 _ => true, Appearance, Toggle));
-            registry.AddAction(new TerminalAction(ActionId + ".rail", 20, rail, ActionScope.AllViews,
-                context => context.CurrentTerminal != TerminalRegistry.StorageTerminalName, Appearance, Toggle));
+            registry.AddAction(new TerminalAction(ActionId + ".rail", 20, rail, TerminalActionScope.AllViews,
+                context => !registry.CoversView(storageScope, context.CurrentTerminal), Appearance, Toggle));
         }
     }
 }

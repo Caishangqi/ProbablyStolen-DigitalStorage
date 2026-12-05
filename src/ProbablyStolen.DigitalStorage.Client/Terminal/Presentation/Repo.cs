@@ -8,6 +8,7 @@ namespace ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 /// The client-side display snapshot of one terminal: exact entries by serial, grouped by the current projection and
 /// sorted by group. Members inside a group follow the same sort, so the first member is the piece a click takes.
 /// While paused (Shift held), shown groups keep their slots and groups that disappeared leave empty placeholders.
+/// The plan's filter hides entries before they are grouped, so groups hold only listed members.
 /// </summary>
 public sealed class Repo
 {
@@ -15,11 +16,10 @@ public sealed class Repo
     private readonly List<DisplayEntry> _view = new();
     private readonly Dictionary<long, TerminalEntry> _display = new();
     private readonly Dictionary<string, DisplayEntry> _exactGroups = new(StringComparer.Ordinal);
-    private Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? _project;
+    private StorageViewPlan _plan = StorageViewPlan.Identity;
     private bool _paused;
     private TerminalSortOrder _sortOrder = TerminalSortOrder.Name;
     private TerminalSortDirection _sortDirection = TerminalSortDirection.Ascending;
-
     /// <inheritdoc />
     public void HandleUpdate(bool fullUpdate, IReadOnlyList<GridInventoryEntry> entries) =>
         HandleUpdate(fullUpdate, entries, null);
@@ -27,17 +27,17 @@ public sealed class Repo
     internal void HandleUpdate(bool fullUpdate, IReadOnlyList<GridInventoryEntry> entries, Action? checkCancellation)
     {
         if (fullUpdate) Clear();
-        var addedWhilePaused = !fullUpdate && _paused && _project == null ? new List<DisplayEntry>() : null;
+        var addedWhilePaused = !fullUpdate && _paused && _plan.Project == null ? new List<DisplayEntry>() : null;
         foreach (var update in entries)
         {
             checkCancellation?.Invoke();
             _display.TryGetValue(update.Serial, out var old);
             ApplyEntry(update);
             _display.TryGetValue(update.Serial, out var current);
-            if (!fullUpdate && _project == null) ApplyExactGroup(old, current, addedWhilePaused);
+            if (!fullUpdate && _plan.Project == null) ApplyExactGroup(Shown(old), Shown(current), addedWhilePaused);
         }
         if (addedWhilePaused != null) _view.AddRange(Sort(addedWhilePaused));
-        if (fullUpdate || _project != null) UpdateView(checkCancellation);
+        if (fullUpdate || _plan.Project != null) UpdateView(checkCancellation);
     }
 
     private void ApplyEntry(GridInventoryEntry update)
@@ -102,19 +102,18 @@ public sealed class Repo
     }
 
     /// <summary>
-    /// Replaces the projection and rebuilds the view, even while paused: groups of another projection have other
-    /// identifiers, so kept positions would only leave empty duplicates.
+    /// Replaces the plan and rebuilds the view, even while paused: groups of another plan have other identifiers or
+    /// members, so kept positions would only leave empty duplicates.
     /// </summary>
-    public void SetProjection(Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? project)
+    public void SetPlan(StorageViewPlan plan)
     {
-        _project = project;
+        _plan = plan ?? throw new ArgumentNullException(nameof(plan));
         _view.Clear();
         UpdateView();
     }
 
-    /// <inheritdoc cref="StorageMenu.BindProjection" />
-    internal void BindProjection(Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>> project) =>
-        _project = project ?? throw new ArgumentNullException(nameof(project));
+    /// <inheritdoc cref="StorageMenu.BindPlan" />
+    internal void BindPlan(StorageViewPlan plan) => _plan = plan ?? throw new ArgumentNullException(nameof(plan));
 
     /// <summary>Rebuilds the grouped, sorted view; while paused, shown groups keep their positions.</summary>
     public void UpdateView() => UpdateView(null);
@@ -142,7 +141,7 @@ public sealed class Repo
             _view.Clear();
             _view.AddRange(Sort(groups));
         }
-        if (_project == null)
+        if (_plan.Project == null)
             foreach (var group in _view) _exactGroups.Add(group.Id, group);
     }
 
@@ -180,19 +179,23 @@ public sealed class Repo
 
     private IReadOnlyList<DisplayEntry> BuildGroups(Action? checkCancellation)
     {
-        if (_project == null)
-            return _display.Values.Select(entry =>
+        var plan = _plan;
+        var entries = plan.Filter == null ? _display.Values : _display.Values.Where(plan.Lists);
+        if (plan.Project == null)
+            return entries.Select(entry =>
             {
                 checkCancellation?.Invoke();
                 return DisplayEntry.Single(entry);
             }).ToArray();
-        var groups = _project(_display.Values.ToArray());
+        var groups = plan.Project(entries.ToArray());
         return groups.Select(group =>
         {
             checkCancellation?.Invoke();
             return new DisplayEntry(group.Id, OrderMembers(group.Members));
         }).ToArray();
     }
+
+    private TerminalEntry? Shown(TerminalEntry? entry) => entry != null && _plan.Lists(entry) ? entry : null;
 
     private IEnumerable<TerminalEntry> OrderMembers(IEnumerable<TerminalEntry> members)
     {

@@ -1,3 +1,4 @@
+using ProbablyStolen.DigitalStorage.Api.Client;
 using System;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Modules;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.StorageTerminal;
@@ -44,12 +45,12 @@ public static class DriveTerminalFeature
         if (createPriorityScreen == null) throw new ArgumentNullException(nameof(createPriorityScreen));
 
         var registry = new TerminalRegistry(config, diagnostic, TerminalName);
-        registry.AddDock(DockSide.Left, StorageTerminalFeature.LeftDockTitleKey);
+        registry.AddDock(TerminalRailSide.Left, StorageTerminalFeature.LeftDockTitleKey);
         registry.AddTerminal(new TerminalDefinition(TerminalName, 0, "drive_name", _ => true, createView));
         ModulesFeature.Register(registry, createModulesScreen);
         var priority = new ButtonAppearance("button_priority", "priority_configure");
-        registry.AddAction(new TerminalAction(PriorityActionId, 1, DockSide.Left, ActionPlacement.Rail,
-            ActionScope.AllViews, _ => true, _ => priority,
+        registry.AddAction(new TerminalAction(PriorityActionId, 1, TerminalActionPlacement.Rail(TerminalRailSide.Left),
+            TerminalActionScope.AllViews, _ => true, _ => priority,
             context => context.Commands.PushScreen(createPriorityScreen(context.Window))));
         ScreenBackButton.Register(registry, ModulesFeature.ScreenId, StorageTerminalFeature.RightDockTitleKey);
         ScreenBackButton.Register(registry, PriorityScreenId, StorageTerminalFeature.RightDockTitleKey);

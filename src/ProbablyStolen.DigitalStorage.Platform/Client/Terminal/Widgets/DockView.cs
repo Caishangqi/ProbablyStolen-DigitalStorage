@@ -47,7 +47,7 @@ internal sealed class DockView : MonoBehaviour
     internal static DockView Create(CustomUIWindow window, ModText text, ButtonIcons icons, SlotMetrics slots,
         VerticalButtonBar bar, Func<TerminalContext> context, Func<bool> canInteract, Action changed)
     {
-        var left = bar.Side == DockSide.Left;
+        var left = bar.Side == TerminalRailSide.Left;
         var dock = new GameObject(left ? "dock_left" : "dock_right", typeof(RectTransform)).GetComponent<RectTransform>();
         dock.SetParent(window.Rect, false);
         dock.anchorMin = dock.anchorMax = new Vector2(left ? 0f : 1f, 1f);
@@ -104,7 +104,7 @@ internal sealed class DockView : MonoBehaviour
         // A press outside the open panel and its button closes the panel. Only the panel is removed here; the buttons
         // are rebuilt after the release, so the press can still click another dock button.
         if (_bar?.OpenSelection is not { } open || _flyout == null || EventSystem.current == null ||
-            !(Input.GetMouseButtonDown(0) || open is ActionGroupButton && Input.GetMouseButtonDown(1))) return;
+            !(Input.GetMouseButtonDown(0) || Input.GetMouseButtonDown(1))) return;
         _hits.Clear();
         EventSystem.current.RaycastAll(new PointerEventData(EventSystem.current) { position = Input.mousePosition }, _hits);
         var top = _hits.Count > 0 ? _hits[0].gameObject.transform : null;
@@ -128,7 +128,7 @@ internal sealed class DockView : MonoBehaviour
             _nextContentRefresh = Time.unscaledTime + 0.2f;
             Refresh(force: false);
         }
-        if (_shownSelection is ActionGroupButton && (_pageChanged || _flyout?.ViewportChanged == true))
+        if (_shownSelection != null && (_pageChanged || _flyout?.ViewportChanged == true))
             ShowFlyout(_shownSelection, _shownEntries);
     }
 
@@ -142,7 +142,7 @@ internal sealed class DockView : MonoBehaviour
         var context = _context();
         var buttons = _bar.GetButtons(context);
         var open = _bar.OpenSelection;
-        var entries = force || open is ActionGroupButton ? _bar.GetOpenEntries(context) : _shownEntries;
+        var entries = force || open != null ? _bar.GetOpenEntries(context) : _shownEntries;
         var rebuild = force || !ButtonState.SamePresentation(_shownButtons, buttons);
         if (rebuild) RebuildRail(context, buttons);
         if (rebuild || !ReferenceEquals(_shownSelection, _bar.OpenSelection) ||
@@ -194,14 +194,14 @@ internal sealed class DockView : MonoBehaviour
 
         // The trigger and dock panel are measured after the layout has run.
         LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)transform);
-        var group = open as ActionGroupButton;
+        var layout = (open as ActionGroupButton)?.Layout ?? TerminalActionGroupLayout.Default;
         _pageChanged = false;
-        if (_flyout.Show(trigger, _dockPanel, group?.Layout, entries, id => Select(open, id), () => _pageChanged = true))
+        if (_flyout.Show(trigger, _dockPanel, layout, entries, id => Select(open, id), () => _pageChanged = true))
         {
             _shownSelection = open;
             _shownEntries = entries;
         }
-        else if (group != null)
+        else
         {
             HideFlyout();
             _bar.CloseSelection();

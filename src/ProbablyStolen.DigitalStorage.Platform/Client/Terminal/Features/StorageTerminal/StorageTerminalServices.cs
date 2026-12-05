@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Search;
 using ProbablyStolen.DigitalStorage.Client.Ui;
@@ -86,6 +88,31 @@ internal sealed class StorageTerminalServices
 
     /// <summary>Writes a terminal problem a player may need to report.</summary>
     internal void WriteWarning(string message) => Log.Warning("terminal_warning", message);
+
+    /// <summary>Reads the stored identities, or none when the inventory cannot be read.</summary>
+    internal IReadOnlyList<ItemKey> StoredKeys()
+    {
+        using var read = ReadInventory();
+        return read?.Snapshot?.Entries.Select(entry => entry.Key).ToArray() ?? Array.Empty<ItemKey>();
+    }
+
+    /// <summary>Reads the whole inventory in one committed read, or null when it cannot be read; the caller disposes it.</summary>
+    internal StorageService.SupplierStorage? ReadInventory()
+    {
+        var read = BeginRead();
+        try
+        {
+            foreach (var _ in read.Load()) { }
+            if (read.TryCommit()) return read;
+        }
+        catch (Exception error)
+        {
+            WriteWarning($"terminal_page failed=read_inventory error={error.GetType().Name}");
+        }
+
+        read.Dispose();
+        return null;
+    }
 
     /// <summary>
     /// Writes a full item identity, values included, to the storage log at its verbose level. Callers check the

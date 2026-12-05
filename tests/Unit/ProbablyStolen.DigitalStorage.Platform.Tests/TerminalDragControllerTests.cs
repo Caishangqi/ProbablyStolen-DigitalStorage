@@ -972,11 +972,11 @@ internal sealed class TerminalDragControllerTests
         var stone = new TerminalEntry(new ItemKey("stone"), 4, "Stone", "stone", serial: 3);
         var menu = new StorageMenu();
         menu.BroadcastChanges(new TerminalInventorySnapshot(true, new[] { first, second, stone }));
-        menu.SetProjection(entries => new[]
+        menu.SetPlan(new StorageViewPlan(null, entries => new[]
         {
             new ProjectedGroup("group-fruit", entries.Where(entry => entry.Key.Identifier == "fruit").ToArray()),
             new ProjectedGroup("group-stone", entries.Where(entry => entry.Key.Identifier == "stone").ToArray())
-        }.Where(group => group.Members.Count > 0).ToArray());
+        }.Where(group => group.Members.Count > 0).ToArray()));
 
         var screen = new StorageScreen(columns: 2, rows: 1);
         screen.SetEntriesInOrder(menu.GetEntries());

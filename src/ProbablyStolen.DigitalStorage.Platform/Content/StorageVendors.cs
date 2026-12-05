@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Content;
 using ProbablyStolen.DigitalStorage.Api.Registries;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.CategoryTerminal;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Stacking;
 using ProbablyStolen.DigitalStorage.Common.Domain.Commerce;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
@@ -22,11 +23,11 @@ internal sealed class StorageVendors : IDisposable
     internal static readonly Identifier ScientistId = Identifier.Parse("digital_storage:data_scientist");
     internal const string ScientistPortrait = "digital_storage:digital_scientist";
     // Dr. Jackson always stocks a machine the player does not own yet and a quarter of the time one already owned;
-    // the workbench, the equal distribution module and the stack display module follow the same rule.
+    // the workbench and the equal distribution, stack display and category terminal modules follow the same rule.
     private static readonly string[] Machines =
     {
         ControllerItem.ItemId, DriveItem.ItemId, TerminalItem.ItemId, CellWorkbenchItem.ItemId,
-        CellUpgradeInventory.EqualDistributionId, StackingModule.ModuleId
+        CellUpgradeInventory.EqualDistributionId, StackingModule.ModuleId, CategoryTerminalModule.ModuleId
     };
     private readonly ModText _text;
     private readonly CategoryLog _log;

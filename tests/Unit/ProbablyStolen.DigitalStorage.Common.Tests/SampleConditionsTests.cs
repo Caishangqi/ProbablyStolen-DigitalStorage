@@ -82,7 +82,8 @@ public sealed class SampleConditionsTests
         var rule = new PartitionRule("r", 0, null, sample,
             SampleConditions.For(sample, CanonicalAttributeSource.Instance).Select(entry => entry.Condition));
 
-        Assert.That(PartitionRuleCodec.TryDecode(PartitionRuleCodec.Encode(new[] { rule }), out var decoded), Is.True);
+        var decoded = PartitionRuleCodec.DecodeReadable(PartitionRuleCodec.Encode(new[] { rule }), out var dropped);
+        Assert.That(dropped, Is.Zero);
         Assert.That(decoded[0].Conditions, Is.EqualTo(rule.Conditions));
         Assert.That(PartitionRuleCodec.Encode(new[] { rule }), Does.StartWith("v1\n"));
     }

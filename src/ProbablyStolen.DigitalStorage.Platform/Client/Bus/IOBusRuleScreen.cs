@@ -6,6 +6,7 @@ using ProbablyStolen.DigitalStorage.Client.Workbench;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 using ProbablyStolen.DigitalStorage.Platform.Client.Rules;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
+using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Widgets;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client.Bus;
 
@@ -52,8 +53,10 @@ internal sealed class IOBusRuleScreen : SubScreen, IRuleDetailHost
             _dropdown?.Close();
             _dropdown = new PopupDropdown(Window.CustomWindow, Window.Text,
                 (text, query) => text.IndexOf(query, StringComparison.CurrentCultureIgnoreCase) >= 0);
-            _panel.Build(builder, _rule, Sample, Stored.DisplayKey, _owner.RulePicture(Stored),
-                TerminalWindowMetrics.GetGridWidth(_owner.SlotMetrics));
+            var width = RuleDetailPanel.WidthFor(TerminalWindowMetrics.GetGridWidth(_owner.SlotMetrics));
+            MachinerySection.BeginPanel(builder, Window.Text.Get("partition_rule_title"), width);
+            _panel.Build(builder, _rule, Sample, Stored.DisplayKey, _owner.RulePicture(Stored), width);
+            builder.End();
         }
         finally { _rendering = false; }
         return true;

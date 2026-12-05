@@ -54,8 +54,8 @@ internal sealed class ImportBusTagFormat : IBusTagFormat
         }
 
         // The previous v3 writer left any existing schema tag untouched.
-        return ImportBusConfigCodec.TryDecode(tags.Data, out var config, out var failure)
-            ? new BusReadResult(BusConfigState.Readable, config)
+        return ImportBusConfigCodec.TryDecode(tags.Data, out var config, out var failure, out var dropped)
+            ? new BusReadResult(BusConfigState.Readable, config, droppedRules: dropped)
             : Unreadable(failure);
     }
 
@@ -88,8 +88,8 @@ internal sealed class ExportBusTagFormat : IBusTagFormat
         if (!tags.HasData) return new BusReadResult(BusConfigState.Unconfigured, BusConfig.Empty);
         if (!tags.DataEnabled || tags.Data == null)
             return new BusReadResult(BusConfigState.Unreadable, BusConfig.Empty, BusConfigFailure.MissingTag);
-        return ExportBusConfigCodec.TryDecode(tags.Data, out var config, out var failure)
-            ? new BusReadResult(BusConfigState.Readable, config)
+        return ExportBusConfigCodec.TryDecode(tags.Data, out var config, out var failure, out var dropped)
+            ? new BusReadResult(BusConfigState.Readable, config, droppedRules: dropped)
             : new BusReadResult(BusConfigState.Unreadable, BusConfig.Empty, failure);
     }
 

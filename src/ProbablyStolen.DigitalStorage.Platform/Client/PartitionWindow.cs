@@ -25,6 +25,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 using ProbablyStolen.DigitalStorage.Common.Diagnostics;
+using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Widgets;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client;
 
@@ -66,8 +67,9 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
     private CustomUIElement? _count;
     private ItemSlotGrid? _grid;
     private TerminalScrollbar? _scrollbar;
-    private Image? _dropHighlight;
-    private TerminalDropHighlight _dropState = TerminalDropHighlight.Hidden;
+    // The grid's range, never shown: drops and the wheel test the pointer against it.
+    private Image? _gridRange;
+    private int _refused = -1;
     private DragGhostView? _ghost;
     private TerminalSelectionBandView? _band;
     private PointerPoint _marqueeOrigin;
@@ -219,8 +221,7 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
         CustomUIBuilder.ClearContainer(_body);
         _grid = null;
         _scrollbar = null;
-        _dropHighlight = null;
-        _dropState = TerminalDropHighlight.Hidden;
+        _gridRange = null;
         var builder = new CustomUIBuilder(CustomUIManager.Instance, _window, _body);
         BuildOverview(builder);
         RefreshStatus();
@@ -274,6 +275,10 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
     {
         _rows = CountRows();
         _scrollRow = Math.Max(0, Math.Min(MaxScroll, _scrollRow));
+        var wellWidth = BodyWidth + 2 * MachineryBox.RecessInset;
+        MachinerySection.BeginPanel(builder, _text.Get(_draft.Mode == PartitionMode.Whitelist
+            ? "partition_mode_whitelist" : "partition_mode_blacklist"), wellWidth);
+        MachinerySection.BeginIntake(builder, wellWidth, 0f);
         builder.BeginRow(Gap);
 
         var slot = SlotMetrics.SlotPixels;
@@ -296,7 +301,9 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
                 FillGrid();
             });
         builder.End();
-        _dropHighlight = _grid.CreateDropHighlight(GridWidth, TerminalWindowMetrics.GetGridHeight(SlotMetrics, VisibleRows));
+        builder.End();
+        builder.End();
+        _gridRange = _grid.CreateDropHighlight(GridWidth, TerminalWindowMetrics.GetGridHeight(SlotMetrics, VisibleRows));
         FillGrid();
     }
 
@@ -346,6 +353,7 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
             var slot = SlotOf(index);
             _grid.SetTone(index, slot == source ? SlotTone.Source
                 : slot == _target ? SlotTone.Target
+                : slot == _refused ? SlotTone.Refused
                 : _selection.Contains(slot) ? SlotTone.Selected
                 : SlotTone.Normal);
         }
@@ -402,17 +410,16 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
             return;
         }
 
-        SetDrop(TerminalDropHighlight.Hidden);
         TrackRuleDrag(slot, mouse, camera);
         RefreshRuleHint(overWindow);
     }
 
-    /// <summary>Gets whether a native drag's wheel scrolls the grid: the pointer is over the highlighted grid range.</summary>
+    /// <summary>Gets whether a native drag's wheel scrolls the grid: the pointer is over the grid range.</summary>
     private bool OwnsWheel()
     {
-        if (_window == null || !_session.IsActive || _detail != null || _dropHighlight == null || !_window.IsVisible)
+        if (_window == null || !_session.IsActive || _detail != null || _gridRange == null || !_window.IsVisible)
             return false;
-        return RectTransformUtility.RectangleContainsScreenPoint(_dropHighlight.rectTransform, Input.mousePosition,
+        return RectTransformUtility.RectangleContainsScreenPoint(_gridRange.rectTransform, Input.mousePosition,
             CameraOf(_window)) && IsTopmost();
     }
 
@@ -421,11 +428,10 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
 
     private void TrackSampleDrag(int slot)
     {
+        // Only the slot the sample lands in, or the slot it cannot land in, changes colour.
         var landing = slot < 0 ? -1 : _draft.LandingSlot(slot);
-        SetDrop(slot < 0 ? TerminalDropHighlight.Ready
-            : landing < 0 ? TerminalDropHighlight.Rejected
-            : TerminalDropHighlight.Hover);
-        SetTarget(landing);
+        var refused = slot >= 0 && landing < 0 ? slot : -1;
+        SetTarget(landing, refused: refused);
     }
 
     private void TrackRuleDrag(int slot, Vector2 mouse, Camera? camera)
@@ -621,18 +627,12 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
         _hoverHint.Hide();
     }
 
-    private void SetTarget(int slot, bool force = false)
+    private void SetTarget(int slot, bool force = false, int refused = -1)
     {
-        if (_target == slot && !force) return;
+        if (_target == slot && _refused == refused && !force) return;
         _target = slot;
+        _refused = refused;
         ApplyTones();
-    }
-
-    private void SetDrop(TerminalDropHighlight state)
-    {
-        if (_dropState == state) return;
-        _dropState = state;
-        ItemSlotGrid.SetDropHighlight(_dropHighlight, state);
     }
 
     private static void Stretch(RectTransform rect)
@@ -676,9 +676,9 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
 
     private SampleDropTarget? SampleTargetAt(Vector2 pointer)
     {
-        if (_window == null || _dropHighlight == null || _grid == null || !_session.IsActive || _detail != null || InSubScreen) return null;
+        if (_window == null || _gridRange == null || _grid == null || !_session.IsActive || _detail != null || InSubScreen) return null;
         var camera = CameraOf(_window);
-        if (!RectTransformUtility.RectangleContainsScreenPoint(_dropHighlight.rectTransform, pointer, camera)) return null;
+        if (!RectTransformUtility.RectangleContainsScreenPoint(_gridRange.rectTransform, pointer, camera)) return null;
         var index = _grid.IndexAt(pointer, camera, Visible);
         return new SampleDropTarget(_grid, _draft.Baseline, index < 0 ? -1 : SlotOf(index));
     }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 
@@ -23,8 +24,6 @@ public enum BusConfigFailure
     DuplicateOrdinal,
     /// <summary>A value is outside its allowed range.</summary>
     ValueOutOfRange,
-    /// <summary>Embedded rule text cannot be decoded.</summary>
-    InvalidRules,
 }
 
 /// <summary>
@@ -54,15 +53,20 @@ internal static class BusSlotLineCodec
             .Append(Text(PartitionRuleCodec.EncodeBus(slot.GlobalRules)));
     }
 
-    /// <summary>Decodes the slot lines from <paramref name="first"/> on; any bad line or repeated ordinal fails the whole text.</summary>
-    internal static BusConfigFailure DecodeSlots(string[] lines, int first, out List<BusSlotConfig> slots)
+    /// <summary>
+    /// Decodes the slot lines from <paramref name="first"/> on; any bad line or repeated ordinal fails the whole text.
+    /// Rules that cannot be used are dropped from their slot and counted in <paramref name="droppedRules"/>.
+    /// </summary>
+    internal static BusConfigFailure DecodeSlots(string[] lines, int first, out List<BusSlotConfig> slots, out int droppedRules)
     {
         slots = new List<BusSlotConfig>(Math.Max(0, lines.Length - first));
+        droppedRules = 0;
         var seen = new HashSet<int>();
         for (var index = first; index < lines.Length; index++)
         {
-            var failure = Decode(lines[index], out var slot);
+            var failure = Decode(lines[index], out var slot, out var dropped);
             if (failure != BusConfigFailure.None) return failure;
+            droppedRules += dropped;
             if (!seen.Add(slot!.Ordinal)) return BusConfigFailure.DuplicateOrdinal;
             slots.Add(slot);
         }
@@ -70,10 +74,14 @@ internal static class BusSlotLineCodec
         return BusConfigFailure.None;
     }
 
-    /// <summary>Decodes one slot line.</summary>
-    internal static BusConfigFailure Decode(string line, out BusSlotConfig? slot)
+    /// <summary>
+    /// Decodes one slot line. A rule that cannot be read or used is dropped and counted; an item rule outside the list
+    /// is dropped too, and the global rules that remain are numbered again in list order.
+    /// </summary>
+    internal static BusConfigFailure Decode(string line, out BusSlotConfig? slot, out int droppedRules)
     {
         slot = null;
+        droppedRules = 0;
         var fields = line.Split('\t');
         if (fields.Length != FieldCount) return BusConfigFailure.MalformedLine;
         try
@@ -107,10 +115,11 @@ internal static class BusSlotLineCodec
             var name = DecodeOptional(fields[7]);
             var field = fields[6];
             var appearance = field != Absent ? BusSlotAppearance.Decode(field) : null;
-            if (!PartitionRuleCodec.TryDecodeBus(DecodeText(fields[8]), out var itemRules) ||
-                !PartitionRuleCodec.TryDecodeBus(DecodeText(fields[9]), out var globalRules))
-                return BusConfigFailure.InvalidRules;
-            if (itemRules.Count > BusSlotConfig.ItemRuleCapacity) return BusConfigFailure.ValueOutOfRange;
+            var decodedItems = PartitionRuleCodec.DecodeReadableBus(DecodeText(fields[8]), out var droppedItems);
+            var itemRules = decodedItems.Where(rule => rule.Slot < BusSlotConfig.ItemRuleCapacity).ToArray();
+            var globalRules = PartitionRuleCodec.DecodeReadableBus(DecodeText(fields[9]), out var droppedGlobals)
+                .Select((rule, at) => rule.Slot == at ? rule : rule.With(slot: at)).ToArray();
+            droppedRules = droppedItems + decodedItems.Count - itemRules.Length + droppedGlobals;
 
             slot = new BusSlotConfig(ordinal, target, path, mode, keep, color, appearance, name, itemRules, globalRules,
                 field != Absent && appearance == null ? field : null);

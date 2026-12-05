@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
+using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Interaction.Drag;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
@@ -125,10 +126,9 @@ public sealed class TerminalDragPresentationTests
         flow.Menu.SetSort(TerminalSortOrder.Amount, TerminalSortDirection.Ascending);
         Assert.That(flow.Menu.CreateDragBatch(shown, shown, new[] { group.Id }, flow.Pipeline.Revision), Is.Null);
 
-        var invalidPipeline = new StoragePresentationPipeline(new[] { new InvalidProjector() }, Array.Empty<ISlotDecorator>(),
-            Array.Empty<IEntryTooltipContributor>(), Array.Empty<TooltipPanelDefinition>(), _ => { });
+        var invalidPipeline = Attached(new InvalidProjection());
         var context = flow.Context();
-        flow.Menu.SetProjection(entries => invalidPipeline.Project(entries, context, EntryAttributes.Empty));
+        flow.Menu.SetPlan(new StorageViewPlan(null, entries => invalidPipeline.Project(entries, context, EntryAttributes.Empty)));
         flow.Screen.UpdateEntriesInOrder(flow.Menu.GetEntries());
         var fallback = flow.Screen.GetPage(invalidPipeline.Revision);
         Assert.That(fallback.Slots.Count(slot => slot.Group != null), Is.EqualTo(2));
@@ -163,8 +163,7 @@ public sealed class TerminalDragPresentationTests
                     new StackingRule(StackingFieldCatalog.AppraisedValue, StackingMode.Ignore)
                 })
             }));
-            Pipeline = new StoragePresentationPipeline(new[] { new StackingProjector(_ => { }, () => false) },
-                Array.Empty<ISlotDecorator>(), Array.Empty<IEntryTooltipContributor>(), Array.Empty<TooltipPanelDefinition>(), _ => { });
+            Pipeline = Attached(new StackingProjector(_ => { }, () => false));
         }
 
         internal TerminalContext Context() => new(Installed ? new[] { StackingModule.ModuleId } : Array.Empty<string>(),
@@ -177,7 +176,7 @@ public sealed class TerminalDragPresentationTests
         internal void Refresh()
         {
             var context = Context();
-            Menu.SetProjection(entries => Pipeline.Project(entries, context, EntryAttributes.Empty));
+            Menu.SetPlan(new StorageViewPlan(null, entries => Pipeline.Project(entries, context, EntryAttributes.Empty)));
             Screen.UpdateEntriesInOrder(Menu.GetEntries());
         }
         internal StorageScreenPage Page() => Screen.GetPage(Pipeline.Revision);
@@ -202,12 +201,21 @@ public sealed class TerminalDragPresentationTests
         public void NotifySettingChanged(string settingName) { }
     }
 
-    private sealed class InvalidProjector : IStorageEntryProjector
+    private static StoragePresentationPipeline Attached(IStorageStage stage)
     {
-        public string Id => "invalid";
+        var pipeline = new StoragePresentationPipeline(
+            new[] { StorageStages.Shared("projection", TerminalActionScope.AllViews, stage) },
+            Array.Empty<TooltipPanelDefinition>(), (scope, _) => scope.IsAllViews, _ => { });
+        pipeline.Attach(TerminalRegistry.StorageTerminalName);
+        return pipeline;
+    }
+
+    private sealed class InvalidProjection : IProjectionStage
+    {
         public IReadOnlyCollection<string> RequiredAttributes => Array.Empty<string>();
         public bool IsActive(TerminalContext context) => true;
         public IReadOnlyList<ProjectedGroup> Project(IReadOnlyList<TerminalEntry> entries, TerminalContext context,
             EntryAttributes attributes) => Array.Empty<ProjectedGroup>();
+        public void Dispose() { }
     }
 }

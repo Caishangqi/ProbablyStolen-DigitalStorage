@@ -153,12 +153,16 @@ internal sealed class DigitalStorageNetwork : IDisposable
         });
     }
 
-    /// <summary>A cell workbench, an equal distribution module, a stack display module and a common type limit module.</summary>
+    /// <summary>
+    /// A cell workbench, an equal distribution module, a stack display module, a category terminal module and a common
+    /// type limit module.
+    /// </summary>
     private void GrantAdvanced() => Grant("advanced", () =>
     {
         StorageGoods.Grant(DirectoryMaster.Item(CellWorkbenchItem.ItemId));
         StorageGoods.Grant(_goods.Create(StorageOffer.EqualDistribution));
         StorageGoods.Grant(_goods.Create(StorageOffer.StackDisplay));
+        StorageGoods.Grant(_goods.Create(StorageOffer.CategoryTerminal));
         StorageGoods.Grant(_goods.Create(StorageOffer.TypeLimit(ModuleQuality.Common)));
     });
 

@@ -105,7 +105,7 @@ public sealed class BusFilterTests
         })!;
         var config = BusConfig.Of(new[] { BusSlotConfig.New(0).With(appearance: picture, itemRules: new[] { ItemRule(sample) }) });
 
-        Assert.That(ImportBusConfigCodec.TryDecode(ImportBusConfigCodec.Encode(config), out var loaded, out _), Is.True);
+        Assert.That(ImportBusConfigCodec.TryDecode(ImportBusConfigCodec.Encode(config), out var loaded, out _, out _), Is.True);
         Assert.That(loaded.TryGet(0, out var slot), Is.True);
         Assert.That(slot.ItemRules[0].DisplayKey, Is.EqualTo(sample));
         var filter = new BusFilter(IOBusKind.Import, slot, CanonicalAttributeSource.Instance);
@@ -131,7 +131,7 @@ public sealed class BusFilterTests
         var config = BusConfig.Of(new[] { BusSlotConfig.New(0).With(itemRules: items) });
         var import = kind == IOBusKind.Import;
         var text = import ? ImportBusConfigCodec.Encode(config) : ExportBusConfigCodec.Encode(config);
-        var success = import ? ImportBusConfigCodec.TryDecode(text, out var loaded, out _) : ExportBusConfigCodec.TryDecode(text, out loaded, out _);
+        var success = import ? ImportBusConfigCodec.TryDecode(text, out var loaded, out _, out _) : ExportBusConfigCodec.TryDecode(text, out loaded, out _, out _);
         Assert.That(success, Is.True);
         Assert.That(loaded.TryGet(0, out var slot), Is.True);
         Assert.That(slot.ItemRules.Select(rule => rule.Icon?.Field), Is.EqualTo(new[] { fallback.Field, null, layered.Field }));
@@ -188,7 +188,6 @@ public sealed class BusFilterTests
         var rules = new[] { PartitionRule.ForSample("r", 0, Apple, icon) };
         var text = PartitionRuleCodec.EncodeBus(rules);
 
-        Assert.That(PartitionRuleCodec.TryDecode(text, out _), Is.False);
         Assert.That(PartitionRuleCodec.DecodeReadable(text, out var dropped), Is.Empty);
         Assert.That(dropped, Is.EqualTo(1));
         Assert.Throws<ArgumentException>(new Action(() => PartitionRuleCodec.Encode(rules)));
@@ -197,7 +196,7 @@ public sealed class BusFilterTests
     }
 
     [Test]
-    public void DamagedRulePicture_RejectsTheBusConfiguration()
+    public void DamagedRulePicture_DropsOnlyThatRule()
     {
         var ruleText = PartitionRuleCodec.Encode(new[] { ItemRule(Apple) });
         var invalidIcon = "v2" + ruleText.Substring(2) + "\tbroken";
@@ -206,9 +205,11 @@ public sealed class BusFilterTests
         {
             var rules = Convert.ToBase64String(Encoding.UTF8.GetBytes(invalid));
             var row = $"0\t-\t-\tW\t0\t4FA3E0\t-\t-\t{rules}\tdjE=";
-            Assert.That(ImportBusConfigCodec.TryDecode("v3\n" + row, out _, out var importFailure), Is.False);
-            Assert.That(ExportBusConfigCodec.TryDecode("e1\nS\tD\n" + row, out _, out var exportFailure), Is.False);
-            Assert.That((importFailure, exportFailure), Is.EqualTo((BusConfigFailure.InvalidRules, BusConfigFailure.InvalidRules)));
+            Assert.That(ImportBusConfigCodec.TryDecode("v3\n" + row, out var imported, out _, out var importDropped), Is.True);
+            Assert.That(ExportBusConfigCodec.TryDecode("e1\nS\tD\n" + row, out var exported, out _, out var exportDropped), Is.True);
+            Assert.That((importDropped, exportDropped), Is.EqualTo((1, 1)));
+            Assert.That(imported.Slots.Single().ItemRules, Is.Empty);
+            Assert.That(exported.Slots.Single().ItemRules, Is.Empty);
         }
     }
 

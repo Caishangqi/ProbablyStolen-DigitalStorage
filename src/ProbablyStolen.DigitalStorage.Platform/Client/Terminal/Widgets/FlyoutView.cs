@@ -10,7 +10,8 @@ using UnityEngine.UI;
 namespace ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Widgets;
 
 /// <summary>
-/// A Machinery flyout with a native input shield. Legacy selection panels use their original layout.
+/// A Machinery flyout beside its dock, its first row level with the trigger. The whole panel shields the window
+/// beneath it from the pointer.
 /// </summary>
 internal sealed class FlyoutView
 {
@@ -19,14 +20,14 @@ internal sealed class FlyoutView
     private readonly CustomUIWindow _window;
     private readonly ButtonIcons _icons;
     private readonly ModText _text;
-    private readonly DockSide _side;
+    private readonly TerminalRailSide _side;
     private readonly SlotMetrics _slots;
     private readonly Vector3[] _corners = new Vector3[4];
     private RectTransform? _root;
     private Vector4 _viewport;
     private int _page;
 
-    internal FlyoutView(CustomUIWindow window, ModText text, ButtonIcons icons, SlotMetrics slots, DockSide side)
+    internal FlyoutView(CustomUIWindow window, ModText text, ButtonIcons icons, SlotMetrics slots, TerminalRailSide side)
     {
         _side = side;
         _slots = slots ?? throw new ArgumentNullException(nameof(slots));
@@ -41,7 +42,7 @@ internal sealed class FlyoutView
     internal bool ViewportChanged => _viewport != ViewportBounds(_window.Rect);
 
     /// <summary>Shows <paramref name="entries"/> next to <paramref name="trigger"/>, replacing any shown panel.</summary>
-    internal bool Show(RectTransform trigger, RectTransform dockPanel, TerminalActionGroupLayout? groupLayout,
+    internal bool Show(RectTransform trigger, RectTransform dockPanel, TerminalActionGroupLayout layout,
         IReadOnlyList<ButtonState> entries, Action<string> select, Action refreshPage)
     {
         ClearRoot();
@@ -49,27 +50,15 @@ internal sealed class FlyoutView
         var windowRoot = _window.Rect;
         var side = TerminalWindowMetrics.GetDockButton(_slots);
         trigger.GetWorldCorners(_corners);
-        var topLeft = windowRoot.InverseTransformPoint(_corners[1]);
-        var topRight = windowRoot.InverseTransformPoint(_corners[2]);
+        var triggerTop = -windowRoot.InverseTransformPoint(_corners[1]).y;
         _viewport = ViewportBounds(windowRoot);
-        PanelGeometry geometry;
-        PanelPlacement placement;
-        if (groupLayout is { } preference)
-        {
-            dockPanel.GetWorldCorners(_corners);
-            var dockLeft = windowRoot.InverseTransformPoint(_corners[1]).x;
-            var dockRight = windowRoot.InverseTransformPoint(_corners[2]).x;
-            var layout = SelectionPanelLayout.PlaceGroup(entries.Count, _side, preference, side, TerminalWindowMetrics.DockSpacing,
-                Padding, dockLeft, dockRight, -topLeft.y, _viewport.x, _viewport.y, _viewport.z, _viewport.w, PanelGap);
-            if (layout == null) return false;
-            (geometry, placement) = layout.Value;
-        }
-        else
-        {
-            geometry = SelectionPanelLayout.Compute(entries.Count, side, side, TerminalWindowMetrics.DockSpacing, Padding);
-            placement = SelectionPanelLayout.Place(geometry, _side, topLeft.x, -topLeft.y, topRight.x - topLeft.x,
-                _viewport.x, _viewport.y, PanelGap);
-        }
+        dockPanel.GetWorldCorners(_corners);
+        var dockLeft = windowRoot.InverseTransformPoint(_corners[1]).x;
+        var dockRight = windowRoot.InverseTransformPoint(_corners[2]).x;
+        var placed = SelectionPanelLayout.PlaceGroup(entries.Count, _side, layout, side, TerminalWindowMetrics.DockSpacing,
+            Padding, dockLeft, dockRight, triggerTop, _viewport.x, _viewport.y, _viewport.z, _viewport.w, PanelGap);
+        if (placed == null) return false;
+        var (geometry, placement) = placed.Value;
 
         _root = new GameObject("terminal_flyout", typeof(RectTransform)).GetComponent<RectTransform>();
         _root.SetParent(windowRoot, false);
@@ -80,11 +69,9 @@ internal sealed class FlyoutView
         _root.localPosition = new Vector3(placement.X, -placement.Y, 0f);
         _root.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
         NativeWindowLayer.AttachInputShield(_root, "terminal_flyout_input_shield");
-        if (groupLayout.HasValue)
-        {
-            _root.gameObject.AddComponent<TerminalContentInputShield>();
-            NativeWindowLayer.BlockWindowDrag(_root.gameObject);
-        }
+        // Slots under the panel neither show their hover nor take drops through it.
+        _root.gameObject.AddComponent<TerminalContentInputShield>();
+        NativeWindowLayer.BlockWindowDrag(_root.gameObject);
 
         var builder = new CustomUIBuilder(CustomUIManager.Instance, _window, _root);
         builder.BeginPanel(geometry.Width, geometry.Height, TextAnchor.UpperLeft, 0f, 0f);

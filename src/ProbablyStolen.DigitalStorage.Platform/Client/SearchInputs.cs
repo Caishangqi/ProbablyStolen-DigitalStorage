@@ -17,8 +17,12 @@ internal static class SearchInputs
     private static readonly string NoteColor =
         "#" + ColorUtility.ToHtmlStringRGB((Color)RenderHandler.GetColorFromPalette(RenderHandler.ColorPalette.Gray));
 
-    /// <summary>Lets a right click clear the box; clearing raises the same change callbacks as typing.</summary>
-    private static void AttachClear(CustomUIElement? element)
+    /// <summary>
+    /// Lets a right click clear the box; clearing raises the same change callbacks as typing. With
+    /// <paramref name="focus"/> the box then takes the keyboard, for fields saved when they are left, so the cleared
+    /// text is replaced rather than left blank.
+    /// </summary>
+    internal static void AttachClear(CustomUIElement? element, bool focus = false)
     {
         var input = element?.input;
         if (input == null) return;
@@ -26,6 +30,7 @@ internal static class SearchInputs
         var clear = input.gameObject.GetComponent<RightClickClear>();
         if (clear == null) clear = input.gameObject.AddComponent<RightClickClear>();
         clear.Input = input;
+        clear.Focus = focus;
     }
 
     /// <summary>Lets a right click clear the box and shows a hint led by <paramref name="titleKey"/>.</summary>
@@ -77,10 +82,13 @@ internal static class SearchInputs
     {
         internal TMP_InputField? Input { get; set; }
 
+        internal bool Focus { get; set; }
+
         public void OnPointerClick(PointerEventData eventData)
         {
             if (eventData.button != PointerEventData.InputButton.Right || Input == null || Input.text.Length == 0) return;
             Input.text = string.Empty;
+            if (Focus && Input.interactable) Input.ActivateInputField();
         }
     }
 }

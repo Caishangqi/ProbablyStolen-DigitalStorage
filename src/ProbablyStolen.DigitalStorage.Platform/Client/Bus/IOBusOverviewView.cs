@@ -9,6 +9,7 @@ using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Platform.Client.Drag;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
+using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Widgets;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -149,10 +150,16 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
         var pattern = stage.Pattern;
         var slots = _owner.SlotMetrics;
         var builder = new CustomUIBuilder(CustomUIManager.Instance, _owner.CustomWindow, _body);
+        var gridWidth = pattern.Width * slots.SlotPixels + (pattern.Width - 1) * TerminalWindowMetrics.CellSpacing;
+        var wellWidth = gridWidth + 2 * MachineryBox.RecessInset;
+        MachinerySection.BeginPanel(builder, _owner.Text.Get("bus_slots_title"), wellWidth);
+        MachinerySection.BeginIntake(builder, wellWidth, 0f);
         builder.BeginGrid(pattern.Width, slots.SlotPixels, slots.SlotPixels, spacing: TerminalWindowMetrics.CellSpacing);
         _grid = new ItemSlotGrid(_owner.Pictures, showBadge: false, slots);
         _grid.Build(builder, pattern.Width * pattern.Height, _ => { });
         _grid.DisableClickTint();
+        builder.End();
+        builder.End();
         builder.End();
         foreach (var (ordinal, x, y) in stage.Slots)
         {
@@ -172,8 +179,7 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
         _info = AddInfo(pattern);
         SelectionFrames.Strip(_body);
         // TextMeshPro measures preferred width without wrapping. Set the label width to the grid span so only its height can grow.
-        var gridWidth = pattern.Width * slots.SlotPixels + (pattern.Width - 1) * TerminalWindowMetrics.CellSpacing;
-        _message?.SetFixedWidth(gridWidth);
+        _message?.SetFixedWidth(MachinerySection.PanelWidth(wellWidth));
         _drawnStage = stage.Index;
         _fitPending = true;
     }

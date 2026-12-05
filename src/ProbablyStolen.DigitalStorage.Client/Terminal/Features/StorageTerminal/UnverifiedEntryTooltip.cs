@@ -10,7 +10,7 @@ namespace ProbablyStolen.DigitalStorage.Client.Terminal.Features.StorageTerminal
 /// Warns on a slot that holds items merged by identifier because their state could not be read: taking one out may
 /// give an item whose contents or features differ from another in the same slot.
 /// </summary>
-public sealed class UnverifiedEntryTooltip : IEntryTooltipContributor
+public sealed class UnverifiedEntryTooltip : ITooltipStage
 {
     /// <summary>The contributor id.</summary>
     public const string ContributorId = "unverified_identity";
@@ -26,9 +26,6 @@ public sealed class UnverifiedEntryTooltip : IEntryTooltipContributor
         _identities = identities ?? throw new ArgumentNullException(nameof(identities));
 
     /// <inheritdoc />
-    public string Id => ContributorId;
-
-    /// <inheritdoc />
     public int Order => 10;
 
     /// <inheritdoc />
@@ -39,5 +36,10 @@ public sealed class UnverifiedEntryTooltip : IEntryTooltipContributor
     {
         if (entry.Members.Any(member => _identities.FallbackOf(member.Key)?.Merged == true))
             sink.Body(TooltipPanelDefinition.HintId, TextKey);
+    }
+
+    // Every window shares this stage; a window letting it go leaves nothing to release.
+    void IDisposable.Dispose()
+    {
     }
 }

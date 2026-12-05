@@ -24,14 +24,12 @@ public sealed class TerminalRegistry
     private readonly Registry<RegisteredButton> _buttonRegistry = new(Identifier.Parse("digital_storage:terminal_buttons"));
     private readonly Dictionary<Identifier, RegisteredActionGroup> _groups = new();
     private IReadOnlyList<RegisteredButton>? _buttons;
-    private readonly List<IStorageEntryProjector> _projectors = new();
-    private readonly List<ISlotDecorator> _decorators = new();
-    private readonly List<IEntryTooltipContributor> _contributors = new();
+    private readonly List<IStorageStageProvider> _stages = new();
     private readonly List<TooltipPanelDefinition> _panels = new() { TooltipPanelDefinition.Hint };
-    private readonly HashSet<string> _extensionIds = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Func<bool>> _finalBackGuards = new(StringComparer.Ordinal);
-    private readonly Dictionary<DockSide, DockDefinition> _docks = new();
-    private readonly List<(DockSide Side, ActionScope Scope, string TitleKey)> _dockTitles = new();
+    private readonly Dictionary<TerminalRailSide, DockDefinition> _docks = new();
+    private readonly List<(TerminalRailSide Side, TerminalActionScope Scope, string TitleKey)> _dockTitles = new();
+    private IReadOnlyDictionary<string, HashSet<string>> _lineage = new Dictionary<string, HashSet<string>>();
     private bool _frozen;
 
     /// <summary>Creates an empty registry.</summary>
@@ -88,10 +86,10 @@ public sealed class TerminalRegistry
     public IReadOnlyList<DockDefinition> Docks => _docks.Values.OrderBy(dock => dock.Side).ToArray();
 
     /// <summary>Gets the dock of a side, or null when that side has none.</summary>
-    public DockDefinition? FindDock(DockSide side) => _docks.TryGetValue(side, out var dock) ? dock : null;
+    public DockDefinition? FindDock(TerminalRailSide side) => _docks.TryGetValue(side, out var dock) ? dock : null;
 
     /// <summary>Adds the dock of one side with its title; a second dock on the same side is refused and logged.</summary>
-    public bool AddDock(DockSide side, string titleKey)
+    public bool AddDock(TerminalRailSide side, string titleKey)
     {
         var dock = new DockDefinition(side, titleKey);
         EnsureOpen();
@@ -109,9 +107,9 @@ public sealed class TerminalRegistry
     /// Gives a dock another title while <paramref name="scope"/> applies, for example on a sub-screen whose buttons on that
     /// side are actions rather than functions. A second title for the same side and scope is refused and logged.
     /// </summary>
-    public bool AddDockTitle(DockSide side, ActionScope scope, string titleKey)
+    public bool AddDockTitle(TerminalRailSide side, TerminalActionScope scope, string titleKey)
     {
-        if (side != DockSide.Left && side != DockSide.Right) throw new ArgumentOutOfRangeException(nameof(side));
+        if (side != TerminalRailSide.Left && side != TerminalRailSide.Right) throw new ArgumentOutOfRangeException(nameof(side));
         if (scope == null) throw new ArgumentNullException(nameof(scope));
         if (string.IsNullOrWhiteSpace(titleKey)) throw new ArgumentException("A title key is required.", nameof(titleKey));
         EnsureOpen();
@@ -125,21 +123,62 @@ public sealed class TerminalRegistry
         return true;
     }
 
-    /// <summary>Gets the title key a dock shows in a context: a scoped title that applies, else the dock's own.</summary>
+    /// <summary>
+    /// Gets the title key a dock shows in a context: the most specific scoped title that applies, else the dock's own.
+    /// </summary>
     public string DockTitleKey(DockDefinition dock, TerminalContext context)
     {
         if (dock == null) throw new ArgumentNullException(nameof(dock));
         if (context == null) throw new ArgumentNullException(nameof(context));
+        var titleKey = dock.TitleKey;
+        var depth = int.MinValue;
         foreach (var entry in _dockTitles)
-            if (entry.Side == dock.Side && entry.Scope.Includes(context)) return entry.TitleKey;
-        return dock.TitleKey;
+        {
+            if (entry.Side != dock.Side || !InScope(entry.Scope, context) || ScopeDepth(entry.Scope) <= depth) continue;
+            titleKey = entry.TitleKey;
+            depth = ScopeDepth(entry.Scope);
+        }
+        return titleKey;
+    }
+
+    /// <summary>
+    /// Whether an entry of <paramref name="scope"/> applies in <paramref name="context"/>. A view scope also covers the
+    /// views derived from it once the registry is frozen.
+    /// </summary>
+    public bool InScope(TerminalActionScope scope, TerminalContext context)
+    {
+        if (scope == null) throw new ArgumentNullException(nameof(scope));
+        if (context == null) throw new ArgumentNullException(nameof(context));
+        if (scope.ScreenId != null) return context.ScreenId == scope.ScreenId;
+        return context.ScreenId == null && CoversView(scope, context.CurrentTerminal);
+    }
+
+    /// <summary>
+    /// Whether a view or all-views scope covers a view: the view itself, or a view derived from it once the registry is
+    /// frozen. A screen scope covers no view.
+    /// </summary>
+    public bool CoversView(TerminalActionScope scope, string terminalName)
+    {
+        if (scope == null) throw new ArgumentNullException(nameof(scope));
+        if (scope.ScreenId != null) return false;
+        if (scope.ViewId == null || terminalName == scope.ViewId) return true;
+        return terminalName != null && _lineage.TryGetValue(terminalName, out var ancestors) && ancestors.Contains(scope.ViewId);
+    }
+
+    /// <summary>
+    /// Gets how specific a scope is: shared entries first, then those of a base view, then those of a view derived from it.
+    /// </summary>
+    internal int ScopeDepth(TerminalActionScope scope)
+    {
+        if (scope.IsAllViews) return -1;
+        return scope.ViewId != null && _lineage.TryGetValue(scope.ViewId, out var ancestors) ? ancestors.Count : 0;
     }
 
     /// <summary>Adds an action button; a repeated id is refused and logged.</summary>
     public bool AddAction(TerminalAction action)
     {
         if (action == null) throw new ArgumentNullException(nameof(action));
-        return AddButton(new ActionButton(action), action.Order, action.Target, action.Scope, action.IsVisible, action.IsPicker);
+        return AddButton(new ActionButton(action), action.Order, action.Target, action.Scope, action.IsVisible);
     }
 
     internal bool HasContentActions { get; private set; }
@@ -162,21 +201,13 @@ public sealed class TerminalRegistry
     }
 
     /// <summary>Adds a setting toggle to a rail or group. Its id is the setting name.</summary>
-    public bool AddSetting<T>(Setting<T> setting, int order, TerminalActionPlacement target, ActionScope scope)
-        where T : struct, Enum => AddSetting(setting, order, target, scope, false);
-
-    /// <summary>Adds a setting toggle. Its id is the setting name.</summary>
-    public bool AddSetting<T>(Setting<T> setting, int order, DockSide side, ActionPlacement placement, ActionScope scope)
-        where T : struct, Enum => AddSetting(setting, order, TerminalActionPlacement.Rail((TerminalRailSide)side), scope,
-            placement == ActionPlacement.Picker);
-
-    private bool AddSetting<T>(Setting<T> setting, int order, TerminalActionPlacement target, ActionScope scope, bool isPicker)
+    public bool AddSetting<T>(Setting<T> setting, int order, TerminalActionPlacement target, TerminalActionScope scope)
         where T : struct, Enum
     {
         if (setting == null) throw new ArgumentNullException(nameof(setting));
         if (target == null) throw new ArgumentNullException(nameof(target));
         if (scope == null) throw new ArgumentNullException(nameof(scope));
-        return AddButton(new SettingToggleButton<T>(setting, _config), order, target, scope, _ => true, isPicker);
+        return AddButton(new SettingToggleButton<T>(setting, _config), order, target, scope, _ => true);
     }
 
     /// <summary>Adds a final window-close guard; a repeated id is refused and logged.</summary>
@@ -211,17 +242,26 @@ public sealed class TerminalRegistry
         return true;
     }
 
-    /// <summary>Adds a storage view projector; a repeated id is refused and logged.</summary>
-    public bool AddStorageProjector(IStorageEntryProjector projector) =>
-        AddExtension(projector ?? throw new ArgumentNullException(nameof(projector)), projector.Id, _projectors);
+    /// <summary>
+    /// Adds a stage of the storage presentation; a repeated id is refused and logged. Stages run in views, so a screen
+    /// scope is refused.
+    /// </summary>
+    public bool AddStorageStage(IStorageStageProvider provider)
+    {
+        if (provider == null) throw new ArgumentNullException(nameof(provider));
+        EnsureOpen();
+        if (string.IsNullOrEmpty(provider.Id)) throw new ArgumentException("A stage id is required.", nameof(provider));
+        if (provider.Scope == null || provider.Scope.ScreenId != null)
+            throw new ArgumentException("A stage runs in views, not on a screen.", nameof(provider));
+        if (_stages.Any(existing => existing.Id == provider.Id))
+        {
+            _diagnostic($"terminal_registry refused=storage_stage id={provider.Id} reason=duplicate");
+            return false;
+        }
 
-    /// <summary>Adds a storage slot decorator; a repeated id is refused and logged.</summary>
-    public bool AddSlotDecorator(ISlotDecorator decorator) =>
-        AddExtension(decorator ?? throw new ArgumentNullException(nameof(decorator)), decorator.Id, _decorators);
-
-    /// <summary>Adds a storage tooltip contributor; a repeated id is refused and logged.</summary>
-    public bool AddTooltipContributor(IEntryTooltipContributor contributor) =>
-        AddExtension(contributor ?? throw new ArgumentNullException(nameof(contributor)), contributor.Id, _contributors);
+        _stages.Add(provider);
+        return true;
+    }
 
     /// <summary>
     /// Adds a tooltip panel next to the native tooltip; a repeated id is refused and logged. The storage view's own
@@ -244,13 +284,12 @@ public sealed class TerminalRegistry
     /// <summary>Gets the registered tooltip panels, the storage view's own first.</summary>
     public IReadOnlyList<TooltipPanelDefinition> TooltipPanels => _panels;
 
-    /// <summary>Gets the registered projectors.</summary>
-    public IReadOnlyList<IStorageEntryProjector> StorageProjectors => _projectors;
+    /// <summary>Gets the registered storage stages.</summary>
+    public IReadOnlyList<IStorageStageProvider> StorageStages => _stages;
 
-    /// <summary>Creates the storage pipeline of one window over the registered extensions.</summary>
+    /// <summary>Creates the storage pipeline of one window over the registered stages.</summary>
     public StoragePresentationPipeline CreateStoragePipeline(Action<string> diagnostic) =>
-        new(_projectors, _decorators, _contributors, _panels,
-            diagnostic ?? throw new ArgumentNullException(nameof(diagnostic)));
+        new(_stages, _panels, CoversView, diagnostic ?? throw new ArgumentNullException(nameof(diagnostic)));
 
     /// <summary>Closes registration. The default view and the dock of every button's side must be registered by then.</summary>
     public void Freeze()
@@ -270,18 +309,37 @@ public sealed class TerminalRegistry
             throw new InvalidOperationException("A group needs a dock on its side.");
         if (_dockTitles.Any(entry => !_docks.ContainsKey(entry.Side)))
             throw new InvalidOperationException("A dock title needs a dock on its side.");
+        _lineage = BuildLineage();
         _terminals.Freeze();
         _buttonRegistry.Freeze();
         _buttons = Array.AsReadOnly(buttons.ToArray());
         _frozen = true;
     }
 
+    private Dictionary<string, HashSet<string>> BuildLineage()
+    {
+        var lineage = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var terminal in Terminals)
+        {
+            var ancestors = new HashSet<string>(StringComparer.Ordinal);
+            for (var current = terminal; current.BaseTerminal is { } baseName;)
+            {
+                current = Find(baseName) ?? throw new InvalidOperationException(
+                    $"The terminal {terminal.TerminalName} extends unknown terminal {baseName}.");
+                if (current.TerminalName == terminal.TerminalName || !ancestors.Add(baseName))
+                    throw new InvalidOperationException($"The terminal {terminal.TerminalName} extends itself.");
+            }
+            lineage.Add(terminal.TerminalName, ancestors);
+        }
+        return lineage;
+    }
+
     /// <summary>Gets a view by name, or null.</summary>
     public TerminalDefinition? Find(string terminalName) =>
         terminalName == null ? null : _terminals.GetValueOrDefault(RegistryKey.For(terminalName));
 
-    private bool AddButton(TerminalButton button, int order, TerminalActionPlacement target, ActionScope scope,
-        Func<TerminalContext, bool> isVisible, bool isPicker)
+    private bool AddButton(TerminalButton button, int order, TerminalActionPlacement target, TerminalActionScope scope,
+        Func<TerminalContext, bool> isVisible)
     {
         EnsureOpen();
         var key = RegistryKey.For(button.Id);
@@ -291,22 +349,8 @@ public sealed class TerminalRegistry
             return false;
         }
 
-        var entry = new RegisteredButton(button, order, target, scope, isVisible, isPicker);
+        var entry = new RegisteredButton(button, order, target, scope, isVisible);
         _buttonRegistry.Register(key, entry);
-        return true;
-    }
-
-    private bool AddExtension<T>(T extension, string id, List<T> target)
-    {
-        EnsureOpen();
-        if (string.IsNullOrEmpty(id)) throw new ArgumentException("An extension id is required.", nameof(extension));
-        if (!_extensionIds.Add(id))
-        {
-            _diagnostic($"terminal_registry refused=extension id={id} reason=duplicate");
-            return false;
-        }
-
-        target.Add(extension);
         return true;
     }
 

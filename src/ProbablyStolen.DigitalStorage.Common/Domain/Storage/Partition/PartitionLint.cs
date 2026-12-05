@@ -87,8 +87,9 @@ public static class PartitionLint
             {
                 PartitionFieldKind.Number => EmptyInterval(conditions),
                 PartitionFieldKind.Bool => conditions.Select(c => c.Operator).Distinct().Count() > 1,
+                // Needing one of some types while refusing every one of them leaves nothing.
                 PartitionFieldKind.TypeSet => conditions.Any(c => c.Operator == PartitionOperator.Contains &&
-                    conditions.Any(o => o.Operator == PartitionOperator.NotContains && Equals(o.Target, c.Target))),
+                    conditions.Any(o => o.Operator == PartitionOperator.NotContains && c.Target!.Texts.All(o.Target!.Texts.Contains))),
                 _ => ContradictoryEquality(conditions)
             };
             if (contradicts) return true;

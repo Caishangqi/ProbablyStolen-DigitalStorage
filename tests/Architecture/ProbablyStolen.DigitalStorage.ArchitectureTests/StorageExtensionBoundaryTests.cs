@@ -17,11 +17,22 @@ public sealed class StorageExtensionBoundaryTests
 {
     private const string ClientRoot = "ProbablyStolen.DigitalStorage.Client";
     private const string Stacking = ClientRoot + ".Terminal.Features.Stacking";
+    private const string Category = ClientRoot + ".Terminal.Features.CategoryTerminal";
+
+    // What features bring with them: their own namespaces and the domain rules only they apply to the storage view.
+    private static readonly string[] Features =
+    {
+        Stacking, Category, "ProbablyStolen.DigitalStorage.Common.Domain.Terminal.Categories",
+        "ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition"
+    };
+
+    // Names that would mean a platform storage view source reaches into a feature.
+    private static readonly string[] FeatureNames = { "Stacking", "CategoryTerminal", "TerminalCategory", "PartitionList" };
     private static readonly string[] Hosts = { ClientRoot + ".Terminal.Presentation", ClientRoot + ".Terminal.Extensions" };
     private static readonly string[] SharedInteractionHosts =
         { ClientRoot + ".Interaction.Drag", ClientRoot + ".Terminal.Presentation" };
     private static readonly string[] ExtensionTypes =
-        { "IStorageEntryProjector", "ISlotDecorator", "IEntryTooltipContributor", "StoragePresentationPipeline" };
+        { "IStorageStageProvider", "IProjectionStage", "IEntryFilterStage", "ISlotDecorationStage", "ITooltipStage", "StoragePresentationPipeline" };
     private static readonly string[] SharedInteractionTypes =
     {
         "PointerGesture", "PointerGesturePhase", "PointerButton", "PointerPoint", "PointerRectangle",
@@ -29,15 +40,17 @@ public sealed class StorageExtensionBoundaryTests
     };
 
     [Test]
-    public void CompiledClient_StorageViewDoesNotDependOnTheStackingFeature()
+    public void CompiledClient_StorageViewDoesNotDependOnFeatures()
     {
         var graph = ReadGraph("ClientTargetPath", ClientRoot);
 
         var violations = graph.Where(pair => Hosts.Any(host => InNamespace(pair.Key, host)))
-            .SelectMany(pair => pair.Value.Where(target => InNamespace(target, Stacking)).Select(target => $"{pair.Key} -> {target}"))
+            .SelectMany(pair => pair.Value.Where(target => Features.Any(feature => InNamespace(target, feature)))
+                .Select(target => $"{pair.Key} -> {target}"))
             .ToArray();
 
         Assert.That(graph.Keys, Has.Some.EqualTo(Stacking), "The reader must see the feature namespace.");
+        Assert.That(graph.Keys, Has.Some.EqualTo(Category), "The reader must see the category feature namespace.");
         Assert.That(graph[Stacking], Does.Contain(ClientRoot + ".Terminal.Extensions"), "The feature implements the extension points.");
         Assert.That(violations, Is.Empty);
     }
@@ -93,13 +106,13 @@ public sealed class StorageExtensionBoundaryTests
     }
 
     [Test]
-    public void PlatformStorageViewSources_DoNotNameTheStackingFeature()
+    public void PlatformStorageViewSources_DoNotNameFeatures()
     {
-        // The Platform assembly needs the game to build, so the core gate reads its storage view sources instead.
-        var folder = Path.Combine(GetMetadata("RepositoryRoot"), "src", "ProbablyStolen.DigitalStorage.Platform", "Client",
-            "Terminal", "Features", "StorageTerminal");
-        var offenders = Directory.EnumerateFiles(folder, "*.cs")
-            .Where(path => File.ReadAllText(path).Contains("Stacking", StringComparison.Ordinal))
+        // The Platform assembly needs the game to build, so the core gate reads its storage view and window sources.
+        var client = Path.Combine(GetMetadata("RepositoryRoot"), "src", "ProbablyStolen.DigitalStorage.Platform", "Client");
+        var folder = Path.Combine(client, "Terminal", "Features", "StorageTerminal");
+        var offenders = Directory.EnumerateFiles(folder, "*.cs").Append(Path.Combine(client, "Terminal", "TerminalWindowHost.cs"))
+            .Where(path => FeatureNames.Any(name => File.ReadAllText(path).Contains(name, StringComparison.Ordinal)))
             .Select(Path.GetFileName).ToArray();
 
         Assert.That(Directory.EnumerateFiles(folder, "*.cs"), Is.Not.Empty);

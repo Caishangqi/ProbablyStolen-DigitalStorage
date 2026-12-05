@@ -1,3 +1,4 @@
+using ProbablyStolen.DigitalStorage.Api.Client;
 using System;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Modules;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.StorageTerminal;
@@ -81,28 +82,28 @@ public static class IOBusTerminalFeature
         if (platform == null) throw new ArgumentNullException(nameof(platform));
 
         var registry = new TerminalRegistry(config, diagnostic, TerminalName);
-        registry.AddDock(DockSide.Left, StorageTerminalFeature.LeftDockTitleKey);
-        registry.AddDock(DockSide.Right, StorageTerminalFeature.RightDockTitleKey);
+        registry.AddDock(TerminalRailSide.Left, StorageTerminalFeature.LeftDockTitleKey);
+        registry.AddDock(TerminalRailSide.Right, StorageTerminalFeature.RightDockTitleKey);
         registry.AddTerminal(new TerminalDefinition(TerminalName, 0, kind == IOBusKind.Import ? "import_bus_name" : "export_bus_name",
             _ => true, platform.CreateView));
         ModulesFeature.Register(registry, platform.CreateModulesScreen);
-        SlotDockActions.Register(registry, OverviewActionPrefix, ActionScope.View(TerminalName), platform.Overview, offersClearLink: true);
+        SlotDockActions.Register(registry, OverviewActionPrefix, TerminalActionScope.View(TerminalName), platform.Overview, offersClearLink: true);
 
         if (kind == IOBusKind.Export)
-            registry.AddAction(new TerminalAction(SchedulingActionId, 1, DockSide.Left, ActionPlacement.Rail,
-                ActionScope.View(TerminalName), context => platform.ReadScheduling(context).HasValue,
+            registry.AddAction(new TerminalAction(SchedulingActionId, 1, TerminalActionPlacement.Rail(TerminalRailSide.Left),
+                TerminalActionScope.View(TerminalName), context => platform.ReadScheduling(context).HasValue,
                 context => SchedulingAppearance(platform.ReadScheduling(context) ?? BusSchedulingMode.Default),
                 platform.CycleScheduling));
 
-        var slotPage = ActionScope.Screen(SlotScreenId);
+        var slotPage = TerminalActionScope.Screen(SlotScreenId);
         if (kind == IOBusKind.Import)
-            registry.AddAction(new TerminalAction(ModeActionId, 1, DockSide.Left, ActionPlacement.Rail, slotPage,
+            registry.AddAction(new TerminalAction(ModeActionId, 1, TerminalActionPlacement.Rail(TerminalRailSide.Left), slotPage,
                 context => platform.ReadMode(context).HasValue,
                 context => new ButtonAppearance(platform.ReadMode(context) == PartitionMode.Blacklist ? "button_blacklist" : "button_whitelist",
                     "bus_mode_button", platform.ReadMode(context) == PartitionMode.Blacklist ? "bus_mode_blacklist" : "bus_mode_whitelist"),
                 platform.ToggleMode));
         var addGlobal = new ButtonAppearance("button_add_global", "bus_add_global_tip");
-        registry.AddAction(new TerminalAction(AddGlobalActionId, 2, DockSide.Left, ActionPlacement.Rail, slotPage,
+        registry.AddAction(new TerminalAction(AddGlobalActionId, 2, TerminalActionPlacement.Rail(TerminalRailSide.Left), slotPage,
             context => platform.ReadMode(context).HasValue, _ => addGlobal, platform.AddGlobalRule));
         SlotDockActions.Register(registry, ListActionPrefix, slotPage, platform.List, offersClearLink: false);
 

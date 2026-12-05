@@ -40,17 +40,7 @@ public sealed class PartitionSnapshot : IEquatable<PartitionSnapshot>
     {
         var mode = CellRecord.PartitionMode(Mode);
         var dropped = 0;
-        var kept = new List<PartitionRule>();
-        if (Rules != null)
-        {
-            var ids = new HashSet<string>(StringComparer.Ordinal);
-            var slots = new HashSet<int>();
-            foreach (var rule in PartitionRuleCodec.DecodeReadable(Rules, out dropped))
-            {
-                if (rule.Validate() != null || !ids.Add(rule.RuleId) || !slots.Add(rule.Slot)) dropped++;
-                else kept.Add(rule);
-            }
-        }
+        var kept = Rules != null ? PartitionRuleCodec.DecodeReadable(Rules, out dropped) : Array.Empty<PartitionRule>();
 
         var config = new PartitionConfig(mode ?? PartitionMode.Whitelist, kept, Revision ?? 0);
         return new PartitionReadResult(config, dropped, mode == null || Unconfirmed || dropped > 0);

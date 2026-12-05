@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Api.Content;
 using ProbablyStolen.DigitalStorage.Api.Registries;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.CategoryTerminal;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Diagnostics;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.ExtractDestination;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Modules;
@@ -10,8 +11,10 @@ using ProbablyStolen.DigitalStorage.Client.Terminal.Features.MoreFunctions;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Stacking;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.StorageTerminal;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.TerminalStyle;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
+using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.CategoryTerminal;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.DisplaySettings;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Modules;
@@ -39,14 +42,20 @@ internal static class TerminalFeatures
         Action<ExtractionPriority> setExtraction)
     {
         var registry = new TerminalRegistry(config, log);
-        StorageTerminalFeature.Register(registry, window => ((TerminalWindowHost)window).CreateStorageView());
-        registry.AddTooltipContributor(new UnverifiedEntryTooltip(StorageIdentityDiagnostics.Instance));
+        Func<object, object> storageView = window => ((TerminalWindowHost)window).CreateStorageView();
+        StorageTerminalFeature.Register(registry, storageView);
+        registry.AddStorageStage(StorageStages.Shared(UnverifiedEntryTooltip.ContributorId,
+            TerminalActionScope.View(TerminalRegistry.StorageTerminalName),
+            new UnverifiedEntryTooltip(StorageIdentityDiagnostics.Instance)));
         ModulesFeature.Register(registry, window => new TerminalModulesScreen((TerminalWindowHost)window));
         TerminalStyleFeature.Register(registry);
         MoreFunctionsFeature.RegisterActions(registry, window => new DisplaySettingsScreen((TerminalWindowHost)window),
             extraction, setExtraction, keepOpen, setKeepOpen);
         StackingFeature.Register(registry, new StackingPlatform(), log, identityLogEnabled,
             StorageIdentityDiagnostics.Instance);
+        // The category view is the storage view; its column and filter come from the category stage.
+        CategoryTerminalFeature.Register(registry, storageView, host => new CategoryStage(host),
+            window => new CategoryConfigScreen((TerminalWindowHost)window));
         DiagnosticsFeature.Register(registry, window => new DiagnosticTerminalView((TerminalWindowHost)window),
             window => new DiagnosticScreen((TerminalWindowHost)window), log);
         return registry;

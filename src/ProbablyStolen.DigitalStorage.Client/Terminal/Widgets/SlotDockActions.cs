@@ -1,3 +1,4 @@
+using ProbablyStolen.DigitalStorage.Api.Client;
 using System;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 
@@ -46,7 +47,7 @@ public static class SlotDockActions
     /// <param name="scope">The view or screen the buttons belong to.</param>
     /// <param name="actions">The page's slot actions.</param>
     /// <param name="offersClearLink">Whether the page has links to clear.</param>
-    public static void Register(TerminalRegistry registry, string idPrefix, ActionScope scope, ISlotDockActions actions,
+    public static void Register(TerminalRegistry registry, string idPrefix, TerminalActionScope scope, ISlotDockActions actions,
         bool offersClearLink)
     {
         if (registry == null) throw new ArgumentNullException(nameof(registry));
@@ -61,16 +62,16 @@ public static class SlotDockActions
 
         var configure = new ButtonAppearance(ConfigureIcon, "slot_quick_configure_tip");
         var copy = new ButtonAppearance(CopyIcon, "slot_quick_copy_tip");
-        registry.AddAction(new TerminalAction(idPrefix + ".configure", 0, DockSide.Right, ActionPlacement.Rail, scope,
+        registry.AddAction(new TerminalAction(idPrefix + ".configure", 0, TerminalActionPlacement.Rail(TerminalRailSide.Right), scope,
             Single, _ => configure, actions.Configure));
         if (offersClearLink)
-            registry.AddAction(new TerminalAction(idPrefix + ".clear_link", 10, DockSide.Right, ActionPlacement.Rail, scope,
+            registry.AddAction(new TerminalAction(idPrefix + ".clear_link", 10, TerminalActionPlacement.Rail(TerminalRailSide.Right), scope,
                 Any, context => ForCount(context, ClearLinkIcon, "slot_quick_unlink_tip", "slot_quick_unlink_many_tip"),
                 actions.ClearLink));
-        registry.AddAction(new TerminalAction(idPrefix + ".delete", 20, DockSide.Right, ActionPlacement.Rail, scope,
+        registry.AddAction(new TerminalAction(idPrefix + ".delete", 20, TerminalActionPlacement.Rail(TerminalRailSide.Right), scope,
             Any, context => ForCount(context, DeleteIcon, "slot_quick_delete_tip", "slot_quick_delete_many_tip"),
             actions.Delete));
-        registry.AddAction(new TerminalAction(idPrefix + ".copy", 30, DockSide.Right, ActionPlacement.Rail, scope,
+        registry.AddAction(new TerminalAction(idPrefix + ".copy", 30, TerminalActionPlacement.Rail(TerminalRailSide.Right), scope,
             Single, _ => copy, actions.Duplicate));
     }
 }

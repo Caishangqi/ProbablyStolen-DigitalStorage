@@ -21,7 +21,6 @@ internal sealed class StackingItemEditorScreen : SubScreen
     private const float Gap = 4f;
     private const float FieldWidth = 224f;
     private const float ModeWidth = 96f;
-    private const float CountWidth = 110f;
     // The list keeps this many rows of height whatever it holds, so the page does not resize as rows come and go.
     private const int VisibleCards = 4;
     private const float CardHeight = RuleCardWidgets.ControlHeight + 2 * RuleCardWidgets.CardPadding;
@@ -85,15 +84,14 @@ internal sealed class StackingItemEditorScreen : SubScreen
         _cardHost = null;
         _ruleScroll = null;
         _status = null;
-        builder.AddHeader(_itemName);
-        RuleCardWidgets.FixWidth(builder.Last.root, BodyWidth);
-        RuleCardWidgets.Ellipsis(builder.Last);
+        MachinerySection.BeginPanel(builder, _itemName, BodyWidth);
         builder.AddLabel(_draft.ItemId);
         RuleCardWidgets.FixWidth(builder.Last.root, BodyWidth);
         StackingPageText.Muted(builder.Last);
         if (!_editor.IsEditable)
         {
             builder.AddWarning(text.Get("stacking_config_unreadable"));
+            builder.End();
             return true;
         }
 
@@ -119,6 +117,7 @@ internal sealed class StackingItemEditorScreen : SubScreen
         RebuildCards();
         builder.End();
         BuildButtons(builder);
+        builder.End();
         builder.AddLabel(text.Get(_editor.LastError ?? "stacking_draft_hint"));
         _status = builder.Last;
         StackingPageText.Muted(_status);
@@ -149,7 +148,7 @@ internal sealed class StackingItemEditorScreen : SubScreen
     private void ReadInventory()
     {
         ReleaseInventory();
-        _inventory = StackingPageText.ReadInventory(Window, _storage);
+        _inventory = _storage.ReadInventory();
         if (_inventory?.Snapshot is not { } snapshot) return;
         foreach (var entry in snapshot.Entries) _keys.Add(entry.Key);
         _visibilityDirty = false;
@@ -174,18 +173,7 @@ internal sealed class StackingItemEditorScreen : SubScreen
     private void BuildListHeader(CustomUIBuilder builder)
     {
         var text = Window.Text;
-        builder.BeginRow(Gap);
-        builder.AddLabel(text.Get("stacking_conditions"));
-        RuleCardWidgets.FixWidth(builder.Last.root, BodyWidth - Gap - CountWidth);
-        builder.AddLabel(text.Get("stacking_rule_count", _draft.Rules.Count));
-        RuleCardWidgets.FixWidth(builder.Last.root, CountWidth);
-        if (builder.Last.text != null)
-        {
-            builder.Last.text.alignment = TMPro.TextAlignmentOptions.TopRight;
-            builder.Last.text.color = MachineryStyle.BUTTON_TEXT_DISABLED;
-        }
-
-        builder.End();
+        PageTitle.Add(builder, text.Get("stacking_conditions"), BodyWidth, text.Get("stacking_rule_count", _draft.Rules.Count));
     }
 
     private void RebuildCards()
@@ -202,7 +190,7 @@ internal sealed class StackingItemEditorScreen : SubScreen
         var rows = StackingRulesEditor.FindRows(_draft.Rules, _ruleQuery, FieldName, _storage.Search.MatchesText,
             _revealedFieldId, ShowsIdentifier);
         var builder = new CustomUIBuilder(CustomUIManager.Instance, Window.CustomWindow, _cardHost);
-        RuleCardWidgets.BeginListBox(builder, Gap, BodyWidth, RuleCardWidgets.CardFill);
+        RuleCardWidgets.BeginListBox(builder, Gap, BodyWidth);
         var inner = BodyWidth - 2 * RuleCardWidgets.ListPadding;
         var parent = builder.CurrentContainer;
         builder.BeginScroll(VisibleCards * (CardHeight + Gap) - Gap);
@@ -308,7 +296,7 @@ internal sealed class StackingItemEditorScreen : SubScreen
         }
 
         var text = Window.Text;
-        using var inventory = StackingPageText.ReadInventory(Window, _storage);
+        using var inventory = _storage.ReadInventory();
         if (inventory?.Snapshot is not { Online: true, StorageUnavailable: false } snapshot)
         {
             _dropdown.Close();

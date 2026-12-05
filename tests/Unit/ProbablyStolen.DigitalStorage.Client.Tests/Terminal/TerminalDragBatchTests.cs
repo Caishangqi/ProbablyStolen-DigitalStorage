@@ -14,7 +14,7 @@ public sealed class TerminalDragBatchTests
     public void CreateDragBatch_UsesFinalSlotOrderAndCompleteGroupMemberOrder()
     {
         var menu = MenuWith(("bottle#half", "Bottle", 5), ("bottle#full", "Bottle", 4), ("apple", "Apple", 2));
-        menu.SetProjection(ByIdentifier);
+        menu.SetPlan(new StorageViewPlan(null, ByIdentifier));
         menu.SetSort(TerminalSortOrder.Name, TerminalSortDirection.Ascending);
         var screen = ScreenFor(menu);
         var page = screen.GetPage();
@@ -36,7 +36,7 @@ public sealed class TerminalDragBatchTests
     public void CreateDragBatch_UsesGroupTotalForMergedPieceRequests()
     {
         var menu = MenuWith(("fillet#one", "Fish Fillet", 30), ("fillet#two", "Fish Fillet", 59));
-        menu.SetProjection(ByIdentifier);
+        menu.SetPlan(new StorageViewPlan(null, ByIdentifier));
         var page = ScreenFor(menu).GetPage();
 
         var batch = menu.CreateDragBatch(page, page, new[] { "id:fillet" }, page.PresentationRevision);
@@ -49,7 +49,7 @@ public sealed class TerminalDragBatchTests
     public void CreateDragBatch_ClampsSingleGroupRequestAndUsesPlanOrder()
     {
         var menu = MenuWith(("bottle#full", "Bottle", 4), ("bottle#half", "Bottle", 5), ("bottle#empty", "Bottle", 2));
-        menu.SetProjection(ByIdentifier);
+        menu.SetPlan(new StorageViewPlan(null, ByIdentifier));
         menu.SetSort(TerminalSortOrder.Amount, TerminalSortDirection.Descending);
         var page = ScreenFor(menu).GetPage();
 
@@ -80,7 +80,7 @@ public sealed class TerminalDragBatchTests
     public void CreateDragBatch_RejectsStalePagePipelineAndOrderedMemberChanges()
     {
         var menu = MenuWith(("bottle#one", "Bottle", 2), ("bottle#two", "Bottle", 2));
-        menu.SetProjection(ByIdentifier);
+        menu.SetPlan(new StorageViewPlan(null, ByIdentifier));
         var screen = ScreenFor(menu);
         var shown = screen.GetPage();
         screen.SetPresentationRevision(1);
@@ -115,7 +115,7 @@ public sealed class TerminalDragBatchTests
     public void CreateDragBatch_TakesSelectedGroupsOutsideTheShownRowsAfterAScroll()
     {
         var menu = MenuWith(("apple", "Apple", 1), ("bottle", "Bottle", 2), ("cherry", "Cherry", 3), ("date", "Date", 4));
-        menu.SetProjection(ByIdentifier);
+        menu.SetPlan(new StorageViewPlan(null, ByIdentifier));
         menu.SetSort(TerminalSortOrder.Name, TerminalSortDirection.Ascending);
         var screen = ScreenFor(menu);
         var shown = screen.GetPage();
@@ -135,7 +135,7 @@ public sealed class TerminalDragBatchTests
     public void CreateDragBatch_RejectsASelectionMadeBeforeTheFilterChanged()
     {
         var menu = MenuWith(("apple", "Apple", 1), ("bottle", "Bottle", 2), ("cherry", "Cherry", 3), ("date", "Date", 4));
-        menu.SetProjection(ByIdentifier);
+        menu.SetPlan(new StorageViewPlan(null, ByIdentifier));
         var screen = ScreenFor(menu);
         var shown = screen.GetPage();
         screen.SetSearchText("e");

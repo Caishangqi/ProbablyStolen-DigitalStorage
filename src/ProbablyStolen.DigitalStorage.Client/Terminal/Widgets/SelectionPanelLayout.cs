@@ -33,7 +33,7 @@ public static class SelectionPanelLayout
     internal const int GroupPageControlHeight = 18;
 
     /// <summary>Places a named group within the viewport using its rail and layout preference.</summary>
-    internal static (PanelGeometry Geometry, PanelPlacement Placement)? PlaceGroup(int count, DockSide side,
+    internal static (PanelGeometry Geometry, PanelPlacement Placement)? PlaceGroup(int count, TerminalRailSide side,
         TerminalActionGroupLayout layout, int buttonSize, int gap, int padding, float dockLeft, float dockRight, float triggerY,
         float viewportLeft, float viewportRight, float viewportTop, float viewportBottom, float panelGap)
     {
@@ -43,12 +43,12 @@ public static class SelectionPanelLayout
         var leftWidth = left <= viewportRight ? left - viewportLeft : 0;
         var rightWidth = right >= viewportLeft ? viewportRight - right : 0;
         var minimumWidth = buttonSize + 2 * padding;
-        var inwardRight = side == DockSide.Left;
+        var inwardRight = side == TerminalRailSide.Left;
         var inwardWidth = inwardRight ? rightWidth : leftWidth;
         var outwardWidth = inwardRight ? leftWidth : rightWidth;
         var top = Math.Max(triggerY - padding, viewportTop);
         var preferOutward = layout == TerminalActionGroupLayout.OutwardVerticalFirst ||
-            (layout == TerminalActionGroupLayout.Default && side == DockSide.Left);
+            (layout == TerminalActionGroupLayout.Default && side == TerminalRailSide.Left);
         if (preferOutward && outwardWidth >= minimumWidth)
         {
             var vertical = Compute(count, buttonSize, buttonSize, gap, padding);
@@ -82,31 +82,6 @@ public static class SelectionPanelLayout
         var width = 2 * padding + columns * stride - gap;
         var geometry = new PanelGeometry(pageSize, rows, columns, width, height, buttonSize, buttonSize, gap, padding, rowMajor: true);
         return (geometry, new PanelPlacement(openRight ? right : left - width, top, preferOutward != useOutward));
-    }
-
-    /// <summary>
-    /// Places the panel outward from its dock with the top edges aligned: left of the button on the left dock, right of
-    /// it on the right dock. When that leaves the viewport, it opens toward the window instead.
-    /// </summary>
-    /// <param name="panel">The computed panel.</param>
-    /// <param name="side">The dock the button is on.</param>
-    /// <param name="triggerX">The button's left edge.</param>
-    /// <param name="triggerY">The button's top edge.</param>
-    /// <param name="triggerWidth">The button width.</param>
-    /// <param name="viewportLeft">The viewport's left edge in the same coordinates.</param>
-    /// <param name="viewportRight">The viewport's right edge in the same coordinates.</param>
-    /// <param name="panelGap">The gap between button and panel.</param>
-    public static PanelPlacement Place(PanelGeometry panel, DockSide side, float triggerX, float triggerY,
-        float triggerWidth, float viewportLeft, float viewportRight, float panelGap)
-    {
-        if (panel == null) throw new ArgumentNullException(nameof(panel));
-        var left = triggerX - panelGap - panel.Width;
-        var right = triggerX + triggerWidth + panelGap;
-        if (side == DockSide.Left)
-            return left >= viewportLeft ? new PanelPlacement(left, triggerY, false) : new PanelPlacement(right, triggerY, true);
-        return right + panel.Width <= viewportRight
-            ? new PanelPlacement(right, triggerY, false)
-            : new PanelPlacement(left, triggerY, true);
     }
 }
 

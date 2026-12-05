@@ -7,7 +7,9 @@ using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
 using ProbablyStolen.DigitalStorage.Client.Workbench;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 using ProbablyStolen.DigitalStorage.Platform.Client.Drag;
+using ProbablyStolen.DigitalStorage.Platform.Client.Rules;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
+using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Widgets;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
 using TMPro;
 using UnityEngine;
@@ -78,7 +80,7 @@ internal sealed partial class PartitionWindow
         _body = null;
         _grid = null;
         _scrollbar = null;
-        _dropHighlight = null;
+        _gridRange = null;
         _ghost?.Dispose();
         _ghost = null;
         _band?.Dispose();
@@ -238,8 +240,11 @@ internal sealed partial class PartitionWindow
     internal bool BuildRuleScreen(CustomUIBuilder builder)
     {
         if (_detail == null) return false;
+        var width = RuleDetailPanel.WidthFor(BodyWidth);
+        MachinerySection.BeginPanel(builder, _text.Get("partition_rule_title"), width);
         _rulePanel.Build(builder, _detail, _detailSample, _draft.At(_detailSlot)?.DisplayKey,
-            Picture(_draft.At(_detailSlot)?.DisplayKey), BodyWidth);
+            Picture(_draft.At(_detailSlot)?.DisplayKey), width);
+        builder.End();
         return true;
     }
 

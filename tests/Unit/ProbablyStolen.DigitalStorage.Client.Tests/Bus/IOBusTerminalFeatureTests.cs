@@ -1,3 +1,4 @@
+using ProbablyStolen.DigitalStorage.Api.Client;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -45,9 +46,9 @@ public sealed class IOBusTerminalFeatureTests
         var (_, docks, platform) = Create();
         platform.OverviewActions.Count = selected;
 
-        Assert.That(docks.Find(DockSide.Right)!.GetButtons(Context(IOBusTerminalFeature.TerminalName)).Select(button => button.Id),
+        Assert.That(docks.Find(TerminalRailSide.Right)!.GetButtons(Context(IOBusTerminalFeature.TerminalName)).Select(button => button.Id),
             Is.EqualTo(expected));
-        Assert.That(docks.Find(DockSide.Left)!.GetButtons(Context(IOBusTerminalFeature.TerminalName)).Select(button => button.Id),
+        Assert.That(docks.Find(TerminalRailSide.Left)!.GetButtons(Context(IOBusTerminalFeature.TerminalName)).Select(button => button.Id),
             Is.EqualTo(new[] { ModulesFeature.ActionId }));
     }
 
@@ -58,17 +59,17 @@ public sealed class IOBusTerminalFeatureTests
         platform.ListActions.Count = 1;
         var context = ScreenContext(IOBusTerminalFeature.SlotScreenId, current: IOBusTerminalFeature.TerminalName);
 
-        Assert.That(docks.Find(DockSide.Left)!.GetButtons(context).Select(button => button.Id), Is.EqualTo(new[]
+        Assert.That(docks.Find(TerminalRailSide.Left)!.GetButtons(context).Select(button => button.Id), Is.EqualTo(new[]
         {
             ScreenBackButton.ActionIdFor(IOBusTerminalFeature.SlotScreenId), IOBusTerminalFeature.ModeActionId,
             IOBusTerminalFeature.AddGlobalActionId
         }));
-        Assert.That(docks.Find(DockSide.Right)!.GetButtons(context).Select(button => button.Id),
+        Assert.That(docks.Find(TerminalRailSide.Right)!.GetButtons(context).Select(button => button.Id),
             Is.EqualTo(new[] { "import_bus.list.configure", "import_bus.list.delete", "import_bus.list.copy" }));
 
-        docks.Find(DockSide.Left)!.Press(context, IOBusTerminalFeature.ModeActionId, false);
+        docks.Find(TerminalRailSide.Left)!.Press(context, IOBusTerminalFeature.ModeActionId, false);
         Assert.That(platform.Mode, Is.EqualTo(PartitionMode.Blacklist));
-        Assert.That(docks.Find(DockSide.Left)!.GetButtons(context).Single(button => button.Id == IOBusTerminalFeature.ModeActionId)
+        Assert.That(docks.Find(TerminalRailSide.Left)!.GetButtons(context).Single(button => button.Id == IOBusTerminalFeature.ModeActionId)
             .Appearance.IconKey, Is.EqualTo("button_blacklist"));
     }
 
@@ -79,7 +80,7 @@ public sealed class IOBusTerminalFeatureTests
         var (_, docks, platform) = Create(kind);
         platform.ListActions.Count = 3;
         var context = ScreenContext(IOBusTerminalFeature.SlotScreenId, current: IOBusTerminalFeature.TerminalName);
-        var right = docks.Find(DockSide.Right)!;
+        var right = docks.Find(TerminalRailSide.Right)!;
 
         var button = right.GetButtons(context).Single();
         Assert.That(button.Id, Is.EqualTo(IOBusTerminalFeature.ListActionPrefix + ".delete"));
@@ -102,17 +103,17 @@ public sealed class IOBusTerminalFeatureTests
         var slotPage = ScreenContext(IOBusTerminalFeature.SlotScreenId, current: IOBusTerminalFeature.TerminalName);
 
         Assert.That(_log, Is.Empty);
-        Assert.That(docks.Find(DockSide.Left)!.GetButtons(overview).Select(button => button.Id),
+        Assert.That(docks.Find(TerminalRailSide.Left)!.GetButtons(overview).Select(button => button.Id),
             Is.EqualTo(new[] { IOBusTerminalFeature.SchedulingActionId, ModulesFeature.ActionId }).Or
                 .EqualTo(new[] { ModulesFeature.ActionId, IOBusTerminalFeature.SchedulingActionId }));
-        Assert.That(docks.Find(DockSide.Left)!.GetButtons(slotPage).Select(button => button.Id), Is.EqualTo(new[]
+        Assert.That(docks.Find(TerminalRailSide.Left)!.GetButtons(slotPage).Select(button => button.Id), Is.EqualTo(new[]
         {
             ScreenBackButton.ActionIdFor(IOBusTerminalFeature.SlotScreenId), IOBusTerminalFeature.AddGlobalActionId
         }));
 
-        docks.Find(DockSide.Left)!.Press(overview, IOBusTerminalFeature.SchedulingActionId, false);
+        docks.Find(TerminalRailSide.Left)!.Press(overview, IOBusTerminalFeature.SchedulingActionId, false);
         Assert.That(platform.Scheduling, Is.EqualTo(BusSchedulingMode.RoundRobin));
-        Assert.That(docks.Find(DockSide.Left)!.GetButtons(overview).Single(button => button.Id == IOBusTerminalFeature.SchedulingActionId)
+        Assert.That(docks.Find(TerminalRailSide.Left)!.GetButtons(overview).Single(button => button.Id == IOBusTerminalFeature.SchedulingActionId)
             .Appearance.IconKey, Is.EqualTo("button_bus_schedule_round_robin"));
     }
 
@@ -123,7 +124,7 @@ public sealed class IOBusTerminalFeatureTests
         platform.Editable = false;
         var context = ScreenContext(IOBusTerminalFeature.SlotScreenId, current: IOBusTerminalFeature.TerminalName);
 
-        Assert.That(docks.Find(DockSide.Left)!.GetButtons(context).Select(button => button.Id),
+        Assert.That(docks.Find(TerminalRailSide.Left)!.GetButtons(context).Select(button => button.Id),
             Is.EqualTo(new[] { ScreenBackButton.ActionIdFor(IOBusTerminalFeature.SlotScreenId) }));
     }
 

@@ -46,7 +46,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
     private readonly SlotLoreTooltip _lore = new("import_bus_rule");
     private readonly SlotHoverHintCoordinator _hint;
     private IDisposable? _sinkRegistration;
-    private Image? _listDrop;
+    private int _refused = -1;
     private TerminalSelectionBandView? _band;
     private PointerPoint _marqueeOrigin;
     private int _landing = -1;
@@ -99,7 +99,10 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         var text = _owner.Text;
         var slot = Slot;
         var icons = _owner.ButtonIcons;
+        // Every panel is as wide as the list's intake, so their edges line up.
+        var body = TerminalWindowMetrics.GetGridWidth(_owner.SlotMetrics) + 2 * MachineryBox.RecessInset;
 
+        MachinerySection.BeginPanel(builder, SlotTitle(slot), body);
         builder.BeginRow(Gap, TextAnchor.MiddleLeft);
         builder.BeginGrid(1, _owner.SlotMetrics.SlotPixels, _owner.SlotMetrics.SlotPixels, spacing: 0f);
         _icon = new ItemSlotGrid(_owner.Pictures, showBadge: false, _owner.SlotMetrics);
@@ -125,9 +128,18 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         builder.End();
 
         BuildColor(builder, slot);
-        BuildGlobalRules(builder, slot);
+        builder.End();
+        BuildGlobalRules(builder, slot, body);
 
-        builder.AddLabel(text.Get(slot.Mode == PartitionMode.Whitelist ? "bus_list_whitelist" : "bus_list_blacklist"));
+        MachinerySection.BeginPanel(builder, text.Get(slot.Mode == PartitionMode.Whitelist
+            ? "partition_mode_whitelist" : "partition_mode_blacklist"), body);
+        var listHint = text.Get(slot.Mode == PartitionMode.Whitelist ? "bus_list_whitelist" : "bus_list_blacklist");
+        builder.AddLabel(listHint);
+        RuleCardWidgets.FixWidth(builder.Last.root, body);
+        RuleCardWidgets.Ellipsis(builder.Last);
+        EllipsisHint.Attach(builder.Last, listHint);
+        if (builder.Last.text != null) builder.Last.text.color = MachineryStyle.BUTTON_TEXT_DISABLED;
+        MachinerySection.BeginIntake(builder, body, 0f);
         builder.BeginGrid(BusDraft.ListColumns, _owner.SlotMetrics.SlotPixels, _owner.SlotMetrics.SlotPixels,
             spacing: TerminalWindowMetrics.CellSpacing);
         _list = new ItemSlotGrid(_owner.Pictures, showBadge: false, _owner.SlotMetrics);
@@ -136,9 +148,10 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
             if (_list.Button(index) is { } button) NativeWindowLayer.BlockWindowDrag(button.root);
         _list.DisableClickTint();
         builder.End();
-        _listDrop = _list.CreateDropHighlight(TerminalWindowMetrics.GetGridWidth(_owner.SlotMetrics),
-            TerminalWindowMetrics.GetGridHeight(_owner.SlotMetrics, ListCapacity / BusDraft.ListColumns));
+        builder.End();
+        builder.End();
         _landing = -1;
+        _refused = -1;
         _iconLanding = false;
         FillList();
 
@@ -189,17 +202,24 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         if (Draft.SetColor(new BusSlotColor((byte)(marker.Rgb >> 16), (byte)(marker.Rgb >> 8), (byte)marker.Rgb))) Redraw();
     }
 
-    private void BuildGlobalRules(CustomUIBuilder builder, BusSlotConfig slot)
+    private string SlotTitle(BusSlotConfig slot) => slot.Name is { Length: > 0 } name
+        ? ProbablyStolen.DigitalStorage.Client.Tooltips.TooltipLiteralText.ForRichText(name)
+        : _owner.Text.Get("bus_slot_unnamed", slot.Ordinal + 1);
+
+    private void BuildGlobalRules(CustomUIBuilder builder, BusSlotConfig slot, float body)
     {
         var text = _owner.Text;
         if (slot.GlobalRules.Count == 0) return;
-        builder.AddLabel(text.Get("bus_global_rules"));
+        MachinerySection.BeginPanel(builder, text.Get("bus_global_rules"), body);
         foreach (var rule in slot.GlobalRules)
         {
             var id = rule.RuleId;
             builder.BeginRow(Gap, TextAnchor.MiddleLeft);
-            builder.AddLabel(rule.Name ?? _owner.RuleText.Summary(rule));
+            RuleCardWidgets.FixWidth(builder.CurrentContainer.gameObject, body);
+            var summary = rule.Name ?? _owner.RuleText.Summary(rule);
+            builder.AddLabel(summary);
             RuleCardWidgets.Ellipsis(builder.Last);
+            EllipsisHint.Attach(builder.Last, summary);
             var layout = builder.Last.root.GetComponent<LayoutElement>() ?? builder.Last.root.AddComponent<LayoutElement>();
             layout.flexibleWidth = 1f;
             var edit = TerminalButtonView.AddIcon(builder, _owner.ButtonIcons, "button_edit", false, () => OpenGlobal(id), Control);
@@ -209,6 +229,8 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
             TerminalTooltipPresenter.SetButtonText(delete, text.Get("bus_global_delete_tip"));
             builder.End();
         }
+
+        builder.End();
     }
 
     private void PaintIcon(BusSlotConfig slot)
@@ -260,6 +282,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         for (var index = 0; index < ListCapacity; index++)
             _list.SetTone(index, index == source ? SlotTone.Source
                 : index == _landing ? SlotTone.Target
+                : index == _refused ? SlotTone.Refused
                 : _selection.Contains(index) ? SlotTone.Selected
                 : SlotTone.Normal);
         _icon?.SetTone(0, _iconLanding ? SlotTone.Target : SlotTone.Normal);
@@ -314,7 +337,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
 
         if (OverIcon(point))
         {
-            SetPreview(-1, icon: true, TerminalDropHighlight.Hidden);
+            SetPreview(-1, icon: true);
             return;
         }
 
@@ -324,27 +347,28 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
             return;
         }
 
+        var index = _list.IndexAt(point, Camera(), ListCapacity);
         if (key == null || !FallbackItemKey.HasIdentifier(key))
         {
-            SetPreview(-1, icon: false, TerminalDropHighlight.Rejected);
+            SetPreview(-1, icon: false, refused: index);
             return;
         }
 
-        var index = _list.IndexAt(point, Camera(), ListCapacity);
         var landing = list.PreviewSample(key, index, detailed).Slot;
-        SetPreview(landing, icon: false, landing < 0 ? TerminalDropHighlight.Rejected : TerminalDropHighlight.Hover);
+        SetPreview(landing, icon: false, refused: landing < 0 ? index : -1);
     }
 
-    private void SetPreview(int landing, bool icon, TerminalDropHighlight state)
+    // Only the slot the item would land in, or the slot it cannot land in, changes colour; the list stays as it is.
+    private void SetPreview(int landing, bool icon, int refused = -1)
     {
-        ItemSlotGrid.SetDropHighlight(_listDrop, state);
-        if (_landing == landing && _iconLanding == icon) return;
+        if (_landing == landing && _iconLanding == icon && _refused == refused) return;
         _landing = landing;
         _iconLanding = icon;
+        _refused = refused;
         ApplyTones();
     }
 
-    private void ClearPreview() => SetPreview(-1, icon: false, TerminalDropHighlight.Hidden);
+    private void ClearPreview() => SetPreview(-1, icon: false);
 
     private void AddSamples(int index, IReadOnlyList<TerminalRuleSample> samples, bool detailed)
     {

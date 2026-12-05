@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using ProbablyStolen.DigitalStorage.Api.Registries;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.CategoryTerminal;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Stacking;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 
@@ -49,6 +50,7 @@ internal sealed class StorageContentRegistration : IDisposable
         Add(CellUpgradeInventory.TypeLimitId, () => Create(modules.CreateTypeLimit));
         Add(CellUpgradeInventory.EqualDistributionId, () => Create(modules.CreateEqualDistribution));
         Add(StackingModule.ModuleId, () => Create(terminalModules.CreateStackDisplay));
+        Add(CategoryTerminalModule.ModuleId, () => Create(terminalModules.CreateCategoryTerminal));
         foreach (var tier in StorageCellTier.All)
         {
             Func<GameItem> createComponent = () => Create(() => component.Create(tier));

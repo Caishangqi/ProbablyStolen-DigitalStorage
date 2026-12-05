@@ -17,7 +17,7 @@ public sealed class ExportBusConfigCodecTests
 
     private static BusConfigFailure Failure(string text)
     {
-        Assert.That(ExportBusConfigCodec.TryDecode(text, out var config, out var failure), Is.False);
+        Assert.That(ExportBusConfigCodec.TryDecode(text, out var config, out var failure, out _), Is.False);
         Assert.That(config.Count, Is.Zero);
         return failure;
     }
@@ -30,7 +30,7 @@ public sealed class ExportBusConfigCodecTests
         var text = ExportBusConfigCodec.Encode(BusConfig.Of(new[] { Slot(0), Slot(5) }, mode));
 
         Assert.That(text.Split('\n')[1], Is.EqualTo("S\t" + code));
-        Assert.That(ExportBusConfigCodec.TryDecode(text, out var config, out _), Is.True);
+        Assert.That(ExportBusConfigCodec.TryDecode(text, out var config, out _, out _), Is.True);
         Assert.That(config.Scheduling, Is.EqualTo(mode));
         Assert.That(ExportBusConfigCodec.Encode(config), Is.EqualTo(text));
     }
@@ -40,7 +40,7 @@ public sealed class ExportBusConfigCodecTests
     {
         var text = "e1\nS\tD\n" + ImportSlotLine;
 
-        Assert.That(ExportBusConfigCodec.TryDecode(text, out var config, out _), Is.True);
+        Assert.That(ExportBusConfigCodec.TryDecode(text, out var config, out _, out _), Is.True);
         Assert.That(config.TryGet(3, out var slot), Is.True);
         Assert.That((slot.Keep, slot.Name, slot.LastPath), Is.EqualTo((5, "水果", "店面")));
         Assert.That(ExportBusConfigCodec.Encode(config), Is.EqualTo(text));
@@ -67,13 +67,14 @@ public sealed class ExportBusConfigCodecTests
     }
 
     [Test]
-    public void TooManyRules_AreRefused()
+    public void RulesPastTheList_AreDropped()
     {
         var rules = Enumerable.Range(0, 19).Select(index => PartitionRule.ForSample("r" + index, index, new ItemKey("x" + index)));
         var text = "e1\nS\tD\n0\t-\t-\tW\t0\t4FA3E0\t-\t-\t" +
             Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(PartitionRuleCodec.Encode(rules))) + "\tdjE=";
 
-        Assert.That(Failure(text), Is.EqualTo(BusConfigFailure.ValueOutOfRange));
+        Assert.That(ExportBusConfigCodec.TryDecode(text, out var config, out _, out var dropped), Is.True);
+        Assert.That((config.Slots.Single().ItemRules.Count, dropped), Is.EqualTo((18, 1)));
     }
 
     [Test]
@@ -81,7 +82,7 @@ public sealed class ExportBusConfigCodecTests
     {
         var text = "e1\nS\tR\n0\t-\t-\tW\t0\t4FA3E0\tnot-a-picture\t-\tdjE=\tdjE=";
 
-        Assert.That(ExportBusConfigCodec.TryDecode(text, out var config, out _), Is.True);
+        Assert.That(ExportBusConfigCodec.TryDecode(text, out var config, out _, out _), Is.True);
         Assert.That(config.TryGet(0, out var slot) && slot.HasCustomAppearance && slot.Appearance == null, Is.True);
         Assert.That(ExportBusConfigCodec.Encode(config), Is.EqualTo(text));
     }

@@ -272,7 +272,7 @@ network_card_digital_storage,Storage Network
 network_digital_storage_starter_title,Digital Storage Basics
 network_digital_storage_starter_desc,"Get a controller with a battery, a drive, a terminal, an empty 1k storage cell, and the Digital Storage Manual. A data scientist will visit your store regularly."
 network_digital_storage_advanced_title,Advanced Data Management
-network_digital_storage_advanced_desc,"Get a Cell Workbench, an Equal Distribution Module, a Stack Display Module and a Type Limit Module. Afterward, Dr. Jackson's storage components top out at 64k, and the data scientist rotates through higher-capacity components and advanced modules."
+network_digital_storage_advanced_desc,"Get a Cell Workbench, an Equal Distribution Module, a Stack Display Module, a Category Terminal Module and a Type Limit Module. Afterward, Dr. Jackson's storage components top out at 64k, and the data scientist rotates through higher-capacity components and advanced modules."
 network_digital_storage_expert_title,Expert Data Management
 network_digital_storage_expert_desc,"Get an IO Port. From then on, Dr. Jackson and the data scientist each try to stock a 256k storage component and an IO Port whenever they visit."
 data_scientist_name,Data Scientist
@@ -453,7 +453,8 @@ terminal_functions_next_page,Next page
 terminal_view_storage,Storage
 terminal_view_diagnostics,Test
 terminal_button_diagnostics_rail_tip,Diagnostic test button. Only writes a log line.
-terminal_button_diagnostics_picker_tip,Open the diagnostic test page
+terminal_button_diagnostics_page_tip,Open the diagnostic test page
+terminal_button_diagnostics_group_tip,Diagnostic test functions
 terminal_back,Back to the terminal
 terminal_modules_unavailable,Module panel unavailable
 terminal_page_unavailable,This page cannot be opened
@@ -689,6 +690,7 @@ bus_state_lost,Target lost
 bus_state_out_of_stage,Beyond the current stage
 bus_state_unlinked,Not linked
 bus_status_config_unreadable,Configuration unreadable: the bus is idle and the panel is read-only
+bus_status_rules_dropped,Some saved rules could not be read and were removed. The next change saves the list without them.
 bus_status_reconfigure_legacy,Older Import Bus settings are not used. Configure the slots again to save new settings.
 bus_target_tip,Hold and drag onto a grid to link; right click: clear link
 bus_info_state,State: {0}
@@ -876,3 +878,63 @@ integration_industrial_label,Import industrial stock
 integration_industrial_tooltip,"Import from supported stock and export grids through an import bus, a terminal window, or by dropping stock onto a terminal item. Bulk stock enters storage as singles when each unit's state can be preserved."
 terminal_storage_source_identity,This stock cannot be copied with its full item state
 terminal_storage_source_failed,The stock transfer stopped because its result could not be verified
+terminal_view_category,Category Terminal
+module_category_terminal_name,Category Terminal Module
+module_category_terminal_desc,Adds the Category Terminal view: a column of item types and your own categories beside the grid. Install it in the terminal's module bay.
+terminal_button_category_config_tip,Edit categories
+category_clear_selection,Clear selection
+category_unreadable_row,Custom categories unreadable
+category_tooltip_name,{0}
+category_tooltip_builtin,"Game item type, cannot be edited"
+category_tooltip_custom,Custom category
+category_tooltip_no_rules,"No rule cards yet, so it lists nothing."
+category_tooltip_unavailable,Cannot read this category. Its stored text is kept unchanged.
+category_config_title,Custom categories
+category_config_count,{0} / {1}
+category_config_empty,No custom categories yet. Click + to create one.
+category_config_add_tip,New category
+category_config_saved_immediately,Changes are saved immediately.
+category_config_saved,Saved.
+category_config_deleted,Category deleted.
+category_config_read_only,These categories cannot be edited because some stored text cannot be read.
+category_config_unreadable,Cannot read the stored categories. They are kept unchanged and cannot be edited.
+category_config_rules_dropped,Some saved rule cards could not be read and were removed. The next change saves the categories without them.
+category_config_too_large,Too many rules to store. Nothing was changed.
+category_config_write_failed,Saving failed. The previous categories are kept.
+category_config_invalid_name,Names need 1 to 32 characters without line breaks. The old name is kept.
+category_config_limit,"Limit reached: 64 categories, 32 rule cards each."
+category_default_name,Unnamed category {0}
+category_name_placeholder,Category name
+category_rule_count,{0} rules
+category_edit_tip,Edit rule cards
+category_delete_tip,Delete category
+category_edit_hint,An item belongs to this category when any card matches. + adds another card.
+category_rule_add_tip,Add another rule card. An item that matches any card belongs to the category
+category_rule_delete_tip,Delete rule card
+manual_terminal_category,Category Terminal
+manual_category_install_heading,Install the module
+manual_category_install,Put the Category Terminal Module in a terminal's module bay. The view button on the rail then switches between the storage view and the Category Terminal. The terminal remembers the last view.
+manual_category_select_heading,Filter by category
+manual_category_select,"Click categories in the left column to show only their items. With several selected, the grid shows items in any of them. Drag to select a range, right-click to deselect, double right-click or Clear selection to show everything again."
+manual_category_custom_heading,Your own categories
+manual_category_custom,Edit categories opens your list. Each category holds rule cards written like partition rules; an item belongs when any card matches. Categories are saved on the terminal item and stay when the module is removed.
+category_tooltip_rule,{0}
+category_hint_left,Left click: select or deselect
+category_hint_right,Right click: deselect
+category_hint_drag,Drag: select a range
+category_hint_right_drag,Right drag: deselect a range
+category_hint_double_right,Double right click: clear the selection
+category_column_title,Categories
+category_name_label,Name
+category_color_label,Color
+category_color_tip,"The color of the bar beside this category in the column. Type #RGB or #RRGGBB, or pick a preset."
+category_config_invalid_color,Colors are written #RGB or #RRGGBB. The old color is kept.
+category_rule_sample_hint,Drop an item on this page to use it as a sample: copy its details and see its attributes.
+category_rule_add_unfinished,Finish a condition on this card before adding another
+category_rule_tab,Card {0}
+partition_value_or,{0} or {1}
+partition_type_confirm,Choose {0} types
+category_cards_title,Rule cards
+partition_rule_title,Rule
+bus_slots_title,Slots
+stacking_display_title,Display

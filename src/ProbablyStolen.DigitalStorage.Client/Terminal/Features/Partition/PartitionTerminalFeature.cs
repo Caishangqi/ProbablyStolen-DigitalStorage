@@ -1,3 +1,4 @@
+using ProbablyStolen.DigitalStorage.Api.Client;
 using System;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.DisplaySettings;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
@@ -68,20 +69,20 @@ public static class PartitionTerminalFeature
         if (createSettings == null) throw new ArgumentNullException(nameof(createSettings));
         if (slotActions == null) throw new ArgumentNullException(nameof(slotActions));
 
-        registry.AddDock(DockSide.Left, StorageTerminal.StorageTerminalFeature.LeftDockTitleKey);
-        registry.AddDock(DockSide.Right, StorageTerminal.StorageTerminalFeature.RightDockTitleKey);
+        registry.AddDock(TerminalRailSide.Left, StorageTerminal.StorageTerminalFeature.LeftDockTitleKey);
+        registry.AddDock(TerminalRailSide.Right, StorageTerminal.StorageTerminalFeature.RightDockTitleKey);
         registry.AddTerminal(new TerminalDefinition(TerminalName, 0, "partition_title", _ => true, createView));
-        registry.AddAction(new TerminalAction(ModeActionName, 0, DockSide.Left, ActionPlacement.Rail, ActionScope.AllViews, _ => true,
+        registry.AddAction(new TerminalAction(ModeActionName, 0, TerminalActionPlacement.Rail(TerminalRailSide.Left), TerminalActionScope.AllViews, _ => true,
             context => new ButtonAppearance(readMode(context) == PartitionMode.Blacklist
                 ? "button_blacklist" : "button_whitelist", "partition_mode_button",
                 readMode(context) == PartitionMode.Blacklist ? "partition_mode_blacklist" : "partition_mode_whitelist"),
             toggleMode));
-        registry.AddSetting(ViewSize, 1, DockSide.Left, ActionPlacement.Rail, ActionScope.AllViews);
+        registry.AddSetting(ViewSize, 1, TerminalActionPlacement.Rail(TerminalRailSide.Left), TerminalActionScope.AllViews);
         DisplaySettingsFeature.Register(registry, 2, createSettings);
-        registry.AddAction(new TerminalAction(ClearActionName, 3, DockSide.Left, ActionPlacement.Rail, ActionScope.View(TerminalName), _ => true,
+        registry.AddAction(new TerminalAction(ClearActionName, 3, TerminalActionPlacement.Rail(TerminalRailSide.Left), TerminalActionScope.View(TerminalName), _ => true,
             _ => new ButtonAppearance("button_clear", "partition_clear"), clear));
         // Middle click and the copy button act only on one rule; several selected rules can only be deleted.
-        SlotDockActions.Register(registry, SlotActionPrefix, ActionScope.View(TerminalName), slotActions, offersClearLink: false);
+        SlotDockActions.Register(registry, SlotActionPrefix, TerminalActionScope.View(TerminalName), slotActions, offersClearLink: false);
         ScreenBackButton.Register(registry, RuleScreenId, StorageTerminal.StorageTerminalFeature.RightDockTitleKey);
     }
 }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using NUnit.Framework;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.CategoryTerminal;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Stacking;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Platform.Content;
@@ -28,6 +29,7 @@ internal sealed class ItemContentSynchronizationTests
             [CellUpgradeInventory.EqualDistributionId] = 200,
             [CellUpgradeInventory.TypeLimitId] = 100,
             [StackingModule.ModuleId] = 200,
+            [CategoryTerminalModule.ModuleId] = 200,
             [StorageManualItem.ItemId] = 25
         };
         foreach (var tier in StorageCellTier.All)

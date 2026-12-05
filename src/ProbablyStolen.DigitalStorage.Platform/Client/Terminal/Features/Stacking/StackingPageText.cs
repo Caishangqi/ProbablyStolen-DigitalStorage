@@ -52,29 +52,6 @@ internal static class StackingPageText
 
     internal static Color Tint(StackingMarker marker) =>
         RenderHandler.GetColorFromPalette((RenderHandler.ColorPalette)marker.Rgb);
-
-    /// <summary>Reads the stored identities, or none when the inventory cannot be read.</summary>
-    internal static IReadOnlyList<ItemKey> StoredKeys(TerminalWindowHost window, StorageTerminalServices storage)
-    {
-        using var read = ReadInventory(window, storage);
-        return read?.Snapshot?.Entries.Select(entry => entry.Key).ToArray() ?? Array.Empty<ItemKey>();
-    }
-
-    internal static StorageService.SupplierStorage? ReadInventory(TerminalWindowHost window, StorageTerminalServices storage)
-    {
-        var read = storage.BeginRead();
-        try
-        {
-            foreach (var _ in read.Load()) { }
-            if (read.TryCommit()) return read;
-        }
-        catch (Exception error)
-        {
-            window.WriteWarning($"stacking_page failed=read_inventory error={error.GetType().Name}");
-        }
-        read.Dispose();
-        return null;
-    }
 }
 
 /// <summary>
@@ -89,7 +66,7 @@ internal sealed class StackingItemNames
     {
         try
         {
-            using var read = StackingPageText.ReadInventory(window, storage);
+            using var read = storage.ReadInventory();
             if (read?.Snapshot is not { } snapshot) return;
             foreach (var entry in snapshot.Entries)
             {

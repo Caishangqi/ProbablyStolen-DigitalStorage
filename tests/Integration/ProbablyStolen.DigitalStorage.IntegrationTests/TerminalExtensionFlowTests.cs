@@ -1,3 +1,4 @@
+using ProbablyStolen.DigitalStorage.Api.Client;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -85,7 +86,7 @@ public sealed class TerminalExtensionFlowTests
         Assert.That(Ids(host), Is.EqualTo(new[]
         {
             ModulesFeature.ActionId, TerminalStyleFeature.SettingName, DiagnosticsFeature.RailActionId,
-            ActionSelectionButton.ButtonId, TerminalSelectionButton.ButtonId
+            DiagnosticsFeature.GroupId.ToString(), TerminalSelectionButton.ButtonId
         }));
     }
 
@@ -123,7 +124,7 @@ public sealed class TerminalExtensionFlowTests
         Left(host).Select(host.Context, terminalName);
     }
 
-    private static VerticalButtonBar Left(TerminalHost host) => host.Docks.Find(DockSide.Left)!;
+    private static VerticalButtonBar Left(TerminalHost host) => host.Docks.Find(TerminalRailSide.Left)!;
 
     private static string[] Ids(TerminalHost host) => Left(host).GetButtons(host.Context).Select(button => button.Id).ToArray();
 

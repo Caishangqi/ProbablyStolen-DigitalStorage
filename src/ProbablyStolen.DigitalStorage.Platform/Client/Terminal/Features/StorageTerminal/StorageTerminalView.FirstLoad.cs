@@ -200,6 +200,7 @@ internal sealed partial class StorageTerminalView
         StorageMenu? menu = null;
         StorageScreen? screen = null;
         long pipelineRevision = -1;
+        long filterRevision = -1;
         long searchRevision = -1;
         var sortOrder = _services.Settings.SortOrder;
         var sortDirection = _services.Settings.SortDirection;
@@ -207,7 +208,7 @@ internal sealed partial class StorageTerminalView
         int row = 0;
         int rows = 0;
         TerminalFirstLayout.Result? background = null;
-        IStorageEntryProjector? layoutProjector = null;
+        IProjectionStage? layoutProjector = null;
         var parts = new LayoutParts();
         TerminalFirstLoad? load = null;
         load = new TerminalFirstLoad(Steps(), Commit, Stopwatch.GetTimestamp,
@@ -229,16 +230,17 @@ internal sealed partial class StorageTerminalView
             }
 
             pipelineRevision = _host.Pipeline.Revision;
+            filterRevision = _host.Pipeline.FilterRevision;
             query = _services.SearchText;
             row = _loadScrollRow;
             rows = _host.Rows;
             _attributes.Clear();
             var inBackground = attempt.AllowsBackgroundLayout && snapshot.Online &&
                 prepared.Length >= TerminalFirstLayout.MinimumEntries;
-            layoutProjector = _host.Pipeline.ActiveProjector(_host.Context);
-            parts.Projector = layoutProjector?.Id ?? "none";
+            layoutProjector = _host.Pipeline.ActiveProjection(_host.Context);
+            parts.Projector = layoutProjector == null ? "none" : _host.Pipeline.StageId(layoutProjector) ?? "none";
             Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? detached = null;
-            if (inBackground && layoutProjector is IPrecomputedProjector precomputed && _host.Context is { } context)
+            if (inBackground && layoutProjector is IPrecomputedProjection precomputed && _host.Context is { } context)
             {
                 if (!IsCurrentLoad(load) || !PresentationIsCurrent()) yield break;
                 var attributes = ReadAttributes(precomputed, prepared, read, parts);
@@ -305,7 +307,8 @@ internal sealed partial class StorageTerminalView
                 if (!IsCurrentLoad(load) || !PresentationIsCurrent()) yield break;
                 var queuedAt = Stopwatch.GetTimestamp();
                 using var layout = TerminalFirstLayout.TryStart(prepared, snapshot.StorageUnavailable, sortOrder,
-                    sortDirection, detached, queuedAt, _services.ModId, static (modId, work) => ModHelper.RunInBackground(modId, work));
+                    sortDirection, new StorageViewPlan(_host.Pipeline.DetachFilter(_host.Context), detached), queuedAt,
+                    _services.ModId, static (modId, work) => ModHelper.RunInBackground(modId, work));
                 if (layout == null) load!.RejectLayoutSubmission();
                 else
                 {
@@ -318,12 +321,12 @@ internal sealed partial class StorageTerminalView
                         if (!PresentationIsCurrent()) yield break;
                     }
                     var built = result?.Menu;
-                    if (built != null && ReferenceEquals(_host.Pipeline.ActiveProjector(_host.Context), layoutProjector))
+                    if (built != null && ReferenceEquals(_host.Pipeline.ActiveProjection(_host.Context), layoutProjector))
                     {
                         background = result;
                         menu = built;
-                        // The menu was grouped by the detached projection; later refreshes group with the live one.
-                        if (layoutProjector != null) menu.BindProjection(Project);
+                        // The menu was built with the detached plan; later refreshes filter and group with the live one.
+                        menu.BindPlan(MainPlan());
                     }
                     var outcome = result switch
                     {
@@ -351,7 +354,7 @@ internal sealed partial class StorageTerminalView
                     var menuStart = Stopwatch.GetTimestamp();
                     menu = new StorageMenu();
                     menu.SetSort(sortOrder, sortDirection);
-                    if (_host.Pipeline.ActiveProjector(_host.Context) != null) menu.SetProjection(Project);
+                    menu.SetPlan(MainPlan());
                     menu.BroadcastChanges(new TerminalInventorySnapshot(snapshot.Online, prepared, snapshot.StorageUnavailable));
                     parts.Menu = Stopwatch.GetTimestamp() - menuStart;
                 }
@@ -420,6 +423,7 @@ internal sealed partial class StorageTerminalView
         }
 
         bool PresentationIsCurrent() => _inventoryRevision == inventoryRevision && _host.Pipeline.Revision == pipelineRevision &&
+            _host.Pipeline.FilterRevision == filterRevision &&
             _services.Search.ConfigurationRevision == searchRevision && _services.Settings.SortOrder == sortOrder &&
             _services.Settings.SortDirection == sortDirection && _loadScrollRow == row && _host.Rows == rows &&
             _services.SearchText == query;
@@ -428,7 +432,7 @@ internal sealed partial class StorageTerminalView
         {
             if (screen == null || menu == null || read.Snapshot is not { } snapshot || !PresentationIsCurrent())
                 return false;
-            if (background != null && (!ReferenceEquals(_host.Pipeline.ActiveProjector(_host.Context), layoutProjector) ||
+            if (background != null && (!ReferenceEquals(_host.Pipeline.ActiveProjection(_host.Context), layoutProjector) ||
                 background.Menu == null || !IsCurrentLoad(load) || !PresentationIsCurrent())) return false;
             var page = screen.GetPage();
             DrawPageControls(page, snapshot.StorageUnavailable, screen.PageSize);
@@ -438,6 +442,7 @@ internal sealed partial class StorageTerminalView
             _menu = menu;
             _pictures.Adopt(pictures);
             _pipelineRevision = pipelineRevision;
+            _filterRevision = filterRevision;
             _searchRevision = searchRevision;
             _hoverPanels = null;
             _storageUnavailable = snapshot.StorageUnavailable;
@@ -454,7 +459,7 @@ internal sealed partial class StorageTerminalView
     }
 
     // Reads the projector's attributes once; the reader keeps them for every grouping that follows.
-    private EntryAttributes ReadAttributes(IStorageEntryProjector projector, IReadOnlyList<TerminalEntry> entries,
+    private EntryAttributes ReadAttributes(IProjectionStage projector, IReadOnlyList<TerminalEntry> entries,
         StorageService.SupplierStorage read, LayoutParts parts)
     {
         var start = Stopwatch.GetTimestamp();
@@ -469,7 +474,7 @@ internal sealed partial class StorageTerminalView
 
     // Takes the keys the projector still lacks. A projector that fails here is left to the projection, which reports
     // it as usual.
-    private IProjectionWork? PrepareKeys(IPrecomputedProjector projector, TerminalContext context,
+    private IProjectionWork? PrepareKeys(IPrecomputedProjection projector, TerminalContext context,
         IReadOnlyList<TerminalEntry> entries, EntryAttributes attributes)
     {
         try { return projector.Prepare(entries, context, attributes); }

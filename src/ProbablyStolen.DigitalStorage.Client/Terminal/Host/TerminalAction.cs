@@ -12,35 +12,18 @@ public sealed class TerminalAction
     /// <summary>Creates an action.</summary>
     /// <param name="id">The unique id.</param>
     /// <param name="order">The sort order within its group; ties sort by id.</param>
-    /// <param name="side">The dock it shows on; that side must have a registered dock.</param>
-    /// <param name="placement">Whether it shows on the dock directly or in the dock's selection panel.</param>
+    /// <param name="target">The rail or named group it shows in; the rail's side must have a registered dock.</param>
     /// <param name="scope">The views or sub-screen it applies to.</param>
     /// <param name="isVisible">Whether it shows in a context.</param>
     /// <param name="appearance">Its label and tooltip in a context.</param>
     /// <param name="onPress">Runs on press.</param>
-    public TerminalAction(string id, int order, DockSide side, ActionPlacement placement, ActionScope scope,
+    public TerminalAction(string id, int order, TerminalActionPlacement target, TerminalActionScope scope,
         Func<TerminalContext, bool> isVisible, Func<TerminalContext, ButtonAppearance> appearance,
         Action<TerminalContext> onPress)
-        : this(id, order, TerminalActionPlacement.Rail((TerminalRailSide)side), scope, isVisible, appearance, onPress,
-            placement == ActionPlacement.Picker)
-    {
-    }
-
-    /// <summary>Creates an action on a rail or in a named group.</summary>
-    public TerminalAction(string id, int order, TerminalActionPlacement target, ActionScope scope,
-        Func<TerminalContext, bool> isVisible, Func<TerminalContext, ButtonAppearance> appearance,
-        Action<TerminalContext> onPress) : this(id, order, target, scope, isVisible, appearance, onPress, false)
-    {
-    }
-
-    private TerminalAction(string id, int order, TerminalActionPlacement target, ActionScope scope,
-        Func<TerminalContext, bool> isVisible, Func<TerminalContext, ButtonAppearance> appearance,
-        Action<TerminalContext> onPress, bool isPicker)
     {
         Id = string.IsNullOrEmpty(id) ? throw new ArgumentException("An action id is required.", nameof(id)) : id;
         Order = order;
         Target = target ?? throw new ArgumentNullException(nameof(target));
-        IsPicker = isPicker;
         Scope = scope ?? throw new ArgumentNullException(nameof(scope));
         IsVisible = isVisible ?? throw new ArgumentNullException(nameof(isVisible));
         Appearance = appearance ?? throw new ArgumentNullException(nameof(appearance));
@@ -56,10 +39,8 @@ public sealed class TerminalAction
     /// <summary>Gets the rail or group that contains the action.</summary>
     public TerminalActionPlacement Target { get; }
 
-    internal bool IsPicker { get; }
-
     /// <summary>Gets the views or sub-screen it applies to.</summary>
-    public ActionScope Scope { get; }
+    public TerminalActionScope Scope { get; }
 
     /// <summary>Gets whether it shows in a context.</summary>
     public Func<TerminalContext, bool> IsVisible { get; }

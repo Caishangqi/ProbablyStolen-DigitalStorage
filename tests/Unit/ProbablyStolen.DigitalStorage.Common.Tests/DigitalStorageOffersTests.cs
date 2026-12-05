@@ -33,7 +33,7 @@ public sealed class DigitalStorageOffersTests
     }
 
     [TestCase(5, new[] { "Component 64k", "TypeLimit Rare" })]
-    [TestCase(12, new[] { "Component 64k", "EqualDistributionModule", "StackDisplayModule" })]
+    [TestCase(12, new[] { "Component 64k", "EqualDistributionModule", "StackDisplayModule", "CategoryTerminalModule" })]
     [TestCase(19, new[] { "Component 16k", "Component 16k", "TypeLimit Epic" })]
     [TestCase(26, new[] { "Component 64k", "TypeLimit Rare" })]
     public void ScientistStock_AfterAdvancedUpgrade_AddsTheWeeklyRotation(int day, string[] rotation)
@@ -67,8 +67,9 @@ public sealed class DigitalStorageOffersTests
 
     [TestCase(5, "EqualDistributionModule", "Component 16k")]
     [TestCase(12, "StackDisplayModule", "Component 64k")]
-    [TestCase(19, "TypeLimit Common", "Component 16k")]
-    [TestCase(26, "EqualDistributionModule", "Component 64k")]
+    [TestCase(19, "CategoryTerminalModule", "Component 16k")]
+    [TestCase(26, "TypeLimit Common", "Component 64k")]
+    [TestCase(33, "EqualDistributionModule", "Component 16k")]
     public void JacksonGuaranteedStock_RotatesOneModuleAndOneHighComponent(int day, string module, string component)
     {
         Assert.That(Names(DigitalStorageOffers.JacksonGuaranteedStock(day)), Is.EqualTo(new[] { module, component }));

@@ -1,3 +1,4 @@
+using ProbablyStolen.DigitalStorage.Api.Client;
 using System;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
@@ -26,6 +27,6 @@ public static class TerminalStyleFeature
     public static void Register(TerminalRegistry registry)
     {
         if (registry == null) throw new ArgumentNullException(nameof(registry));
-        registry.AddSetting(TerminalStyle, 10, DockSide.Left, ActionPlacement.Rail, ActionScope.AllViews);
+        registry.AddSetting(TerminalStyle, 10, TerminalActionPlacement.Rail(TerminalRailSide.Left), TerminalActionScope.AllViews);
     }
 }

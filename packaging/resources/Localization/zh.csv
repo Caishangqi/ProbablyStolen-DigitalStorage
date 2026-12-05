@@ -272,7 +272,7 @@ network_card_digital_storage,存储网络
 network_digital_storage_starter_title,数字存储入门
 network_digital_storage_starter_desc,立即获得控制器和电池、驱动器、终端、一个空的 1k 存储元件和一本数字存储手册。一名数据科学家将定期造访你的店铺。
 network_digital_storage_advanced_title,进阶数据管理
-network_digital_storage_advanced_desc,"立刻获得元件工作台、均分模块、堆叠显示模块和种类上限模块各一件。此后杰克逊博士会供应最高 64k 的存储组件，数据科学家也会轮换高容量组件和高级模块。"
+network_digital_storage_advanced_desc,"立刻获得元件工作台、均分模块、堆叠显示模块、分类终端模块和种类上限模块各一件。此后杰克逊博士会供应最高 64k 的存储组件，数据科学家也会轮换高容量组件和高级模块。"
 network_digital_storage_expert_title,高级数据管理
 network_digital_storage_expert_desc,"立即获得一台 IO 端口。此后杰克逊博士和数据科学家每次上架时，都会尝试提供一件 256k 存储组件和一台 IO 端口。"
 data_scientist_name,数据科学家
@@ -453,7 +453,8 @@ terminal_functions_next_page,下一页
 terminal_view_storage,存储
 terminal_view_diagnostics,测试
 terminal_button_diagnostics_rail_tip,诊断测试按钮. 只写一行日志.
-terminal_button_diagnostics_picker_tip,打开诊断测试页
+terminal_button_diagnostics_page_tip,打开诊断测试页
+terminal_button_diagnostics_group_tip,诊断测试功能
 terminal_back,返回终端
 terminal_modules_unavailable,模块面板不可用
 terminal_page_unavailable,该页面无法打开
@@ -689,6 +690,7 @@ bus_state_lost,目标失效
 bus_state_out_of_stage,超出当前阶数
 bus_state_unlinked,未连接
 bus_status_config_unreadable,配置不可读：总线停止工作，面板只读
+bus_status_rules_dropped,部分已保存的规则无法读取，已被清除。下次修改设置时会保存清除后的列表。
 bus_status_reconfigure_legacy,旧版输入总线设置不再使用。请重新配置连接槽以保存新设置。
 bus_target_tip,按住拖到格区上连接、右键: 清除连接
 bus_info_state,状态: {0}
@@ -876,3 +878,63 @@ integration_industrial_label,导入工业库存
 integration_industrial_tooltip,可通过导入总线、终端窗口或拖到终端物品导入受支持的库存栏和出货栏物品。堆叠物品仅在能保留单件完整状态时按单件存入。
 terminal_storage_source_identity,无法保留该库存物品的完整状态
 terminal_storage_source_failed,无法确认库存转移结果，转移已停止
+terminal_view_category,分类终端
+module_category_terminal_name,分类终端模块
+module_category_terminal_desc,添加分类终端视图：网格左侧多出一列物品类型和你自己建的分类。安装在终端的模块槽中。
+terminal_button_category_config_tip,配置分类
+category_clear_selection,清除选择
+category_unreadable_row,自定义分类无法读取
+category_tooltip_name,{0}
+category_tooltip_builtin,原版物品类型，不可修改
+category_tooltip_custom,自定义分类
+category_tooltip_no_rules,还没有规则卡，不会列出任何物品。
+category_tooltip_unavailable,无法读取这个分类，保存的内容保持原样。
+category_config_title,自定义分类
+category_config_count,{0} / {1}
+category_config_empty,还没有自定义分类。点击 + 新建。
+category_config_add_tip,新建分类
+category_config_saved_immediately,修改立即保存。
+category_config_saved,已保存。
+category_config_deleted,已删除分类。
+category_config_read_only,部分保存的内容无法读取，这些分类不能编辑。
+category_config_unreadable,无法读取保存的分类。内容保持原样，不能编辑。
+category_config_rules_dropped,部分已保存的规则卡无法读取，已被清除。下次修改时会保存清除后的分类。
+category_config_too_large,配置过大，无法保存。没有任何改动。
+category_config_write_failed,保存失败，保留原来的分类。
+category_config_invalid_name,名称需为 1 到 32 个字符且不含换行，已恢复原名。
+category_config_limit,已达上限：64 个分类，每个分类 32 张规则卡。
+category_default_name,未命名分类 {0}
+category_name_placeholder,分类名称
+category_rule_count,{0} 条规则
+category_edit_tip,编辑规则卡
+category_delete_tip,删除分类
+category_edit_hint,物品符合任意一张规则卡即属于这个分类，+ 可再加一张。
+category_rule_add_tip,再加一张规则卡。符合任意一张的物品都属于这个分类
+category_rule_delete_tip,删除规则卡
+manual_terminal_category,分类终端
+manual_category_install_heading,安装模块
+manual_category_install,把分类终端模块放进终端的模块槽。功能栏上的视图按钮随后可在存储视图和分类终端之间切换，终端会记住上次的视图。
+manual_category_select_heading,按分类筛选
+manual_category_select,在左侧列点选分类，网格只显示这些分类的物品；选中多个时显示属于任一分类的物品。拖动可框选一段，右键取消，双击右键或「清除选择」恢复全部显示。
+manual_category_custom_heading,自定义分类
+manual_category_custom,「配置分类」打开你的分类列表。每个分类包含若干规则卡，写法与分区规则相同；物品符合任意一张即属于该分类。分类保存在终端物品上，拔出模块后仍会保留。
+category_tooltip_rule,{0}
+category_hint_left,左键: 选中或取消
+category_hint_right,右键: 取消选中
+category_hint_drag,拖动: 连续选中
+category_hint_right_drag,右键拖动: 连续取消
+category_hint_double_right,双击右键: 清除全部选择
+category_column_title,分类
+category_name_label,名称
+category_color_label,颜色
+category_color_tip,分类列中这个分类左侧色条的颜色。输入 #RGB 或 #RRGGBB，或点选预设颜色。
+category_config_invalid_color,颜色需写成 #RGB 或 #RRGGBB，已保留原颜色。
+category_rule_sample_hint,把物品拖到此页作为样本，可复制它的详细条件并查看属性。
+category_rule_add_unfinished,先在这张卡上完成一个条件，再添加新卡
+category_rule_tab,规则卡 {0}
+partition_value_or,{0} 或 {1}
+partition_type_confirm,选定 {0} 种类型
+category_cards_title,规则卡
+partition_rule_title,规则
+bus_slots_title,连接槽
+stacking_display_title,显示

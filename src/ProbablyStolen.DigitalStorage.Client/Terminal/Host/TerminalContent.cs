@@ -11,7 +11,7 @@ internal static class TerminalContent
     internal static void AddGroup(TerminalRegistry registry, Identifier id, TerminalActionGroupDefinition definition,
         Func<string, bool> ownerIsRunning, ButtonAppearance? fixedAppearance = null)
     {
-        registry.AddActionGroup(new RegisteredActionGroup(id, (DockSide)definition.Side, ActionScope.From(definition.Scope),
+        registry.AddActionGroup(new RegisteredActionGroup(id, definition.Side, definition.Scope,
             definition.Order, definition.Layout, context => ownerIsRunning(id.Namespace) && HasModule(context, definition.RequiredModuleId),
             context => fixedAppearance ?? Appearance(definition.Appearance(context.ActionContext))));
     }
@@ -19,7 +19,7 @@ internal static class TerminalContent
     internal static void AddAction(TerminalRegistry registry, Identifier id, TerminalActionDefinition definition,
         Func<string, bool> ownerIsRunning)
     {
-        registry.AddContentAction(new TerminalAction(id.ToString(), definition.Order, definition.Placement, ActionScope.From(definition.Scope),
+        registry.AddContentAction(new TerminalAction(id.ToString(), definition.Order, definition.Placement, definition.Scope,
             context => ownerIsRunning(id.Namespace) && HasModule(context, definition.RequiredModuleId) &&
                 (definition.IsVisible?.Invoke(context.ActionContext) ?? true),
             context => Appearance(definition.Appearance(context.ActionContext)),

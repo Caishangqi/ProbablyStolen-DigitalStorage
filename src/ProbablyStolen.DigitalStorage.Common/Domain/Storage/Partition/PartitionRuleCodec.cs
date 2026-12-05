@@ -14,8 +14,10 @@ namespace ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 /// </summary>
 /// <remarks>
 /// A condition is <c>field|operator|target|upper</c> with conditions separated by <c>,</c>; a target is empty, <c>t</c>
-/// followed by Base64 text, or <c>n</c> followed by an invariant integer. Decoding never skips what it cannot read: any
-/// malformed line rejects the whole text, so a damaged whitelist or blacklist cannot silently widen.
+/// followed by Base64 text, <c>s</c> followed by two or more Base64 texts in ordinal order joined by <c>.</c>, or
+/// <c>n</c> followed by an invariant integer. A single text is always written with <c>t</c>, so a rule naming one
+/// type reads the same in versions without sets. Decoding drops a rule it cannot use instead of the whole list and
+/// reports how many were dropped, so the owner can say so and the next write stores the cleaned list.
 /// </remarks>
 public static class PartitionRuleCodec
 {
@@ -50,39 +52,24 @@ public static class PartitionRuleCodec
         return builder.ToString();
     }
 
-    /// <summary>Decodes rules, or returns false for malformed text or an unknown version.</summary>
-    public static bool TryDecode(string? text, out IReadOnlyList<PartitionRule> rules) => TryDecode(text, out rules, allowIcons: false);
-
-    internal static bool TryDecodeBus(string? text, out IReadOnlyList<PartitionRule> rules) => TryDecode(text, out rules, allowIcons: true);
-
-    private static bool TryDecode(string? text, out IReadOnlyList<PartitionRule> rules, bool allowIcons)
-    {
-        rules = Array.Empty<PartitionRule>();
-        if (text == null) return false;
-        var lines = text.Split('\n');
-        var withIcons = allowIcons && lines[0] == WithIcons;
-        if (!withIcons && lines[0] != WithoutIcons) return false;
-        var result = new List<PartitionRule>(lines.Length - 1);
-        for (var index = 1; index < lines.Length; index++)
-        {
-            var rule = DecodeLine(lines[index], withIcons);
-            if (rule == null) return false;
-            result.Add(rule);
-        }
-
-        rules = result.AsReadOnly();
-        return true;
-    }
-
     /// <summary>
-    /// Decodes every readable rule and counts the lines that cannot be read. A damaged line costs only its own rule;
-    /// text of an unknown format version yields no rules and counts each of its lines.
+    /// Decodes the rules that can be used and counts the rest. A line that cannot be read, a rule that is invalid, or
+    /// one that repeats an earlier rule's identifier or slot is dropped and the others stay; text of an unknown format
+    /// version yields no rules and counts each of its lines.
     /// </summary>
-    public static IReadOnlyList<PartitionRule> DecodeReadable(string text, out int dropped)
+    public static IReadOnlyList<PartitionRule> DecodeReadable(string text, out int dropped) =>
+        DecodeReadable(text, allowIcons: false, out dropped);
+
+    /// <summary>Decodes the usable rules of a bus list, which may carry slot pictures, as <see cref="DecodeReadable(string, out int)"/>.</summary>
+    internal static IReadOnlyList<PartitionRule> DecodeReadableBus(string text, out int dropped) =>
+        DecodeReadable(text, allowIcons: true, out dropped);
+
+    private static IReadOnlyList<PartitionRule> DecodeReadable(string text, bool allowIcons, out int dropped)
     {
         if (text == null) throw new ArgumentNullException(nameof(text));
         var lines = text.Split('\n');
-        if (lines[0] != WithoutIcons)
+        var withIcons = allowIcons && lines[0] == WithIcons;
+        if (!withIcons && lines[0] != WithoutIcons)
         {
             dropped = Math.Max(1, lines.Length - 1);
             return Array.Empty<PartitionRule>();
@@ -90,10 +77,12 @@ public static class PartitionRuleCodec
 
         dropped = 0;
         var result = new List<PartitionRule>(lines.Length - 1);
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var slots = new HashSet<int>();
         for (var index = 1; index < lines.Length; index++)
         {
-            var rule = DecodeLine(lines[index], withIcons: false);
-            if (rule == null) dropped++;
+            var rule = DecodeLine(lines[index], withIcons);
+            if (rule == null || rule.Validate() != null || !ids.Add(rule.RuleId) || !slots.Add(rule.Slot)) dropped++;
             else result.Add(rule);
         }
 
@@ -141,12 +130,24 @@ public static class PartitionRuleCodec
 
     private static string Value(PartitionValue? value) => value == null ? string.Empty
         : value.Kind == PartitionValueKind.Text ? "t" + Text(value.Text!)
+        : value.Kind == PartitionValueKind.TextSet ? "s" + string.Join(".", value.Texts.Select(Text))
         : "n" + value.Number.ToString(CultureInfo.InvariantCulture);
 
     private static PartitionValue? DecodeValue(string token) => token.Length == 0 ? null
         : token[0] == 't' ? PartitionValue.Of(DecodeText(token.Substring(1)))
+        : token[0] == 's' ? DecodeSet(token.Substring(1))
         : token[0] == 'n' ? PartitionValue.Of(long.Parse(token.Substring(1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture))
         : throw new FormatException("Unknown value kind.");
+
+    // Only the form the encoder writes is read: two or more distinct texts in ordinal order.
+    private static PartitionValue DecodeSet(string token)
+    {
+        var texts = token.Split('.').Select(DecodeText).ToArray();
+        var value = PartitionValue.OfAny(texts);
+        if (value.Kind != PartitionValueKind.TextSet || !value.Texts.SequenceEqual(texts, StringComparer.Ordinal))
+            throw new FormatException("A set holds two or more distinct texts in order.");
+        return value;
+    }
 
     private static string Key(ItemKey key) => key.IsCanonical
         ? "c" + Text(key.Identifier) + "." + Convert.ToBase64String(key.CopyCanonicalState())

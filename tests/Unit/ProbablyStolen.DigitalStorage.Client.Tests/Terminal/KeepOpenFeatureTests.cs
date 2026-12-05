@@ -1,3 +1,4 @@
+using ProbablyStolen.DigitalStorage.Api.Client;
 using System;
 using System.Linq;
 using NUnit.Framework;
@@ -20,8 +21,8 @@ public sealed class KeepOpenFeatureTests
         registry.Freeze();
 
         var button = registry.Buttons.Single(entry => entry.Button.Id == KeepOpenFeature.ActionId);
-        Assert.That(button.Scope, Is.EqualTo(ActionScope.AllViews));
-        Assert.That(button.Placement, Is.EqualTo(ActionPlacement.Rail));
+        Assert.That(button.Scope, Is.EqualTo(TerminalActionScope.AllViews));
+        Assert.That(button.Target.GroupId, Is.Null);
         Assert.That(button.Button.GetAppearance(Context()).IconKey, Is.EqualTo("button_keep_open_off"));
         Assert.That(registry.AllowsFinalBackClose(), Is.True);
 

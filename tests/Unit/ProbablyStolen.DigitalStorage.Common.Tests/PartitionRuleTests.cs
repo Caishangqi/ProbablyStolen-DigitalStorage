@@ -99,6 +99,81 @@ public sealed class PartitionRuleTests
     }
 
     [Test]
+    public void OfAny_KeepsOneTextPlainAndOrdersASet()
+    {
+        Assert.That(PartitionValue.OfAny(new[] { "DRUG", "", "DRUG" }), Is.EqualTo(PartitionValue.Of("DRUG")));
+        var set = PartitionValue.OfAny(new[] { "POISON", "DRUG", "POISON" });
+        Assert.That(set.Kind, Is.EqualTo(PartitionValueKind.TextSet));
+        Assert.That(set.Texts, Is.EqualTo(new[] { "DRUG", "POISON" }));
+        Assert.That(set.Text, Is.Null);
+        Assert.That(set, Is.EqualTo(PartitionValue.OfAny(new[] { "DRUG", "POISON" })));
+        Assert.That(set.GetHashCode(), Is.EqualTo(PartitionValue.OfAny(new[] { "POISON", "DRUG" }).GetHashCode()));
+        Assert.Throws<ArgumentException>(new Action(() => PartitionValue.OfAny(new[] { "" })));
+    }
+
+    [Test]
+    public void TypeSet_MatchesAnyTypeAndOnlyTypeConditionsTakeIt()
+    {
+        var anyOf = PartitionValue.OfAny(new[] { "DRUG", "TOOL" });
+        var contains = new PartitionCondition("type", PartitionOperator.Contains, anyOf);
+        var lacks = new PartitionCondition("type", PartitionOperator.NotContains, anyOf);
+
+        Assert.That(contains.Validate(), Is.Null);
+        Assert.That(lacks.Validate(), Is.Null);
+        Assert.That(new PartitionCondition("item", PartitionOperator.Is, anyOf).Validate(), Is.EqualTo(PartitionIssue.InvalidValue));
+        Assert.That(new PartitionCondition("tag:color", PartitionOperator.Is, anyOf).Validate(), Is.EqualTo(PartitionIssue.InvalidValue));
+        Assert.That(contains.Evaluate(AttributeValue.OfSet(new[] { "POISON", "TOOL" })), Is.EqualTo(PartitionMatch.Match));
+        Assert.That(contains.Evaluate(AttributeValue.OfSet(new[] { "POISON" })), Is.EqualTo(PartitionMatch.NoMatch));
+        Assert.That(lacks.Evaluate(AttributeValue.OfSet(new[] { "POISON" })), Is.EqualTo(PartitionMatch.Match));
+        Assert.That(lacks.Evaluate(AttributeValue.OfSet(new[] { "DRUG", "POISON" })), Is.EqualTo(PartitionMatch.NoMatch),
+            "Lacking several types means lacking every one of them.");
+    }
+
+    [Test]
+    public void Codec_WritesOneTypeAsBeforeAndRoundTripsASet()
+    {
+        var one = Rule("one", 0, new PartitionCondition("type", PartitionOperator.Contains, PartitionValue.OfAny(new[] { "DRUG" })));
+        var many = Rule("many", 1, new PartitionCondition("type", PartitionOperator.NotContains,
+            PartitionValue.OfAny(new[] { "TOOL", "DRUG" })));
+
+        var text = PartitionRuleCodec.Encode(new[] { one, many });
+
+        Assert.That(text, Does.Contain("|tRFJVRw==|"), "A single type keeps the plain text form older versions read.");
+        Assert.That(text, Does.Contain("|sRFJVRw==.VE9PTA==|"));
+        var decoded = PartitionRuleCodec.DecodeReadable(text, out var dropped);
+        Assert.That(dropped, Is.Zero);
+        Assert.That(decoded.Select(rule => rule.Conditions[0]), Is.EqualTo(new[] { one.Conditions[0], many.Conditions[0] }));
+    }
+
+    [TestCase("sRFJVRw==")]
+    [TestCase("sVE9PTA==.RFJVRw==")]
+    [TestCase("sRFJVRw==.RFJVRw==")]
+    [TestCase("sRFJVRw==.")]
+    [TestCase("s")]
+    public void Codec_DropsASetItDoesNotWrite(string target)
+    {
+        var text = "v1\ncg==\t0\t-\t-\tdHlwZQ==|2|" + target + "|";
+
+        Assert.That(PartitionRuleCodec.DecodeReadable(text, out var dropped), Is.Empty);
+        Assert.That(dropped, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void Lint_SeesThatRefusingEveryWantedTypeNeverMatches()
+    {
+        var wanted = PartitionValue.OfAny(new[] { "DRUG", "TOOL" });
+        var warnings = PartitionLint.Check(new[]
+        {
+            Rule("none", 0, new PartitionCondition("type", PartitionOperator.Contains, wanted),
+                new PartitionCondition("type", PartitionOperator.NotContains, PartitionValue.OfAny(new[] { "DRUG", "POISON", "TOOL" }))),
+            Rule("some", 1, new PartitionCondition("type", PartitionOperator.Contains, wanted),
+                new PartitionCondition("type", PartitionOperator.NotContains, PartitionValue.Of("DRUG")))
+        });
+
+        Assert.That(warnings.Where(w => w.Kind == PartitionWarningKind.NeverMatches).Select(w => w.RuleId), Is.EqualTo(new[] { "none" }));
+    }
+
+    [Test]
     public void Rule_CombinesConditionsWithThreeValuedAnd()
     {
         var rule = Rule("a", 0, Cond("item", PartitionOperator.Is, "poison"), Cond("heat", PartitionOperator.Lt, 40));

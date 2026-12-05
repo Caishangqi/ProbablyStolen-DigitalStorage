@@ -1,3 +1,4 @@
+using ProbablyStolen.DigitalStorage.Api.Client;
 using System;
 using System.Collections.Generic;
 using NUnit.Framework;
@@ -38,7 +39,7 @@ public sealed class TerminalHostTests
     public void ConfiguredDefault_IsUsedForMissingAndFailedViews()
     {
         var registry = new TerminalRegistry(new MemoryConfig(), _log.Add, "partition");
-        registry.AddDock(DockSide.Left, "left_title");
+        registry.AddDock(TerminalRailSide.Left, "left_title");
         registry.AddTerminal(View("partition"));
         registry.AddTerminal(View("other"));
         registry.Freeze();
@@ -106,7 +107,7 @@ public sealed class TerminalHostTests
     {
         _store.Value = "test";
         _host.Open();
-        var left = _host.Docks.Find(DockSide.Left)!;
+        var left = _host.Docks.Find(TerminalRailSide.Left)!;
         left.Toggle(left.TerminalSelection!);
         _view.Calls.Clear();
 

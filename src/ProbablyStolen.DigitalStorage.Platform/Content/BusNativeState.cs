@@ -7,16 +7,21 @@ internal enum BusConfigState { Unconfigured, LegacyReset, Readable, Unreadable }
 
 internal readonly struct BusReadResult
 {
-    internal BusReadResult(BusConfigState state, BusConfig config, BusConfigFailure failure = BusConfigFailure.None)
+    internal BusReadResult(BusConfigState state, BusConfig config, BusConfigFailure failure = BusConfigFailure.None,
+        int droppedRules = 0)
     {
         State = state;
         Config = config;
         Failure = failure;
+        DroppedRules = droppedRules;
     }
 
     internal BusConfigState State { get; }
     internal BusConfig Config { get; }
     internal BusConfigFailure Failure { get; }
+
+    /// <summary>Gets how many stored rules could not be used and are left out of <see cref="Config"/>.</summary>
+    internal int DroppedRules { get; }
     internal bool Usable => State != BusConfigState.Unreadable;
 }
 

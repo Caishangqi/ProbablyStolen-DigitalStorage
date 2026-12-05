@@ -38,8 +38,6 @@ internal sealed class PopupDropdown
     // Plain white tinted down to the closed and hovered colors, since a color tint can only darken.
     private static readonly Color FieldHover = new Color32(66, 58, 82, 255);
     private static readonly Color FieldNormalTint = new(0.62f, 0.59f, 0.63f, 1f);
-    private static readonly Color RowHover = new(1f, 1f, 1f, 0.12f);
-    private static readonly Color Accent = MachineryStyle.TAB_TEXT_HOVER;
     private static readonly string MutedColor = "#" + ColorUtility.ToHtmlStringRGB(MachineryStyle.BUTTON_TEXT_DISABLED);
     private readonly CustomUIWindow _window;
     private readonly ModText _text;
@@ -265,7 +263,7 @@ internal sealed class PopupDropdown
                 ? option.Label + "  <color=" + MutedColor + ">" + detail + "</color>"
                 : option.Label;
             builder.AddPointerButton(label, () => Choose(chosen));
-            StyleRow(builder.Last, _checks != null ? _checks[index] : index == _selected);
+            ChecklistRowStyle.Apply(builder.Last, _checks != null ? _checks[index] : index == _selected, RowHeight - 2f);
             _hover?.Bind(builder.Last.root, index);
         }
     }
@@ -293,60 +291,6 @@ internal sealed class PopupDropdown
         Close();
         if (checks == null || confirm == null) return;
         confirm(Enumerable.Range(0, checks.Length).Where(index => checks[index]).ToArray());
-    }
-
-    private static void StyleRow(CustomUIElement row, bool selected)
-    {
-        if (row.image != null)
-        {
-            row.image.sprite = MachineryStyle.White;
-            row.image.type = Image.Type.Simple;
-            row.image.color = RowHover;
-        }
-
-        if (row.button != null)
-        {
-            row.button.transition = Selectable.Transition.ColorTint;
-            var colors = row.button.colors;
-            colors.normalColor = new Color(1f, 1f, 1f, selected ? 0.5f : 0f);
-            colors.highlightedColor = colors.pressedColor = Color.white;
-            colors.selectedColor = colors.normalColor;
-            row.button.colors = colors;
-            ShowNormalNow(row.button, colors.normalColor);
-        }
-
-        if (row.root.GetComponent<HorizontalLayoutGroup>() is { } layout)
-        {
-            layout.padding = new RectOffset(10, 6, 0, 0);
-            layout.childAlignment = TextAnchor.MiddleLeft;
-        }
-
-        if (row.text != null)
-        {
-            row.text.color = selected ? MachineryStyle.VALUE_TEXT : MachineryStyle.BODY_TEXT;
-            row.text.alignment = TextAlignmentOptions.MidlineLeft;
-            row.text.overflowMode = TextOverflowModes.Ellipsis;
-            row.text.enableWordWrapping = false;
-            var label = row.text.GetComponent<LayoutElement>() ?? row.text.gameObject.AddComponent<LayoutElement>();
-            label.layoutPriority = 2;
-            label.preferredWidth = 0f;
-            label.flexibleWidth = 1f;
-        }
-
-        Size(row.root, -1f, RowHeight - 2f);
-        if (!selected) return;
-        var bar = new GameObject("digital_storage_dropdown_selected", typeof(RectTransform)).AddComponent<Image>();
-        bar.transform.SetParent(row.root.transform, false);
-        bar.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
-        bar.sprite = MachineryStyle.White;
-        bar.color = Accent;
-        bar.raycastTarget = false;
-        var rect = bar.rectTransform;
-        rect.anchorMin = new Vector2(0f, 0f);
-        rect.anchorMax = new Vector2(0f, 1f);
-        rect.pivot = new Vector2(0f, 0.5f);
-        rect.sizeDelta = new Vector2(3f, 0f);
-        rect.anchoredPosition = Vector2.zero;
     }
 
     private void Place(float width, float height)

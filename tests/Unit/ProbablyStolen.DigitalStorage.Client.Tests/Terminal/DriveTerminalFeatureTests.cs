@@ -1,3 +1,4 @@
+using ProbablyStolen.DigitalStorage.Api.Client;
 using System.Linq;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Drive;
@@ -17,7 +18,7 @@ public sealed class DriveTerminalFeatureTests
         var registry = DriveTerminalFeature.CreateRegistry(new MemoryConfig(), _ => { }, _ => new object(),
             _ => new TestScreen("modules"), _ => new TestScreen(DriveTerminalFeature.PriorityScreenId));
         var left = new TerminalDocks(registry, new UniversalTerminalHandler(registry, new MemoryStore(), _ => { }), _ => { })
-            .Find(DockSide.Left)!;
+            .Find(TerminalRailSide.Left)!;
         var overView = TerminalFixtures.Context(DriveTerminalFeature.TerminalName);
         var onPriority = TerminalFixtures.ScreenContext(DriveTerminalFeature.PriorityScreenId,
             current: DriveTerminalFeature.TerminalName);
@@ -29,7 +30,7 @@ public sealed class DriveTerminalFeatureTests
         Assert.That(left.GetButtons(onPriority).Select(button => button.Id),
             Is.EqualTo(new[] { DriveTerminalFeature.PriorityBackActionId }));
         Assert.That(left.TitleKey(onPriority), Is.EqualTo(StorageTerminalFeature.RightDockTitleKey));
-        Assert.That(registry.FindDock(DockSide.Right), Is.Null, "The drive window reserves no right dock.");
+        Assert.That(registry.FindDock(TerminalRailSide.Right), Is.Null, "The drive window reserves no right dock.");
         var onModules = TerminalFixtures.ScreenContext(ModulesFeature.ScreenId, current: DriveTerminalFeature.TerminalName);
         Assert.That(left.GetButtons(onModules).Select(button => button.Id),
             Is.EqualTo(new[] { DriveTerminalFeature.ModulesBackActionId }));
@@ -43,7 +44,7 @@ public sealed class DriveTerminalFeatureTests
         var registry = DriveTerminalFeature.CreateRegistry(new MemoryConfig(), _ => { }, _ => new object(),
             _ => new TestScreen("modules"), _ => new TestScreen(DriveTerminalFeature.PriorityScreenId));
         var left = new TerminalDocks(registry, new UniversalTerminalHandler(registry, new MemoryStore(), _ => { }), _ => { })
-            .Find(DockSide.Left)!;
+            .Find(TerminalRailSide.Left)!;
         var commands = new RecordingCommands();
 
         left.Press(TerminalFixtures.Context(DriveTerminalFeature.TerminalName, commands: commands),

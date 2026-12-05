@@ -26,9 +26,9 @@ public sealed class DisplaySettingsFeatureTests
         registry.Freeze();
 
         var entry = registry.Buttons.Single(item => item.Button.Id == DisplaySettingsFeature.ActionId);
-        Assert.That(entry.Scope, Is.EqualTo(ActionScope.AllViews));
-        Assert.That(entry.Placement, Is.EqualTo(ActionPlacement.Rail));
-        Assert.That(entry.Side, Is.EqualTo(DockSide.Left));
+        Assert.That(entry.Scope, Is.EqualTo(TerminalActionScope.AllViews));
+        Assert.That(entry.Target.GroupId, Is.Null);
+        Assert.That(entry.Side, Is.EqualTo(TerminalRailSide.Left));
         var appearance = entry.Button.GetAppearance(Context());
         Assert.That((appearance.IconKey, appearance.TooltipKey),
             Is.EqualTo(("button_display_settings", "terminal_button_display_settings_tip")));
@@ -50,12 +50,12 @@ public sealed class DisplaySettingsFeatureTests
 
         Assert.That(ScreenBackButton.IsRegistered(registry, DisplaySettingsFeature.ScreenId), Is.True);
         var back = registry.Buttons.Single(item => item.Button.Id == DisplaySettingsFeature.BackActionId);
-        Assert.That(back.Scope, Is.EqualTo(ActionScope.Screen(DisplaySettingsFeature.ScreenId)));
+        Assert.That(back.Scope, Is.EqualTo(TerminalActionScope.Screen(DisplaySettingsFeature.ScreenId)));
         var commands = new RecordingCommands();
         back.Button.OnPress(new TerminalContext(Array.Empty<string>(), false, TerminalRegistry.StorageTerminalName,
             commands, Window, screenId: DisplaySettingsFeature.ScreenId, screenDepth: 1), backwards: false);
         Assert.That(commands.Calls, Is.EqualTo(new[] { "pop" }));
-        Assert.That(registry.DockTitleKey(registry.FindDock(DockSide.Left)!, ScreenContext(DisplaySettingsFeature.ScreenId)),
+        Assert.That(registry.DockTitleKey(registry.FindDock(TerminalRailSide.Left)!, ScreenContext(DisplaySettingsFeature.ScreenId)),
             Is.EqualTo(StorageTerminalFeature.RightDockTitleKey));
     }
 

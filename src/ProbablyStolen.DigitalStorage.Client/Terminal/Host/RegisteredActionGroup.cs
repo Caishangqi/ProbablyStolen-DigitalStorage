@@ -7,7 +7,7 @@ namespace ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 
 internal sealed class RegisteredActionGroup
 {
-    internal RegisteredActionGroup(Identifier id, DockSide side, ActionScope scope, int order,
+    internal RegisteredActionGroup(Identifier id, TerminalRailSide side, TerminalActionScope scope, int order,
         TerminalActionGroupLayout layout, Func<TerminalContext, bool> isVisible, Func<TerminalContext, ButtonAppearance> appearance)
     {
         if (!id.IsValid) throw new ArgumentException("A valid group identifier is required.", nameof(id));
@@ -21,8 +21,8 @@ internal sealed class RegisteredActionGroup
     }
 
     internal Identifier Id { get; }
-    internal DockSide Side { get; }
-    internal ActionScope Scope { get; }
+    internal TerminalRailSide Side { get; }
+    internal TerminalActionScope Scope { get; }
     internal int Order { get; }
     internal TerminalActionGroupLayout Layout { get; }
     internal Func<TerminalContext, bool> IsVisible { get; }

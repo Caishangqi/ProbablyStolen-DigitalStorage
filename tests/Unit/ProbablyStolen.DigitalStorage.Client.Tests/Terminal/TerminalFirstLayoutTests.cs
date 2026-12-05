@@ -25,7 +25,7 @@ internal sealed class TerminalFirstLayoutTests
         var main = new StorageMenu();
         main.SetSort(order, direction);
         var mainUsesGroups = false;
-        main.SetProjection(items => Project(items, mainUsesGroups));
+        main.SetPlan(new StorageViewPlan(null, items => Project(items, mainUsesGroups)));
         main.BroadcastChanges(new TerminalInventorySnapshot(true, entries));
         Action<CancellationToken>? run = null;
         using var job = Start(entries, (_, work) => { run = work; return true; }, order, direction);
@@ -60,8 +60,8 @@ internal sealed class TerminalFirstLayoutTests
         AssertEquivalent(main, menu);
 
         mainUsesGroups = usesGroups = true;
-        main.SetProjection(items => Project(items, mainUsesGroups));
-        menu.SetProjection(Live);
+        main.SetPlan(new StorageViewPlan(null, items => Project(items, mainUsesGroups)));
+        menu.SetPlan(new StorageViewPlan(null, Live));
         Assert.That(liveCalls, Is.EqualTo(1));
         Assert.That(menu.GetEntries().Single().IsMixed, Is.True);
         AssertEquivalent(main, menu);
@@ -77,18 +77,18 @@ internal sealed class TerminalFirstLayoutTests
         var entries = Enumerable.Range(0, TerminalFirstLayout.MinimumEntries).Select(index => Entry(index)).ToArray();
         var main = new StorageMenu();
         main.SetSort(order, TerminalSortDirection.Ascending);
-        main.SetProjection(ByThree);
+        main.SetPlan(new StorageViewPlan(null, ByThree));
         main.BroadcastChanges(new TerminalInventorySnapshot(true, entries));
         using var job = Start(entries, (_, work) => { work(default); return true; }, order, project: ByThree);
         Assert.That(job!.TryFinish(0, out var result), Is.True);
         var menu = result!.Menu!;
         var liveCalls = 0;
 
-        menu.BindProjection(items =>
+        menu.BindPlan(new StorageViewPlan(null, items =>
         {
             liveCalls++;
             return ByThree(items);
-        });
+        }));
 
         Assert.That(liveCalls, Is.Zero);
         AssertEquivalent(main, menu);
@@ -165,20 +165,32 @@ internal sealed class TerminalFirstLayoutTests
     }
 
     [Test]
+    public void TryFinish_WithPartitionList_ShowsOnlyListedEntries()
+    {
+        var entries = new[] { Entry(0), Entry(1), Entry(2) };
+        var listed = entries[1].Key;
+        using var job = Start(entries, (_, work) => { work(default); return true; }, filter: entry => entry.Key.Equals(listed));
+
+        Assert.That(job!.TryFinish(0, out var result), Is.True);
+        Assert.That(result!.Menu!.GetEntries().Select(group => group.Representative.Key), Is.EqualTo(new[] { listed }));
+    }
+
+    [Test]
     public void BuildSnapshot_CancellationCheckpoint_DoesNotReturnPartialMenu()
     {
         var entries = new[] { Entry(0), Entry(1) };
         var checks = 0;
         Action build = () => StorageMenu.BuildSnapshot(new TerminalInventorySnapshot(true, entries), TerminalSortOrder.Name,
-            TerminalSortDirection.Ascending, null, () => { if (++checks == 8) throw new OperationCanceledException(); });
+            TerminalSortDirection.Ascending, StorageViewPlan.Identity, () => { if (++checks == 8) throw new OperationCanceledException(); });
         Assert.That(build, Throws.TypeOf<OperationCanceledException>());
     }
 
     private static TerminalFirstLayout? Start(IReadOnlyList<TerminalEntry> entries,
         Func<string, Action<CancellationToken>, bool> schedule, TerminalSortOrder order = TerminalSortOrder.Name,
         TerminalSortDirection direction = TerminalSortDirection.Ascending,
-        Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? project = null) =>
-        TerminalFirstLayout.TryStart(entries, false, order, direction, project, 0, "test", schedule);
+        Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? project = null,
+        Func<TerminalEntry, bool>? filter = null) =>
+        TerminalFirstLayout.TryStart(entries, false, order, direction, new StorageViewPlan(filter, project), 0, "test", schedule);
 
     private static TerminalEntry Entry(int index, long? amount = null)
     {

@@ -1,3 +1,4 @@
+using ProbablyStolen.DigitalStorage.Api.Client;
 using System;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
@@ -23,7 +24,7 @@ public static class ModulesFeature
         if (registry == null) throw new ArgumentNullException(nameof(registry));
         if (createScreen == null) throw new ArgumentNullException(nameof(createScreen));
         var appearance = new ButtonAppearance("button_modules", "terminal_button_modules_tip");
-        registry.AddAction(new TerminalAction(ActionId, 0, DockSide.Left, ActionPlacement.Rail, ActionScope.AllViews, _ => true, _ => appearance,
+        registry.AddAction(new TerminalAction(ActionId, 0, TerminalActionPlacement.Rail(TerminalRailSide.Left), TerminalActionScope.AllViews, _ => true, _ => appearance,
             context => context.Commands.PushScreen(createScreen(context.Window))));
     }
 }

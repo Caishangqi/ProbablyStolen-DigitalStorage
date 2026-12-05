@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
@@ -7,19 +8,72 @@ using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 namespace ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
 
 /// <summary>
-/// Groups the exact entries of the storage view into display groups. At most one projector may be active in a
-/// terminal; the storage view uses the identity projection otherwise.
+/// Registers one stage of the storage presentation. Each terminal window attaches the stage while a view in
+/// <see cref="Scope"/> is shown and disposes it when another view is shown or the window closes.
 /// </summary>
-public interface IStorageEntryProjector
+public interface IStorageStageProvider
 {
     /// <summary>Gets the unique id.</summary>
     string Id { get; }
 
-    /// <summary>Gets the derived attribute names the projector reads; the platform reads them only while it is active.</summary>
-    IReadOnlyCollection<string> RequiredAttributes { get; }
+    /// <summary>Gets the views the stage runs in; a view scope covers the views derived from it. Never a screen scope.</summary>
+    TerminalActionScope Scope { get; }
 
-    /// <summary>Whether the projector groups entries in this terminal, for example with its module installed.</summary>
+    /// <summary>Creates the stage of one window.</summary>
+    IStorageStage Attach(StorageStageHost host);
+}
+
+/// <summary>What an attached stage may ask of its window's pipeline.</summary>
+public sealed class StorageStageHost
+{
+    private readonly Action _invalidate;
+    private readonly Action _invalidateFilter;
+
+    internal StorageStageHost(Action<string> diagnostic, Action invalidate, Action invalidateFilter)
+    {
+        Diagnostic = diagnostic;
+        _invalidate = invalidate;
+        _invalidateFilter = invalidateFilter;
+    }
+
+    /// <summary>Gets the window's diagnostic sink.</summary>
+    public Action<string> Diagnostic { get; }
+
+    /// <summary>Asks the view to group, mark and describe its entries again.</summary>
+    public void Invalidate() => _invalidate();
+
+    /// <summary>Asks the view to filter again; groups are kept where they stay listed.</summary>
+    public void InvalidateFilter() => _invalidateFilter();
+}
+
+/// <summary>
+/// One stage of a window's storage presentation. A stage does its work through the capability interfaces it
+/// implements, only while <see cref="IsActive"/> holds.
+/// </summary>
+public interface IStorageStage : IDisposable
+{
+    /// <summary>Whether the stage runs in this terminal now, for example with its module installed.</summary>
     bool IsActive(TerminalContext context);
+}
+
+/// <summary>Hides stored entries before they are grouped; an entry shows when every active filter lists it.</summary>
+public interface IEntryFilterStage : IStorageStage
+{
+    /// <summary>
+    /// Creates the filter for the current state, or null to list every entry. Called on the main thread; each call
+    /// returns a new filter that one other thread may use while the stage keeps changing.
+    /// </summary>
+    Func<TerminalEntry, bool>? CreateFilter(TerminalContext context);
+}
+
+/// <summary>
+/// Groups the listed entries into display groups. At most one projection may be active; the storage view uses the
+/// identity projection otherwise.
+/// </summary>
+public interface IProjectionStage : IStorageStage
+{
+    /// <summary>Gets the derived attribute names the projection reads; the platform reads them only while it is active.</summary>
+    IReadOnlyCollection<string> RequiredAttributes { get; }
 
     /// <summary>Proposes groups; every entry must appear in exactly one group of its own item definition.</summary>
     IReadOnlyList<ProjectedGroup> Project(IReadOnlyList<TerminalEntry> entries, TerminalContext context,
@@ -27,16 +81,10 @@ public interface IStorageEntryProjector
 }
 
 /// <summary>Lays tinted overlay images over slots, the storage view counterpart of an item decorator.</summary>
-public interface ISlotDecorator
+public interface ISlotDecorationStage : IStorageStage
 {
-    /// <summary>Gets the unique id.</summary>
-    string Id { get; }
-
     /// <summary>Gets the order; overlays of a lower order are drawn first, below the others.</summary>
     int Order { get; }
-
-    /// <summary>Whether the decorator runs in this terminal.</summary>
-    bool IsActive(TerminalContext context);
 
     /// <summary>Adds the overlays of one slot.</summary>
     void Decorate(DisplayEntry entry, TerminalContext context, SlotDecorationSink sink);
@@ -46,33 +94,62 @@ public interface ISlotDecorator
 /// Adds lines to registered tooltip panels next to the native tooltip of a slot. The native tooltip itself is never
 /// replaced.
 /// </summary>
-public interface IEntryTooltipContributor
+public interface ITooltipStage : IStorageStage
 {
-    /// <summary>Gets the unique id.</summary>
-    string Id { get; }
-
     /// <summary>Gets the order of the added lines.</summary>
     int Order { get; }
-
-    /// <summary>Whether the contributor runs in this terminal.</summary>
-    bool IsActive(TerminalContext context);
 
     /// <summary>Adds the lines of one slot.</summary>
     void Contribute(DisplayEntry entry, TerminalContext context, EntryAttributes attributes, EntryTooltipSink sink);
 }
 
 /// <summary>Adds tooltip lines that depend on the terminal's retained slot selection.</summary>
-public interface ISelectionTooltipContributor
+public interface ISelectionTooltipStage : IStorageStage
 {
-    /// <summary>Gets the unique id.</summary>
-    string Id { get; }
-
-    /// <summary>Whether the contributor runs in this terminal.</summary>
-    bool IsActive(TerminalContext context);
-
     /// <summary>Adds lines for the hovered slot and selected display groups.</summary>
     void ContributeSelection(DisplayEntry entry, IReadOnlyList<DisplayEntry> selection, TerminalContext context,
         EntryAttributes attributes, EntryTooltipSink sink);
+}
+
+/// <summary>
+/// Keeps what the player chose in a stage across a rebuild of the window, which detaches and attaches every stage.
+/// </summary>
+public interface IStoredStage : IStorageStage
+{
+    /// <summary>Captures the state to give back after the rebuild, or null.</summary>
+    object? StoreState();
+
+    /// <summary>Applies a state from <see cref="StoreState"/> of the same provider.</summary>
+    void RestoreState(object? state);
+}
+
+/// <summary>Providers for stages that hold nothing per window.</summary>
+public static class StorageStages
+{
+    /// <summary>
+    /// Gets a provider that gives every window the same stage. Disposing it when a window lets it go must leave it usable.
+    /// </summary>
+    public static IStorageStageProvider Shared(string id, TerminalActionScope scope, IStorageStage stage) =>
+        new SharedProvider(id, scope, stage);
+
+    private sealed class SharedProvider : IStorageStageProvider
+    {
+        private readonly IStorageStage _stage;
+
+        internal SharedProvider(string id, TerminalActionScope scope, IStorageStage stage)
+        {
+            if (string.IsNullOrEmpty(id)) throw new ArgumentException("A stage id is required.", nameof(id));
+            Id = id;
+            Scope = scope ?? throw new ArgumentNullException(nameof(scope));
+            _stage = stage ?? throw new ArgumentNullException(nameof(stage));
+        }
+
+        public string Id { get; }
+
+        public TerminalActionScope Scope { get; }
+
+        public IStorageStage Attach(StorageStageHost host) => _stage;
+    }
 }
 
 /// <summary>Reads and writes small named values stored on the terminal item itself.</summary>

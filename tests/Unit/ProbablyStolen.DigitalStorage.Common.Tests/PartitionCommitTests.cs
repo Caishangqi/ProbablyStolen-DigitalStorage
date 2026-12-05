@@ -59,8 +59,9 @@ public sealed class PartitionCommitTests
             new PartitionRule("r2", 0, null, Apple, new[] { new PartitionCondition("type", PartitionOperator.Contains, PartitionValue.Of("DRUG")) })
         };
 
-        Assert.That(PartitionRuleCodec.TryDecode(PartitionRuleCodec.Encode(rules), out var decoded), Is.True);
+        var decoded = PartitionRuleCodec.DecodeReadable(PartitionRuleCodec.Encode(rules), out var dropped);
 
+        Assert.That(dropped, Is.Zero);
         Assert.That(decoded.Count, Is.EqualTo(2));
         Assert.That((decoded[0].RuleId, decoded[0].Slot, decoded[0].Name), Is.EqualTo((rules[0].RuleId, 3, rules[0].Name)));
         Assert.That(decoded[0].DisplayKey, Is.EqualTo(canonical));
@@ -79,11 +80,11 @@ public sealed class PartitionCommitTests
             new PartitionCondition("legality", PartitionOperator.IsNot, PartitionValue.Of("high"))
         })).ToArray();
 
-        Assert.That(PartitionRuleCodec.TryDecode(PartitionRuleCodec.Encode(rules), out var decoded), Is.True);
+        var decoded = PartitionRuleCodec.DecodeReadable(PartitionRuleCodec.Encode(rules), out var dropped);
+        Assert.That(dropped, Is.Zero);
         Assert.That(decoded.Select(rule => rule.RuleId), Is.EqualTo(rules.Select(rule => rule.RuleId)));
     }
 
-    [TestCase(null)]
     [TestCase("")]
     [TestCase("v2\n")]
     [TestCase("v1\nonly\tfour\tfields\there")]
@@ -91,17 +92,36 @@ public sealed class PartitionCommitTests
     [TestCase("v1\ncjA=\t0\t-\t-\taXRlbQ==|0|q")]
     [TestCase("v1\ncjA=\t0\t-\t-\taXRlbQ==|0|t!!!|")]
     [TestCase("v1\ncjA=\t0\t-\tz\t")]
-    public void Codec_RejectsAnyMalformedText(string? text)
+    public void Codec_DropsAMalformedLine(string text)
     {
-        Assert.That(PartitionRuleCodec.TryDecode(text, out var rules), Is.False);
-        Assert.That(rules, Is.Empty);
+        Assert.That(PartitionRuleCodec.DecodeReadable(text, out var dropped), Is.Empty);
+        Assert.That(dropped, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void Codec_KeepsTheUsableRulesAroundOnesItDrops()
+    {
+        var good = new PartitionRule("r1", 0, null, null, new[] { new PartitionCondition("stolen", PartitionOperator.Is) });
+        var other = new PartitionRule("r2", 1, null, null, new[] { new PartitionCondition("stolen", PartitionOperator.IsNot) });
+        var lines = PartitionRuleCodec.Encode(new[] { good, other }).Split('\n');
+        var unknownField = PartitionRuleCodec.Encode(new[]
+        {
+            new PartitionRule("r3", 2, null, null, new[] { new PartitionCondition("future_field", PartitionOperator.Is) })
+        }).Split('\n')[1];
+        var text = string.Join("\n", lines[0], lines[1], "broken", unknownField, lines[1], lines[2]);
+
+        var rules = PartitionRuleCodec.DecodeReadable(text, out var dropped);
+
+        Assert.That(rules.Select(rule => rule.RuleId), Is.EqualTo(new[] { "r1", "r2" }));
+        Assert.That(dropped, Is.EqualTo(3), "An unreadable line, an invalid rule and a repeated rule are each dropped.");
     }
 
     [Test]
     public void Codec_EmptyRuleListRoundTrips()
     {
-        Assert.That(PartitionRuleCodec.TryDecode(PartitionRuleCodec.Encode(Array.Empty<PartitionRule>()), out var rules), Is.True);
-        Assert.That(rules, Is.Empty);
+        Assert.That(PartitionRuleCodec.DecodeReadable(PartitionRuleCodec.Encode(Array.Empty<PartitionRule>()), out var dropped),
+            Is.Empty);
+        Assert.That(dropped, Is.Zero);
     }
 
     [Test]

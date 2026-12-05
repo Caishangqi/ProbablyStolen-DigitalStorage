@@ -1,7 +1,9 @@
+using ProbablyStolen.DigitalStorage.Api.Client;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
+using ProbablyStolen.DigitalStorage.Client.Tests.Terminal.Extensions;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Stacking;
@@ -102,7 +104,7 @@ public sealed class StackingFeatureTests
         var context = Context(data, Installed);
         var attributes = Values((full, 55), (empty, 1));
         var expected = new StackingProjector(_ => { }, () => false).Project(entries, context, attributes);
-        var precomputed = (IPrecomputedProjector)projector;
+        var precomputed = (IPrecomputedProjection)projector;
 
         var work = precomputed.Prepare(entries, context, attributes)!;
         Assert.That(work.Count, Is.EqualTo(2), "Each missing item is taken once.");
@@ -169,8 +171,7 @@ public sealed class StackingFeatureTests
         var decorator = new MixedGroupDecorator();
         var mixed = new DisplayEntry("g", new[] { Bottle(1, 1), Bottle(2, 1) });
         var data = new MemoryData();
-        var pipeline = new StoragePresentationPipeline(Array.Empty<IStorageEntryProjector>(), new[] { decorator },
-            Array.Empty<IEntryTooltipContributor>(), Array.Empty<TooltipPanelDefinition>(), _ => { });
+        var pipeline = TestPipelines.Of(decorator);
 
         var mark = pipeline.Decorate(mixed, Context(data, Installed)).Single();
         Assert.That(mark.OverlayKey, Is.EqualTo(MixedGroupDecorator.OverlayKey));
@@ -185,8 +186,7 @@ public sealed class StackingFeatureTests
     [Test]
     public void DecoratePage_ComposesExternalAboveStackingAndLeavesTheLayoutUntouched()
     {
-        var pipeline = new StoragePresentationPipeline(Array.Empty<IStorageEntryProjector>(), new[] { new MixedGroupDecorator() },
-            Array.Empty<IEntryTooltipContributor>(), Array.Empty<TooltipPanelDefinition>(), _ => { });
+        var pipeline = TestPipelines.Of(new MixedGroupDecorator());
         var screen = new StorageScreen(3, 1);
         screen.SetEntriesInOrder(new[]
         {
@@ -216,8 +216,7 @@ public sealed class StackingFeatureTests
     [Test]
     public void UnitTotalTooltip_AddsTheUnitCountOnlyWhenPiecesHoldSeveralUnits()
     {
-        var pipeline = new StoragePresentationPipeline(Array.Empty<IStorageEntryProjector>(), Array.Empty<ISlotDecorator>(),
-            new[] { new UnitTotalTooltip() }, Array.Empty<TooltipPanelDefinition>(), _ => { });
+        var pipeline = TestPipelines.Of(new UnitTotalTooltip());
         var context = Context(new MemoryData(), Array.Empty<string>());
 
         var panels = pipeline.Tooltip(DisplayEntry.Single(new TerminalEntry(new ItemKey("fuel"), 3, "Fuel", "s", totalUnits: 70)),
@@ -240,8 +239,7 @@ public sealed class StackingFeatureTests
             [merged.Representative.Key] = new ItemIdentityFallback("UnsupportedGraph", at: "evidence_box", merged: true),
             [alone.Representative.Key] = new ItemIdentityFallback("UnsupportedGraph", at: "evidence_box")
         };
-        var pipeline = new StoragePresentationPipeline(Array.Empty<IStorageEntryProjector>(), Array.Empty<ISlotDecorator>(),
-            new[] { new UnverifiedEntryTooltip(fallbacks) }, Array.Empty<TooltipPanelDefinition>(), _ => { });
+        var pipeline = TestPipelines.Of(new UnverifiedEntryTooltip(fallbacks));
         var context = Context(new MemoryData(), Array.Empty<string>());
 
         var panel = pipeline.Tooltip(merged, context).Single();
@@ -264,8 +262,7 @@ public sealed class StackingFeatureTests
             [first.Representative.Key] = new ItemIdentityFallback("UnsupportedGraph", at: "evidence_box/node:Mod.Lock"),
             [second.Representative.Key] = new ItemIdentityFallback("UnsupportedGraph", at: "evidence_box/node:Mod.Lock")
         };
-        var pipeline = new StoragePresentationPipeline(Array.Empty<IStorageEntryProjector>(), Array.Empty<ISlotDecorator>(),
-            new[] { new StackingInfoTooltip(fallbacks) }, new[] { StackingInfoTooltip.Panel }, _ => { });
+        var pipeline = TestPipelines.WithPanels(new[] { StackingInfoTooltip.Panel }, new StackingInfoTooltip(fallbacks));
 
         var lines = pipeline.TooltipForSelection(first, Context(data, Installed), new[] { first, second }, EntryAttributes.Empty)
             .Single().Lines;
@@ -280,8 +277,7 @@ public sealed class StackingFeatureTests
     {
         var data = new MemoryData();
         Save(data, Ignore(StackingFieldCatalog.ContainerContent, "tag:INGOT_PURITY_TAG", StackingFieldCatalog.AppraisedValue));
-        var pipeline = new StoragePresentationPipeline(Array.Empty<IStorageEntryProjector>(), Array.Empty<ISlotDecorator>(),
-            new[] { new StackingInfoTooltip(Fallbacks.None) }, new[] { StackingInfoTooltip.Panel }, _ => { });
+        var pipeline = TestPipelines.WithPanels(new[] { StackingInfoTooltip.Panel }, new StackingInfoTooltip(Fallbacks.None));
         var mixed = new DisplayEntry("g", new[] { Bottle(1, 1), Bottle(2, 1), Bottle(3, 1) });
 
         var panel = pipeline.Tooltip(mixed, Context(data, Installed)).Single();
@@ -308,8 +304,7 @@ public sealed class StackingFeatureTests
         {
             new StackingItemRule("fruit", true, new[] { new StackingRule("tag:VARIANT", StackingMode.Ignore) })
         }, globals: new[] { new StackingGlobalRule("tag:OTHER", StackingMode.Ignore, true) }));
-        var pipeline = new StoragePresentationPipeline(Array.Empty<IStorageEntryProjector>(), Array.Empty<ISlotDecorator>(),
-            new[] { new StackingInfoTooltip(Fallbacks.None) }, new[] { StackingInfoTooltip.Panel }, _ => { });
+        var pipeline = TestPipelines.WithPanels(new[] { StackingInfoTooltip.Panel }, new StackingInfoTooltip(Fallbacks.None));
         var first = Tagged("fruit", Tag("A"), new CanonicalIdentityTag("OTHER", enabled: true, valueInt: 1));
         var second = Tagged("fruit", Tag("B"), new CanonicalIdentityTag("OTHER", enabled: true, valueInt: 2));
         var mixed = new DisplayEntry("g", new[] { first, second });
@@ -362,8 +357,7 @@ public sealed class StackingFeatureTests
         {
             new StackingItemRule("fruit", true, new[] { new StackingRule("tag:VARIANT", StackingMode.Match) })
         }, globals: new[] { new StackingGlobalRule("tag:VARIANT", StackingMode.Ignore, true) }));
-        var pipeline = new StoragePresentationPipeline(Array.Empty<IStorageEntryProjector>(), Array.Empty<ISlotDecorator>(),
-            new[] { new StackingInfoTooltip(Fallbacks.None) }, new[] { StackingInfoTooltip.Panel }, _ => { });
+        var pipeline = TestPipelines.WithPanels(new[] { StackingInfoTooltip.Panel }, new StackingInfoTooltip(Fallbacks.None));
         var a = Group("a", Tagged("fruit", Tag("A")));
         var b = Group("b", Tagged("fruit", Tag("B")));
         var values = Values((a.Representative, 20), (b.Representative, 20));
@@ -377,8 +371,8 @@ public sealed class StackingFeatureTests
     {
         var data = new MemoryData();
         Save(data, Ignore("tag:VARIETY", "tag:CHEMISTRY", "tag:METALS", StackingFieldCatalog.AppraisedValue));
-        var pipeline = new StoragePresentationPipeline(new[] { new StackingProjector(_ => { }, () => false) },
-            Array.Empty<ISlotDecorator>(), new[] { new StackingInfoTooltip(Fallbacks.None) }, new[] { StackingInfoTooltip.Panel }, _ => { });
+        var pipeline = TestPipelines.WithPanels(new[] { StackingInfoTooltip.Panel },
+            new StackingProjector(_ => { }, () => false), new StackingInfoTooltip(Fallbacks.None));
         var context = Context(data, Installed);
         var chemistry = new CanonicalIdentityTag("CHEMISTRY", enabled: true, valueString: "same");
         var first = Tagged("fruit", chemistry, new CanonicalIdentityTag("VARIETY", enabled: true, valueInt: 1));
@@ -416,8 +410,7 @@ public sealed class StackingFeatureTests
         var third = Tagged("scrap_metal", new CanonicalIdentityTag("A&B_<br>", enabled: true, valueInt: 3));
         var other = Tagged("other_item", new CanonicalIdentityTag("OTHER_ID_TAG", enabled: true, valueInt: 9));
         var groups = new[] { first, second, third, other }.Select(DisplayEntry.Single).ToArray();
-        var pipeline = new StoragePresentationPipeline(Array.Empty<IStorageEntryProjector>(), Array.Empty<ISlotDecorator>(),
-            new[] { new StackingInfoTooltip(Fallbacks.None) }, new[] { StackingInfoTooltip.Panel }, _ => { });
+        var pipeline = TestPipelines.WithPanels(new[] { StackingInfoTooltip.Panel }, new StackingInfoTooltip(Fallbacks.None));
 
         var panel = pipeline.TooltipForSelection(groups[0], Context(data, Installed), groups, EntryAttributes.Empty).Single();
         var differences = panel.Lines.Where(line => line.TextKey == StackingInfoTooltip.SelectionDifferenceKey)
@@ -442,8 +435,7 @@ public sealed class StackingFeatureTests
             [second.Representative.Key] = new Dictionary<string, long> { [StackingFieldCatalog.AppraisedValue] = 10 },
             [third.Representative.Key] = new Dictionary<string, long> { [StackingFieldCatalog.AppraisedValue] = 20 }
         });
-        var pipeline = new StoragePresentationPipeline(Array.Empty<IStorageEntryProjector>(), Array.Empty<ISlotDecorator>(),
-            new[] { new StackingInfoTooltip(Fallbacks.None) }, new[] { StackingInfoTooltip.Panel }, _ => { });
+        var pipeline = TestPipelines.WithPanels(new[] { StackingInfoTooltip.Panel }, new StackingInfoTooltip(Fallbacks.None));
         var forward = new[] { first, second, third };
         var reverse = new[] { third, second, first };
 
@@ -471,8 +463,7 @@ public sealed class StackingFeatureTests
             new CanonicalIdentityFeature("glow", "", valueModifier: 1, publicDisplay: "Glow", isFeatureExposed: true, isFeatureDiscovered: true)));
         var visibleHigh = DisplayEntry.Single(Featured("scrap_metal",
             new CanonicalIdentityFeature("glow", "", valueModifier: 9, publicDisplay: "Glow", isFeatureExposed: true, isFeatureDiscovered: true)));
-        var pipeline = new StoragePresentationPipeline(Array.Empty<IStorageEntryProjector>(), Array.Empty<ISlotDecorator>(),
-            new[] { new StackingInfoTooltip(Fallbacks.None) }, new[] { StackingInfoTooltip.Panel }, _ => { });
+        var pipeline = TestPipelines.WithPanels(new[] { StackingInfoTooltip.Panel }, new StackingInfoTooltip(Fallbacks.None));
         var forward = new[] { hidden, visibleLow, visibleHigh };
         var reverse = new[] { visibleHigh, visibleLow, hidden };
 
@@ -501,8 +492,7 @@ public sealed class StackingFeatureTests
             [first.Representative.Key] = new ItemIdentityFallback("EncodingRejected", "record_limit", "coffee_bean"),
             [second.Representative.Key] = new ItemIdentityFallback("EncodingRejected", "record_limit", "coffee_bean")
         };
-        var pipeline = new StoragePresentationPipeline(Array.Empty<IStorageEntryProjector>(), Array.Empty<ISlotDecorator>(),
-            new[] { new StackingInfoTooltip(fallbacks) }, new[] { StackingInfoTooltip.Panel }, _ => { });
+        var pipeline = TestPipelines.WithPanels(new[] { StackingInfoTooltip.Panel }, new StackingInfoTooltip(fallbacks));
         var selection = new[] { first, second, named };
 
         var lines = pipeline.TooltipForSelection(first, Context(data, Installed), selection, EntryAttributes.Empty)
@@ -525,8 +515,7 @@ public sealed class StackingFeatureTests
         var fallbacks = new Fallbacks();
         for (var i = 0; i < 6; i++)
             fallbacks[entries[i].Representative.Key] = new ItemIdentityFallback("Failure" + i);
-        var pipeline = new StoragePresentationPipeline(Array.Empty<IStorageEntryProjector>(), Array.Empty<ISlotDecorator>(),
-            new[] { new StackingInfoTooltip(fallbacks) }, new[] { StackingInfoTooltip.Panel }, _ => { });
+        var pipeline = TestPipelines.WithPanels(new[] { StackingInfoTooltip.Panel }, new StackingInfoTooltip(fallbacks));
 
         var lines = pipeline.TooltipForSelection(entries[0], Context(data, Installed), entries, EntryAttributes.Empty)
             .Single().Lines;
@@ -551,8 +540,7 @@ public sealed class StackingFeatureTests
         Save(data, Ignore(StackingFieldCatalog.PriceComposition));
         var first = DisplayEntry.Single(Named("coffee_bean", "Roasted"));
         var second = DisplayEntry.Single(Named("coffee_bean", "Green"));
-        var pipeline = new StoragePresentationPipeline(Array.Empty<IStorageEntryProjector>(), Array.Empty<ISlotDecorator>(),
-            new[] { new StackingInfoTooltip(Fallbacks.None) }, new[] { StackingInfoTooltip.Panel }, _ => { });
+        var pipeline = TestPipelines.WithPanels(new[] { StackingInfoTooltip.Panel }, new StackingInfoTooltip(Fallbacks.None));
 
         var lines = pipeline.TooltipForSelection(first, Context(data, Installed), new[] { first, second }, EntryAttributes.Empty)
             .Single().Lines;
@@ -570,8 +558,7 @@ public sealed class StackingFeatureTests
         data.Values[StackingModule.ConfigTag] = "broken";
         var first = DisplayEntry.Single(Tagged("scrap_metal", new CanonicalIdentityTag("TAG_A", enabled: true, valueString: "private")));
         var second = DisplayEntry.Single(Tagged("scrap_metal", new CanonicalIdentityTag("TAG_B", enabled: true, valueString: "secret")));
-        var pipeline = new StoragePresentationPipeline(Array.Empty<IStorageEntryProjector>(), Array.Empty<ISlotDecorator>(),
-            new[] { new StackingInfoTooltip(Fallbacks.None) }, new[] { StackingInfoTooltip.Panel }, _ => { });
+        var pipeline = TestPipelines.WithPanels(new[] { StackingInfoTooltip.Panel }, new StackingInfoTooltip(Fallbacks.None));
 
         var panel = pipeline.TooltipForSelection(first, Context(data, Installed), new[] { first, second }, EntryAttributes.Empty).Single();
 
@@ -622,30 +609,36 @@ public sealed class StackingFeatureTests
         StackingFeature.Register(registry, new FakePlatform(), _ => { }, () => false, Fallbacks.None);
         var button = registry.Buttons.Single(entry => entry.Button.Id == StackingFeature.ActionId);
         Assert.That(button.Order, Is.EqualTo(20));
-        Assert.That(button.Side, Is.EqualTo(DockSide.Left));
-        Assert.That(button.Scope, Is.EqualTo(ActionScope.View(TerminalRegistry.StorageTerminalName)));
+        Assert.That(button.Side, Is.EqualTo(TerminalRailSide.Left));
+        Assert.That(button.Scope, Is.EqualTo(TerminalActionScope.View(TerminalRegistry.StorageTerminalName)));
         Assert.That(button.IsVisible(Context(new MemoryData(), Installed)), Is.True);
         Assert.That(button.IsVisible(Context(new MemoryData(), Array.Empty<string>())), Is.False);
-        Assert.That(registry.Buttons.Where(entry => entry.Side == DockSide.Right).Select(entry => entry.Button.Id),
+        Assert.That(registry.Buttons.Where(entry => entry.Side == TerminalRailSide.Right).Select(entry => entry.Button.Id),
             Is.EquivalentTo(new[]
             {
                 StackingFeature.AddActionId, StackingFeature.AppendActionId, StackingFeature.GlobalAddActionId,
                 StackingFeature.EditActionId, StackingFeature.DeleteActionId, StackingFeature.GlobalDeleteActionId
             }));
-        Assert.That(registry.StorageProjectors.Single().Id, Is.EqualTo(StackingProjector.ProjectorId));
+        Assert.That(registry.StorageStages.Select(stage => stage.Id), Is.EquivalentTo(new[]
+        {
+            StackingProjector.ProjectorId, MixedGroupDecorator.DecoratorId, StackingInfoTooltip.ContributorId
+        }));
+        Assert.That(registry.StorageStages.Select(stage => stage.Scope).Distinct(),
+            Is.EqualTo(new[] { TerminalActionScope.View(TerminalRegistry.StorageTerminalName) }),
+            "Views derived from the storage view get the stages as well.");
     }
 
     [Test]
     public void Feature_PutsEachPageBackButtonOnTheLeftDockTitledActions()
     {
         var registry = new TerminalRegistry(new MemoryConfig(), _ => { });
-        registry.AddDock(DockSide.Left, StorageTerminalFeature.LeftDockTitleKey);
-        registry.AddDock(DockSide.Right, StorageTerminalFeature.RightDockTitleKey);
+        registry.AddDock(TerminalRailSide.Left, StorageTerminalFeature.LeftDockTitleKey);
+        registry.AddDock(TerminalRailSide.Right, StorageTerminalFeature.RightDockTitleKey);
         registry.AddTerminal(new TerminalDefinition(TerminalRegistry.StorageTerminalName, 0, "storage", _ => true, _ => new object()));
         StackingFeature.Register(registry, new FakePlatform(), _ => { }, () => false, Fallbacks.None);
         registry.Freeze();
         var left = new TerminalDocks(registry, new UniversalTerminalHandler(registry, new MemoryStore(), _ => { }), _ => { })
-            .Find(DockSide.Left)!;
+            .Find(TerminalRailSide.Left)!;
         var commands = new RecordingCommands();
         var onEditor = new TerminalContext(Installed, false, TerminalRegistry.StorageTerminalName, commands, new object(),
             screenId: StackingFeature.ItemEditorScreenId, screenDepth: 2);

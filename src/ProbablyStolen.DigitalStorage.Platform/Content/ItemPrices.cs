@@ -43,6 +43,9 @@ internal static class ItemPrices
     /// <summary>The stack display module's base value.</summary>
     internal const long StackDisplayModule = EqualDistributionModule;
 
+    /// <summary>The category terminal module's base value.</summary>
+    internal const long CategoryTerminalModule = StackDisplayModule;
+
     /// <summary>The definition value of a type limit module; synchronization requires a valid roll to reprice it.</summary>
     internal const long TypeLimitModule = 100;
 

@@ -1,6 +1,8 @@
+using ProbablyStolen.DigitalStorage.Api.Client;
 using System;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Common.Domain.Terminal.Stacking;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
 
@@ -58,10 +60,10 @@ public static class StackingFeature
         if (registry == null) throw new ArgumentNullException(nameof(registry));
         if (platform == null) throw new ArgumentNullException(nameof(platform));
         if (identities == null) throw new ArgumentNullException(nameof(identities));
-        var storage = ActionScope.View(TerminalRegistry.StorageTerminalName);
+        var storage = TerminalActionScope.View(TerminalRegistry.StorageTerminalName);
         var rules = new ButtonAppearance("button_stack", "terminal_button_stacking_tip");
         // After the sort order (0) and sort direction (10) buttons of the storage view.
-        registry.AddAction(new TerminalAction(ActionId, 20, DockSide.Left, ActionPlacement.Rail, storage,
+        registry.AddAction(new TerminalAction(ActionId, 20, TerminalActionPlacement.Rail(TerminalRailSide.Left), storage,
             StackingModule.IsInstalled, _ => rules,
             context => context.Commands.PushScreen(platform.CreateRulesScreen(context.Window))));
 
@@ -94,10 +96,12 @@ public static class StackingFeature
         ScreenBackButton.Register(registry, RulesScreenId, StorageTerminal.StorageTerminalFeature.RightDockTitleKey);
         ScreenBackButton.Register(registry, ItemEditorScreenId, StorageTerminal.StorageTerminalFeature.RightDockTitleKey);
 
-        registry.AddStorageProjector(new StackingProjector(diagnostic, diagnosticsEnabled));
-        registry.AddSlotDecorator(new MixedGroupDecorator());
+        registry.AddStorageStage(StorageStages.Shared(StackingProjector.ProjectorId, storage,
+            new StackingProjector(diagnostic, diagnosticsEnabled)));
+        registry.AddStorageStage(StorageStages.Shared(MixedGroupDecorator.DecoratorId, storage, new MixedGroupDecorator()));
         registry.AddTooltipPanel(StackingInfoTooltip.Panel);
-        registry.AddTooltipContributor(new StackingInfoTooltip(identities));
+        registry.AddStorageStage(StorageStages.Shared(StackingInfoTooltip.ContributorId, storage,
+            new StackingInfoTooltip(identities)));
     }
 
     /// <summary>The icon of the global add button.</summary>
@@ -110,8 +114,8 @@ public static class StackingFeature
         Func<StackingQuickSelection, TerminalContext, bool> shows, string icon, string tooltip, Action<TerminalContext> press)
     {
         var appearance = new ButtonAppearance(icon, tooltip);
-        registry.AddAction(new TerminalAction(id, order, DockSide.Right, ActionPlacement.Rail,
-            ActionScope.View(TerminalRegistry.StorageTerminalName), context => shows(Classify(context), context),
+        registry.AddAction(new TerminalAction(id, order, TerminalActionPlacement.Rail(TerminalRailSide.Right),
+            TerminalActionScope.View(TerminalRegistry.StorageTerminalName), context => shows(Classify(context), context),
             _ => appearance, press));
     }
 

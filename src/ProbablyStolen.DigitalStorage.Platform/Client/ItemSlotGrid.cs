@@ -21,7 +21,10 @@ internal enum SlotTone
     Target = 2,
 
     /// <summary>The slot a rule is being dragged from.</summary>
-    Source = 3
+    Source = 3,
+
+    /// <summary>The slot under a dragged item that cannot land there.</summary>
+    Refused = 4
 }
 
 /// <summary>
@@ -181,6 +184,7 @@ internal sealed class ItemSlotGrid
             SlotTone.Selected => new Color32(92, 78, 120, 255),
             SlotTone.Target => new Color32(62, 118, 74, 255),
             SlotTone.Source => new Color32(22, 20, 28, 255),
+            SlotTone.Refused => new Color32(118, 46, 50, 255),
             _ => new Color32(35, 32, 45, 255)
         };
     }

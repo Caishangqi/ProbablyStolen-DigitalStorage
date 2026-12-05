@@ -1,3 +1,4 @@
+using ProbablyStolen.DigitalStorage.Api.Client;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -27,7 +28,7 @@ public sealed class TerminalDocks
     public SelectionButton? OpenSelection { get; private set; }
 
     /// <summary>Gets the bar of a side, or null when that side has no dock.</summary>
-    public VerticalButtonBar? Find(DockSide side) => Bars.FirstOrDefault(bar => bar.Side == side);
+    public VerticalButtonBar? Find(TerminalRailSide side) => Bars.FirstOrDefault(bar => bar.Side == side);
 
     /// <summary>Opens the button's panel, closing any other, or closes it when it is open.</summary>
     public void Toggle(SelectionButton button)

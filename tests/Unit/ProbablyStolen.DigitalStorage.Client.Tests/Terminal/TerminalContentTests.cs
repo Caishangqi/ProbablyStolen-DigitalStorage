@@ -32,8 +32,8 @@ public sealed class TerminalContentTests
         Add(registry, "tools:early", TerminalActionPlacement.Group(Group), StorageView, -1);
         Add(registry, "tool_mod:early", TerminalActionPlacement.Group(Group), TerminalActionScope.AllViews, -1);
         var docks = Freeze(registry);
-        var left = docks.Find(DockSide.Left)!;
-        var right = docks.Find(DockSide.Right)!;
+        var left = docks.Find(TerminalRailSide.Left)!;
+        var right = docks.Find(TerminalRailSide.Right)!;
 
         Assert.That(left.GetButtons(Context()).Select(button => button.Id), Is.EqualTo(new[] { "tools:left" }));
         Assert.That(right.GetButtons(Context()).Select(button => button.Id),
@@ -55,7 +55,7 @@ public sealed class TerminalContentTests
         TerminalContent.AddGroup(registry, Group, definition, _ => true);
         Add(registry, Member.ToString(), TerminalActionPlacement.Group(Group), StorageView, 0);
         Add(registry, "tools:details", TerminalActionPlacement.Group(Group), StorageView, 1);
-        var bar = Freeze(registry).Find(DockSide.Left)!;
+        var bar = Freeze(registry).Find(TerminalRailSide.Left)!;
         var context = Context();
         bar.Press(context, Group.ToString(), false);
 
@@ -79,7 +79,7 @@ public sealed class TerminalContentTests
             _ => Inspect, requiredModuleId: Module), running.Contains);
         TerminalContent.AddAction(registry, Member, new TerminalActionDefinition(TerminalActionPlacement.Group(Group),
             screen, 0, _ => Inspect, pressed.Add, requiredModuleId: Module), running.Contains);
-        var bar = Freeze(registry).Find(DockSide.Right)!;
+        var bar = Freeze(registry).Find(TerminalRailSide.Right)!;
         var context = new TerminalContext(new[] { Module }, false, "storage", new RecordingCommands(), Window,
             screenId: "inspect.page", screenDepth: 1);
 
@@ -122,7 +122,7 @@ public sealed class TerminalContentTests
             StorageView, 0, _ => Inspect), _ => true);
         TerminalContent.AddAction(registry, Member, new TerminalActionDefinition(TerminalActionPlacement.Group(Group),
             StorageView, 0, _ => Inspect, _ => { }, isVisible: _ => visible), _ => true);
-        var bar = Freeze(registry).Find(DockSide.Right)!;
+        var bar = Freeze(registry).Find(TerminalRailSide.Right)!;
         var context = Context();
         bar.Press(context, Group.ToString(), false);
         var shown = bar.GetButtons(context);
@@ -151,7 +151,7 @@ public sealed class TerminalContentTests
         TerminalContent.AddAction(registry, Member, new TerminalActionDefinition(TerminalActionPlacement.Rail(TerminalRailSide.Left),
             StorageView, 0, _ => new TerminalActionAppearance(clicks == 0 ? TerminalActionIcon.ToggleOff : TerminalActionIcon.ToggleOn,
                 $"Scans: {clicks}"), _ => clicks++, requiredModuleId: Module), _ => true);
-        var bar = Freeze(registry).Find(DockSide.Left)!;
+        var bar = Freeze(registry).Find(TerminalRailSide.Left)!;
         var context = Context(modules: new[] { Module });
         var before = bar.GetButtons(context);
         Assert.That(before.Single().Appearance.TooltipKey, Is.EqualTo("Scans: 0"));
@@ -174,17 +174,20 @@ public sealed class TerminalContentTests
         TerminalContent.AddGroup(registry, Group, new TerminalActionGroupDefinition(TerminalRailSide.Left, StorageView,
             0, _ => Inspect), _ => true);
         var settings = ShadeSetting();
-        registry.AddSetting(settings, 0, TerminalActionPlacement.Group(Group), ActionScope.AllViews);
-        registry.AddAction(Action("legacy", placement: ActionPlacement.Picker, side: DockSide.Right));
+        registry.AddSetting(settings, 0, TerminalActionPlacement.Group(Group), TerminalActionScope.AllViews);
+        var rightGroup = Identifier.Parse("tools:right");
+        TerminalContent.AddGroup(registry, rightGroup, new TerminalActionGroupDefinition(TerminalRailSide.Right, StorageView,
+            0, _ => Inspect), _ => true);
+        registry.AddAction(Action("right.member", target: TerminalActionPlacement.Group(rightGroup)));
         var docks = Freeze(registry);
-        var left = docks.Find(DockSide.Left)!;
-        var right = docks.Find(DockSide.Right)!;
+        var left = docks.Find(TerminalRailSide.Left)!;
+        var right = docks.Find(TerminalRailSide.Right)!;
 
         left.Press(Context(), Group.ToString(), false);
         left.Select(Context(), settings.Name);
         Assert.That(left.GetOpenEntries(Context()).Single().Appearance.IconKey, Is.EqualTo("shade_medium"));
-        right.Press(Context(), right.ActionSelection.Id, false);
-        Assert.That(docks.OpenSelection, Is.SameAs(right.ActionSelection));
+        right.Press(Context(), rightGroup.ToString(), false);
+        Assert.That(docks.OpenSelection?.Id, Is.EqualTo(rightGroup.ToString()));
         Assert.That(left.OpenSelection, Is.Null);
     }
 
@@ -200,7 +203,7 @@ public sealed class TerminalContentTests
         TerminalContent.AddAction(registry, Member, new TerminalActionDefinition(TerminalActionPlacement.Group(Group),
             StorageView, 0, _ => Inspect, _ => presses++), _ => true);
         Add(registry, "tools:query", TerminalActionPlacement.Group(secondGroup), StorageView, 0);
-        var bar = Freeze(registry).Find(DockSide.Left)!;
+        var bar = Freeze(registry).Find(TerminalRailSide.Left)!;
 
         Assert.That(bar.GetButtons(Context()).Select(button => button.Id), Is.EqualTo(new[] { Group.ToString(), secondGroup.ToString() }));
         bar.Press(Context(), Group.ToString(), false);

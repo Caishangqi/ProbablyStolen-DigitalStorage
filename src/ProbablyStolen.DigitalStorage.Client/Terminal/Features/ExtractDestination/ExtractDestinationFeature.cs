@@ -63,7 +63,7 @@ public static class ExtractDestinationFeature
         if (setValue == null) throw new ArgumentNullException(nameof(setValue));
 
         registry.AddAction(new TerminalAction(ActionId, 15, placement ?? TerminalActionPlacement.Rail(TerminalRailSide.Left),
-            ActionScope.View(TerminalRegistry.StorageTerminalName), _ => true, _ => Appearance(getValue()),
+            TerminalActionScope.View(TerminalRegistry.StorageTerminalName), _ => true, _ => Appearance(getValue()),
             _ => setValue(ExtractionOrder.Next(getValue()))));
     }
 

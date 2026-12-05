@@ -39,52 +39,6 @@ public sealed class SelectionPanelLayoutTests
     }
 
     [Test]
-    public void Place_OpensLeftWithTopsAligned()
-    {
-        var panel = SelectionPanelLayout.Compute(2, 40, 40, 3, 6);
-        var placement = SelectionPanelLayout.Place(panel, DockSide.Left, triggerX: 200, triggerY: 50, triggerWidth: 40,
-            viewportLeft: 0, viewportRight: 1000, panelGap: 4);
-
-        Assert.That(placement.Flipped, Is.False);
-        Assert.That(placement.X, Is.EqualTo(200 - 4 - panel.Width));
-        Assert.That(placement.Y, Is.EqualTo(50));
-    }
-
-    [Test]
-    public void Place_FlipsRightWhenTheLeftSideLeavesTheViewport()
-    {
-        var panel = SelectionPanelLayout.Compute(2, 40, 40, 3, 6);
-        var placement = SelectionPanelLayout.Place(panel, DockSide.Left, triggerX: 30, triggerY: 50, triggerWidth: 40,
-            viewportLeft: 0, viewportRight: 1000, panelGap: 4);
-
-        Assert.That(placement.Flipped, Is.True);
-        Assert.That(placement.X, Is.EqualTo(30 + 40 + 4));
-    }
-
-    [Test]
-    public void Place_RightDockOpensRightWithTopsAligned()
-    {
-        var panel = SelectionPanelLayout.Compute(2, 40, 40, 3, 6);
-        var placement = SelectionPanelLayout.Place(panel, DockSide.Right, triggerX: 200, triggerY: 50, triggerWidth: 40,
-            viewportLeft: 0, viewportRight: 1000, panelGap: 4);
-
-        Assert.That(placement.Flipped, Is.False);
-        Assert.That(placement.X, Is.EqualTo(200 + 40 + 4));
-        Assert.That(placement.Y, Is.EqualTo(50));
-    }
-
-    [Test]
-    public void Place_RightDockFlipsLeftWhenTheRightSideLeavesTheViewport()
-    {
-        var panel = SelectionPanelLayout.Compute(2, 40, 40, 3, 6);
-        var placement = SelectionPanelLayout.Place(panel, DockSide.Right, triggerX: 900, triggerY: 50, triggerWidth: 40,
-            viewportLeft: 0, viewportRight: 960, panelGap: 4);
-
-        Assert.That(placement.Flipped, Is.True);
-        Assert.That(placement.X, Is.EqualTo(900 - 4 - panel.Width));
-    }
-
-    [Test]
     public void Compute_RejectsNegativeCounts() =>
         Assert.Throws<ArgumentOutOfRangeException>(new Action(() => { _ = SelectionPanelLayout.Compute(-1, 1, 1, 0, 0); }));
 }

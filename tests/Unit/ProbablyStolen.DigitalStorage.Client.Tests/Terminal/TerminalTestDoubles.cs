@@ -1,3 +1,5 @@
+using ProbablyStolen.DigitalStorage.Api.Client;
+using ProbablyStolen.DigitalStorage.Api.Registries;
 using System;
 using System.Collections.Generic;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
@@ -137,20 +139,31 @@ internal static class TerminalFixtures
     public static TerminalDefinition View(string name, int order = 0, Func<TerminalContext, bool>? available = null) =>
         new(name, order, name + "_name", available ?? (_ => true), _ => new object());
 
+    public static TerminalDefinition Derived(string name, string baseTerminal, int order = 0,
+        Func<TerminalContext, bool>? available = null) =>
+        new(name, order, name + "_name", "button_placeholder", available ?? (_ => true), _ => new object(), baseTerminal);
+
     public static TerminalDefinition Storage() => View(TerminalRegistry.StorageTerminalName, int.MinValue);
 
-    public static TerminalAction Action(string id, int order = 0, ActionPlacement placement = ActionPlacement.Rail,
-        ActionScope? scope = null, Func<TerminalContext, bool>? visible = null, Action<TerminalContext>? press = null,
-        DockSide side = DockSide.Left) =>
-        new(id, order, side, placement, scope ?? ActionScope.AllViews, visible ?? (_ => true), _ => Appearance,
-            press ?? (_ => { }));
+    public static TerminalAction Action(string id, int order = 0, TerminalActionPlacement? target = null,
+        TerminalActionScope? scope = null, Func<TerminalContext, bool>? visible = null, Action<TerminalContext>? press = null,
+        TerminalRailSide side = TerminalRailSide.Left) =>
+        new(id, order, target ?? TerminalActionPlacement.Rail(side), scope ?? TerminalActionScope.AllViews, visible ?? (_ => true),
+            _ => Appearance, press ?? (_ => { }));
+
+    public static RegisteredActionGroup Group(string id, int order = 0, TerminalActionScope? scope = null,
+        TerminalRailSide side = TerminalRailSide.Left) =>
+        new(Identifier.Parse("test:" + id), side, scope ?? TerminalActionScope.AllViews, order, TerminalActionGroupLayout.Default,
+            _ => true, _ => Appearance);
+
+    public static TerminalActionPlacement InGroup(string id) => TerminalActionPlacement.Group(Identifier.Parse("test:" + id));
 
     /// <summary>Creates a registry with both docks, as the storage terminal registers them.</summary>
     public static TerminalRegistry Registry(IConfigManager? config = null, Action<string>? log = null)
     {
         var registry = new TerminalRegistry(config ?? new MemoryConfig(), log ?? (_ => { }));
-        registry.AddDock(DockSide.Left, "left_title");
-        registry.AddDock(DockSide.Right, "right_title");
+        registry.AddDock(TerminalRailSide.Left, "left_title");
+        registry.AddDock(TerminalRailSide.Right, "right_title");
         return registry;
     }
 

@@ -25,7 +25,7 @@ public sealed class ImportBusConfigCodecTests
 
     private static BusConfig Decode(string text)
     {
-        Assert.That(ImportBusConfigCodec.TryDecode(text, out var config, out var failure), Is.True, failure.ToString());
+        Assert.That(ImportBusConfigCodec.TryDecode(text, out var config, out var failure, out _), Is.True, failure.ToString());
         return config;
     }
 
@@ -124,7 +124,7 @@ public sealed class ImportBusConfigCodecTests
     [TestCase("v3\n", BusConfigFailure.MalformedLine)]
     public void UnreadableText_FailsAsAWhole(string? text, BusConfigFailure expected)
     {
-        Assert.That(ImportBusConfigCodec.TryDecode(text, out var config, out var failure), Is.False);
+        Assert.That(ImportBusConfigCodec.TryDecode(text, out var config, out var failure, out _), Is.False);
         Assert.That(failure, Is.EqualTo(expected));
         Assert.That(config.Count, Is.Zero);
     }
@@ -142,24 +142,30 @@ public sealed class ImportBusConfigCodecTests
         Assert.That(Fail(Replace(lines, 2, 3, "X")), Is.EqualTo(BusConfigFailure.MalformedLine));
         Assert.That(Fail(Replace(lines, 2, 4, "21")), Is.EqualTo(BusConfigFailure.ValueOutOfRange));
         Assert.That(Fail(Replace(lines, 2, 5, "12ab34")), Is.EqualTo(BusConfigFailure.MalformedLine));
-        Assert.That(Fail(Replace(lines, 2, 8, B64("v9"))), Is.EqualTo(BusConfigFailure.InvalidRules));
         Assert.That(Fail(Replace(lines, 2, 1, "0")), Is.EqualTo(BusConfigFailure.MalformedLine));
         Assert.That(Fail(good + "\textra"), Is.EqualTo(BusConfigFailure.MalformedLine));
         Assert.That(Fail(lines[0] + "\n" + lines[1] + "\n" + lines[1]), Is.EqualTo(BusConfigFailure.DuplicateOrdinal));
     }
 
     [Test]
-    public void TooManyOrMisplacedItemRules_AreOutOfRange()
+    public void TooManyOrMisplacedRules_AreDroppedOrNumberedAgain()
     {
         var line = ImportBusConfigCodec.Encode(BusConfig.Of(new[] { BusSlotConfig.New(0) })).Split('\n');
         var nineteen = PartitionRuleCodec.Encode(Enumerable.Range(0, 19).Select(slot => ItemRule(slot)));
         var outside = PartitionRuleCodec.Encode(new[] { ItemRule(18) });
         var duplicate = PartitionRuleCodec.Encode(new[] { ItemRule(3), ItemRule(3).With(ruleId: "other") });
 
-        Assert.That(Fail(Replace(line, 1, 8, B64(nineteen))), Is.EqualTo(BusConfigFailure.ValueOutOfRange));
-        Assert.That(Fail(Replace(line, 1, 8, B64(outside))), Is.EqualTo(BusConfigFailure.ValueOutOfRange));
-        Assert.That(Fail(Replace(line, 1, 8, B64(duplicate))), Is.EqualTo(BusConfigFailure.ValueOutOfRange));
-        Assert.That(Fail(Replace(line, 1, 9, B64(PartitionRuleCodec.Encode(new[] { StolenRule(1) })))), Is.EqualTo(BusConfigFailure.ValueOutOfRange));
+        Assert.That(Kept(Replace(line, 1, 8, B64(nineteen))), Is.EqualTo((18, 1)));
+        Assert.That(Kept(Replace(line, 1, 8, B64(outside))), Is.EqualTo((0, 1)));
+        Assert.That(Kept(Replace(line, 1, 8, B64(duplicate))), Is.EqualTo((1, 1)));
+        var global = Decode(Replace(line, 1, 9, B64(PartitionRuleCodec.Encode(new[] { StolenRule(1) })))).Slots.Single();
+        Assert.That(global.GlobalRules.Single().Slot, Is.Zero);
+
+        static (int Kept, int Dropped) Kept(string text)
+        {
+            Assert.That(ImportBusConfigCodec.TryDecode(text, out var config, out _, out var dropped), Is.True);
+            return (config.Slots.Single().ItemRules.Count, dropped);
+        }
     }
 
     [Test]
@@ -183,9 +189,29 @@ public sealed class ImportBusConfigCodecTests
         Assert.That(BusConfig.Of(new[] { slot }).Without(5).Count, Is.Zero);
     }
 
+    [Test]
+    public void UnusableRules_AreDroppedAndTheGlobalRulesNumberedAgain()
+    {
+        var lines = ImportBusConfigCodec.Encode(BusConfig.Of(new[] { FullSlot(0) })).Split('\n');
+        var fields = lines[1].Split('\t');
+        var globals = Encoding.UTF8.GetString(Convert.FromBase64String(fields[9])).Split('\n');
+        globals[1] = "broken";
+        fields[8] = B64("v9");
+        fields[9] = B64(string.Join("\n", globals));
+        lines[1] = string.Join("\t", fields);
+
+        Assert.That(ImportBusConfigCodec.TryDecode(string.Join("\n", lines), out var config, out _, out var dropped), Is.True);
+
+        var slot = config.Slots.Single();
+        Assert.That(dropped, Is.EqualTo(2), "The unknown item rule list counts once and the broken global rule once.");
+        Assert.That(slot.ItemRules, Is.Empty);
+        Assert.That(slot.GlobalRules.Select(rule => (rule.RuleId, rule.Slot)), Is.EqualTo(new[] { ("g1", 0) }));
+        Assert.That(slot.Name, Is.EqualTo("水果 🍎\t名"), "The rest of the slot is kept.");
+    }
+
     private static BusConfigFailure Fail(string text)
     {
-        Assert.That(ImportBusConfigCodec.TryDecode(text, out _, out var failure), Is.False);
+        Assert.That(ImportBusConfigCodec.TryDecode(text, out _, out var failure, out _), Is.False);
         return failure;
     }
 

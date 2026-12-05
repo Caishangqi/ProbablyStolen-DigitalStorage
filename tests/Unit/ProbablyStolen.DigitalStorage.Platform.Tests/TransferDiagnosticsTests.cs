@@ -35,7 +35,7 @@ internal sealed class TransferDiagnosticsTests
             new TerminalEntry(Precise(1), 4, "Root", "root"),
             new TerminalEntry(Precise(2), 3, "Root", "root")
         }));
-        menu.SetProjection(entries => new[] { new ProjectedGroup("root_group", entries) });
+        menu.SetPlan(new StorageViewPlan(null, entries => new[] { new ProjectedGroup("root_group", entries) }));
         menu.SetSort(TerminalSortOrder.Amount, TerminalSortDirection.Descending);
         var operation = diagnostics.Begin("all", 7);
         var calls = 0;

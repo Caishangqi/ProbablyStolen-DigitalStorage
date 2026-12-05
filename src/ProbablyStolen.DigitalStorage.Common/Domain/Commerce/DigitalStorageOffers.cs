@@ -33,7 +33,10 @@ public enum StorageGood
     SlotExpansionModule,
 
     /// <summary>An export bus that moves items from a network into shop grids.</summary>
-    ExportBus
+    ExportBus,
+
+    /// <summary>The category terminal module.</summary>
+    CategoryTerminalModule
 }
 
 /// <summary>One good offered for sale.</summary>
@@ -63,6 +66,9 @@ public sealed class StorageOffer
 
     /// <summary>Gets a stack display module offer.</summary>
     public static StorageOffer StackDisplay { get; } = new(StorageGood.StackDisplayModule, null, ModuleQuality.Common);
+
+    /// <summary>Gets a category terminal module offer.</summary>
+    public static StorageOffer CategoryTerminal { get; } = new(StorageGood.CategoryTerminalModule, null, ModuleQuality.Common);
 
     /// <summary>Gets an IO Port offer.</summary>
     public static StorageOffer IoPort { get; } = new(StorageGood.IoPort, null, ModuleQuality.Common);
@@ -131,6 +137,7 @@ public static class DigitalStorageOffers
                 offers.Add(StorageOffer.Component(Tier("64k")));
                 offers.Add(StorageOffer.EqualDistribution);
                 offers.Add(StorageOffer.StackDisplay);
+                offers.Add(StorageOffer.CategoryTerminal);
                 break;
             default:
                 offers.Add(StorageOffer.Component(Tier("16k")));
@@ -157,10 +164,11 @@ public static class DigitalStorageOffers
     public static IReadOnlyList<StorageOffer> JacksonGuaranteedStock(int dayCounter)
     {
         var week = Week(dayCounter);
-        var module = (week % 3) switch
+        var module = (week % 4) switch
         {
             0 => StorageOffer.EqualDistribution,
             1 => StorageOffer.StackDisplay,
+            2 => StorageOffer.CategoryTerminal,
             _ => StorageOffer.TypeLimit(ModuleQuality.Common)
         };
         return new[] { module, StorageOffer.Component(Tier(week % 2 == 0 ? "16k" : "64k")) };

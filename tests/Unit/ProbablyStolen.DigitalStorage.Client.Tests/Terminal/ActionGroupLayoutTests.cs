@@ -10,7 +10,7 @@ public sealed class ActionGroupLayoutTests
     [Test]
     public void PlaceGroup_LeftDefaultFitsOutwardExactlyAndCentresShortFinalColumn()
     {
-        var result = SelectionPanelLayout.PlaceGroup(5, DockSide.Left, TerminalActionGroupLayout.Default,
+        var result = SelectionPanelLayout.PlaceGroup(5, TerminalRailSide.Left, TerminalActionGroupLayout.Default,
             40, 3, 6, dockLeft: 180, dockRight: 232, triggerY: 124,
             viewportLeft: 81, viewportRight: 360, viewportTop: 0, viewportBottom: 256, panelGap: 4)!.Value;
         var (geometry, placement) = result;
@@ -31,7 +31,7 @@ public sealed class ActionGroupLayoutTests
     public void PlaceGroup_LeftFallbackOrOverrideFillsRowsFromTheDockPanelEdge(TerminalActionGroupLayout preference,
         int viewportLeft, int viewportBottom, bool flipped)
     {
-        var result = SelectionPanelLayout.PlaceGroup(5, DockSide.Left, preference,
+        var result = SelectionPanelLayout.PlaceGroup(5, TerminalRailSide.Left, preference,
             40, 3, 6, dockLeft: 180, dockRight: 232, triggerY: 124,
             viewportLeft, viewportRight: 360, viewportTop: 0, viewportBottom, panelGap: 4)!.Value;
         var (geometry, placement) = result;
@@ -49,7 +49,7 @@ public sealed class ActionGroupLayoutTests
     [TestCase(287, 38f, 3, true)]
     public void PlaceGroup_FallsBackOnlyWhenInwardCannotFitOneButton(int viewportRight, float x, int columns, bool flipped)
     {
-        var result = SelectionPanelLayout.PlaceGroup(3, DockSide.Left, TerminalActionGroupLayout.InwardHorizontalFirst,
+        var result = SelectionPanelLayout.PlaceGroup(3, TerminalRailSide.Left, TerminalActionGroupLayout.InwardHorizontalFirst,
             40, 3, 6, dockLeft: 180, dockRight: 232, triggerY: 124,
             viewportLeft: 0, viewportRight, viewportTop: 0, viewportBottom: 600, panelGap: 4)!.Value;
 
@@ -59,7 +59,7 @@ public sealed class ActionGroupLayoutTests
     [Test]
     public void PlaceGroup_LeftDefaultUsesBoundedOutwardRowsWhenNeitherPreferredLayoutFits()
     {
-        var result = SelectionPanelLayout.PlaceGroup(5, DockSide.Left, TerminalActionGroupLayout.Default,
+        var result = SelectionPanelLayout.PlaceGroup(5, TerminalRailSide.Left, TerminalActionGroupLayout.Default,
             40, 3, 6, dockLeft: 80, dockRight: 132, triggerY: 124,
             viewportLeft: 0, viewportRight: 187, viewportTop: 0, viewportBottom: 235, panelGap: 4)!.Value;
         var (geometry, placement) = result;
@@ -72,7 +72,7 @@ public sealed class ActionGroupLayoutTests
     [Test]
     public void PlaceGroup_RightDefaultOpensInwardAndAlignsFirstRow()
     {
-        var result = SelectionPanelLayout.PlaceGroup(3, DockSide.Right, TerminalActionGroupLayout.Default,
+        var result = SelectionPanelLayout.PlaceGroup(3, TerminalRailSide.Right, TerminalActionGroupLayout.Default,
             40, 3, 6, dockLeft: 180, dockRight: 232, triggerY: 124,
             viewportLeft: 0, viewportRight: 600, viewportTop: 0, viewportBottom: 600, panelGap: 4)!.Value;
 
@@ -85,7 +85,7 @@ public sealed class ActionGroupLayoutTests
     [TestCase(120, 120f)]
     public void PlaceGroup_RightExplicitOutwardOpensVerticalAtTheRightPanelEdge(int viewportTop, float y)
     {
-        var result = SelectionPanelLayout.PlaceGroup(5, DockSide.Right, TerminalActionGroupLayout.OutwardVerticalFirst,
+        var result = SelectionPanelLayout.PlaceGroup(5, TerminalRailSide.Right, TerminalActionGroupLayout.OutwardVerticalFirst,
             40, 3, 6, dockLeft: 180, dockRight: 232, triggerY: 124,
             viewportLeft: 0, viewportRight: 331, viewportTop, viewportBottom: 600, panelGap: 4)!.Value;
         var (geometry, placement) = result;
@@ -98,7 +98,7 @@ public sealed class ActionGroupLayoutTests
     [Test]
     public void PlaceGroup_PaginatesWithinTheBottomEdgeAndAlignsFirstRow()
     {
-        var result = SelectionPanelLayout.PlaceGroup(7, DockSide.Left, TerminalActionGroupLayout.Default,
+        var result = SelectionPanelLayout.PlaceGroup(7, TerminalRailSide.Left, TerminalActionGroupLayout.Default,
             40, 3, 6, dockLeft: 180, dockRight: 232, triggerY: 124,
             viewportLeft: 0, viewportRight: 360, viewportTop: 0, viewportBottom: 234, panelGap: 4)!.Value;
         var (geometry, placement) = result;
@@ -111,7 +111,7 @@ public sealed class ActionGroupLayoutTests
     [Test]
     public void PlaceGroup_ShiftsUpOnlyEnoughToFitOneRowAndItsControls()
     {
-        var result = SelectionPanelLayout.PlaceGroup(3, DockSide.Left, TerminalActionGroupLayout.Default,
+        var result = SelectionPanelLayout.PlaceGroup(3, TerminalRailSide.Left, TerminalActionGroupLayout.Default,
             40, 3, 6, dockLeft: 180, dockRight: 232, triggerY: 195,
             viewportLeft: 0, viewportRight: 288, viewportTop: 0, viewportBottom: 210, panelGap: 4)!.Value;
         var (geometry, placement) = result;
@@ -123,7 +123,7 @@ public sealed class ActionGroupLayoutTests
     [Test]
     public void PlaceGroup_RepositionsOneRowWithoutAddingPageControls()
     {
-        var result = SelectionPanelLayout.PlaceGroup(3, DockSide.Left, TerminalActionGroupLayout.Default,
+        var result = SelectionPanelLayout.PlaceGroup(3, TerminalRailSide.Left, TerminalActionGroupLayout.Default,
             40, 3, 6, dockLeft: 180, dockRight: 232, triggerY: 195,
             viewportLeft: 0, viewportRight: 600, viewportTop: 0, viewportBottom: 210, panelGap: 4)!.Value;
 
@@ -133,7 +133,7 @@ public sealed class ActionGroupLayoutTests
     [Test]
     public void PlaceGroup_DeclinesWhenNeitherSideFitsOneButton()
     {
-        var result = SelectionPanelLayout.PlaceGroup(3, DockSide.Left, TerminalActionGroupLayout.Default,
+        var result = SelectionPanelLayout.PlaceGroup(3, TerminalRailSide.Left, TerminalActionGroupLayout.Default,
             40, 3, 6, dockLeft: 44, dockRight: 96, triggerY: 124,
             viewportLeft: 0, viewportRight: 145, viewportTop: 0, viewportBottom: 600, panelGap: 4);
 
@@ -143,7 +143,7 @@ public sealed class ActionGroupLayoutTests
     [Test]
     public void PlaceGroup_DeclinesWhenPaginationFooterCannotFit()
     {
-        var result = SelectionPanelLayout.PlaceGroup(3, DockSide.Left, TerminalActionGroupLayout.Default,
+        var result = SelectionPanelLayout.PlaceGroup(3, TerminalRailSide.Left, TerminalActionGroupLayout.Default,
             40, 3, 6, dockLeft: 44, dockRight: 96, triggerY: 12,
             viewportLeft: 0, viewportRight: 152, viewportTop: 0, viewportBottom: 72, panelGap: 4);
 
@@ -154,7 +154,7 @@ public sealed class ActionGroupLayoutTests
     [TestCase(160, 212)]
     public void PlaceGroup_DeclinesWhenTheDockEdgeAnchorsThePanelOutsideTheViewport(int dockLeft, int dockRight)
     {
-        var result = SelectionPanelLayout.PlaceGroup(3, DockSide.Left, TerminalActionGroupLayout.Default,
+        var result = SelectionPanelLayout.PlaceGroup(3, TerminalRailSide.Left, TerminalActionGroupLayout.Default,
             40, 3, 6, dockLeft, dockRight, triggerY: 124,
             viewportLeft: 0, viewportRight: 145, viewportTop: 0, viewportBottom: 600, panelGap: 4);
 

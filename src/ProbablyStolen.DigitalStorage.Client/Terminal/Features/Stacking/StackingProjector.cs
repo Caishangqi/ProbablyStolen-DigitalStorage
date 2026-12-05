@@ -15,7 +15,7 @@ namespace ProbablyStolen.DigitalStorage.Client.Terminal.Features.Stacking;
 /// Groups the storage view by the terminal's item stacking rules while the module is installed and at least one rule is
 /// active. A group whose piece count would overflow is shown as its separate entries.
 /// </summary>
-public sealed class StackingProjector : IStorageEntryProjector, IPrecomputedProjector
+public sealed class StackingProjector : IProjectionStage, IPrecomputedProjection
 {
     /// <summary>The projector id.</summary>
     public const string ProjectorId = "stacking";
@@ -39,9 +39,6 @@ public sealed class StackingProjector : IStorageEntryProjector, IPrecomputedProj
         _diagnostic = diagnostic ?? throw new ArgumentNullException(nameof(diagnostic));
         _explainSplits = explainSplits ?? throw new ArgumentNullException(nameof(explainSplits));
     }
-
-    /// <inheritdoc />
-    public string Id => ProjectorId;
 
     /// <summary>Gets the values the projector compares beside the identity.</summary>
     public static IReadOnlyCollection<string> AttributeNames { get; } = new[] { StackingFieldCatalog.AppraisedValue };
@@ -74,7 +71,7 @@ public sealed class StackingProjector : IStorageEntryProjector, IPrecomputedProj
     }
 
     /// <inheritdoc />
-    Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? IPrecomputedProjector.Detach(
+    Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? IPrecomputedProjection.Detach(
         IReadOnlyList<TerminalEntry> entries, TerminalContext context, EntryAttributes attributes)
     {
         var config = StoreOf(context.FeatureData).Effective() ?? StackingConfig.Default;
@@ -92,7 +89,7 @@ public sealed class StackingProjector : IStorageEntryProjector, IPrecomputedProj
     }
 
     /// <inheritdoc />
-    IProjectionWork? IPrecomputedProjector.Prepare(IReadOnlyList<TerminalEntry> entries, TerminalContext context,
+    IProjectionWork? IPrecomputedProjection.Prepare(IReadOnlyList<TerminalEntry> entries, TerminalContext context,
         EntryAttributes attributes)
     {
         var config = StoreOf(context.FeatureData).Effective() ?? StackingConfig.Default;
@@ -109,6 +106,11 @@ public sealed class StackingProjector : IStorageEntryProjector, IPrecomputedProj
         }
 
         return keys.Count == 0 ? null : new KeyWork(cache, config, keys, values);
+    }
+
+    // Every window shares this stage; a window letting it go leaves nothing to release.
+    void IDisposable.Dispose()
+    {
     }
 
     private KeyCache CacheFor(StackingConfig config)

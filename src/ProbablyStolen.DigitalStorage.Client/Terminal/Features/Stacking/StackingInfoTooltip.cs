@@ -14,7 +14,7 @@ namespace ProbablyStolen.DigitalStorage.Client.Terminal.Features.Stacking;
 /// Explains a merged slot in its own panel: how many entries it merges and which ignore rules act on them. Only field
 /// names are listed, never values the player could not see on the items.
 /// </summary>
-public sealed class StackingInfoTooltip : IEntryTooltipContributor, ISelectionTooltipContributor
+public sealed class StackingInfoTooltip : ITooltipStage, ISelectionTooltipStage
 {
     /// <summary>The contributor id.</summary>
     public const string ContributorId = "stacking_info";
@@ -88,9 +88,6 @@ public sealed class StackingInfoTooltip : IEntryTooltipContributor, ISelectionTo
     public static TooltipPanelDefinition Panel { get; } = new(PanelId, 10, 0xC3A6FF, expandToContent: true);
 
     /// <inheritdoc />
-    public string Id => ContributorId;
-
-    /// <inheritdoc />
     public int Order => 0;
 
     /// <inheritdoc />
@@ -113,6 +110,11 @@ public sealed class StackingInfoTooltip : IEntryTooltipContributor, ISelectionTo
         Group(sink, ItemRulesKey, own);
         if (global.Length > 0 && config.Find(itemId) is { Enabled: false }) sink.Label(PanelId, ItemRuleOffKey);
         Group(sink, GlobalRulesKey, global);
+    }
+
+    // Every window shares this stage; a window letting it go leaves nothing to release.
+    void IDisposable.Dispose()
+    {
     }
 
     private static void Group(EntryTooltipSink sink, string captionKey, IReadOnlyList<StackingField> fields)
