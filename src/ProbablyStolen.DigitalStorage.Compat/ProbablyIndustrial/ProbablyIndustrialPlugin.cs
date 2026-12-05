@@ -52,6 +52,7 @@ public sealed class ProbablyIndustrialPlugin : IntegrationPlugin, IIntegrationVe
         try
         {
             var stockGrid = AccessTools.TypeByName("ProbablyIndustrial.RobotUnloader+StockGrid");
+            var manualStock = AccessTools.TypeByName("ProbablyIndustrial.ChainFurnace+ManualStock");
             var region = Bind<Func<GameInventory, bool>>(AccessTools.Method("ProbablyIndustrial.FurnaceStacks:IsRegion"), typeof(bool), typeof(GameInventory));
             var pickup = Bind<Func<GameInventory, bool>>(AccessTools.Method("ProbablyIndustrial.FurnaceStacks:IsPickup"), typeof(bool), typeof(GameInventory));
             var create = Bind<Func<GameItem, GameItem>>(AccessTools.Method("ProbablyIndustrial.FurnaceStacks:CreateUnit"), typeof(GameItem), typeof(GameItem));
@@ -68,6 +69,7 @@ public sealed class ProbablyIndustrialPlugin : IntegrationPlugin, IIntegrationVe
             var port = AccessTools.Field("ProbablyIndustrial.SharedStock:port");
             var portOwners = AccessTools.Field("ProbablyIndustrial.ChainFurnace:portOwners");
             if (stockGrid?.BaseType != typeof(GameGridInventory) || !stockGrid.IsSealed ||
+                manualStock?.BaseType != typeof(GameGridInventory) || !manualStock.IsSealed ||
                 region == null || pickup == null || create == null || held == null || protectedItem == null ||
                 offer == null || expel == null || !Exact(reserve, true, typeof(bool), typeof(GameItem)) ||
                 !Exact(withdraw, false, typeof(void), typeof(GameItem)) || !Exact(canWithdraw, false, typeof(bool), typeof(GameItem)) ||
@@ -81,7 +83,8 @@ public sealed class ProbablyIndustrialPlugin : IntegrationPlugin, IIntegrationVe
                 return;
             }
 
-            sources.AddInventorySource(new IndustrialStockSource(stockGrid, region, pickup, create, held, protectedItem, offer, expel, ports));
+            sources.AddInventorySource(new IndustrialStockSource(stockGrid, manualStock, region, pickup, create, held,
+                protectedItem, offer, expel, ports));
             registration.Patch(reserve, postfix: AccessTools.DeclaredMethod(typeof(IndustrialStockSource), nameof(IndustrialStockSource.Reserved)));
             registration.Patch(canWithdraw, postfix: AccessTools.DeclaredMethod(typeof(IndustrialStockSource), nameof(IndustrialStockSource.ObserveOffer)));
         }

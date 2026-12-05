@@ -10,6 +10,7 @@ internal sealed class IndustrialStockSource : INativeStockOfferSource
     private static readonly HashSet<GameItem> Reservations = new();
     [ThreadStatic] private static OfferQuery? _offerQuery;
     private readonly Type _stockGrid;
+    private readonly Type _manualStock;
     private readonly Func<GameInventory, bool> _region;
     private readonly Func<GameInventory, bool> _pickup;
     private readonly Func<GameItem, GameItem> _create;
@@ -19,12 +20,13 @@ internal sealed class IndustrialStockSource : INativeStockOfferSource
     private readonly Func<GameInventory, GameItem, bool> _canExpel;
     private readonly ConditionalWeakTable<GameInventory, GameGridInventory[]> _ports;
 
-    internal IndustrialStockSource(Type stockGrid, Func<GameInventory, bool> region, Func<GameInventory, bool> pickup,
+    internal IndustrialStockSource(Type stockGrid, Type manualStock, Func<GameInventory, bool> region, Func<GameInventory, bool> pickup,
         Func<GameItem, GameItem> create, Func<GameItem, bool> held, Func<GameItem, bool> protectedItem,
         Func<GameItem, bool> offer, Func<GameInventory, GameItem, bool> canExpel,
         ConditionalWeakTable<GameInventory, GameGridInventory[]> ports)
     {
         _stockGrid = stockGrid;
+        _manualStock = manualStock;
         _region = region;
         _pickup = pickup;
         _create = create;
@@ -35,7 +37,11 @@ internal sealed class IndustrialStockSource : INativeStockOfferSource
         _ports = ports;
     }
 
-    public bool IsImportInventory(GameInventory inventory) => inventory.GetType() == _stockGrid && _pickup(inventory);
+    public bool IsImportInventory(GameInventory inventory)
+    {
+        var type = inventory.GetType();
+        return (type == _stockGrid || type == _manualStock) && _pickup(inventory);
+    }
 
     public NativeSourceTransfer GetTransfer(GameItem root, bool automated)
     {
