@@ -1,11 +1,5 @@
-1.0.0
+1.0.1
 
-Install the new Category Terminal Module to browse stored items by game item type or by categories you create.
+Probably Industrial furnace stock can now supply an Import Bus.
 
-- Buy the module from Dr. Jackson or the Data Scientist, or get one by unlocking Advanced Data Management in Wild's network. Once installed, the button on the left toolbar switches between the Storage and Category Terminal views. The terminal remembers the last view you used.
-- Your categories appear above the game's item types in the left column. Click to select, drag to select a range, right-click to deselect, or double right-click to clear the selection. The grid shows items in any selected category. Search runs within those results, and Stack Display rules still apply.
-- Use Edit categories to add, rename, or delete categories and set their colors and rule cards. The cards work like partition rules. An item belongs to a category if it matches any of its cards. Drop an item from your backpack or another terminal onto the editor to use it as a sample without moving it. The terminal keeps your categories if you remove the module.
-- Partition, bus, and category rules now let you select multiple item types in one condition. An item only needs to match one of those types.
-- Buses and categories now skip unusable rules and show a warning. The remaining rules still work, and the next edit saves the list without the skipped rules. If the whole category configuration cannot be read, the terminal keeps it unchanged and disables editing.
-- The stacking rules, display settings, bus, and partition pages now use the game's machine panels and labels. Dragging an item marks only the target slot. Hover over a cut-off title or note to read it in full.
-- The Probably Industrial integration lets you import from supported stock and export grids with an Import Bus, by dragging into a terminal window, or by dropping onto the terminal item. Stacked stock is split into single items only when each item's full state can be preserved.
+- Set an Import Bus to import items from a furnace's stock.
