@@ -1,17 +1,17 @@
 [h1]Digital Storage[/h1]
 
-Store items on cells in drives, then search, deposit, and retrieve them through a network terminal.
+Load drives with storage cells. Use a network terminal to find, store, or retrieve items.
 
-Digital Storage takes design cues from [url=https://github.com/AppliedEnergistics/Applied-Energistics-2]Applied Energistics 2[/url] and follows Probably Stolen's inventory rules.
+The storage design draws on [url=https://github.com/AppliedEnergistics/Applied-Energistics-2]Applied Energistics 2[/url] and follows Probably Stolen's inventory rules.
 
 [h2]Getting started with Wild[/h2]
-Unlock Digital Storage Basics on Wild's Digital Storage card for a powered controller, drive, terminal, and storage cell. The Data Scientist and retired farmer visit on the same day; the scientist sells equipment and buys loose components at a discount.
+Digital Storage Basics gives you a powered controller, a drive, a terminal, and a storage cell. The Data Scientist visits on the same day as the retired farmer, sells storage gear, and buys loose components at a discount.
 
-Advanced Data Management provides a Cell Workbench and starter modules for item grouping, type limits, and distribution. The Data Scientist rotates stock; Dr. Jackson stocks components and modules. Higher upgrades unlock higher-tier components.
+Advanced Data Management gives you a Cell Workbench, a Category Terminal Module, and modules for stack display, type limits, and equal distribution. The Data Scientist and Dr. Jackson also sell the category module. Later upgrades unlock larger components.
 
-Expert Data Management grants an IO Port. Both merchants then try to stock IO Ports and components.
+Expert Data Management gives you an IO Port. Both merchants then try to stock IO Ports and components.
 
-Buy Logistics Basics from Wild's Logistics card to get an Import Bus, an Export Bus, and a Slot Expansion Module. The Data Scientist tries to stock all three on future visits. Already bought the upgrade? Look for the Export Bus in the scientist's stock.
+Logistics Basics gives you an Import Bus, an Export Bus, and a Slot Expansion Module. The Data Scientist tries to stock all three, including the Export Bus if you already bought the upgrade.
 
 [h2]Machines and setup[/h2]
 [list]
@@ -23,27 +23,25 @@ Buy Logistics Basics from Wild's Logistics card to get an Import Bus, an Export 
 [*]Export Bus: restocks linked inventories from the network.
 [/list]
 
-Put a component in an Item Cell Housing to assemble a cell of the same tier. Load it into a drive and connect the drive and terminal to a powered controller. The workbench takes usable, assembled cells you own in a valid format. Cells in the workbench stay outside the network.
+Put a component in an Item Cell Housing to make a cell of the same tier. Load it into a drive, then connect the drive and terminal to a powered controller. The workbench takes usable, assembled cells you own. A cell in the workbench is off the network.
 
 [h2]Import and Export Buses[/h2]
-Place the bus next to a machine on a powered network. Double-click the bus, then a connection slot. Drag its target button onto a shop inventory or an open container. The front counter and grids inside Digital Storage machines cannot be linked. Use Slot Expansion Modules for more links. Remove modules before destroying a bus.
+Attach a bus to a powered network. Double-click the bus, then a connection slot. Drag the target button onto a shop inventory or open container. You cannot link the front counter or grids inside Digital Storage machines. Slot Expansion Modules add links. Remove them before destroying a bus.
 
-The Import Bus takes items from the linked inventory. Set a whitelist or blacklist and how much of each item to leave there. An empty list takes any item the network can store.
+The Import Bus takes items from the linked inventory. Set a whitelist or blacklist and how many of each item to leave. An empty list takes anything the network can store.
 
-The Export Bus restocks the linked inventory as space opens up. Items must match the slot's whitelist; an empty list sends nothing. Set how much stock to keep in the network and choose Default, Round Robin, or Random for the order. The bus can top up an existing stack. Empty slots take whole stacks.
+The Export Bus restocks from the network. A whitelist is required; an empty list sends nothing. Set how much to keep in the network and choose Default, Round Robin, or Random. It can top up stacks; empty slots take whole stacks.
 
-Hover a slot to highlight its destination. Clear links from the overview, and check the panel for moved or stuck items. If both bus types link to the same inventory on one network, items may move back and forth.
+Hover over a slot to show its target. Use the overview to clear links and check transfers. Linking both kinds of bus to the same inventory on one network can move items back and forth.
 
 [h2]IO Port[/h2]
 Connect the IO Port to a powered network and load cells on the left. Choose a transfer direction and when to eject: empty, full, or work complete. Collect processed cells on the right. Transfers use network power and follow the destination's partition and capacity limits. Remove cells and modules before destroying the port.
 
 [h2]Storage cells[/h2]
-Components and cells come in five tiers. Cell capacity accounts for both item area and item type overhead. Type Limit Modules change how much capacity item types use.
-
-Items use their combined bounding area, rounded up. Cells place items on locked pages by size and recycle empty pages. Hover to see cell capacity, partitions, and modules. Empty the cell and remove modules and rules before taking out its component.
+Cells and components come in five tiers. Capacity covers item types and the combined bounding area of items, rounded up. Cells group items by size on locked pages and recycle empty pages. Hover to see capacity, partitions, and modules. Empty a cell and remove its rules and modules before taking out the component.
 
 [h2]Cell modules[/h2]
-Install or remove cell modules in the workbench's Modules panel. Equal Distribution Modules divide space among item types according to the partition rule limit. Type Limit Modules raise the number of types a cell can accept. If removing a Type Limit Module would put a cell over its limit, take items out first.
+Use the workbench's Modules panel. Equal Distribution Modules divide space using the partition rule limit. Type Limit Modules let a cell hold more types and change their overhead. If removing one would put a cell over its limit, take items out first.
 
 Native expansion kits work with supported cell tiers. A component must support its housing's expansion level.
 
@@ -52,14 +50,9 @@ At the workbench, open Configure Partition and drag an item onto the grid to mak
 
 New cells use a whitelist to accept matches. Switch to a blacklist to reject matches. An empty list accepts every item in either mode.
 
-Double-click a rule to edit its item, type, legality, stolen status, heat, or visible features. An item matches when all conditions in any one rule match. Edits affect future deposits only.
-[list]
-[*]Drag rules to move or swap them. Order does not affect matching or deposit priority.
-[*]Copy or delete rules.
-[*]Lowering the rule limit keeps existing rules but blocks new ones until there is room.
-[*]Valid edits save automatically. Invalid input shows Not saved.
-[*]Back closes the menu, returns to the overview, or closes the editor. Removing the cell or closing the workbench also closes the editor.
-[/list]
+Double-click a rule to edit its item, types, legality, stolen status, heat, or visible features. An item must meet all conditions in any one rule. A type condition accepts any of its selected types. Edits affect future deposits only.
+
+Move, swap, copy, or delete rules. Order does not affect matching or priority. Lowering the limit keeps existing rules but blocks additions until there is room. Valid edits save automatically. Back closes the menu, returns to the overview, or closes the editor.
 
 [h2]Networks and priority[/h2]
 Machines connect along shared edges in the same inventory grid. Restore power to bring an offline network back online. Split networks with conflicting controllers. Adjust each machine's nightly power use in mod settings.
@@ -85,16 +78,21 @@ Pinyin search accepts full spelling, initials, prefixes, and mixed Chinese-Engli
 [*]Left-click takes one item, right-click takes half the slot (rounded up), and Shift-click takes all. A stack counts as one item.
 [*]Dragging starts with one item. Hold Shift at the start to take all. During a drag, scroll to adjust by one or right-click to halve the amount (rounded up).
 [*]Drop items onto the grid or a displayed item to store them. Unstored items stay in place.
-[*]Capacity, type limits, size, partitions, or an offline network can prevent insertion.
+[*]An offline network or a cell's capacity, type, size, or partition limits can block deposits.
 [/list]
 
 [h2]Stack Display Module[/h2]
 Install it in the terminal's module bay. Box-select two or more slots with the same item ID, then use Actions on the right to add configurable differences as Ignore rules. Hover over a selected slot to see what keeps the groups apart.
 
-Open Stack Display Rules on the left to search for items or toggle rules. Set each attribute to Match or Ignore, then click Apply. Each terminal saves its own rules; they change display grouping only.
+Open Stack Display Rules to find items and toggle rules. Set attributes to Match or Ignore and click Apply. Rules are saved per terminal and affect display grouping only.
 
-[h2]Mod Compatibility[/h2]
-[url=steamcommunity.com/workshop/filedetails/discussion/3836902912/573806979786739121/] Compatibility notes and list [/url]
+[h2]Category Terminal Module[/h2]
+Install it in the terminal's module bay and switch views on the left toolbar. Select game item types or your own categories to filter the grid. Items in any selected category appear, and search works within those results.
+
+In Edit categories, set a name, color, and rule cards. Drop an item into the editor as a sample without moving it. Items matching any card belong to that category. Removing the module leaves your categories saved on the terminal.
+
+[h2]Mod compatibility[/h2]
+The optional Probably Industrial integration imports supported stock through an Import Bus or a terminal. [url=steamcommunity.com/workshop/filedetails/discussion/3836902912/573806979786739121/]Compatibility notes and list[/url]
 
 [h2]Future updates[/h2]
 [url=steamcommunity.com/workshop/filedetails/discussion/3836902912/573807613531289887/] Roadmap and content list [/url]

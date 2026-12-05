@@ -1,21 +1,11 @@
-0.9.18
+1.0.0
 
-Adds the Category Terminal Module. Install it in a terminal to get a Category Terminal view that filters the grid by item type or by categories you define.
+Install the new Category Terminal Module to browse stored items by game item type or by categories you create.
 
-- Dr. Jackson and the data scientist sell the Category Terminal Module, and unlocking Advanced Data Management in Wild's network gives you one. Once it is installed, a switch button on the terminal's left rail moves between the storage view and the Category Terminal, and the terminal remembers the last view.
-- The Category Terminal lists categories in a column left of the grid: your own first, then every item type in the game. Click or drag to select, right-click to deselect, and double right-click to clear. With several selected, the grid shows items in any of them. Search only looks through the filtered items, and stacking display still applies.
-- The Edit categories page adds, renames and deletes categories and sets each one's color and rule cards. Rule cards work like partition rules, and an item belongs to a category when any card matches. Drag an item from your backpack or another terminal onto the edit page to use it as a sample; the item stays where it is.
-- Type conditions in partition, bus and category rules can now check several types. An item matches when it has any of them.
-- Bus and category rules that can't be read are now removed when the settings load, and the rest keep working. The page tells you, and your next change saves the settings without them. Before, one such rule made the whole bus slot or category list read-only.
-- The stacking rules, display settings, bus and partition pages now use the label plates and panels of the game's machine windows. When you drag an item over a page, only the slot it would land in is highlighted. Hover over a cut-off title or note to read it in full.
-
-0.9.17
-
-The terminal prepares more inventory data in the background and reuses stacking groups and item icons when you reopen it.
-
-- The mod records cell contents when you save so it can skip identifying unchanged items. It reads these records in the background after you load a save. Turn off Read storage records after loading in the terminal settings to read them when you first open a terminal instead.
-- The terminal adjusts how much loading work it does per frame to match the frame rate. The loading screen shows progress while stacking groups are calculated in the background, and the first-load log breaks down the time spent.
-- Fixed boxes failing to group under stacking rules when several items inside a box share the same feature ID.
-- Items whose state can't be read fully now share a slot by item ID by default. The tooltip warns that the item you take out may differ from others in that slot. Turn off Merge unreadable items to give each one a separate slot. This setting takes effect after loading a save.
-- Fixed the IO Port skipping all transfers in a step when its time budget ran out before the first batch.
-- The in-game manual now shows how to combine partition conditions, use whitelists and blacklists, and work out which cell gets an item when several cells match.
+- Buy the module from Dr. Jackson or the Data Scientist, or get one by unlocking Advanced Data Management in Wild's network. Once installed, the button on the left toolbar switches between the Storage and Category Terminal views. The terminal remembers the last view you used.
+- Your categories appear above the game's item types in the left column. Click to select, drag to select a range, right-click to deselect, or double right-click to clear the selection. The grid shows items in any selected category. Search runs within those results, and Stack Display rules still apply.
+- Use Edit categories to add, rename, or delete categories and set their colors and rule cards. The cards work like partition rules. An item belongs to a category if it matches any of its cards. Drop an item from your backpack or another terminal onto the editor to use it as a sample without moving it. The terminal keeps your categories if you remove the module.
+- Partition, bus, and category rules now let you select multiple item types in one condition. An item only needs to match one of those types.
+- Buses and categories now skip unusable rules and show a warning. The remaining rules still work, and the next edit saves the list without the skipped rules. If the whole category configuration cannot be read, the terminal keeps it unchanged and disables editing.
+- The stacking rules, display settings, bus, and partition pages now use the game's machine panels and labels. Dragging an item marks only the target slot. Hover over a cut-off title or note to read it in full.
+- The Probably Industrial integration lets you import from supported stock and export grids with an Import Bus, by dragging into a terminal window, or by dropping onto the terminal item. Stacked stock is split into single items only when each item's full state can be preserved.
