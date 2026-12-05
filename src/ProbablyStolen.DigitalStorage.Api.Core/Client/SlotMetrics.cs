@@ -5,7 +5,7 @@ namespace ProbablyStolen.DigitalStorage.Api.Client;
 /// <summary>A size a player chose for item slots or for dock buttons; each step adds 8 design units.</summary>
 public enum SizeTier
 {
-    /// <summary>40 design units, the original size.</summary>
+    /// <summary>40 design units, the default size.</summary>
     Default = 0,
 
     /// <summary>48 design units.</summary>
@@ -24,7 +24,7 @@ public enum IconMarginTier
     /// <summary>3 design units at the default slot size.</summary>
     Compact = 0,
 
-    /// <summary>6 design units at the default slot size, the original margin.</summary>
+    /// <summary>6 design units at the default slot size, the default margin.</summary>
     Standard = 1,
 
     /// <summary>9 design units at the default slot size.</summary>

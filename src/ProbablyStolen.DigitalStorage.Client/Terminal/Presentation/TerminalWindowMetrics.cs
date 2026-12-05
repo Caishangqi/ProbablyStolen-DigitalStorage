@@ -79,7 +79,7 @@ public static class TerminalWindowMetrics
     public static int GetStatusFontSize(SlotMetrics slots) => BaseStatusFontSize + TextStep(slots);
 
     /// <summary>
-    /// Gets how many units the search and status text grow over their original size: one per slot size step.
+    /// Gets how many units the search and status text grow over their size at the default slot size: one per slot size step.
     /// </summary>
     public static int TextStep(SlotMetrics slots) =>
         (int)(slots ?? throw new ArgumentNullException(nameof(slots))).EffectiveTier;
