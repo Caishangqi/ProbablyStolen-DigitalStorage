@@ -5,7 +5,7 @@ terminal_storage_drag_hint,松开鼠标，将 {0} 个堆叠存入{1}。
 terminal_storage_drag_pending,松开鼠标，尝试将 {0} 个堆叠存入{1}。
 terminal_storage_drag_refused,无法将{0}放入{1}：{2}。
 terminal_module_store_drag_hint,松开鼠标，将模块存入网络。
-terminal_module_store_drag_pending,松开鼠标，尝试将模块存入网络。
+terminal_module_store_drag_pending,松开鼠标，尝试将选中的模块存入网络。
 terminal_module_install_drag_hint,松开鼠标，安装模块。
 terminal_drag_reason_not_owned,未拥有
 terminal_drag_reason_whole_stack,请拖动整个堆叠
@@ -816,7 +816,7 @@ manual_partition_water,要接收净水用品，在一张白名单规则卡中设
 manual_partition_routing_heading,两块元件都接收时
 manual_partition_routing,若蓝血同时命中 A、B 的白名单，两块都允许它存入。网络会先尝试较高优先级的驱动器；优先级相同时，按挂载顺序选择。名单不自动互斥，需调整条件或优先级。
 manual_terminal_deposit_heading,存入物品
-manual_terminal_deposit,把归你所有的物品拖到终端网格或终端本体即可尝试存入。要安装模块，打开「模块」并把它拖进槽位。被拒收的物品留在原处，终端把一整堆计为一件。
+manual_terminal_deposit,把自己的物品拖到终端网格，或把模块拖到终端图标上存入网络。要安装模块，请把它拖进「模块」面板的槽位。存不进去的物品留在原处。一整堆算一件。
 manual_terminal_withdraw_heading,取出物品
 manual_terminal_withdraw,左键取一件，右键取件数的一半，Shift + 左键取全部。也可从格子拖出并选择位置。终端按整件取，放不下的整件留在元件里。
 manual_terminal_search_heading,搜索物品
@@ -958,10 +958,10 @@ bus_slots_title,连接槽
 stacking_display_title,显示
 integration_shopassist_section,店铺助手
 integration_shopassist_label,从数字网络取货
-integration_shopassist_tooltip,店铺助手可以从本店的在线数字网络取货上柜。数字库存单独授权并计算保留量。确认成交前请检查柜台上的货物。
-integration_shopassist_auto,允许自动上货使用数字库存
-integration_shopassist_auto_desc,店铺助手也启用自动上货时才会自动取用数字库存。
-integration_shopassist_stacks,填满预算时允许整堆上货
-integration_shopassist_stacks_desc,整堆货物必须同时满足预算、保留量和柜台空间要求。单件上货只取单件货物。
-integration_shopassist_contents,允许带内容物的容器
-integration_shopassist_contents_desc,容器内所有货物都通过店铺助手的保护和保留量检查后，容器才会连同内容物一起上柜。
+integration_shopassist_tooltip,店铺助手可从本店的在线数字网络取货上柜。数字库存有独立开关，保留量也单独计算。确认成交前请检查柜台上的货物。
+integration_shopassist_auto,自动上货时从数字网络取货
+integration_shopassist_auto_desc,在店铺助手中也开启自动上货，才能自动从数字网络取货。
+integration_shopassist_stacks,补足预算时可整堆上货
+integration_shopassist_stacks_desc,柜台放得下、预算足够、剩余库存也达到保留量时，才会整堆上货。按件上货时，只选单独存放的物品。
+integration_shopassist_contents,上货时带上容器内的物品
+integration_shopassist_contents_desc,店铺助手会逐件检查容器内物品是否符合保护和保留量规则，全部符合才会连同容器一起上柜。

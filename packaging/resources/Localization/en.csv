@@ -5,7 +5,7 @@ terminal_storage_drag_hint,Release to store {0} stacks in {1}.
 terminal_storage_drag_pending,Release to try storing {0} stacks in {1}.
 terminal_storage_drag_refused,Can't insert {0} into {1}: {2}.
 terminal_module_store_drag_hint,Release to store the module in the network.
-terminal_module_store_drag_pending,Release to try storing the modules in the network.
+terminal_module_store_drag_pending,Release to try storing the selected modules in the network.
 terminal_module_install_drag_hint,Release to install the module.
 terminal_drag_reason_not_owned,not owned
 terminal_drag_reason_whole_stack,drag the whole stack
@@ -816,7 +816,7 @@ manual_partition_water,To accept water supplies, add one whitelist card with typ
 manual_partition_routing_heading,When two cells both accept
 manual_partition_routing,If blue blood matches the whitelists on both A and B, both cells may accept it. The network tries the higher-priority drive first. At equal priority, mount order decides. Lists do not make the cells exclusive; adjust the rules or priority.
 manual_terminal_deposit_heading,Store
-manual_terminal_deposit,"Drop an item you own onto the terminal grid. You can also store modules by dropping them onto the terminal item. To install a module, open Modules and drag it into a slot. Rejected items stay at their source. A whole stack counts as one piece."
+manual_terminal_deposit,"Drop an item you own onto the terminal grid to store it. You can also drop modules onto the terminal icon. To install a module, open Modules and drag it into a slot. Items the network can't accept stay where they are. A whole stack counts as one piece."
 manual_terminal_withdraw_heading,Withdraw
 manual_terminal_withdraw,Left-click for one piece, right-click for half the pieces, or Shift + left-click for all. Drag out to choose a destination. The terminal keeps stacks whole. A piece that does not fit stays stored.
 manual_terminal_search_heading,Find an item
@@ -957,11 +957,11 @@ partition_rule_title,Rule
 bus_slots_title,Slots
 stacking_display_title,Display
 integration_shopassist_section,Shop Assist
-integration_shopassist_label,Take goods from the digital network
-integration_shopassist_tooltip,"Shop Assist can stock the counter from online digital networks in the shop. Digital stock has its own source permission and reserve counts. Review goods on the counter before confirming the trade."
-integration_shopassist_auto,Allow digital goods for automatic stocking
-integration_shopassist_auto_desc,"Digital goods can be used automatically when automatic stocking is also enabled in Shop Assist."
-integration_shopassist_stacks,Allow whole stacks when filling the budget
-integration_shopassist_stacks_desc,"A stored stack can move only if every unit fits the budget, reserve rules and counter. Single-item stocking uses individual items."
-integration_shopassist_contents,Allow containers with contents
-integration_shopassist_contents_desc,"Offer a container with its contents only when all contents pass Shop Assist's protection and reserve rules."
+integration_shopassist_label,Stock from the digital network
+integration_shopassist_tooltip,"Shop Assist can stock the counter from online digital networks in your shop. This switch controls the digital source, and Shop Assist counts digital reserves separately. Check the goods on the counter before confirming the trade."
+integration_shopassist_auto,Use digital stock for automatic stocking
+integration_shopassist_auto_desc,Turn on automatic stocking in Shop Assist as well to use digital stock automatically.
+integration_shopassist_stacks,Use whole stacks to fill the budget
+integration_shopassist_stacks_desc,"A whole stack must fit on the counter, stay within the budget, and leave enough stock in reserve. Single-item stocking only picks items stored individually."
+integration_shopassist_contents,Stock containers with their contents
+integration_shopassist_contents_desc,Shop Assist checks every item inside against its protection and reserve rules before stocking a filled container.

@@ -1,10 +1,8 @@
-1.0.2
+1.0.3
 
-Digital storage networks now store energy in the controller and pay their standby draw once per night.
+Shop Assist can now stock the counter from online digital networks in your shop.
 
-- The controller holds 100 kJ by default, and the battery in its slot adds its charge to the network. Nightly settlement draws from the battery first. A Current Converter, Hypertech battery, or wireless receiver can cover a shortfall.
-- Open the controller to see stored energy, standby draw, and connected machines. The window updates as charge changes. Terminals, buses, and IO Ports respond when the network gains or loses power.
-- IO Port transfers draw only from stored energy. The port waits if a transfer would leave too little energy to cover one night of standby draw.
-- Storage cells now recover items whose size no longer matches their storage page one at a time. Other verified items remain available if an item can't be recovered.
-- Dr. Jackson stocks the Category Terminal Module once you unlock Advanced Data Management in Wild's network.
-- The public API adds a network energy service for reading stored energy and power use.
+- Integration settings let you choose whether to use digital stock for automatic stocking, offer whole stacks to fill the budget, or stock containers with their contents. Shop Assist counts digital reserves separately.
+- Drop modules onto the terminal icon to store them in the network. To install a module, drag it into a slot in the Modules panel.
+- Fixed false low-power warnings on storage terminals.
+- Fixed a startup issue that caused the game to block the mod when it scanned the Shop Assist integration.
