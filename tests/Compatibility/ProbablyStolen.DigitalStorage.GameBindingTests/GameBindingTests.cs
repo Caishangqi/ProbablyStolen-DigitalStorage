@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using HarmonyLib;
 using NUnit.Framework;
+using ProbablyStolen.DigitalStorage.Compat.ShopAssist;
 using ProbablyStolen.DigitalStorage.Mod.Patches;
 using ProbablyStolen.DigitalStorage.Platform.Client;
 using ProbablyStolen.DigitalStorage.Platform.Compatibility;
@@ -117,6 +118,23 @@ internal sealed class GameBindingTests
         Assert.That(routed.Count(instruction => instruction.Calls(routedInsert)), Is.EqualTo(expectedCalls));
         Assert.That(routed.Any(instruction => instruction.Calls(itemInsert)), Is.False);
         Assert.That(routed.Count(instruction => instruction.Calls(inventoryInsert)), Is.EqualTo(nativeInventoryCalls));
+    }
+
+    [Test]
+    public void ShopAssistReadsInstructionsAndLabelsThroughPublicHarmonyApi()
+    {
+        var patches = typeof(ShopAssistPlugin).Assembly.GetType(typeof(ShopAssistPlugin).Namespace + ".ShopAssistPatches", throwOnError: true)!;
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
+        var matches = PatchProcessor.GetOriginalInstructions(patches.GetMethod("Matches", flags));
+        var labels = PatchProcessor.GetOriginalInstructions(patches.GetMethod("Labels", flags));
+        var initializer = PatchProcessor.GetOriginalInstructions(patches.TypeInitializer);
+
+        Assert.That(matches.Any(instruction => instruction.operand is MethodInfo method &&
+            method.DeclaringType == typeof(PatchProcessor) && method.Name == nameof(PatchProcessor.GetOriginalInstructions) && method.IsPublic), Is.True);
+        Assert.That(labels.Any(instruction => instruction.operand is FieldInfo field &&
+            field.DeclaringType == typeof(CodeInstruction) && field.Name == nameof(CodeInstruction.labels) && field.IsPublic), Is.True);
+        Assert.That(matches.Concat(labels).Concat(initializer).Any(instruction => instruction.operand is MethodInfo method &&
+            method.DeclaringType == typeof(Type) && method.Name.StartsWith("Get", StringComparison.Ordinal)), Is.False);
     }
 
     private sealed class LookupOnly : IGamePatchApplier

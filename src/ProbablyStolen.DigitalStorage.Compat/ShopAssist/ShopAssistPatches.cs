@@ -20,12 +20,6 @@ internal static class ShopAssistPatches
     private static Func<ShopAssistPlacementPolicy>? _options;
     private static object? _pickedRow;
 
-    // Harmony's game build exposes Label and ILGenerator from Mono's mscorlib. Their values work as opaque objects.
-    private static readonly FieldInfo InstructionLabels = typeof(CodeInstruction).GetField("labels", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
-    private static readonly MethodInfo OriginalInstructions = typeof(PatchProcessor).GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
-        .Single(method => method.Name == "GetOriginalInstructions" && method.GetParameters().Length == 2 &&
-            method.GetParameters()[0].ParameterType == typeof(MethodBase) && method.GetParameters()[1].IsOut);
-
     private static readonly MethodInfo FormatString = ((Func<string, object[], FormattableString>)FormattableStringFactory.Create).Method;
 
     internal const int ExpectedRewrites = 5;
@@ -102,8 +96,7 @@ internal static class ShopAssistPatches
     }
 
     internal static bool Matches(ShopAssistTargets targets) =>
-        OriginalInstructions.Invoke(null, new object?[] { targets.PlaceOne, null }) is IReadOnlyList<CodeInstruction> original &&
-        Find(original, targets) != null;
+        Find(PatchProcessor.GetOriginalInstructions(targets.PlaceOne), targets) != null;
 
     public static IEnumerable<CodeInstruction> Rewrite(IEnumerable<CodeInstruction> instructions)
     {
@@ -391,7 +384,7 @@ internal static class ShopAssistPatches
             At(code, feedback + 14, OpCodes.Ret) && HasNoEntry(feedback - 1, feedback + 2);
     }
 
-    private static IList Labels(CodeInstruction instruction) => (IList)InstructionLabels.GetValue(instruction)!;
+    private static IList Labels(CodeInstruction instruction) => instruction.labels;
 
     private static bool Loads(CodeInstruction instruction, int local) => local >= 0 && Local(instruction) == local &&
         (instruction.opcode == OpCodes.Ldloc || instruction.opcode == OpCodes.Ldloc_S || instruction.opcode == OpCodes.Ldloc_0 ||

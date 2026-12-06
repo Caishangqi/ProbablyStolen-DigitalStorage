@@ -90,11 +90,8 @@ internal static class PatchProcessor
     internal static Func<MethodBase, IEnumerable<KeyValuePair<OpCode, object>>>? MethodBody { get; set; }
     internal static Func<MethodBase, List<CodeInstruction>>? OriginalInstructions { get; set; }
 
-    public static List<CodeInstruction> GetOriginalInstructions(MethodBase method, out ILGenerator? generator)
-    {
-        generator = null;
-        return OriginalInstructions?.Invoke(method) ?? new();
-    }
+    public static List<CodeInstruction> GetOriginalInstructions(MethodBase method) =>
+        OriginalInstructions?.Invoke(method) ?? new();
 
     internal static IEnumerable<KeyValuePair<OpCode, object>> ReadMethodBody(MethodBase method) =>
         (MethodBody ?? throw new NotSupportedException())(method);

@@ -11,6 +11,8 @@
     <RequireProbablyStolenReferences>true</RequireProbablyStolenReferences>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <IsPackable>false</IsPackable>
+    <!-- Harmony's public instruction API uses Unity Mono's Label and ILGenerator types from mscorlib. -->
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(DigitalStorageManagedDirectory)' != ''">
@@ -18,6 +20,10 @@
       <HintPath>$(DigitalStorageManagedDirectory)\0Harmony.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="$(DigitalStorageManagedDirectory)\mscorlib.dll" Private="false" />
+    <Reference Include="$(DigitalStorageManagedDirectory)\netstandard.dll" Private="false" />
+    <Reference Include="$(DigitalStorageManagedDirectory)\System.dll" Private="false" />
+    <Reference Include="$(DigitalStorageManagedDirectory)\System.Core.dll" Private="false" />
   </ItemGroup>
 
   <ItemGroup>
