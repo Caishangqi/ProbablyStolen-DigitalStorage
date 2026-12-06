@@ -4,6 +4,9 @@ terminal_storage_title,终端
 terminal_storage_drag_hint,松开鼠标，将 {0} 个堆叠存入{1}。
 terminal_storage_drag_pending,松开鼠标，尝试将 {0} 个堆叠存入{1}。
 terminal_storage_drag_refused,无法将{0}放入{1}：{2}。
+terminal_module_store_drag_hint,松开鼠标，将模块存入网络。
+terminal_module_store_drag_pending,松开鼠标，尝试将模块存入网络。
+terminal_module_install_drag_hint,松开鼠标，安装模块。
 terminal_drag_reason_not_owned,未拥有
 terminal_drag_reason_whole_stack,请拖动整个堆叠
 terminal_drag_reason_unsupported,此物品无法存储
@@ -813,7 +816,7 @@ manual_partition_water,要接收净水用品，在一张白名单规则卡中设
 manual_partition_routing_heading,两块元件都接收时
 manual_partition_routing,若蓝血同时命中 A、B 的白名单，两块都允许它存入。网络会先尝试较高优先级的驱动器；优先级相同时，按挂载顺序选择。名单不自动互斥，需调整条件或优先级。
 manual_terminal_deposit_heading,存入物品
-manual_terminal_deposit,把归你所有的物品拖到终端网格。网格边框和悬停说明会提示能否存入。被拒收的物品留在原位置，终端把一整堆计为一件。
+manual_terminal_deposit,把归你所有的物品拖到终端网格或终端本体即可尝试存入。要安装模块，打开「模块」并把它拖进槽位。被拒收的物品留在原处，终端把一整堆计为一件。
 manual_terminal_withdraw_heading,取出物品
 manual_terminal_withdraw,左键取一件，右键取件数的一半，Shift + 左键取全部。也可从格子拖出并选择位置。终端按整件取，放不下的整件留在元件里。
 manual_terminal_search_heading,搜索物品

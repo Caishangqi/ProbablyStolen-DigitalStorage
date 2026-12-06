@@ -1,4 +1,6 @@
 using NUnit.Framework;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.CategoryTerminal;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Stacking;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
 
 namespace ProbablyStolen.DigitalStorage.IntegrationTests;
@@ -36,6 +38,24 @@ public sealed class StoreAdmissionTests
 
         Assert.That(StoreAdmission.Refusal(bag), Is.Null);
         Assert.That(StoreAdmission.Refusal(unownedBag), Is.EqualTo(StoreAdmission.NotOwnedKey));
+    }
+
+    [TestCase(StackingModule.ModuleId)]
+    [TestCase(CategoryTerminalModule.ModuleId)]
+    public void Refusal_AdmitsOwnedStandaloneTerminalModules(string moduleId)
+    {
+        var module = new GameItem(moduleId);
+        var unownedModule = new GameItem(moduleId) { Owned = false };
+        var bag = new GameItem("BAG");
+        bag.Children.Add(module);
+
+        Assert.That(StoreAdmission.Refusal(module), Is.Null);
+        Assert.That(StoreAdmission.IsExcludedModItem(module), Is.False);
+        Assert.That(StoreAdmission.Refusal(unownedModule), Is.EqualTo(StoreAdmission.NotOwnedKey));
+        Assert.That(StoreAdmission.Refusal(bag), Is.EqualTo(StoreAdmission.UnsupportedKey));
+
+        module.Children.Add(new GameItem("APPLE"));
+        Assert.That(StoreAdmission.Refusal(module), Is.EqualTo(StoreAdmission.UnsupportedKey));
     }
 
     [Test]

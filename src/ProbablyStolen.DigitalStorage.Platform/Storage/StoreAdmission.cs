@@ -1,5 +1,7 @@
 using System;
 using System.Linq;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.CategoryTerminal;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Stacking;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 
@@ -23,11 +25,19 @@ internal static class StoreAdmission
     }
 
     /// <summary>
-    /// Rejects mod items and containers holding them: storing a drive or cell inside a cell would nest the
-    /// network inside its own storage.
+    /// Rejects mod items and containers holding them to prevent nesting the network inside its own storage.
+    /// Standalone terminal upgrades are safe to store as ordinary items.
     /// </summary>
-    private static bool IsStorable(GameItem item) =>
-        !IsModItem(item) && !GraphUtils.FindAllChildrenType<GameItem>(item).Any(IsModItem);
+    private static bool IsStorable(GameItem item)
+    {
+        if (IsModItem(item))
+            return !IsExcludedModItem(item) && !GraphUtils.FindAllChildrenType<GameItem>(item).Any();
+
+        return !GraphUtils.FindAllChildrenType<GameItem>(item).Any(IsModItem);
+    }
+
+    internal static bool IsExcludedModItem(GameItem item) => IsModItem(item) &&
+        item.identifier is not (StackingModule.ModuleId or CategoryTerminalModule.ModuleId);
 
     internal static bool IsModItem(GameItem item) =>
         item.identifier?.StartsWith(ModItemPrefix, StringComparison.Ordinal) == true;

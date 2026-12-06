@@ -524,6 +524,7 @@ def check_content(project: Path, output: Path) -> None:
         "terminal_load_connect", "terminal_load_cells", "terminal_load_entries", "terminal_load_keys", "terminal_load_layout",
         "terminal_load_icons", "terminal_load_validate", "terminal_load_count", "terminal_load_failed",
         "terminal_storage_drag_hint", "terminal_storage_drag_pending", "terminal_storage_drag_refused",
+        "terminal_module_store_drag_hint", "terminal_module_store_drag_pending", "terminal_module_install_drag_hint",
         "terminal_drag_reason_not_owned", "terminal_drag_reason_whole_stack", "terminal_drag_reason_unsupported", "terminal_drag_reason_offline", "terminal_drag_reason_store_disabled", "terminal_drag_reason_no_cell", "terminal_drag_reason_type_limit", "terminal_drag_reason_too_large", "terminal_drag_reason_full", "terminal_drag_reason_capacity", "terminal_drag_reason_quota", "terminal_drag_reason_read_only", "terminal_drag_reason_partition_unknown", "terminal_drag_reason_partition_invalid", "terminal_storage_whole_stack_only", "debug_item_identity_log_name", "debug_item_identity_log_desc",
         "config_section_logs", "log_category_storage", "log_category_transfer", "log_category_comp", "log_category_content", "log_category_network", "log_category_ui", "log_category_temp", "log_category_enabled",
         "log_level_error", "log_level_warning", "log_level_info", "log_level_verbose",

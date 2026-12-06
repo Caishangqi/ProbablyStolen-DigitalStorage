@@ -8,9 +8,7 @@ using ProbablyStolen.DigitalStorage.Platform.Compatibility;
 namespace ProbablyStolen.DigitalStorage.Mod.Patches;
 
 /// <summary>
-/// Makes storing the last step of a native group drop onto a terminal item, and colours the terminal while a group
-/// hovers over it. The native drop runs unchanged; the postfix stores only what it left in place. The router reads the
-/// group's private selection, offsets and hover target, so those fields belong to the group.
+/// Routes group drops on a terminal icon to storage and previews the operation while the group hovers.
 /// </summary>
 /// <remarks>
 /// Harmony keeps one <c>__state</c> per patch class on a method. <see cref="MachineBayGroupDropPatch"/> also patches
@@ -24,10 +22,15 @@ internal static class TerminalGroupDropPatches
             () => AccessTools.Method(typeof(ItemMultiSelectHandler), "EndGroupDrag"),
             prefix: AccessTools.Method(typeof(TerminalGroupDropPatches), nameof(EndGroupDragPrefix)),
             postfix: AccessTools.Method(typeof(TerminalGroupDropPatches), nameof(EndGroupDragPostfix)),
+            transpiler: AccessTools.Method(typeof(TerminalSingleDropPatches), nameof(TerminalSingleDropPatches.RouteItemInsertions)),
             finalizer: AccessTools.Method(typeof(TerminalGroupDropPatches), nameof(EndGroupDragFinalizer))),
         new GamePatch("ItemMultiSelectHandler.UpdateDropTarget",
             () => AccessTools.Method(typeof(ItemMultiSelectHandler), "UpdateDropTarget"),
-            postfix: AccessTools.Method(typeof(TerminalGroupDropPatches), nameof(UpdateDropTargetPostfix))))
+            postfix: AccessTools.Method(typeof(TerminalGroupDropPatches), nameof(UpdateDropTargetPostfix)),
+            transpiler: AccessTools.Method(typeof(TerminalSingleDropPatches), nameof(TerminalSingleDropPatches.RouteItemInsertions))),
+        new GamePatch("ItemMultiSelectHandler.ClearDropTarget",
+            () => AccessTools.Method(typeof(ItemMultiSelectHandler), "ClearDropTarget", Type.EmptyTypes),
+            postfix: AccessTools.Method(typeof(TerminalGroupDropPatches), nameof(ClearDropTargetPostfix))))
         .Requires("ItemMultiSelectHandler.selectedItems",
             () => AccessTools.Field(typeof(ItemMultiSelectHandler), "selectedItems")?.FieldType == typeof(List<GameItemElement>))
         .Requires("ItemMultiSelectHandler.dragOffsets",
@@ -46,10 +49,16 @@ internal static class TerminalGroupDropPatches
 
     private static Exception? EndGroupDragFinalizer(object? __state, Exception? __exception)
     {
-        if (__exception != null && __state is IDisposable groupScope) groupScope.Dispose();
+        if (__exception != null)
+        {
+            if (__state is IDisposable groupScope) groupScope.Dispose();
+            TerminalItemDropRouter.ClearGroupHover();
+        }
         return __exception;
     }
 
     private static void UpdateDropTargetPostfix(ItemMultiSelectHandler __instance) =>
         TerminalItemDropRouter.AfterGroupHover(__instance);
+
+    private static void ClearDropTargetPostfix() => TerminalItemDropRouter.ClearGroupHover();
 }

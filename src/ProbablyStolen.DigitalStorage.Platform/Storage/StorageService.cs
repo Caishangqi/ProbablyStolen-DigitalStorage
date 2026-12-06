@@ -97,7 +97,7 @@ internal sealed partial class StorageService
     /// Gets an item's type. Items whose full state cannot be read get a fallback key: by default one shared by every
     /// unreadable item with the same identifier, or, with merging turned off, one unique to that item for this session.
     /// Either way they can still be stored, never equal a key read in full, and match partitions by identifier only.
-    /// Mod items get null and are never stored.
+    /// Network devices and other excluded mod items get no key.
     /// </summary>
     internal static ItemKey? Identify(GameItem item) => Identify(item, out _);
 
@@ -105,7 +105,7 @@ internal sealed partial class StorageService
     internal static ItemKey? Identify(GameItem item, out NativeItemIdentityFailure failure)
     {
         failure = NativeItemIdentityFailure.None;
-        if (item == null || StoreAdmission.IsModItem(item))
+        if (item == null || StoreAdmission.IsExcludedModItem(item))
         {
             return null;
         }

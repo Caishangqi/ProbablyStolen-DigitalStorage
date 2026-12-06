@@ -1,16 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
+using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Modules;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client;
 
 /// <summary>
-/// Adds storing as the last step of a native drop onto a terminal item, after insert, stack and the dragged item's
-/// own use. The native drop runs unchanged; an item it left exactly where it was is stored afterwards, so a use that
-/// applies to the terminal, such as renaming it with the blue labeler, still wins. Single and group drags follow the
-/// same rule item by item, as the native handlers do. Every entry point swallows its own failures: the native drag
-/// must finish whatever happens here.
+/// Routes drops on the terminal icon to network storage and previews storage and module installation.
 /// </summary>
 public static class TerminalItemDropRouter
 {
@@ -18,9 +16,14 @@ public static class TerminalItemDropRouter
     private static GameItem? _paintedTerminal;
     private static bool _paintedAccepted;
     private static GameItem? _groupPainted;
+    private static bool _groupModuleHint;
     [ThreadStatic] private static int _groupDropDepth;
 
     internal static bool IsGroupDropInProgress => _groupDropDepth > 0;
+
+    /// <summary>Checks native automatic placement while dragging over a device icon.</summary>
+    public static bool MayInsertIntoItem(GameItem item) =>
+        TerminalItemDrop.Find(item) == null && GeneralHelper.MayPlayerInsertInto(item);
 
     /// <summary>Called before <c>ItemMouseDragHandler.EndDrag</c>; returns the pending store, or null.</summary>
     public static object? BeginSingleDrop(ItemMouseDragHandler drag, bool cancelled)
@@ -29,10 +32,15 @@ public static class TerminalItemDropRouter
         {
             ClearPaint();
             if (cancelled || drag == null || !drag.IsDraggingItem) return null;
-            var drop = TerminalItemDrop.Find(NativeTerminalDragAccess.GetDropItem(drag));
             var source = drag.GetCurrentItem();
-            if (drop == null || source == null || !drop.NeedsFallback(source)) return null;
-            return new PendingDrop(drop, new[] { new PendingItem(source, NativeTerminalDragAccess.GetAmount(drag)) });
+            if (source == null) return null;
+            var target = source is GameItemElement element && TerminalItemDrop.IsModule(source)
+                ? NativeTerminalDragAccess.ResolveModuleRelease(drag, element)
+                : NativeTerminalDragAccess.GetDropItem(drag);
+            var drop = TerminalItemDrop.Find(target);
+            if (drop == null || !drop.NeedsFallback(source)) return null;
+            var amount = NativeTerminalDragAccess.GetAmount(drag);
+            return amount > 0 ? new PendingDrop(drop, new[] { new PendingItem(source, amount) }) : null;
         }
         catch (Exception error)
         {
@@ -44,7 +52,6 @@ public static class TerminalItemDropRouter
     /// <summary>Called before <c>ItemMultiSelectHandler.EndGroupDrag</c>; opens release-only capacity gating and captures fallbacks.</summary>
     public static object? BeginGroupDrop(ItemMultiSelectHandler group)
     {
-        _groupPainted = null;
         if (group == null || !group.IsGroupDragging) return null;
         var scope = new GroupDropScope();
         try
@@ -109,16 +116,30 @@ public static class TerminalItemDropRouter
     private static void CompletePendingDrop(PendingDrop? drop)
     {
         if (drop == null) return;
+        RichText? firstModuleRefusal = null;
         foreach (var item in drop.Items)
         {
             try
             {
-                if (item.StillInPlace()) drop.Drop.StoreFallback(item.Item, item.Amount);
+                if (!item.StillInPlace()) continue;
+                var showRefusal = firstModuleRefusal == null && drop.Drop.IsModuleStore(item.Item);
+                var refusal = drop.Drop.StoreFallback(item.Item, item.Amount);
+                if (showRefusal && refusal != null) firstModuleRefusal = drop.Drop.ModuleRefusalHint(item.Item, refusal);
             }
             catch (Exception error)
             {
                 Report("drop fallback", error);
             }
+        }
+
+        if (firstModuleRefusal == null) return;
+        try
+        {
+            TerminalDropNotice.Show(firstModuleRefusal);
+        }
+        catch (Exception error)
+        {
+            Report("drop refusal notice", error);
         }
     }
 
@@ -136,9 +157,20 @@ public static class TerminalItemDropRouter
             var terminal = NativeTerminalDragAccess.GetDropItem(drag);
             var drop = TerminalItemDrop.Find(terminal);
             var source = drag.GetCurrentItem();
-            if (!drag.IsDraggingItem || drop == null || source == null || !drop.EndsInStore(source))
+            if (!drag.IsDraggingItem || source == null)
             {
                 ClearPaint();
+                return;
+            }
+
+            if (drop == null || !drop.EndsInStore(source))
+            {
+                ClearPaint();
+                var inventory = NativeTerminalDragAccess.GetValidDropInventory(drag, source);
+                var owner = inventory?.GetParentItem();
+                var ownerDrop = TerminalItemDrop.Find(owner);
+                if (ownerDrop != null && ModuleBayHost.TryFind(ownerDrop.Terminal, out var bay) && ReferenceEquals(bay, inventory))
+                    ShowSingleHint(drag, source, ownerDrop.ModuleInstallHint());
                 return;
             }
 
@@ -157,10 +189,7 @@ public static class TerminalItemDropRouter
                 }
             }
 
-            // Placed as the native drag places its own tooltips: right of the dragged item.
-            var width = source is GameItemElement element ? element.tempShape.globalWidth : 0;
-            var offset = drag.tooltipTranslation + new Vector2(width * UISettings.current.gridSize / 2f, 0f);
-            OverlayHandler.current?.ShowTooltip(Input.mousePosition, offset, drop.HoverHint(source, amount));
+            ShowSingleHint(drag, source, drop.HoverHint(source, amount));
         }
         catch (Exception error)
         {
@@ -177,24 +206,49 @@ public static class TerminalItemDropRouter
         try
         {
             var target = NativeTerminalDragAccess.GetGroupHoverItem(group);
-            var drop = TerminalItemDrop.Find(target);
-            if (drop == null)
-            {
-                _groupPainted = null;
-                return;
-            }
-
             if (ReferenceEquals(_groupPainted, target)) return;
+            ClearGroupHover();
+            var drop = TerminalItemDrop.Find(target);
+            if (drop == null) return;
+
             _groupPainted = target;
             var items = NativeTerminalDragAccess.GetGroupItems(group);
             var nativeAction = drop.HasNativeAction(items);
             if (ShouldPaintGroupStoreFeedback(nativeAction, !nativeAction && drop.AnyPotentiallyStorable(items)))
                 NativeTerminalDragAccess.HighlightGroupTarget(group, target!, RenderHandler.BackgroundColor.Blue);
+            if (items.Any(drop.IsModuleStore) && OverlayHandler.current is { } overlay)
+            {
+                overlay.ShowTooltip(Input.mousePosition, new Vector2(24f, 0f), drop.GroupModuleHint());
+                _groupModuleHint = true;
+            }
         }
         catch (Exception error)
         {
             Report("group hover", error);
         }
+    }
+
+    /// <summary>Clears the module storage hint when a native group drag leaves its target or finishes.</summary>
+    public static void ClearGroupHover()
+    {
+        _groupPainted = null;
+        if (!_groupModuleHint) return;
+        _groupModuleHint = false;
+        try
+        {
+            OverlayHandler.current?.HideTooltip();
+        }
+        catch (Exception error)
+        {
+            Report("group hover cleanup", error);
+        }
+    }
+
+    private static void ShowSingleHint(ItemMouseDragHandler drag, GameItem source, RichText hint)
+    {
+        var width = source is GameItemElement element ? element.tempShape.globalWidth : 0;
+        var offset = drag.tooltipTranslation + new Vector2(width * UISettings.current.gridSize / 2f, 0f);
+        OverlayHandler.current?.ShowTooltip(Input.mousePosition, offset, hint);
     }
 
     private static void ClearPaint()
@@ -204,7 +258,7 @@ public static class TerminalItemDropRouter
     }
 
     private static void Report(string step, Exception error) =>
-        PlatformLogs.Current?.Ui.Warning("terminal_drop_skipped", $"terminal {step} skipped ({error.GetType().Name}); the native drag is unchanged.");
+        PlatformLogs.Current?.Ui.Warning("terminal_drop_skipped", $"terminal {step} skipped ({error.GetType().Name}).");
 
     private sealed class PendingDrop
     {

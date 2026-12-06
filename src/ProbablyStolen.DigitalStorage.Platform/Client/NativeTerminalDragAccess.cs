@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Reflection;
+using UnityEngine;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client;
 
@@ -7,6 +8,9 @@ namespace ProbablyStolen.DigitalStorage.Platform.Client;
 internal static class NativeTerminalDragAccess
 {
     private const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+    private static readonly MethodInfo? Drag = typeof(ItemMouseDragHandler).GetMethod("Drag", PrivateInstance,
+        binder: null, new[] { typeof(Vector3) }, modifiers: null);
+    private static readonly FieldInfo? LastMousePosition = typeof(InputActionManager).GetField("lastMousePosition", PrivateInstance);
     private static readonly FieldInfo? Amount = typeof(ItemMouseDragHandler).GetField("currentRemove", PrivateInstance);
     private static readonly FieldInfo? LastItem = typeof(ItemMouseDragHandler).GetField("lastItem", PrivateInstance);
     private static readonly FieldInfo? LastInventory = typeof(ItemMouseDragHandler).GetField("lastInventory", PrivateInstance);
@@ -29,6 +33,37 @@ internal static class NativeTerminalDragAccess
         {
             return null;
         }
+    }
+
+    /// <summary>Refreshes native placement when the release frame crosses a terminal icon.</summary>
+    internal static GameItem? ResolveModuleRelease(ItemMouseDragHandler drag, GameItemElement source)
+    {
+        var previous = GetDropItem(drag);
+        var pointer = Input.mousePosition;
+        var hit = RenderHandler.RaycastElement<GameItem>(pointer, source.fakeBackground);
+        if (!ReferenceEquals(previous, hit) &&
+            (TerminalItemDrop.Find(previous) != null || TerminalItemDrop.Find(hit) != null))
+        {
+            // Release runs before mouse movement, so native slot placement also needs the outstanding drag delta.
+            var input = InputActionManager.current;
+            var delta = input != null && LastMousePosition?.GetValue(input) is Vector3 last ? pointer - last : Vector3.zero;
+            Drag?.Invoke(drag, new object[] { delta });
+            return ReferenceEquals(hit, GetDropItem(drag)) ? hit : null;
+        }
+
+        return previous;
+    }
+
+    /// <summary>Gets the direct inventory whose current native slot can accept the dragged item.</summary>
+    internal static GameInventory? GetValidDropInventory(ItemMouseDragHandler drag, GameItem source)
+    {
+        if (LastInventory?.GetValue(drag) is not GameInventory inventory ||
+            LastSlot?.GetValue(drag) is not SlotMarker slot ||
+            !ReferenceEquals(slot.inventory, inventory) || !ReferenceEquals(slot.item, source) || !slot.IsValid() ||
+            !GeneralHelper.MayPlayerInsertInto(inventory) || !inventory.MayHaveValidInventorySlot(source))
+            return null;
+
+        return inventory;
     }
 
     /// <summary>Paints the single drag's hover highlight on one slot; the native handler clears it on leaving.</summary>

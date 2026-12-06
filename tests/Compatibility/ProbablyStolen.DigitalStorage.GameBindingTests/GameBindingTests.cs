@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using HarmonyLib;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Mod.Patches;
 using ProbablyStolen.DigitalStorage.Platform.Client;
@@ -95,6 +96,27 @@ internal sealed class GameBindingTests
         Assert.That(parameters[5].ParameterType, Is.EqualTo(typeof(Action<GameItem, int>)));
         Assert.That(parameters[6].Name, Is.EqualTo("storeRefusals"));
         Assert.That(parameters[6].ParameterType, Is.EqualTo(typeof(Func<IReadOnlyList<GameItem>, int?, IReadOnlyList<string>>)));
+    }
+
+    [TestCase(typeof(ItemMouseDragHandler), "Drag", 3)]
+    [TestCase(typeof(ItemMouseDragHandler), "EndDrag", 1)]
+    [TestCase(typeof(ItemMultiSelectHandler), "UpdateDropTarget", 1)]
+    [TestCase(typeof(ItemMultiSelectHandler), "EndGroupDrag", 1)]
+    public void TerminalDragRoutesOnlyItemIconPlacement(Type handler, string method, int expectedCalls)
+    {
+        var target = AccessTools.Method(handler, method);
+        var itemInsert = AccessTools.Method(typeof(GeneralHelper), nameof(GeneralHelper.MayPlayerInsertInto), new[] { typeof(GameItem) });
+        var inventoryInsert = AccessTools.Method(typeof(GeneralHelper), nameof(GeneralHelper.MayPlayerInsertInto), new[] { typeof(GameInventory) });
+        var routedInsert = AccessTools.Method(typeof(TerminalItemDropRouter), nameof(TerminalItemDropRouter.MayInsertIntoItem));
+        var original = PatchProcessor.GetOriginalInstructions(target);
+        var nativeInventoryCalls = original.Count(instruction => instruction.Calls(inventoryInsert));
+        Assert.That(original.Count(instruction => instruction.Calls(itemInsert)), Is.EqualTo(expectedCalls));
+        Assert.That(nativeInventoryCalls, Is.Positive);
+
+        var routed = TerminalSingleDropPatches.RouteItemInsertions(original).ToList();
+        Assert.That(routed.Count(instruction => instruction.Calls(routedInsert)), Is.EqualTo(expectedCalls));
+        Assert.That(routed.Any(instruction => instruction.Calls(itemInsert)), Is.False);
+        Assert.That(routed.Count(instruction => instruction.Calls(inventoryInsert)), Is.EqualTo(nativeInventoryCalls));
     }
 
     private sealed class LookupOnly : IGamePatchApplier

@@ -55,7 +55,7 @@ internal sealed class InventoryDropTarget
 
     internal static bool IsItemTargetUsable(GameItemElement item, IReadOnlyList<GameInventory> itemInventories)
     {
-        if (item.IsDestroyed() || !GeneralHelper.MayPlayerInsertInto(item)) return false;
+        if (item.IsDestroyed() || !TerminalItemDropRouter.MayInsertIntoItem(item)) return false;
         foreach (var inventory in itemInventories)
             if (IsUsable(inventory, item)) return true;
         return false;

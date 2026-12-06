@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Stacking;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
@@ -11,12 +12,9 @@ using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 namespace ProbablyStolen.DigitalStorage.Platform.Client;
 
 /// <summary>
-/// Stores items dropped onto the terminal item itself, without opening the terminal. A drop onto an item
-/// first tries the native steps in their order: insert into the item, stack with it, then use the dragged item on it.
-/// Storing is the last step. Items without a use of their own reach it through the native "use item on item" hooks
-/// (<c>mayItemTargetThisFunc</c>, <c>canItemTargetThisFunc</c>, <c>onItemTargetThisFunc</c>). Items with a use of
-/// their own keep it where it applies, such as the blue labeler renaming the terminal; where it does not apply,
-/// <see cref="TerminalItemDropRouter"/> stores them once the native drop has left them where they were.
+/// Stores items dropped onto the terminal icon. Modules are committed after the native drag finishes so they do not
+/// run item-use callbacks. Other items still get their native use where it applies, such as the blue labeler renaming
+/// the terminal. The router stores unused tools once the native drop has left them in place.
 /// </summary>
 internal sealed class TerminalItemDrop
 {
@@ -59,22 +57,20 @@ internal sealed class TerminalItemDrop
     internal static TerminalItemDrop? Find(GameItem? item) =>
         item != null && Drops.TryGetValue(item, out var drop) ? drop : null;
 
-    /// <summary>
-    /// Gets whether dropping <paramref name="source"/> here ends in a store attempt: the native insert and stack
-    /// steps do not take it, and it either has no use of its own or that use does not apply to the terminal.
-    /// </summary>
+    /// <summary>Gets whether a drop on the icon is handled as storage.</summary>
     internal bool EndsInStore(GameItem source) => Classify(source) switch
     {
-        DropKind.Store => !NativeInsertsOrStacks(source),
-        DropKind.Defer => !NativeInsertsOrStacks(source) && !(source.MayTarget(_terminal) && source.CanTarget(_terminal)),
+        DropKind.Module => true,
+        DropKind.Store => !_terminal.MayStack(source),
+        DropKind.Defer => !_terminal.MayStack(source) && !(source.MayTarget(_terminal) && source.CanTarget(_terminal)),
         _ => false
     };
 
-    /// <summary>
-    /// Gets whether only this mod's fallback stores <paramref name="source"/>: it has a use of its own, and neither
-    /// that use nor the native insert and stack steps apply here.
-    /// </summary>
-    internal bool NeedsFallback(GameItem source) => Classify(source) == DropKind.Defer && EndsInStore(source);
+    /// <summary>Gets whether the router stores this source after native drag cleanup.</summary>
+    internal bool NeedsFallback(GameItem source) => IsModuleStore(source) ||
+        Classify(source) == DropKind.Defer && EndsInStore(source);
+
+    internal bool IsModuleStore(GameItem source) => Classify(source) == DropKind.Module;
 
     /// <summary>Gets why <paramref name="source"/> could not be stored right now as a text key, or null.</summary>
     internal string? Refusal(GameItem source, int amount)
@@ -111,13 +107,11 @@ internal sealed class TerminalItemDrop
 
     internal bool HasNativeAction(IReadOnlyList<GameItem> items)
     {
-        var mayInsert = GeneralHelper.MayPlayerInsertInto(_terminal);
         for (var index = 0; index < items.Count; index++)
         {
             var source = items[index];
-            if ((mayInsert && _terminal.MayHaveValidInventorySlot(source)) || _terminal.MayStack(source)) return true;
-            // The terminal's own target callback is storage, not a native item-use action.
-            if (Classify(source) != DropKind.Store && source.MayTarget(_terminal) && source.CanTarget(_terminal)) return true;
+            if (_terminal.MayStack(source)) return true;
+            if (Classify(source) == DropKind.Defer && source.MayTarget(_terminal) && source.CanTarget(_terminal)) return true;
         }
 
         return false;
@@ -131,11 +125,21 @@ internal sealed class TerminalItemDrop
     internal RichText HoverHint(GameItem source, int amount)
     {
         var refusal = Refusal(source, amount);
-        return TerminalDropHint.Build(_text, 1, refusal == null ? null : source, refusal);
+        return IsModuleStore(source) && refusal == null
+            ? ModuleHint("terminal_module_store_drag_hint", RenderHandler.ColorPalette.LightGreen)
+            : TerminalDropHint.Build(_text, 1, refusal == null ? null : source, refusal);
     }
 
-    /// <summary>Stores an item the native drop left in place; see <see cref="NeedsFallback"/>.</summary>
-    internal void StoreFallback(GameItem source, int amount) => Store(source, amount, "icon drop fallback");
+    internal RichText GroupModuleHint() => ModuleHint("terminal_module_store_drag_pending", RenderHandler.ColorPalette.LightGray);
+
+    internal RichText ModuleInstallHint() => ModuleHint("terminal_module_install_drag_hint", RenderHandler.ColorPalette.LightGreen);
+
+    internal RichText ModuleRefusalHint(GameItem source, string refusal) => TerminalDropHint.Build(_text, 1, source, refusal);
+
+    private RichText ModuleHint(string key, RenderHandler.ColorPalette color) => new RichTextBuilder().Add(_text.Get(key), color).Build();
+
+    /// <summary>Stores an item the native drop left in place; returns the refusal key when the requested amount could not be stored.</summary>
+    internal string? StoreFallback(GameItem source, int amount) => Store(source, amount, "icon drop fallback");
 
     // MayTarget/CanTarget need at least one true vote and no false vote across both items and their slots, so a
     // false here would also veto the dragged item's own use on the terminal. Items with a use of their own get a
@@ -175,28 +179,29 @@ internal sealed class TerminalItemDrop
         Store(source, DraggedAmount(source), "icon drop");
     }
 
-    private void Store(GameItem source, int amount, string label)
+    private string? Store(GameItem source, int amount, string label)
     {
         _cachedItem = null;
+        string? refusal;
         try
         {
             var result = _store(source, amount);
             _log($"Digital Storage: {label} status={result.Status} units={source.unitCount} dragged={amount} stored={result.StoredAmount}");
+            refusal = result.Status == TerminalInsertionStatus.Success && result.StoredAmount >= amount ? null : result.MessageKey;
         }
         catch (Exception error)
         {
             _log($"Digital Storage: {label} failed error={error.GetType().Name}");
+            refusal = "terminal_storage_unavailable";
         }
         if (!NativeItemMove.IsSafe(source))
         {
             PlatformLogs.Current?.Transfer.Error("icon_drop_unowned", "icon drop aborted; item ownership is unconfirmed.");
             ItemMove.RequireSafeDrag(false);
         }
-    }
 
-    private bool NativeInsertsOrStacks(GameItem source) =>
-        GeneralHelper.MayPlayerInsertInto(_terminal) && _terminal.MayHaveValidInventorySlot(source) ||
-        _terminal.MayStack(source);
+        return refusal;
+    }
 
     /// <summary>Gets the quantity the player is dragging; outside a native single drag it is the whole stack.</summary>
     private static int DraggedAmount(GameItem source)
@@ -207,12 +212,15 @@ internal sealed class TerminalItemDrop
             : source.unitCount;
     }
 
+    internal static bool IsModule(GameItem source) => source.IsTag(ModuleHelper.MODULE_TAG) ||
+        source.IsTag(ModuleHelper.MODULE_TYPE_UNIVERSAL) || source.IsTag(StackingModule.TerminalModuleType);
+
     private DropKind Classify(GameItem? source)
     {
-        if (source == null || ReferenceEquals(source, _terminal) || IsInsideTerminal(source)) return DropKind.None;
-        if (source.mayThisTargetItemFunc != null || source.mayItemTargetItemFunc != null) return DropKind.Defer;
-        // Modules go to the terminal's module bay through the native insertion step that runs before targeting.
-        return source.IsTag("MODULE_TAG") ? DropKind.None : DropKind.Store;
+        if (source == null || ReferenceEquals(source, _terminal)) return DropKind.None;
+        if (IsModule(source)) return DropKind.Module;
+        if (IsInsideTerminal(source)) return DropKind.None;
+        return source.mayThisTargetItemFunc != null || source.mayItemTargetItemFunc != null ? DropKind.Defer : DropKind.Store;
     }
 
     private bool IsInsideTerminal(GameItem source)
@@ -231,6 +239,7 @@ internal sealed class TerminalItemDrop
     private enum DropKind
     {
         None,
+        Module,
         Defer,
         Store
     }

@@ -132,7 +132,7 @@ internal sealed class TerminalDragTargetResolver
         out InventoryDropTarget? target)
     {
         target = null;
-        if (item == null || item.IsDestroyed() || item.child == null) return false;
+        if (item == null || item.IsDestroyed() || item.child == null || TerminalItemDrop.Find(item) != null) return false;
         var inventories = ResolveSupportedInventories(item.child);
         if (inventories.Count == 0) return false;
         GameInventory? representative = null;
