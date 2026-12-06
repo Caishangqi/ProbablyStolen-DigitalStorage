@@ -27,7 +27,7 @@ internal sealed class StorageVendors : IDisposable
     private static readonly string[] Machines =
     {
         ControllerItem.ItemId, DriveItem.ItemId, TerminalItem.ItemId, CellWorkbenchItem.ItemId,
-        CellUpgradeInventory.EqualDistributionId, StackingModule.ModuleId, CategoryTerminalModule.ModuleId
+        CellUpgradeInventory.EqualDistributionId, StackingModule.ModuleId
     };
     private readonly ModText _text;
     private readonly CategoryLog _log;
@@ -76,6 +76,10 @@ internal sealed class StorageVendors : IDisposable
             {
                 if (!owned.Contains(machine) || RNG.Roll(25)) PlayerStore.Instance.AddDirectSellingItemToTable(machine);
             }
+
+            if (DigitalStorageNetwork.IsAdvancedUnlocked() &&
+                (!owned.Contains(CategoryTerminalModule.ModuleId) || RNG.Roll(25)))
+                PlayerStore.Instance.AddDirectSellingItemToTable(CategoryTerminalModule.ModuleId);
 
             if (RNG.Roll(40)) PlayerStore.Instance.AddDirectSellingItemToTable(MaterialItem.ItemId);
             if (RNG.Roll(10)) PlayerStore.Instance.AddDirectSellingItemToTable(DrawTier().ComponentId);
