@@ -21,5 +21,5 @@ internal sealed class NativeTooltipContext
     internal RichTextBuilder Builder { get; }
     internal GameItem Item { get; }
     internal bool IsActive => _isActive?.Invoke() ?? true;
-    internal NativeGridSnapshot Snapshot => _snapshot ??= NetworkPowerTooltipBridge.FindSnapshot(Item) ?? _scanner.Capture(Item);
+    internal NativeGridSnapshot Snapshot => _snapshot ??= _scanner.Capture(Item);
 }

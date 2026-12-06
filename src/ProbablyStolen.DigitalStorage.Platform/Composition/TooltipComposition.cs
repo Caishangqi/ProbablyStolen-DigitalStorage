@@ -25,7 +25,6 @@ internal sealed class TooltipComposition : IDisposable
     private NativeTooltipService? _service;
 #endif
     private GridNetworkTooltipPresenter? _networkPresenter;
-    private IDisposable? _projection;
     private IDisposable? _moduleProjection;
     private bool _subscribed;
     private bool _disposed;
@@ -45,7 +44,7 @@ internal sealed class TooltipComposition : IDisposable
             e.Create<INetworkTooltipDetail>(detailsId);
         };
         var details = DeferredRegister<INetworkTooltipDetail>.Create(_registries, detailsId);
-        details.Register("controller", () => new ControllerTooltipDetail(text));
+        details.Register("controller", () => new ControllerTooltipDetail(text, power.GetEnergyService));
         details.Register("drive", () => new DriveTooltipDetail(text));
         var contributors = DeferredRegister<INativeTooltipContributor>.Create(_registries, contributorsId);
         contributors.Register("cell", () => new CellTooltipContributor(cells));
@@ -79,7 +78,6 @@ internal sealed class TooltipComposition : IDisposable
             _service = new NativeTooltipService(rgbFrame, _reportError);
             TerminalTooltipPresenter.SetService(_service);
 #endif
-            _projection = NetworkPowerTooltipBridge.Register(_scanner, _reportError);
             _moduleProjection = TypeLimitModuleTooltipBridge.Register(_text, _reportError);
             _subscribed = true;
             ModHook.OnCreateTooltipLate += _dispatcher.OnCreateTooltipLate;
@@ -109,8 +107,6 @@ internal sealed class TooltipComposition : IDisposable
         _service = null;
         TerminalTooltipPresenter.SetService(null);
 #endif
-        _projection?.Dispose();
-        _projection = null;
         _moduleProjection?.Dispose();
         _moduleProjection = null;
         _registries.Dispose();

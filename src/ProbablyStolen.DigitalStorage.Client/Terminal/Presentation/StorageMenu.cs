@@ -39,7 +39,8 @@ public sealed class StorageMenu
     {
         if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
         var nextLinkState = snapshot.Online ? LinkState.Connected() :
-            LinkState.Disconnected(snapshot.StorageUnavailable ? "terminal_storage_unavailable" : "terminal_storage_offline");
+            LinkState.Disconnected(snapshot.StorageUnavailable ? "terminal_storage_unavailable"
+                : snapshot.OfflineReason ?? "terminal_storage_offline");
         var linkChanged = !Equals(_linkState, nextLinkState);
         var fullUpdate = !_hasSnapshot || linkChanged;
         if (fullUpdate) _updateHelper.Clear();

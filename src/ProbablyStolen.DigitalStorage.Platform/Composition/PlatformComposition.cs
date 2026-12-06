@@ -69,6 +69,9 @@ public sealed class PlatformComposition : IDisposable
     private readonly BusTickManagerService _buses;
     private BusFrameDriver? _busFrames;
     private IDisposable? _busHooks;
+    private IDisposable? _energyHooks;
+    private IDisposable? _chargeHooks;
+    private Action? _funnelOnLoad;
     private readonly CompatibilityDiagnostics _compatibility;
     private readonly IntegrationDecorationCatalog _decorations;
     private readonly NativeInventorySources _inventorySources;
@@ -216,6 +219,8 @@ public sealed class PlatformComposition : IDisposable
         });
         var inventorySources = new NativeInventorySources();
         var transferDiagnostics = new TransferDiagnostics(diagnosticLogger, categories.Transfer);
+        var eventBus = new StorageEventBus(logs.Network.Sink(LogVerbosity.Error, "event_handler_failed"));
+        var networkEvents = new NativeNetworkEvents(eventBus);
         var networkPower = new GridNetworkPowerCoordinator(networkScanner, logs.Transfer.Sink(LogVerbosity.Info, "store_rejected"),
             cell =>
         {
@@ -224,9 +229,10 @@ public sealed class PlatformComposition : IDisposable
             if (!migrated)
                 cellDiagnostics.Write(LogVerbosity.Error, "cell_migration_failed", "Storage cell migration failed.");
             return migrated;
-        }, cellDiagnostics, inventorySources);
-        var eventBus = new StorageEventBus(logs.Network.Sink(LogVerbosity.Error, "event_handler_failed"));
-        var networkEvents = new NativeNetworkEvents(eventBus);
+        }, cellDiagnostics, networkPowerSettings.GetControllerEnergyCapacity,
+            logs.Network.Sink(LogVerbosity.Error, "energy_ledger_failed"), networkEvents.PostEnergyChanged,
+            powered => networkEvents.Post(powered ? NetworkChangeReason.PowerRestored : NetworkChangeReason.PowerLost),
+            inventorySources);
         var cellHandler = new BasicCellHandler(text);
         // Entry names and search text depend on the language and settings; both changes are posted as ConfigChanged.
         eventBus.Subscribe<NetworkChanged>(change =>
@@ -250,7 +256,9 @@ public sealed class PlatformComposition : IDisposable
         var housing = new MaterialItem(cell);
         var drive = new DriveItem(appearance, windows, inventory, networkEvents, text,
             () => DriveWindow.Create(text, networkPowerSettings, buttonIcons, slotMetrics, logs.Ui));
-        var controller = new ControllerItem(appearance, windows);
+        var controller = new ControllerItem(appearance, windows,
+            () => ControllerWindow.Create(text, networkPowerSettings, buttonIcons, slotMetrics, networkPower,
+                networkEvents, logs.Ui));
         var terminalRegistry = TerminalFeatures.Create(networkPowerSettings, logs.Ui.Sink(LogVerbosity.Verbose, "terminal_trace"),
             networkPowerSettings.GetItemIdentityLog, networkPowerSettings.GetTerminalKeepOpen,
             networkPowerSettings.SetTerminalKeepOpen, () => networkPowerSettings.ExtractionPriority,
@@ -273,7 +281,11 @@ public sealed class PlatformComposition : IDisposable
         var logisticsSprites = new NetworkSprites(NetworkSprites.LogisticsSheet, logs.Content);
         var customers = new NativeCustomerCatalog(logs.Content);
         var coordinator = new IoPortCoordinator(networkScanner, networkPower.Storage, transferDiagnostics, networkEvents,
-            networkPowerSettings, () => UnityEngine.Time.frameCount);
+            networkPowerSettings, () => UnityEngine.Time.frameCount, machine =>
+            {
+                if (!NativeNetworkScanner.IsNetworkMachine(machine)) return null;
+                return networkPower.GetEnergyService(machine);
+            });
         var tooltip = new TooltipComposition(networkScanner, networkPower, text, cellHandler, workbench.FindUsage,
             logs.Ui.Sink(LogVerbosity.Error, "tooltip_failed"),
             () => new IoPortTooltipContributor(text, networkPowerSettings, coordinator.ReadDisplay));
@@ -319,6 +331,11 @@ public sealed class PlatformComposition : IDisposable
                 () => eventBus.Post(new TransferRetry())), coordinator, buses,
             buttonIcons,
             slotMetrics, compatibility, decorations, inventorySources);
+        composition._energyHooks = EnergyCycleHooks.Attach(networkPower.OnServicePricing, networkPower.BeginNight, networkPower.EndNight,
+            networkPower.ReportHookFailure);
+        composition._chargeHooks = EnergyChargeHooks.Attach(networkPower.OnSlotChargeChanged, networkPower.ReportHookFailure);
+        composition._funnelOnLoad = networkPower.FunnelAll;
+        ModHook.OnGameLoadedLate += composition._funnelOnLoad;
         log.Log(statusPresenter.Present(ModuleStartupPhase.Initialized));
         return composition;
     }
@@ -468,6 +485,12 @@ public sealed class PlatformComposition : IDisposable
         _busFrames?.Destroy();
         _busFrames = null;
         _busHooks?.Dispose();
+        _energyHooks?.Dispose();
+        _energyHooks = null;
+        _chargeHooks?.Dispose();
+        _chargeHooks = null;
+        if (_funnelOnLoad != null) ModHook.OnGameLoadedLate -= _funnelOnLoad;
+        _funnelOnLoad = null;
         _busHooks = null;
         _buses.Dispose();
         TerminalWindow.CloseCurrent();

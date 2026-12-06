@@ -35,6 +35,25 @@ public sealed class IoPortTransferIntegrationTests
     }
 
     [Test]
+    public void Fee_SignalsTheStoredEnergyChangeOnlyWhenCharged()
+    {
+        using var fixture = new IoPortTransferFixture(IoPortDirection.Forward);
+        var changes = 0;
+        using var subscription = fixture.NetworkEvents.SubscribeEnergyChanged(() => changes++);
+        var source = fixture.Left[0].childItem!;
+        fixture.AddRoot(source, 91);
+        Assert.That(fixture.Coordinator.TryChangeSettings(fixture.Machine, settings => settings.WithRunning(false)), Is.True);
+
+        fixture.Callback();
+        Assert.That(changes, Is.Zero, "A paused port takes no fee.");
+
+        Assert.That(fixture.Coordinator.TryChangeSettings(fixture.Machine, settings => settings.WithRunning(true)), Is.True);
+        fixture.Callback();
+
+        Assert.That((fixture.FeeDraws, changes), Is.EqualTo((1, 1)));
+    }
+
+    [Test]
     public void Reverse_FillsTheInputCellFromTheDrive()
     {
         using var fixture = new IoPortTransferFixture(IoPortDirection.Reverse, completion: IoPortCompletionMode.Full);

@@ -14,6 +14,7 @@ using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
 using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Diagnostics;
 using ProbablyStolen.DigitalStorage.Common.Domain.Network;
+using ProbablyStolen.DigitalStorage.Common.Domain.Network.Energy;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Common.Ports;
 using ProbablyStolen.DigitalStorage.Platform.Client;
@@ -33,6 +34,7 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
     IConfigManager, IIoPortTuning
 {
     internal const int MaximumPowerUsage = 1000;
+    internal const int MaximumControllerEnergyCapacity = 100_000;
     internal const int MaximumIoPortRootsPerSecond = 4096;
     internal const int MaximumIoPortRootsPerFee = 100_000;
     // The terminal buttons name their settings after these keys, so the rail and the settings panel share one value.
@@ -61,6 +63,7 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
     private readonly ConfigEntry<int> _ioPortPowerUsage;
     private readonly ConfigEntry<int> _importBusPowerUsage;
     private readonly ConfigEntry<int> _exportBusPowerUsage;
+    private readonly ConfigEntry<int> _controllerEnergyCapacity;
     private readonly ConfigEntry<int> _ioPortRootsPerSecond;
     private readonly ConfigEntry<int> _ioPortRootsPerFee;
     private readonly ConfigEntry<bool> _itemIdentityLog;
@@ -130,6 +133,8 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
             () => text.Get("network_power_import_bus_name"), tooltip: () => text.Get("network_power_import_bus_desc"));
         _exportBusPowerUsage = config.Define("export_bus_power_usage", 2, power,
             () => text.Get("network_power_export_bus_name"), tooltip: () => text.Get("network_power_export_bus_desc"));
+        _controllerEnergyCapacity = config.Define("controller_energy_capacity", 100, power,
+            () => text.Get("network_energy_controller_capacity_name"), tooltip: () => text.Get("network_energy_controller_capacity_desc"));
         _ioPortRootsPerSecond = config.Define("io_port_roots_per_second", IoPortTransferService.DefaultRootsPerSecond, ioPort,
             () => text.Get("io_port_rate_name"), tooltip: () => text.Get("io_port_rate_desc"));
         _ioPortRootsPerFee = config.Define("io_port_roots_per_power", IoPortTransferService.DefaultRootsPerFee, ioPort,
@@ -196,6 +201,7 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
         foreach (var (entry, section) in new (ConfigEntry, string)[]
         {
             (_controllerPowerUsage, power), (_drivePowerUsage, power), (_terminalPowerUsage, power), (_ioPortPowerUsage, power), (_importBusPowerUsage, power), (_exportBusPowerUsage, power),
+            (_controllerEnergyCapacity, power),
             (_ioPortRootsPerSecond, ioPort), (_ioPortRootsPerFee, ioPort),
             (_showCellPages, debug), (_itemIdentityLog, debug), (_terminalTestView, debug),
             (_pinyinKeyboard, search), (_pinyinMode, search), (_zh2z, search), (_sh2s, search), (_ch2c, search),
@@ -566,6 +572,9 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
         GridNodeKind.ExportBus => _exportBusPowerUsage.Value,
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     }, 0, MaximumPowerUsage);
+
+    /// <summary>Gets the capacity of a controller's own buffer, in kJ.</summary>
+    internal long GetControllerEnergyCapacity() => Clamp(_controllerEnergyCapacity.Value, 0, MaximumControllerEnergyCapacity);
 
     /// <inheritdoc />
     public int RootsPerSecond => Clamp(_ioPortRootsPerSecond.Value, 1, MaximumIoPortRootsPerSecond);

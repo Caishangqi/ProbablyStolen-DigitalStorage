@@ -75,6 +75,7 @@ internal static class PowerHelper
 {
     internal const string POWER_SOURCE_ITEM_TAG = "test_power_source";
     internal const string POWER_SOURCE_ITEM_ENERGY = "test_energy";
+    internal const string POWER_SOURCE_ITEM_MAX_ENERGY = "test_max_energy";
 
     internal static bool DrawPowerSource(GameItem source, int units)
     {
@@ -84,6 +85,15 @@ internal static class PowerHelper
         source.AfterPowerDraw?.Invoke();
         return true;
     }
+
+    internal static bool CanDrawPowerSource(GameItem source, int units) =>
+        source.GetTagReadonly(POWER_SOURCE_ITEM_ENERGY).GetInt() >= units;
+
+    internal static void SetPowerSourceAt(GameItem source, int energy) =>
+        source.ModifyTag(POWER_SOURCE_ITEM_ENERGY, tag => tag.SetInt(energy));
+
+    internal static int TryRemoveEnergy(GameItem source, int amount, bool useBandwidth) =>
+        throw new InvalidOperationException("fixture has no receivers");
 
     internal static void UpdateEnergyCreditSprite(GameItem source) { }
 }

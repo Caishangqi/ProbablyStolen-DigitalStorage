@@ -69,6 +69,7 @@ public sealed class TagState
     public TagState Clone() => (TagState)MemberwiseClone();
     public TagState SetString(string value) { valueString = value; return this; }
     public TagState Enable() { valueEnabled = true; return this; }
+    public TagState Disable() { valueEnabled = false; return this; }
     public TagState SetInt(int value) { valueInt = value; return this; }
 }
 
@@ -76,7 +77,7 @@ public sealed class TagSystem
 {
     public Dictionary<string, TagState> dict = new();
     public TagSystem Clone() => new() { dict = new Dictionary<string, TagState>(dict) };
-    public void DisableTag(string key) => dict.Remove(key);
+    public void DisableTag(string key) => GetTag(key).Disable();
     public TagState GetTag(string key)
     {
         if (!dict.TryGetValue(key, out var state)) dict[key] = state = new TagState();
@@ -163,8 +164,10 @@ public class GameItem : GraphNodeStorage
     {
         TagWrites++;
         change(state.GetTag(key));
-        modifiedState = state.Clone();
+        // As in the game, only validation rebuilds the derived view; an added tag stays invisible until then.
+        if (!skipValidate) modifiedState = state.Clone();
     }
+    internal void SyncModifiedState() => modifiedState = state.Clone();
     internal void DisableTag(string tag)
     {
         state.DisableTag(tag);

@@ -1,12 +1,16 @@
 using System;
 using System.Collections.Generic;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
+using ProbablyStolen.DigitalStorage.Client.Network;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Controller;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.ExtractDestination;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Common.Application.Queries;
 using ProbablyStolen.DigitalStorage.Common.Domain.Network;
 using ProbablyStolen.DigitalStorage.Common.Domain.Network.Energy;
 using ProbablyStolen.DigitalStorage.Common.Domain.Network.Pathing;
+using ProbablyStolen.DigitalStorage.Common.Ports;
+using ProbablyStolen.DigitalStorage.Platform.Content;
 using ProbablyStolen.DigitalStorage.Platform.Energy;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
@@ -17,13 +21,26 @@ namespace ProbablyStolen.DigitalStorage.Platform.Network;
 internal sealed class GridNetworkPowerCoordinator
 {
     private readonly NativeNetworkScanner _scanner;
-    private readonly EnergyService _energyService = new();
     private readonly StorageService _storage;
+    private readonly Func<long> _bufferCapacity;
+    private readonly Action<string> _energyLog;
+    private readonly Action _energyChanged;
+    private readonly Action<bool> _poweredChanged;
+    private readonly Dictionary<int, Statistics> _statistics = new();
+    private readonly Dictionary<GameItem, long> _settled = new();
+    private readonly SlotChargeSignals _charges = new();
+    private readonly DrawnPowerOverrides _billed = new();
+    private readonly Dictionary<GameItem, long> _converterSupplied = new();
 
     internal GridNetworkPowerCoordinator(NativeNetworkScanner scanner, Action<string> nativeLog, Func<GameItem, bool> migrate,
-        CellDiagnostics diagnostics, NativeInventorySources? inventorySources = null)
+        CellDiagnostics diagnostics, Func<long> bufferCapacity, Action<string> energyLog, Action energyChanged,
+        Action<bool> poweredChanged, NativeInventorySources? inventorySources = null)
     {
+        _poweredChanged = poweredChanged ?? throw new ArgumentNullException(nameof(poweredChanged));
+        _energyChanged = energyChanged ?? throw new ArgumentNullException(nameof(energyChanged));
         _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
+        _bufferCapacity = bufferCapacity ?? throw new ArgumentNullException(nameof(bufferCapacity));
+        _energyLog = energyLog ?? throw new ArgumentNullException(nameof(energyLog));
         _storage = new StorageService(scanner, IsPowered, nativeLog, migrate, diagnostics, inventorySources);
     }
 
@@ -55,27 +72,275 @@ internal sealed class GridNetworkPowerCoordinator
     internal TerminalExtractionResult ExtractBatch(GameItem terminal, TerminalDragBatch batch,
         InventoryDropTarget target, TransferOperation operation) => _storage.ExtractBatchTo(terminal, batch, target, operation);
 
-    internal GridPowerResult OnControllerCycleEnd(GameItem controller)
+    /// <summary>Reads the energy of a network as it stands now.</summary>
+    internal EnergyService GetEnergyService(NativeGridSnapshot snapshot, Grid grid)
     {
-        var snapshot = _scanner.Capture(controller);
-        var grid = snapshot.FindGrid(controller);
-        if (grid.GetPathingService().GetControllerState() != ControllerState.Online)
-        {
-            return _energyService.OnTurnEnd(grid, null);
-        }
-
-        var source = new NativeEnergySource(snapshot.FindController(grid));
-        return _energyService.OnTurnEnd(grid, source);
+        var controller = grid.GetPathingService().GetControllerState() == ControllerState.Online
+            ? snapshot.FindController(grid) : null;
+        return EnergyService.Create(grid, node => new NativeEnergyBalance(snapshot.FindMachine(node)), _bufferCapacity(),
+            controller == null ? null : NativeControllerSlot.Battery(controller),
+            controller == null ? null : FallbackOf(controller),
+            controller == null ? default : StatisticsOf(controller).Snapshot);
     }
 
-    internal bool IsPowered(NativeGridSnapshot snapshot, Grid grid)
+    /// <summary>Reads the energy of the network a machine belongs to.</summary>
+    internal EnergyService GetEnergyService(GameItem machine)
     {
-        if (grid.GetPathingService().GetControllerState() != ControllerState.Online)
+        var snapshot = _scanner.Capture(machine);
+        return GetEnergyService(snapshot, snapshot.FindGrid(machine));
+    }
+
+    /// <summary>Scans the network a machine belongs to and reads its energy and machines.</summary>
+    internal NetworkReading ReadNetwork(GameItem machine)
+    {
+        var snapshot = _scanner.Capture(machine);
+        var grid = snapshot.FindGrid(machine);
+        var samples = new Dictionary<string, GameItem>(StringComparer.Ordinal);
+        foreach (var node in grid.Nodes)
         {
-            return false;
+            var member = snapshot.FindMachine(node);
+            if (!samples.ContainsKey(member.identifier)) samples[member.identifier] = member;
         }
 
-        return _energyService.IsNetworkPowered(grid,
-            new NativeEnergySource(snapshot.FindController(grid)));
+        return Read(snapshot, grid, samples);
     }
+
+    /// <summary>
+    /// Reads the energy again over an earlier scan. Only valid while the network's machines are unchanged; a machine
+    /// joining or leaving posts a network change, after which the network is scanned again.
+    /// </summary>
+    internal NetworkReading ReadEnergy(NetworkReading previous) => Read(previous.Snapshot, previous.Grid, previous.Samples);
+
+    private NetworkReading Read(NativeGridSnapshot snapshot, Grid grid, IReadOnlyDictionary<string, GameItem> samples)
+    {
+        var energy = GetEnergyService(snapshot, grid);
+        var machines = new List<(string, string, long)>(grid.Nodes.Count);
+        foreach (var node in grid.Nodes)
+        {
+            var member = snapshot.FindMachine(node);
+            machines.Add((member.identifier, member.GetDisplayName(), node.PowerUsage));
+        }
+
+        var state = GridNetworkStatusPresenter.Resolve(grid.GetPathingService().GetControllerState(), energy.IsNetworkPowered());
+        var status = new NetworkStatus(machines, state, energy.IsAvailable ? (long)energy.GetStoredPower() : null,
+            (long)energy.GetMaxStoredPower(), (long)energy.GetIdlePowerUsage());
+        return new NetworkReading(snapshot, grid, samples, status);
+    }
+
+    /// <summary>Reports a change of a network's stored energy made outside the mod's own moves.</summary>
+    internal void ReportEnergyChanged(bool wasPowered, bool powered)
+    {
+        _energyChanged();
+        if (wasPowered != powered) _poweredChanged(powered);
+    }
+
+    internal bool IsPowered(NativeGridSnapshot snapshot, Grid grid) => GetEnergyService(snapshot, grid).IsNetworkPowered();
+
+    /// <summary>
+    /// Refills the controller buffer from the slot battery, or tops it up from a receiver. The game sends no notice when
+    /// a battery is charged or a receiver's source changes, so this runs when a battery is put in, after loading, when
+    /// the window opens and before each night.
+    /// </summary>
+    /// <returns>The amount pulled from a receiver; energy moved from the battery is already counted.</returns>
+    internal long Funnel(GameItem controller)
+    {
+        if (SaveManager.IsDecoding || NativeControllerSlot.Item(controller) == null)
+        {
+            ForgetCharge(controller);
+            return 0;
+        }
+
+        try
+        {
+            var energy = GetEnergyService(controller);
+            energy.Refill();
+            if (NativeControllerSlot.FunnelSource(controller) is not { } source) return 0;
+            var wasPowered = energy.IsNetworkPowered();
+            var stored = energy.Funnel(source);
+            if (stored > 0)
+            {
+                StatisticsOf(controller).Injected += stored;
+                _energyChanged();
+                // Terminals, buses and IO Ports only reread their network on a network change.
+                if (!wasPowered && GetEnergyService(controller).IsNetworkPowered()) _poweredChanged(true);
+            }
+
+            return stored;
+        }
+        catch (EnergyLedgerException)
+        {
+            _energyLog("Energy taken from the controller slot could not be stored or returned.");
+            return 0;
+        }
+        finally
+        {
+            RememberCharge(controller);
+        }
+    }
+
+    /// <summary>
+    /// Reacts to a controller battery whose charge something else changed: the stored energy changed, and a network that
+    /// came back online or dropped offline tells terminals, buses and IO Ports to read it again. A charging battery
+    /// reports about once per second; a refresh without a charge change is ignored.
+    /// </summary>
+    internal void OnSlotChargeChanged(GameItem controller)
+    {
+        if (NativeControllerSlot.ChargeOf(controller) is not { } charge) return;
+        var change = _charges.Observe(controller.GetUniqueID(), charge, () => GetEnergyService(controller).IsNetworkPowered());
+        if (change == SlotChargeChange.Unchanged) return;
+        _energyChanged();
+        if (change != SlotChargeChange.Changed) _poweredChanged(change == SlotChargeChange.Restored);
+    }
+
+    /// <summary>Forgets what charge signals saw once the slot no longer holds the battery.</summary>
+    internal void ForgetCharge(GameItem controller) => _charges.Forget(controller.GetUniqueID());
+
+    // After the mod moved energy itself, the next signal compares against what the network holds now.
+    private void RememberCharge(GameItem controller)
+    {
+        if (NativeControllerSlot.ChargeOf(controller) is { } charge)
+            _charges.Remember(controller.GetUniqueID(), charge, GetEnergyService(controller).IsNetworkPowered());
+        else
+            ForgetCharge(controller);
+    }
+
+    /// <summary>Feeds every controller after a save finished loading.</summary>
+    internal void FunnelAll()
+    {
+        _charges.Clear();
+        _billed.Forget();
+        _converterSupplied.Clear();
+        if (!PlayerStore.HasInstance) return;
+        foreach (var item in PlayerStore.Instance.FindAllItem())
+            if (item.identifier == ControllerItem.ItemId) Funnel(item);
+    }
+
+    /// <summary>Settles the night's standby draw once per night pass of the store.</summary>
+    internal EnergySettlement? OnControllerCycleEnd(GameItem controller)
+    {
+        if (EnergyCycleHooks.Installed)
+        {
+            if (!EnergyCycleHooks.InNight) return null;
+            if (_settled.TryGetValue(controller, out var cycle) && cycle == EnergyCycleHooks.Cycle) return null;
+            _settled[controller] = EnergyCycleHooks.Cycle;
+        }
+
+        try
+        {
+            Funnel(controller);
+            var result = GetEnergyService(controller).SettleCycle();
+            RememberCharge(controller);
+            if (result.Status == EnergySettlementStatus.Paid)
+            {
+                var statistics = StatisticsOf(controller);
+                statistics.LastPaid = result.Demand;
+                statistics.Injected = 0;
+                _energyChanged();
+            }
+
+            return result;
+        }
+        catch (EnergyLedgerException)
+        {
+            _energyLog("The night's network draw was paid by the slot item but the stored energy changed.");
+            return null;
+        }
+        // The game runs every item's cycle callback in one loop; a failure here must not stop the others.
+        catch (Exception error)
+        {
+            _energyLog($"The night's network draw could not be settled ({error.GetType().Name}).");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Lets the game price a Current Converter in a controller slot. The game prices converter service from the host's
+    /// <c>machinery_drawn_power</c> when the store closes and again when the end-of-day screen opens, and charges the last
+    /// price in the night pass. So each pricing writes the part of the standby draw the stored energy does not cover,
+    /// and puts back the draw of controllers that no longer need a price.
+    /// </summary>
+    internal void OnServicePricing()
+    {
+        if (!PlayerStore.HasInstance) return;
+        var priced = new HashSet<GameItem>();
+        foreach (var controller in PlayerStore.Instance.FindAllItem())
+        {
+            if (controller.identifier != ControllerItem.ItemId || NativeControllerSlot.Item(controller) is not { } item ||
+                !NativeControllerSlot.IsConverter(item)) continue;
+            var energy = GetEnergyService(controller);
+            if (!energy.IsControllerOnline || !energy.IsAvailable) continue;
+            var shortfall = (long)Math.Max(0, energy.GetIdlePowerUsage() - energy.GetStoredPower());
+            if (shortfall > int.MaxValue) continue;
+            _billed.Apply(controller, (int)shortfall);
+            priced.Add(controller);
+        }
+
+        _billed.RestoreExcept(priced, ReportHookFailure);
+    }
+
+    internal void BeginNight()
+    {
+        _settled.Clear();
+        _converterSupplied.Clear();
+    }
+
+    internal void EndNight()
+    {
+        _converterSupplied.Clear();
+        _billed.RestoreAll(ReportHookFailure);
+    }
+
+    // In the night pass a converter has already been charged its price and supplies without further cost, so it covers
+    // at most what was priced. Outside the night pass it charges for each draw itself.
+    private IFallbackSupplyPort? FallbackOf(GameItem controller)
+    {
+        var fallback = NativeControllerSlot.Fallback(controller);
+        if (fallback == null || !EnergyCycleHooks.InNight || NativeControllerSlot.Item(controller) is not { } item ||
+            !NativeControllerSlot.IsConverter(item)) return fallback;
+        return new PricedFallbackSupply(fallback,
+            () => (_billed.Written(controller) ?? 0) - Supplied(controller),
+            amount => _converterSupplied[controller] = Supplied(controller) + amount);
+    }
+
+    private long Supplied(GameItem controller) => _converterSupplied.TryGetValue(controller, out var amount) ? amount : 0;
+
+    internal void ReportHookFailure(Exception error) =>
+        _energyLog($"An energy pricing or night step failed ({error.GetType().Name}).");
+
+    private Statistics StatisticsOf(GameItem controller)
+    {
+        var id = controller.GetUniqueID();
+        if (!_statistics.TryGetValue(id, out var statistics)) _statistics[id] = statistics = new Statistics();
+        return statistics;
+    }
+
+    private sealed class Statistics
+    {
+        internal long LastPaid { get; set; }
+
+        internal long Injected { get; set; }
+
+        internal EnergyStatistics Snapshot => new(LastPaid, Injected);
+    }
+}
+
+/// <summary>One read of a network: the scan it was taken from, one machine of each kind, and the figures shown.</summary>
+internal sealed class NetworkReading
+{
+    internal NetworkReading(NativeGridSnapshot snapshot, Grid grid, IReadOnlyDictionary<string, GameItem> samples,
+        NetworkStatus status)
+    {
+        Snapshot = snapshot;
+        Grid = grid;
+        Samples = samples;
+        Status = status;
+    }
+
+    internal NativeGridSnapshot Snapshot { get; }
+
+    internal Grid Grid { get; }
+
+    internal IReadOnlyDictionary<string, GameItem> Samples { get; }
+
+    internal NetworkStatus Status { get; }
 }

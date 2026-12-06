@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Api.Registries;
-using ProbablyStolen.DigitalStorage.Mod.Patches;
 using ProbablyStolen.DigitalStorage.Common.Domain.Network;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Common.Ports;
@@ -45,7 +44,7 @@ public sealed class NativeTooltipDispatcherTests
         ModHook.RaiseTooltip(builder, item);
         Assert.That(builder.Lines, Is.EqualTo(new[]
         {
-            "network_tooltip_state", "network_tooltip_total_power:3", " mech_container_tooltip"
+            "network_tooltip_state", "controller_energy_stored:0:500", "controller_energy_idle:3", " mech_container_tooltip"
         }));
         Assert.That(settings.Calls, Is.EqualTo(1));
         Assert.That(power.Calls, Is.EqualTo(1));
@@ -89,28 +88,36 @@ public sealed class NativeTooltipDispatcherTests
         var grid = new GameGridInventory();
         grid.Place(item);
         var builder = new RichTextBuilder();
-        NetworkPowerTooltipPatch.Prefix(item, out var scope);
-        try
-        {
-            ModHook.RaiseTooltip(builder, item);
-        }
-        finally
-        {
-            NetworkPowerTooltipPatch.Finalizer(null, scope);
-        }
+        ModHook.RaiseTooltip(builder, item);
         Assert.That(settings.Calls, Is.EqualTo(1));
-        Assert.That(builder.Lines, Is.EqualTo(new[] { "network_tooltip_state", "network_tooltip_total_power:3", " mech_container_tooltip" }));
+        Assert.That(builder.Lines, Is.EqualTo(new[] { "network_tooltip_state", "controller_energy_stored:0:500", "controller_energy_idle:3", " mech_container_tooltip" }));
 
-        NetworkPowerTooltipPatch.Prefix(item, out scope);
-        try
-        {
-            ModHook.RaiseTooltip(new RichTextBuilder(), item);
-        }
-        finally
-        {
-            NetworkPowerTooltipPatch.Finalizer(null, scope);
-        }
+        ModHook.RaiseTooltip(new RichTextBuilder(), item);
         Assert.That(settings.Calls, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void ControllerDetail_ShowsStoredEnergyOrWarnsWhenUnreadable()
+    {
+        var power = new GridNetworkPowerCoordinator { Stored = 120 };
+        using var composition = Create(new Settings(), power, new List<string>());
+        composition.Enable();
+        var item = new GameItem(ControllerItem.ItemId);
+
+        var builder = new RichTextBuilder();
+        ModHook.RaiseTooltip(builder, item);
+        Assert.That(builder.Lines, Is.EqualTo(new[]
+        {
+            "network_tooltip_state", "controller_energy_stored:120:500", "controller_energy_idle:3", " mech_container_tooltip"
+        }));
+
+        power.Unreadable = true;
+        builder = new RichTextBuilder();
+        ModHook.RaiseTooltip(builder, item);
+        Assert.That(builder.Lines, Is.EqualTo(new[]
+        {
+            "network_tooltip_state", "controller_energy_unreadable", "controller_energy_idle:3", " mech_container_tooltip"
+        }));
     }
 
     [Test]
@@ -133,7 +140,6 @@ public sealed class NativeTooltipDispatcherTests
         Assert.That(builder.Lines, Is.EqualTo(new[] { "cell_storage_bytes" }));
         Assert.That(ModHook.TooltipSubscriberCount, Is.Zero);
         ModHook.RaiseTooltip(new RichTextBuilder(), new GameItem(ControllerItem.ItemId));
-        Assert.That(NetworkPowerTooltipBridge.Begin(new GameItem(ControllerItem.ItemId)), Is.Null);
         Assert.That(TypeLimitModuleTooltipBridge.Begin(new GameItem(CellUpgradeInventory.TypeLimitId)), Is.Null);
         composition.Dispose();
     }
@@ -185,7 +191,7 @@ public sealed class NativeTooltipDispatcherTests
         ModHook.RaiseTooltip(builder, controller);
         Assert.That(builder.Lines, Is.EqualTo(new[]
         {
-            "network_tooltip_state", "network_tooltip_total_power:6", " mech_container_tooltip"
+            "network_tooltip_state", "controller_energy_stored:0:500", "controller_energy_idle:6", " mech_container_tooltip"
         }));
     }
 
@@ -196,10 +202,10 @@ public sealed class NativeTooltipDispatcherTests
         composition.Enable();
         var builder = new RichTextBuilder
         {
-            OnAdd = value => { if (value == "network_tooltip_total_power:3") composition.Dispose(); }
+            OnAdd = value => { if (value == "controller_energy_stored:0:500") composition.Dispose(); }
         };
         ModHook.RaiseTooltip(builder, new GameItem(ControllerItem.ItemId));
-        Assert.That(builder.Lines, Is.EqualTo(new[] { "network_tooltip_state", "network_tooltip_total_power:3" }));
+        Assert.That(builder.Lines, Is.EqualTo(new[] { "network_tooltip_state", "controller_energy_stored:0:500" }));
         Assert.That(ModHook.TooltipSubscriberCount, Is.Zero);
     }
 
@@ -235,7 +241,6 @@ public sealed class NativeTooltipDispatcherTests
         ModHook.ThrowAfterTooltipSubscription = true;
         Assert.Throws<InvalidOperationException>((Action)composition.Enable);
         Assert.That(ModHook.TooltipSubscriberCount, Is.Zero);
-        Assert.That(NetworkPowerTooltipBridge.Begin(new GameItem(ControllerItem.ItemId)), Is.Null);
         Assert.That(TypeLimitModuleTooltipBridge.Begin(new GameItem(CellUpgradeInventory.TypeLimitId)), Is.Null);
         Assert.Throws<ObjectDisposedException>((Action)composition.Enable);
         composition.Dispose();
@@ -252,9 +257,9 @@ public sealed class NativeTooltipDispatcherTests
         ModHook.RaiseTooltip(new RichTextBuilder { ThrowOn = "cell_storage_unavailable" }, cell);
 
         var item = new GameItem(ControllerItem.ItemId);
-        var builder = new RichTextBuilder { ThrowOn = "network_tooltip_total_power:3" };
+        var builder = new RichTextBuilder { ThrowOn = "controller_energy_idle:3" };
         ModHook.RaiseTooltip(builder, item);
-        builder = new RichTextBuilder { ThrowOn = "network_tooltip_total_power:3" };
+        builder = new RichTextBuilder { ThrowOn = "controller_energy_idle:3" };
         ModHook.RaiseTooltip(builder, item);
 
         Assert.That(errors, Has.Count.EqualTo(2), string.Join("|", errors));

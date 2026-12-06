@@ -22,6 +22,13 @@ internal sealed class NativeNetworkEvents
 
     internal IDisposable SubscribeTransferRetry(Action retry) => _bus.Subscribe<TransferRetry>(_ => retry());
 
+    internal IDisposable SubscribeEnergyChanged(Action changed) => _bus.Subscribe<EnergyChanged>(_ => changed());
+
+    internal void PostEnergyChanged()
+    {
+        if (!SaveManager.IsDecoding) _bus.Post(new EnergyChanged());
+    }
+
     internal void PostTransferRetry()
     {
         if (!SaveManager.IsDecoding) _bus.Post(new TransferRetry());

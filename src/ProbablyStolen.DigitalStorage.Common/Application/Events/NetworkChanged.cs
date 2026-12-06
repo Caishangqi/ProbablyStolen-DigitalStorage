@@ -21,6 +21,12 @@ public enum NetworkChangeReason
     /// <summary>A controller finished its turn-end power draw.</summary>
     PowerCycle,
 
+    /// <summary>Energy fed in outside the night settlement brought an unpowered network back online.</summary>
+    PowerRestored,
+
+    /// <summary>Energy taken outside the night settlement left a powered network without enough to stay online.</summary>
+    PowerLost,
+
     /// <summary>The mod configuration, such as machine power usage, was applied.</summary>
     ConfigChanged,
 

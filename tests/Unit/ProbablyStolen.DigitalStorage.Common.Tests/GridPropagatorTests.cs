@@ -61,7 +61,7 @@ public sealed class GridPropagatorTests
         var grid = _propagator.Propagate(nodes, edges).Single();
 
         Assert.That(grid.GetPathingService().GetControllerState(), Is.EqualTo(ControllerState.Online));
-        Assert.That(grid.TotalPowerUsage, Is.EqualTo(9));
+        Assert.That(grid.Nodes.Sum(node => (long)node.PowerUsage), Is.EqualTo(9));
         Assert.That(grid.Nodes.Single(node => node.Id == 1).OccupiedDriveSlots, Is.EqualTo(4));
         Assert.That(grid.Nodes.Single(node => node.Id == 1).DriveSlotCapacity, Is.EqualTo(14));
     }

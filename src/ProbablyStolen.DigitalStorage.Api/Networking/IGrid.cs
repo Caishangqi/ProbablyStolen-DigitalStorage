@@ -1,4 +1,5 @@
 using ProbablyStolen.DigitalStorage.Api.Networking.Storage;
+using ProbablyStolen.DigitalStorage.Api.Networking.Energy;
 
 namespace ProbablyStolen.DigitalStorage.Api.Networking;
 
@@ -14,6 +15,13 @@ public interface IGrid
 
     /// <summary>Gets the storage service of the network.</summary>
     IStorageService GetStorageService();
+
+    /// <summary>Gets the energy of the network as it was when the view was looked up.</summary>
+    /// <remarks>
+    /// Extraction and injection are allowed with <see cref="ProbablyStolen.DigitalStorage.Api.Config.Actionable.Modulate"/>.
+    /// A change is refused, not applied to a newer balance, when the network's energy changed since the lookup.
+    /// </remarks>
+    IEnergyService GetEnergyService();
 }
 
 /// <summary>Identifies a machine and the network it belongs to.</summary>

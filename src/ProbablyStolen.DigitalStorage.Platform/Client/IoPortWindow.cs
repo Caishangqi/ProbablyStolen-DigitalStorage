@@ -99,9 +99,8 @@ internal sealed class IoPortTerminalView : ITerminalView
     private const float ArrowButtonHeight = 36f;
     private const float DisabledIconAlpha = 0.35f;
     private const float StateButton = 28f;
-    private const float BarHeight = 8f;
-    private static readonly Color BarBackground = new(41f / 255f, 34f / 255f, 52f / 255f, 1f);
-    private static readonly Color BarFill = new(125f / 255f, 169f / 255f, 210f / 255f, 1f);
+    // Reads the latest machine snapshot a few times a second; the snapshot itself never scans storage.
+    private const float RefreshInterval = 0.15f;
     private readonly IoPortWindow _owner;
     private readonly MachineryPanelHost _input;
     private readonly MachineryPanelHost _output;
@@ -159,12 +158,12 @@ internal sealed class IoPortTerminalView : ITerminalView
         _percent = builder.Last;
         if (_percent.text != null) _percent.text.alignment = TextAlignmentOptions.MidlineRight;
         builder.End();
-        _fill = AddProgressBar(builder.CurrentContainer);
+        _fill = ProgressBar.Add(builder.CurrentContainer, "io_progress");
         builder.End();
 
         Refresh(force: true);
         // On the body, not the container, so clearing the container on dispose also stops the refresh.
-        body.gameObject.AddComponent<Ticker>().Initialize(() => Refresh(force: false));
+        body.gameObject.AddComponent<IntervalTicker>().Initialize(() => Refresh(force: false), RefreshInterval);
     }
 
     private void BuildControls(CustomUIBuilder builder, ModText text)
@@ -223,20 +222,8 @@ internal sealed class IoPortTerminalView : ITerminalView
 
     private void Lend(MachineryPanelHost host, string role, RectTransform? holder)
     {
-        if (holder == null) return;
-        if (_owner.Machine.contentWindow?.childElement is not MachineryPanelRow row || row.GetPanel(role) is not { } panel)
-        {
+        if (holder != null && !host.Lend(_owner.Machine, role, holder))
             _owner.WriteWarning($"io_port_bank role={role} result=missing");
-            return;
-        }
-        MachineryContainerUtils.TryResize(panel.content, 0, 0);
-        panel.ResizePixels(0, 0);
-        panel.Validate();
-        var scale = 1f / TerminalWindowMetrics.NativeScale;
-        var layout = holder.GetComponent<LayoutElement>();
-        layout.minWidth = layout.preferredWidth = panel.widthPixels * scale;
-        layout.minHeight = layout.preferredHeight = panel.heightPixels * scale;
-        host.Show(panel, row, holder, scale);
     }
 
     private void Refresh(bool force)
@@ -256,7 +243,7 @@ internal sealed class IoPortTerminalView : ITerminalView
         SetEnabled(_cancel, state.SettingsKnown);
         SetText(_status, text.Get(state.StatusTextKey));
         SetText(_percent, state.Progress is { } value ? text.Get("io_progress", Mathf.FloorToInt((float)value * 100f)) : string.Empty);
-        if (_fill != null) _fill.anchorMax = new Vector2(Mathf.Clamp01((float)(state.Progress ?? 0d)), 1f);
+        ProgressBar.Set(_fill, (float)(state.Progress ?? 0d));
     }
 
     private static bool Same(IoPortPanelState left, IoPortPanelState right) =>
@@ -284,25 +271,6 @@ internal sealed class IoPortTerminalView : ITerminalView
         action();
         EventSystem.current?.SetSelectedGameObject(null);
     };
-
-    private static RectTransform AddProgressBar(RectTransform parent)
-    {
-        var track = new GameObject("io_progress", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
-        track.transform.SetParent(parent, false);
-        track.color = BarBackground;
-        track.raycastTarget = false;
-        var layout = track.gameObject.AddComponent<LayoutElement>();
-        layout.minHeight = layout.preferredHeight = BarHeight;
-        layout.flexibleWidth = 1f;
-        var fill = new GameObject("fill", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
-        fill.transform.SetParent(track.transform, false);
-        fill.color = BarFill;
-        fill.raycastTarget = false;
-        fill.rectTransform.anchorMin = Vector2.zero;
-        fill.rectTransform.anchorMax = new Vector2(0f, 1f);
-        fill.rectTransform.offsetMin = fill.rectTransform.offsetMax = Vector2.zero;
-        return fill.rectTransform;
-    }
 
     public void Resume() => Refresh(force: true);
 
@@ -340,22 +308,5 @@ internal sealed class IoPortTerminalView : ITerminalView
         _output.Dispose("io_port_view_closed");
         if (_container != null) CustomUIBuilder.ClearContainer(_container);
         _container = null;
-    }
-
-    // Reads the latest machine snapshot a few times a second; the snapshot itself never scans storage.
-    private sealed class Ticker : MonoBehaviour
-    {
-        private const float Interval = 0.15f;
-        private Action? _tick;
-        private float _next;
-
-        internal void Initialize(Action tick) => _tick = tick;
-
-        private void LateUpdate()
-        {
-            if (Time.unscaledTime < _next) return;
-            _next = Time.unscaledTime + Interval;
-            _tick?.Invoke();
-        }
     }
 }

@@ -29,7 +29,6 @@ public sealed class Grid
         ControllerCount = copiedNodes.Count(node => node.Kind == GridNodeKind.Controller);
         DriveCount = copiedNodes.Count(node => node.Kind == GridNodeKind.Drive);
         TerminalCount = copiedNodes.Count(node => node.Kind == GridNodeKind.Terminal);
-        TotalPowerUsage = copiedNodes.Aggregate(0L, (total, node) => total + node.PowerUsage);
         _pathingService = new PathingService(this);
     }
 
@@ -47,9 +46,6 @@ public sealed class Grid
 
     /// <summary>Gets its terminal count.</summary>
     public int TerminalCount { get; }
-
-    /// <summary>Gets the sum of per-turn power usage for all machines in this component.</summary>
-    public long TotalPowerUsage { get; }
 
     /// <summary>Gets controller structure state for this grid independently of energy.</summary>
     public PathingService GetPathingService() => _pathingService;

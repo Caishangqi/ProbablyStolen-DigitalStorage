@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client;
 
@@ -59,6 +61,27 @@ internal sealed class MachineryPanelHost : MachineryWidget
     public TreeNodeRender handler { get; }
     public RectTransform rectTransform => handler.rectTransform;
     public TreeNodeRender inner => handler;
+
+    /// <summary>
+    /// Shows the native panel <paramref name="role"/> of a machine's window in <paramref name="holder"/>, at its native
+    /// size and fitted to it; false when the window has no such panel. A panel that cannot move is reported by
+    /// <see cref="Show"/>.
+    /// </summary>
+    internal bool Lend(GameItem machine, string role, RectTransform holder)
+    {
+        if (holder == null) throw new ArgumentNullException(nameof(holder));
+        if (machine.contentWindow?.childElement is not MachineryPanelRow row || row.GetPanel(role) is not { } panel)
+            return false;
+        MachineryContainerUtils.TryResize(panel.content, 0, 0);
+        panel.ResizePixels(0, 0);
+        panel.Validate();
+        var scale = 1f / TerminalWindowMetrics.NativeScale;
+        var layout = holder.GetComponent<LayoutElement>() ?? holder.gameObject.AddComponent<LayoutElement>();
+        layout.minWidth = layout.preferredWidth = panel.widthPixels * scale;
+        layout.minHeight = layout.preferredHeight = panel.heightPixels * scale;
+        Show(panel, row, holder, scale);
+        return true;
+    }
 
     /// <summary>Moves only the render node of a panel still owned by its original native row.</summary>
     internal bool Show(MachineryPanel panel, MachineryPanelRow home, RectTransform container, float localScale)

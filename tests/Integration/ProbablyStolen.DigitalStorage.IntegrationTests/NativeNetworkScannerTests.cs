@@ -30,7 +30,7 @@ public sealed class NativeNetworkScannerTests
         Assert.That(component.GetPathingService().GetControllerState(), Is.EqualTo(ControllerState.Online));
         Assert.That(component.Nodes, Has.Count.EqualTo(3));
         Assert.That(component.Connections, Has.Count.EqualTo(2));
-        Assert.That(component.TotalPowerUsage, Is.EqualTo(6));
+        Assert.That(component.Nodes.Sum(node => (long)node.PowerUsage), Is.EqualTo(6));
         Assert.That(snapshot.FindController(component), Is.SameAs(machines[0]));
         Assert.That(grid.childItems, Has.Count.EqualTo(3));
         Assert.That(machines.All(machine => ReferenceEquals(machine.parentInventory, grid)), Is.True);
@@ -135,10 +135,10 @@ public sealed class NativeNetworkScannerTests
         var after = scanner.Capture(drive);
 
         Assert.That(before.FindNode(drive).OccupiedDriveSlots, Is.Zero);
-        Assert.That(before.FindGrid(drive).TotalPowerUsage, Is.EqualTo(6));
+        Assert.That(before.FindGrid(drive).Nodes.Sum(node => (long)node.PowerUsage), Is.EqualTo(6));
         Assert.That(after.FindNode(drive).OccupiedDriveSlots, Is.EqualTo(1));
         Assert.That(after.FindNode(drive).DriveSlotCapacity, Is.EqualTo(14));
-        Assert.That(after.FindGrid(drive).TotalPowerUsage, Is.EqualTo(11));
+        Assert.That(after.FindGrid(drive).Nodes.Sum(node => (long)node.PowerUsage), Is.EqualTo(11));
         Assert.That(bay.childItem, Is.Not.Null);
     }
 
@@ -177,7 +177,7 @@ public sealed class NativeNetworkScannerTests
         Assert.That(component, Is.SameAs(snapshot.FindGrid(controller)));
         Assert.That(component.GetPathingService().GetControllerState(), Is.EqualTo(ControllerState.Online));
         Assert.That(component.DriveCount, Is.EqualTo(includeDrive ? 1 : 0));
-        Assert.That(component.TotalPowerUsage, Is.EqualTo(includeDrive ? 5 : 3));
+        Assert.That(component.Nodes.Sum(node => (long)node.PowerUsage), Is.EqualTo(includeDrive ? 5 : 3));
         Assert.That(node.Kind, Is.EqualTo(GridNodeKind.IoPort));
         Assert.That(node.PowerUsage, Is.Zero);
         Assert.That(node.StorageCells, Is.Empty);

@@ -10,6 +10,7 @@ using ProbablyStolen.DigitalStorage.Common.Domain.Network;
 using ProbablyStolen.DigitalStorage.Platform.Content;
 using ProbablyStolen.DigitalStorage.Platform.Network;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
+using ProbablyStolen.DigitalStorage.Api.Networking.Energy;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Api;
 
@@ -20,17 +21,17 @@ namespace ProbablyStolen.DigitalStorage.Platform.Api;
 internal sealed class GridHelper : IGridHelper
 {
     private readonly NativeNetworkScanner _scanner;
-    private readonly Func<NativeGridSnapshot, Grid, bool> _isPowered;
+    private readonly Func<NativeGridSnapshot, Grid, IEnergyService> _energyOf;
     private readonly Func<GameItem, IStorage> _storageOf;
 
     /// <param name="scanner">The network scanner.</param>
-    /// <param name="isPowered">Whether a scanned grid has controller power.</param>
+    /// <param name="energyOf">Reads the energy of a scanned grid.</param>
     /// <param name="storageOf">Creates the public storage of the network a machine belongs to.</param>
-    internal GridHelper(NativeNetworkScanner scanner, Func<NativeGridSnapshot, Grid, bool> isPowered,
+    internal GridHelper(NativeNetworkScanner scanner, Func<NativeGridSnapshot, Grid, IEnergyService> energyOf,
         Func<GameItem, IStorage> storageOf)
     {
         _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
-        _isPowered = isPowered ?? throw new ArgumentNullException(nameof(isPowered));
+        _energyOf = energyOf ?? throw new ArgumentNullException(nameof(energyOf));
         _storageOf = storageOf ?? throw new ArgumentNullException(nameof(storageOf));
     }
 
@@ -74,18 +75,24 @@ internal sealed class GridHelper : IGridHelper
         return result;
     }
 
-    private GridView View(NativeGridSnapshot snapshot, Grid grid, GameItem machine) =>
-        new(machine, new GridStorage(grid, _isPowered(snapshot, grid)).GetStatus() == GridStorageStatus.Online,
-            grid.ControllerCount == 1 ? snapshot.FindController(grid) : null, _storageOf);
+    private GridView View(NativeGridSnapshot snapshot, Grid grid, GameItem machine)
+    {
+        var energy = _energyOf(snapshot, grid);
+        return new GridView(machine, new GridStorage(grid, energy.IsNetworkPowered()).GetStatus() == GridStorageStatus.Online,
+            grid.ControllerCount == 1 ? snapshot.FindController(grid) : null, energy, _storageOf);
+    }
 
     private sealed class GridView : IGrid, IStorageService, IGridControllerIdentity
     {
         private readonly GameItem _machine;
         private readonly Func<GameItem, IStorage> _storageOf;
+        private readonly IEnergyService _energy;
 
-        internal GridView(GameItem machine, bool online, GameItem? controller, Func<GameItem, IStorage> storageOf)
+        internal GridView(GameItem machine, bool online, GameItem? controller, IEnergyService energy,
+            Func<GameItem, IStorage> storageOf)
         {
             _machine = machine;
+            _energy = energy;
             IsOnline = online;
             Controller = controller;
             _storageOf = storageOf;
@@ -96,6 +103,8 @@ internal sealed class GridHelper : IGridHelper
         public GameItem? Controller { get; }
 
         public IStorageService GetStorageService() => this;
+
+        public IEnergyService GetEnergyService() => _energy;
 
         public IStorage GetInventory() => _storageOf(_machine);
 

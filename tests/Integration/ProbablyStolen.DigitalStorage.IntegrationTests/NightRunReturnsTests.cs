@@ -1,3 +1,4 @@
+using ProbablyStolen.DigitalStorage.Api.Networking.Energy;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -493,6 +494,8 @@ internal sealed class NightRunReturnsTests
         public bool IsOnline { get; set; } = true;
         public IGrid Grid => this;
         public IStorageService GetStorageService() => this;
+
+        public IEnergyService GetEnergyService() => throw new NotSupportedException();
         public IStorage GetInventory() => this;
         public StorageResult Insert(GameItem root, int units, Actionable mode, IActionSource source)
         {

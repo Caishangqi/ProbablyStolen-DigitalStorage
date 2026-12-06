@@ -120,8 +120,8 @@ network_power_io_port_desc,Game power units used by each connected IO Port each 
 config_section_io_port,IO Port
 io_port_rate_name,IO Port transfer rate
 io_port_rate_desc,How many items each IO Port can move per game second. A whole stack counts as one item. Default: 64.
-io_port_fee_name,Items per power unit
-io_port_fee_desc,How many items an IO Port moves for each game power unit. Counted separately for each input cell. Default: 100.
+io_port_fee_name,Items per kJ
+io_port_fee_desc,"How many items an IO Port moves for each 1 kJ of the network's stored energy. A whole stack counts as one item, and each input cell is counted separately. Default: 100."
 io_tooltip_rate,Transfers up to {0} items per second
 io_tooltip_fee,Uses 1 power per {0} items transferred
 io_tooltip_state,{0} · {1}
@@ -159,7 +159,6 @@ network_power_terminal_name,Terminal power draw
 network_power_terminal_desc,Game power units used by each connected terminal each night. Default: 1.
 network_tooltip_state,Network state: {0}
 network_tooltip_device_power,Adds to network power use: {0}/day
-network_tooltip_total_power,Total network power use: {0}/day
 network_tooltip_drive_slots,Occupied drive slots: {0}/{1}
 network_status_online,Online
 network_status_unpowered,No power; network offline
@@ -613,6 +612,25 @@ export_bus_name,Export Bus
 export_bus_desc,Restocks linked shop inventories with items that match each slot's whitelist. Double-click to configure links. Use Slot Expansion Modules to add slots. Remove all modules before destroying the bus.
 network_power_export_bus_name,Export Bus power draw
 network_power_export_bus_desc,Nightly power use per connected Export Bus. Default: 2.
+network_energy_controller_capacity_name,Controller energy capacity
+network_energy_controller_capacity_desc,"Energy (kJ) the controller's built-in buffer can hold. A battery in the controller slot adds its charge to the network and refills the buffer. A wireless receiver only tops the buffer up. Default: 100."
+controller_energy_title,Energy
+controller_energy_stored,Stored {0} / {1} kJ
+controller_energy_idle,"Standby draw {0} kW, paid each night"
+controller_energy_unreadable,Stored energy unreadable
+controller_network_title,Network
+controller_network_count,{0} machines
+controller_network_search,Search machines
+controller_network_search_tip,Search machines by name
+controller_network_empty,No machines on this network.
+controller_network_search_empty,No machine matches the search.
+controller_network_unreadable,The network could not be read. Close the window and try again.
+controller_row_count,× {0}
+controller_power,{0} kW
+controller_lore_count,Count: {0}
+controller_lore_unit,Each: {0} kW
+controller_lore_total,Total: {0} kW
+controller_draw_exceeds_capacity,"Standby draw is more than the network can store. Put a larger battery, a Current Converter or a wireless receiver in the controller slot."
 network_card_digital_logistics,Logistics
 network_digital_logistics_starter_title,Logistics Basics
 network_digital_logistics_starter_desc,"Get an Import Bus, an Export Bus, and a Slot Expansion Module. The Data Scientist then tries to stock one of each on every visit."
@@ -734,9 +752,9 @@ manual_step_transfer,Open the terminal and drop an item you own into its grid. S
 manual_network_link_heading,Connecting equipment
 manual_network_link,Occupied tiles must share an edge in the same parent grid. Diagonal contact does not join devices. A device can connect through any other connected storage machine.
 manual_network_supply_heading,Controller and battery
-manual_network_supply,Each connected network needs one controller with a usable power source to store or withdraw. Install the battery in the controller. The active network draws its base power at night.
+manual_network_supply,"The controller stores 100 kJ, and a battery in its slot adds its own charge. Each night the network pays its standby draw from the battery first. A Current Converter or wireless receiver in the slot can pay what is missing."
 manual_network_fix_heading,If the terminal is offline
-manual_network_fix,Check for a gap between machines, an empty battery or two controllers in the same network. If the terminal is online but cannot accept items, check the mounted cells, their capacity and their partitions.
+manual_network_fix,"Check for a gap between machines or two controllers in one network. Open the controller to compare stored energy with standby draw; a network that cannot pay for a night goes offline. If the terminal is online but rejects items, check the cells, their capacity and partitions."
 manual_drive_install_heading,Cell bays
 manual_drive_install,Open the drive to load up to fourteen storage cells. Drag a cell into an empty bay. Removing a cell removes its contents from the terminal view; the items travel with the cell.
 manual_drive_priority_heading,Priority
@@ -834,7 +852,7 @@ manual_stacking_item_priority,For the same field, an enabled item rule takes pre
 manual_stacking_item_shortcuts_heading,Right-hand actions
 manual_stacking_item_shortcuts,Add or edit suggested rules from a selection. The item delete shortcut removes the rows that grouped the selection. If none remain, it removes that item’s rule. The global delete removes the matching global rows for the entire terminal.
 manual_io_fit_heading,Load the left bank
-manual_io_fit,Connect the IO Port to a powered network. Put the cells to process in the left bank. They are not mounted in the network’s terminal inventory while they are in the port.
+manual_io_fit,"Connect the IO Port to a powered network and load cells into the left bank; cells in the port do not show in the terminal. By default each 100 items moved cost 1 kJ. The port waits if paying would leave less than a night of standby draw."
 manual_io_transfer_heading,Choose the direction
 manual_io_transfer,Use the arrow to choose Cell to Network or Network to Cell. Set the eject condition on the left rail and press Start. Cell capacity and partition rules still apply at the destination.
 manual_io_output_heading,Take cells from the right bank

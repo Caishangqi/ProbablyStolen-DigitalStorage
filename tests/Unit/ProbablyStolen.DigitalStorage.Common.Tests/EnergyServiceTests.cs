@@ -1,7 +1,8 @@
-using System;
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
-using ProbablyStolen.DigitalStorage.Common.Domain.Network.Pathing;
+using ProbablyStolen.DigitalStorage.Api.Config;
+using ProbablyStolen.DigitalStorage.Api.Networking.Energy;
 using ProbablyStolen.DigitalStorage.Common.Domain.Network;
 using ProbablyStolen.DigitalStorage.Common.Domain.Network.Energy;
 using ProbablyStolen.DigitalStorage.Common.Ports;
@@ -11,274 +12,366 @@ namespace ProbablyStolen.DigitalStorage.Common.Tests;
 [TestFixture]
 public sealed class EnergyServiceTests
 {
+    private const long BufferCapacity = 100;
     private readonly GridPropagator _propagator = new();
-    private readonly EnergyService _service = new();
 
-    [Test]
-    public void OnTurnEnd_ConnectedGridDrawsConfiguredTotalOnce()
+    // Controller (3) + drive (2) + terminal (1): standby draw 6.
+    private Grid Network(params GridNodeKind[] extraControllers)
     {
-        var grid = ConnectedGrid();
-        var source = new TestEnergySource(10);
-
-        var result = _service.OnTurnEnd(grid, source);
-
-        Assert.That(result.Status, Is.EqualTo(GridPowerStatus.Powered));
-        Assert.That(result.RequestedPower, Is.EqualTo(6));
-        Assert.That(result.DrawnPower, Is.EqualTo(6));
-        Assert.That(source.AvailableEnergy, Is.EqualTo(4));
-        Assert.That(source.DrawCalls, Is.EqualTo(1));
-        Assert.That(source.LastDraw, Is.EqualTo(6));
-    }
-
-    [Test]
-    public void OnTurnEnd_InsufficientEnergyLeavesBatteryUnchanged()
-    {
-        var grid = ConnectedGrid();
-        var source = new TestEnergySource(5);
-
-        var result = _service.OnTurnEnd(grid, source);
-
-        Assert.That(result.Status, Is.EqualTo(GridPowerStatus.Unpowered));
-        Assert.That(result.RequestedPower, Is.EqualTo(6));
-        Assert.That(result.DrawnPower, Is.Zero);
-        Assert.That(source.AvailableEnergy, Is.EqualTo(5));
-        Assert.That(source.DrawCalls, Is.Zero);
-    }
-
-    [Test]
-    public void OnTurnEnd_MissingBatteryLeavesValidGridUnpowered()
-    {
-        var grid = ConnectedGrid();
-        var source = new TestEnergySource(100) { HasSource = false };
-
-        var result = _service.OnTurnEnd(grid, source);
-
-        Assert.That(grid.GetPathingService().GetControllerState(), Is.EqualTo(ControllerState.Online));
-        Assert.That(result.Status, Is.EqualTo(GridPowerStatus.Unpowered));
-        Assert.That(source.DrawCalls, Is.Zero);
-    }
-
-    [Test]
-    public void OnTurnEnd_WithoutDrive_StillPowersControllerAndTerminal()
-    {
-        var grid = _propagator.Propagate(new[]
+        var nodes = new List<GridNode>
         {
-            new GridNode(0, GridNodeKind.Controller, 3),
-            new GridNode(1, GridNodeKind.Terminal, 1)
-        }, new[] { new GridConnection(0, 1) })[0];
-        var source = new TestEnergySource(100);
-
-        var result = _service.OnTurnEnd(grid, source);
-
-        Assert.That(result.Status, Is.EqualTo(GridPowerStatus.Powered));
-        Assert.That(result.RequestedPower, Is.EqualTo(4));
-        Assert.That(source.AvailableEnergy, Is.EqualTo(96));
-        Assert.That(source.DrawCalls, Is.EqualTo(1));
-    }
-
-    [Test]
-    public void OnTurnEnd_ControllerConflictNeverConsumesEnergy()
-    {
-        var nodes = new[]
-        {
-            new GridNode(0, GridNodeKind.Controller, 3),
-            new GridNode(1, GridNodeKind.Drive, 2, 0, 14),
-            new GridNode(2, GridNodeKind.Terminal, 1),
-            new GridNode(3, GridNodeKind.Controller, 3)
+            new(0, GridNodeKind.Controller, 3),
+            new(1, GridNodeKind.Drive, 2, 0, 14),
+            new(2, GridNodeKind.Terminal, 1)
         };
-        var grid = _propagator.Propagate(nodes,
-            new[] { new GridConnection(0, 1), new GridConnection(1, 2), new GridConnection(2, 3) })[0];
-        var source = new TestEnergySource(100);
-
-        var result = _service.OnTurnEnd(grid, source);
-
-        Assert.That(grid.GetPathingService().GetControllerState(), Is.EqualTo(ControllerState.ControllerConflict));
-        Assert.That(result.Status, Is.EqualTo(GridPowerStatus.Unpowered));
-        Assert.That(source.DrawCalls, Is.Zero);
-    }
-
-    [Test]
-    public void OnTurnEnd_ZeroDrawWithoutSourceRemainsUnpowered()
-    {
-        var nodes = new[]
+        var edges = new List<GridConnection> { new(0, 1), new(1, 2) };
+        foreach (var _ in extraControllers)
         {
-            new GridNode(0, GridNodeKind.Controller, 0),
-            new GridNode(1, GridNodeKind.Drive, 0, 0, 14),
-            new GridNode(2, GridNodeKind.Terminal, 0)
-        };
-        var grid = _propagator.Propagate(nodes,
-            new[] { new GridConnection(0, 1), new GridConnection(1, 2) })[0];
-        var source = new TestEnergySource(0) { HasSource = false };
-
-        var result = _service.OnTurnEnd(grid, source);
-
-        Assert.That(result.Status, Is.EqualTo(GridPowerStatus.Unpowered));
-        Assert.That(result.RequestedPower, Is.Zero);
-        Assert.That(result.DrawnPower, Is.Zero);
-        Assert.That(source.DrawCalls, Is.Zero);
-    }
-
-    [Test]
-    public void OnTurnEnd_DrawRaceFailureDoesNotReportPowered()
-    {
-        var grid = ConnectedGrid();
-        var source = new TestEnergySource(100) { FailDraw = true };
-
-        var result = _service.OnTurnEnd(grid, source);
-
-        Assert.That(result.Status, Is.EqualTo(GridPowerStatus.Unpowered));
-        Assert.That(result.DrawnPower, Is.Zero);
-        Assert.That(source.AvailableEnergy, Is.EqualTo(100));
-        Assert.That(source.DrawCalls, Is.EqualTo(1));
-    }
-
-    [Test]
-    public void IsNetworkPowered_IsReadOnly()
-    {
-        var source = new TestEnergySource(6);
-
-        Assert.That(_service.IsNetworkPowered(ConnectedGrid(), source), Is.True);
-        Assert.That(source.AvailableEnergy, Is.EqualTo(6));
-        Assert.That(source.DrawCalls, Is.Zero);
-    }
-
-    [Test]
-    public void IsNetworkPowered_OversizedAggregateIsRejectedWithoutOverflow()
-    {
-        var nodes = new[]
-        {
-            new GridNode(0, GridNodeKind.Controller, int.MaxValue),
-            new GridNode(1, GridNodeKind.Drive, int.MaxValue, 0, 14),
-            new GridNode(2, GridNodeKind.Terminal, 1)
-        };
-        var grid = _propagator.Propagate(nodes,
-            new[] { new GridConnection(0, 1), new GridConnection(1, 2) })[0];
-        var source = new TestEnergySource(int.MaxValue);
-
-        var result = _service.OnTurnEnd(grid, source);
-
-        Assert.That(grid.TotalPowerUsage, Is.EqualTo((long)int.MaxValue * 2 + 1));
-        Assert.That(result.Status, Is.EqualTo(GridPowerStatus.Unpowered));
-        Assert.That(result.DrawnPower, Is.Zero);
-        Assert.That(source.DrawCalls, Is.Zero);
-    }
-
-    [TestCase(false)]
-    [TestCase(true)]
-    public void OnTurnEnd_ControllerWithoutTerminal_IsPoweredAndBilled(bool includeDrive)
-    {
-        var nodes = new List<GridNode> { new(0, GridNodeKind.Controller, 3) };
-        var edges = new List<GridConnection>();
-        if (includeDrive)
-        {
-            nodes.Add(new GridNode(1, GridNodeKind.Drive, 2, 0, 14));
-            edges.Add(new GridConnection(0, 1));
+            nodes.Add(new GridNode(nodes.Count, GridNodeKind.Controller, 3));
+            edges.Add(new GridConnection(nodes.Count - 2, nodes.Count - 1));
         }
 
-        var grid = _propagator.Propagate(nodes, edges)[0];
-        var source = new TestEnergySource(100);
-        var result = _service.OnTurnEnd(grid, source);
-        Assert.That(result.Status, Is.EqualTo(GridPowerStatus.Powered));
-        Assert.That(result.DrawnPower, Is.EqualTo(includeDrive ? 5 : 3));
-        Assert.That(grid.GetPathingService().GetControllerState(), Is.EqualTo(ControllerState.Online));
+        return _propagator.Propagate(nodes, edges)[0];
+    }
+
+    private static EnergyService Create(Grid grid, FakeBalance buffer, FakeBalance? battery = null,
+        long batteryCapacity = 0, IFallbackSupplyPort? fallback = null) =>
+        EnergyService.Create(grid, _ => buffer, BufferCapacity,
+            battery == null ? null : new SlotBattery(battery, batteryCapacity), fallback);
+
+    [Test]
+    public void Totals_SumBufferAndBattery()
+    {
+        var service = Create(Network(), new FakeBalance(60), new FakeBalance(300), 1000);
+
+        Assert.That(service.GetStoredPower(), Is.EqualTo(360));
+        Assert.That(service.GetMaxStoredPower(), Is.EqualTo(1100));
+        Assert.That(service.GetIdlePowerUsage(), Is.EqualTo(6));
+        Assert.That(service.GetChannelPowerUsage(), Is.Zero);
     }
 
     [Test]
-    public void OnTurnEnd_NoController_GridExistsButCannotUseAnUnrelatedSource()
+    public void OnlyControllersHoldBuffers()
     {
-        var grid = _propagator.Propagate(
-            new[] { new GridNode(0, GridNodeKind.Terminal, 1) }, Array.Empty<GridConnection>())[0];
-        var source = new TestEnergySource(100);
+        var grid = Network();
+        var balances = grid.Nodes.ToDictionary(node => node.Id, _ => new FakeBalance(50));
+        var service = EnergyService.Create(grid, node => balances[node.Id], BufferCapacity);
 
-        var result = _service.OnTurnEnd(grid, source);
-
-        Assert.That(grid.Nodes, Has.Count.EqualTo(1));
-        Assert.That(grid.GetPathingService().GetControllerState(), Is.EqualTo(ControllerState.NoController));
-        Assert.That(result.Status, Is.EqualTo(GridPowerStatus.Unpowered));
-        Assert.That(source.DrawCalls, Is.Zero);
-    }
-
-    [TestCase(0, false)]
-    [TestCase(1, true)]
-    public void OnTurnEnd_ZeroDemand_RequiresLiveSourceButConsumesNothing(int energy, bool powered)
-    {
-        var grid = _propagator.Propagate(
-            new[] { new GridNode(0, GridNodeKind.Controller, 0) }, Array.Empty<GridConnection>())[0];
-        var source = new TestEnergySource(energy);
-
-        var result = _service.OnTurnEnd(grid, source);
-
-        Assert.That(result.Status, Is.EqualTo(powered ? GridPowerStatus.Powered : GridPowerStatus.Unpowered));
-        Assert.That(result.DrawnPower, Is.Zero);
-        Assert.That(source.AvailableEnergy, Is.EqualTo(energy));
-        Assert.That(source.DrawCalls, Is.Zero);
+        Assert.That(service.GetStoredPower(), Is.EqualTo(50));
+        Assert.That(service.GetMaxStoredPower(), Is.EqualTo(BufferCapacity));
     }
 
     [Test]
-    public void IsNetworkPowered_PowerLossDoesNotChangeGridOrControllerStructure()
+    public void Extract_DrainsBatteryBeforeBuffer()
     {
-        var grid = ConnectedGrid();
-        var source = new TestEnergySource(6);
-        var nodes = grid.Nodes;
-        var edges = grid.Connections;
-        Assert.That(_service.IsNetworkPowered(grid, source), Is.True);
-        _service.OnTurnEnd(grid, source);
+        var buffer = new FakeBalance(100);
+        var battery = new FakeBalance(20);
+        var service = Create(Network(), buffer, battery, 1000);
 
-        Assert.That(_service.IsNetworkPowered(grid, source), Is.False);
-        Assert.That(grid.GetPathingService().GetControllerState(), Is.EqualTo(ControllerState.Online));
-        Assert.That(grid.Nodes, Is.SameAs(nodes));
-        Assert.That(grid.Connections, Is.SameAs(edges));
-        Assert.That(source.AvailableEnergy, Is.Zero);
+        var taken = service.ExtractPower(30, Actionable.Modulate, PowerMultiplier.One);
+
+        Assert.That(taken, Is.EqualTo(30));
+        Assert.That(battery.Amount, Is.Zero);
+        Assert.That(buffer.Amount, Is.EqualTo(90));
     }
 
-    private Grid ConnectedGrid()
+    [Test]
+    public void Inject_FillsBufferThenBatteryAndReturnsRemainder()
     {
-        var nodes = new[]
-        {
-            new GridNode(0, GridNodeKind.Controller, 3),
-            new GridNode(1, GridNodeKind.Drive, 2, 0, 14),
-            new GridNode(2, GridNodeKind.Terminal, 1)
-        };
-        return _propagator.Propagate(nodes,
-            new[] { new GridConnection(0, 1), new GridConnection(1, 2) })[0];
+        var buffer = new FakeBalance(90);
+        var battery = new FakeBalance(995);
+        var service = Create(Network(), buffer, battery, 1000);
+
+        var remainder = service.InjectPower(20, Actionable.Modulate);
+
+        Assert.That(remainder, Is.EqualTo(5));
+        Assert.That(buffer.Amount, Is.EqualTo(100));
+        Assert.That(battery.Amount, Is.EqualTo(1000));
     }
 
-    private sealed class TestEnergySource : IEnergySourcePort
+    [Test]
+    public void FeeTakenFromBattery_CanBeReturnedWhileBufferIsFull()
     {
-        internal TestEnergySource(long availableEnergy)
+        var buffer = new FakeBalance(100);
+        var battery = new FakeBalance(500);
+        var service = Create(Network(), buffer, battery, 1000);
+
+        Assert.That(service.ExtractPower(7, Actionable.Modulate, PowerMultiplier.One), Is.EqualTo(7));
+        var reread = Create(Network(), buffer, battery, 1000);
+        Assert.That(reread.InjectPower(7, Actionable.Modulate), Is.Zero);
+        Assert.That(buffer.Amount + battery.Amount, Is.EqualTo(600));
+    }
+
+    [Test]
+    public void Simulate_ChangesNothing()
+    {
+        var buffer = new FakeBalance(100);
+        var battery = new FakeBalance(25);
+        var service = Create(Network(), buffer, battery, 1000);
+
+        Assert.That(service.ExtractPower(500, Actionable.Simulate, PowerMultiplier.One), Is.EqualTo(125));
+        Assert.That(service.InjectPower(5000, Actionable.Simulate), Is.EqualTo(5000 - 975));
+        Assert.That(buffer.Writes + battery.Writes, Is.Zero);
+    }
+
+    [Test]
+    public void BufferAboveCapacity_IsKeptAndOnlyDrains()
+    {
+        var buffer = new FakeBalance(1500);
+        var service = Create(Network(), buffer);
+
+        Assert.That(service.GetStoredPower(), Is.EqualTo(1500));
+        Assert.That(service.InjectPower(10, Actionable.Modulate), Is.EqualTo(10));
+        Assert.That(service.ExtractPower(100, Actionable.Modulate, PowerMultiplier.One), Is.EqualTo(100));
+        Assert.That(buffer.Amount, Is.EqualTo(1400));
+    }
+
+    [Test]
+    public void Refill_MovesBatteryEnergyIntoBufferRoomOnly()
+    {
+        var buffer = new FakeBalance(40);
+        var battery = new FakeBalance(500);
+        var service = Create(Network(), buffer, battery, 1000);
+
+        Assert.That(service.Refill(), Is.EqualTo(60));
+        Assert.That(buffer.Amount, Is.EqualTo(100));
+        Assert.That(battery.Amount, Is.EqualTo(440));
+        Assert.That(service.GetStoredPower(), Is.EqualTo(540));
+        Assert.That(service.Refill(), Is.Zero);
+    }
+
+    [Test]
+    public void Refill_RefusedWriteMovesNothing()
+    {
+        var buffer = new FakeBalance(0) { RefuseWrites = true };
+        var battery = new FakeBalance(500);
+        var service = Create(Network(), buffer, battery, 1000);
+
+        Assert.That(service.Refill(), Is.Zero);
+        Assert.That(battery.Amount, Is.EqualTo(500));
+    }
+
+    [Test]
+    public void Settle_PaysFromBatteryThenBuffer()
+    {
+        var buffer = new FakeBalance(100);
+        var battery = new FakeBalance(3);
+        var service = Create(Network(), buffer, battery, 1000);
+
+        var result = service.SettleCycle();
+
+        Assert.That(result.Status, Is.EqualTo(EnergySettlementStatus.Paid));
+        Assert.That(result.FromStorage, Is.EqualTo(6));
+        Assert.That(battery.Amount, Is.Zero);
+        Assert.That(buffer.Amount, Is.EqualTo(97));
+    }
+
+    [Test]
+    public void Settle_InsufficientTakesNothing()
+    {
+        var buffer = new FakeBalance(3);
+        var battery = new FakeBalance(2);
+        var service = Create(Network(), buffer, battery, 1000);
+
+        var result = service.SettleCycle();
+
+        Assert.That(result.Status, Is.EqualTo(EnergySettlementStatus.Unpaid));
+        Assert.That(buffer.Writes + battery.Writes, Is.Zero);
+        Assert.That(service.IsNetworkPowered(), Is.False);
+    }
+
+    [Test]
+    public void Settle_FallbackPaysShortfallBeforeBufferChanges()
+    {
+        var fallback = new FakeFallback(true);
+        var buffer = new FakeBalance(4);
+        var service = Create(Network(), buffer, fallback: fallback);
+
+        var result = service.SettleCycle();
+
+        Assert.That(result.Status, Is.EqualTo(EnergySettlementStatus.Paid));
+        Assert.That(result.FromStorage, Is.EqualTo(4));
+        Assert.That(result.FromFallback, Is.EqualTo(2));
+        Assert.That(fallback.Paid, Is.EqualTo(2));
+        Assert.That(buffer.Amount, Is.Zero);
+    }
+
+    [Test]
+    public void Settle_RefusingFallbackTakesNothing()
+    {
+        var buffer = new FakeBalance(4);
+        var service = Create(Network(), buffer, fallback: new FakeFallback(false));
+
+        Assert.That(service.SettleCycle().Status, Is.EqualTo(EnergySettlementStatus.Unpaid));
+        Assert.That(buffer.Amount, Is.EqualTo(4));
+    }
+
+    [Test]
+    public void Powered_WhenTheFallbackCoversTheShortfall()
+    {
+        Assert.That(Create(Network(), new FakeBalance(2), fallback: new FakeFallback(true)).IsNetworkPowered(), Is.True);
+        Assert.That(Create(Network(), new FakeBalance(2), fallback: new FakeFallback(false)).IsNetworkPowered(), Is.False);
+    }
+
+    [Test]
+    public void ControllerConflict_NeitherChargesNorPays()
+    {
+        var buffer = new FakeBalance(500);
+        var service = Create(Network(GridNodeKind.Controller), buffer);
+
+        Assert.That(service.SettleCycle().Status, Is.EqualTo(EnergySettlementStatus.NoController));
+        Assert.That(service.InjectPower(10, Actionable.Modulate), Is.EqualTo(10));
+        Assert.That(service.Funnel(new FakeSource(100)), Is.Zero);
+        Assert.That(service.Refill(), Is.Zero);
+        Assert.That(service.IsNetworkPowered(), Is.False);
+        Assert.That(buffer.Writes, Is.Zero);
+    }
+
+    [Test]
+    public void UnreadableBattery_IsUnavailableNotEmpty()
+    {
+        var buffer = new FakeBalance(100);
+        var battery = new FakeBalance(100) { Readable = false };
+        var service = Create(Network(), buffer, battery, 1000);
+
+        Assert.That(service.IsAvailable, Is.False);
+        Assert.That(service.SettleCycle().Status, Is.EqualTo(EnergySettlementStatus.Unavailable));
+        Assert.That(service.IsNetworkPowered(), Is.False);
+        Assert.That(service.InjectPower(10, Actionable.Modulate), Is.EqualTo(10));
+        Assert.That(buffer.Writes + battery.Writes, Is.Zero);
+    }
+
+    [Test]
+    public void Funnel_TopsUpTheBufferOnly()
+    {
+        var buffer = new FakeBalance(30);
+        var source = new FakeSource(5000);
+        var service = Create(Network(), buffer);
+
+        var stored = service.Funnel(source);
+
+        Assert.That(stored, Is.EqualTo(70));
+        Assert.That(source.Remaining, Is.EqualTo(4930));
+        Assert.That(buffer.Amount, Is.EqualTo(BufferCapacity));
+    }
+
+    [Test]
+    public void Funnel_RefusedWriteReturnsEnergyToSource()
+    {
+        var buffer = new FakeBalance(0) { RefuseWrites = true };
+        var source = new FakeSource(100);
+
+        Assert.That(Create(Network(), buffer).Funnel(source), Is.Zero);
+        Assert.That(source.Remaining, Is.EqualTo(100));
+    }
+
+    [Test]
+    public void FailedRestore_ThrowsLedgerException()
+    {
+        var buffer = new FakeBalance(0) { RefuseRestore = true };
+        var battery = new FakeBalance(0) { RefuseWrites = true };
+        var service = Create(Network(), buffer, battery, 1000);
+
+        Assert.Throws<EnergyLedgerException>(new System.Action(() => service.InjectPower(110, Actionable.Modulate)));
+    }
+
+    [Test]
+    public void Conservation_OldTotalPlusInputEqualsNewTotalPlusUse()
+    {
+        var buffer = new FakeBalance(10);
+        var battery = new FakeBalance(4);
+        var source = new FakeSource(500);
+        var input = Create(Network(), buffer).Funnel(source);
+        var used = Create(Network(), buffer, battery, 1000, new FakeFallback(false)).SettleCycle().FromStorage;
+
+        Assert.That(10 + 4 + input, Is.EqualTo(buffer.Amount + battery.Amount + used));
+    }
+
+    [Test]
+    public void ZeroDraw_NeedsOneUnitToBePowered()
+    {
+        var nodes = new[] { new GridNode(0, GridNodeKind.Controller, 0) };
+        var grid = _propagator.Propagate(nodes, new GridConnection[0])[0];
+        Assert.That(Create(grid, new FakeBalance(0)).IsNetworkPowered(), Is.False);
+        Assert.That(Create(grid, new FakeBalance(1)).IsNetworkPowered(), Is.True);
+        Assert.That(Create(grid, new FakeBalance(0), new FakeBalance(1), 10).IsNetworkPowered(), Is.True);
+    }
+
+    [Test]
+    public void AccessRestriction_ReadAllowsOnlyExtraction()
+    {
+        Assert.That(AccessRestriction.Read.IsAllowExtraction(), Is.True);
+        Assert.That(AccessRestriction.Read.IsAllowInsertion(), Is.False);
+        Assert.That(AccessRestriction.ReadWrite.IsAllowInsertion(), Is.True);
+        Assert.That(AccessRestriction.NoAccess.IsAllowExtraction(), Is.False);
+    }
+
+    private sealed class FakeBalance : IEnergyBalancePort
+    {
+        internal FakeBalance(long amount) => Amount = amount;
+
+        internal long Amount { get; private set; }
+
+        internal int Writes { get; private set; }
+
+        internal bool Readable { get; set; } = true;
+
+        internal bool RefuseWrites { get; set; }
+
+        internal bool RefuseRestore { get; set; }
+
+        private bool _written;
+
+        public bool TryRead(out long amount)
         {
-            AvailableEnergy = availableEnergy;
-            HasSource = true;
+            amount = Amount;
+            return Readable;
         }
 
-        public bool HasSource { get; set; }
-
-        public long AvailableEnergy { get; private set; }
-
-        internal bool FailDraw { get; set; }
-
-        internal int DrawCalls { get; private set; }
-
-        internal int LastDraw { get; private set; }
-
-        internal int CanDrawCalls { get; private set; }
-
-        public bool CanDraw(int amount)
+        public bool TryWrite(long expected, long replacement)
         {
-            CanDrawCalls++;
-            return HasSource && amount >= 0 && amount <= AvailableEnergy;
+            if (RefuseWrites || expected != Amount || (_written && RefuseRestore)) return false;
+            Amount = replacement;
+            Writes++;
+            _written = true;
+            return true;
+        }
+    }
+
+    private sealed class FakeFallback : IFallbackSupplyPort
+    {
+        private readonly bool _pays;
+
+        internal FakeFallback(bool pays) => _pays = pays;
+
+        internal long Paid { get; private set; }
+
+        public bool CanSupply(long amount) => _pays;
+
+        public bool TrySupply(long amount)
+        {
+            if (!_pays) return false;
+            Paid += amount;
+            return true;
+        }
+    }
+
+    private sealed class FakeSource : IEnergyFunnelSourcePort
+    {
+        internal FakeSource(long remaining) => Remaining = remaining;
+
+        internal long Remaining { get; private set; }
+
+        public long Take(long maximum)
+        {
+            var taken = System.Math.Min(maximum, Remaining);
+            Remaining -= taken;
+            return taken;
         }
 
-        public bool TryDraw(int amount)
+        public bool TryReturn(long amount)
         {
-            DrawCalls++;
-            LastDraw = amount;
-            if (FailDraw || amount < 0 || amount > AvailableEnergy)
-            {
-                return false;
-            }
-
-            AvailableEnergy -= amount;
+            Remaining += amount;
             return true;
         }
     }

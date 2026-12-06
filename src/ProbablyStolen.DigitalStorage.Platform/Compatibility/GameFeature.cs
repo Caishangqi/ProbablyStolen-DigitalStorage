@@ -48,9 +48,6 @@ public enum GameFeature
     /// <summary>Forgets remembered window positions of destroyed items.</summary>
     WindowPositionForget,
 
-    /// <summary>Network power lines in item tooltips.</summary>
-    NetworkPowerTooltip,
-
     /// <summary>Effective values in type-limit module tooltips.</summary>
     TypeLimitTooltip,
 
@@ -68,6 +65,12 @@ public enum GameFeature
 
     /// <summary>Runs buses at the native hopper windows of the night.</summary>
     BusNightWindow,
+
+    /// <summary>Settles network energy once per night pass; without it every machine cycle callback settles.</summary>
+    EnergyNightCycle,
+
+    /// <summary>Reports controller battery charge changes; without it charging is seen at the next funnel or night.</summary>
+    ControllerChargeSignal,
 
     /// <summary>Tracks newly decoded item trees and constructed inventories for import bus target recovery.</summary>
     BusTargetDiscovery,

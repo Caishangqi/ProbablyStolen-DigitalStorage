@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using ProbablyStolen.DigitalStorage.Common.Application.Events;
 using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Ports;
+using ProbablyStolen.DigitalStorage.Platform.Energy;
 using ProbablyStolen.DigitalStorage.Platform.Events;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
 using ProbablyStolen.DigitalStorage.Platform.Network;
@@ -55,6 +56,8 @@ internal sealed class MachineContentWindow
         {
             MachineHelper.SetupBatterySlot(battery, machine);
             _events.AttachSlot(battery, NetworkChangeReason.BatteryChanged, NetworkChangeReason.BatteryChanged);
+            battery.onSlotAddItemEndFunc += (_, _, _) => _networkPower.Funnel(machine);
+            battery.onSlotRemoveItemEndFunc += (_, _, _) => _networkPower.ForgetCharge(machine);
         }
         else
         {
@@ -76,11 +79,17 @@ internal sealed class MachineContentWindow
         machine.mayStackItemFunc = (_, _) => false;
         machine.maxSlotAmountItemFunc = (_, _, _) => 1;
         _events.AttachMachine(machine);
+        // A machine's stored energy stays with it on the store floor and is lost once it goes anywhere else.
+        machine.onSlotAddItemFunc += (item, inventory, _) =>
+        {
+            if (!SaveManager.IsDecoding && !IsStoreFloor(inventory)) NativeEnergyBalance.Clear(item);
+        };
         if (consumesNetworkPower)
         {
-            machine.onCycleEndLateSlotItemFunc += (_, _, _) => _networkPower.OnControllerCycleEnd(machine);
-            // Multicast delegates run in subscription order, so the signal follows this turn's power draw.
-            machine.onCycleEndLateSlotItemFunc += (_, _, _) => _events.Post(NetworkChangeReason.PowerCycle);
+            // The same callback native shop machines draw their nightly power in (MachineHelper.TryDrawCyclePower).
+            machine.onCycleEndSlotItemFunc += (_, _, _) => _networkPower.OnControllerCycleEnd(machine);
+            // Multicast delegates run in subscription order, so the signal follows this night's settlement.
+            machine.onCycleEndSlotItemFunc += (_, _, _) => _events.Post(NetworkChangeReason.PowerCycle);
         }
 
         var lifecycle = new MachineContentLifecycle(new NativeMachineContents(machine));
@@ -95,6 +104,10 @@ internal sealed class MachineContentWindow
             MachineryTitleFit.Fit(machine.contentWindow, Array.Empty<int>());
         };
     }
+
+    // Floor grids hang from store windows; grids inside containers, cells and bags hang from an item.
+    private static bool IsStoreFloor(GameInventory? inventory) =>
+        inventory is GameGridInventory && inventory.parent is not GameItem;
 
     private sealed class NativeMachineContents : IMachineContentsPort
     {

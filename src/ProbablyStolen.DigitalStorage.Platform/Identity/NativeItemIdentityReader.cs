@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
+using ProbablyStolen.DigitalStorage.Platform.Energy;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Identity;
 
@@ -1432,7 +1433,9 @@ internal sealed class NativeIdentityAdapter
                 }
             }
 
-            return values.Select(pair => _owner.WrapTag(pair.Key, pair.Value)).ToArray();
+            // A network machine's stored energy is not part of what the machine is.
+            return values.Where(pair => !NativeEnergyBalance.IsEnergyTag(pair.Key))
+                .Select(pair => _owner.WrapTag(pair.Key, pair.Value)).ToArray();
         }
         public IReadOnlyList<INativeIdentityFeatureSource> Features =>
             _item.itemFeatures == null ? throw new InvalidOperationException("The native feature list is unavailable.") :

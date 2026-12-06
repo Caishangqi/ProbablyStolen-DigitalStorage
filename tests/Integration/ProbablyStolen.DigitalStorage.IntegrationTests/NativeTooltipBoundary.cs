@@ -60,9 +60,9 @@ namespace ProbablyStolen.DigitalStorage.Platform.Localization
         internal string Get(string key, params object[] args) => Translation?.Invoke(key) ?? Default(key, args);
 
         private static string Default(string key, object[] args) => key == "workbench_info_count"
-            ? $"{args[0]}/{args[1]}" : key is "network_tooltip_device_power" or
-            "network_tooltip_total_power" or "module_refusal_typesexceedlimit" or "module_refusal_bytesexceedcapacity"
-            ? $"{key}:{args[0]}" : key;
+            ? $"{args[0]}/{args[1]}" : key is "network_tooltip_device_power" or "controller_energy_stored" or
+            "controller_energy_idle" or "module_refusal_typesexceedlimit" or "module_refusal_bytesexceedcapacity"
+            ? $"{key}:{string.Join(":", args)}" : key;
     }
 }
 
@@ -71,6 +71,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Network
     using System.Collections.Generic;
     using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
     using ProbablyStolen.DigitalStorage.Common.Domain.Network;
+    using ProbablyStolen.DigitalStorage.Common.Domain.Network.Energy;
     using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 
     internal sealed class GridNetworkPowerCoordinator
@@ -86,6 +87,30 @@ namespace ProbablyStolen.DigitalStorage.Platform.Network
         {
             Calls++;
             return Powered;
+        }
+
+        internal long Stored { get; set; }
+
+        internal bool Unreadable { get; set; }
+
+        // The controller buffer holds every unit.
+        internal EnergyService GetEnergyService(NativeGridSnapshot snapshot, Grid grid) =>
+            EnergyService.Create(grid, _ => new Balance(Stored, Unreadable), 500);
+
+        private sealed class Balance : ProbablyStolen.DigitalStorage.Common.Ports.IEnergyBalancePort
+        {
+            private readonly long _amount;
+            private readonly bool _unreadable;
+
+            internal Balance(long amount, bool unreadable) => (_amount, _unreadable) = (amount, unreadable);
+
+            public bool TryRead(out long amount)
+            {
+                amount = _amount;
+                return !_unreadable;
+            }
+
+            public bool TryWrite(long expected, long replacement) => false;
         }
     }
 }

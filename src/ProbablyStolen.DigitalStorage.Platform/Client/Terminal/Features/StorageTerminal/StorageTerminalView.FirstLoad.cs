@@ -19,6 +19,7 @@ internal sealed partial class StorageTerminalView
     private static readonly BackgroundLane KeyLane = new();
 
     private TerminalLoadOverlay? _loadOverlay;
+    private TerminalOfflineOverlay? _offlineOverlay;
     private TerminalFirstLoad? _firstLoad;
     private StorageService.SupplierStorage? _projectionRead;
     private StorageService.SupplierStorage? _inventory;
@@ -355,7 +356,8 @@ internal sealed partial class StorageTerminalView
                     menu = new StorageMenu();
                     menu.SetSort(sortOrder, sortDirection);
                     menu.SetPlan(MainPlan());
-                    menu.BroadcastChanges(new TerminalInventorySnapshot(snapshot.Online, prepared, snapshot.StorageUnavailable));
+                    menu.BroadcastChanges(new TerminalInventorySnapshot(snapshot.Online, prepared, snapshot.StorageUnavailable,
+                        snapshot.OfflineReason));
                     parts.Menu = Stopwatch.GetTimestamp() - menuStart;
                 }
                 var screenStart = Stopwatch.GetTimestamp();

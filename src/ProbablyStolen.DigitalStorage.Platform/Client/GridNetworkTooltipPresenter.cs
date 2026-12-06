@@ -72,7 +72,7 @@ internal sealed class GridNetworkTooltipPresenter : INativeTooltipContributor
         builder.Hint(LocHelper.GetLocalizedMechanic("mech_container_tooltip"));
     }
 
-    private static string GetStatusKey(GridNetworkDisplayStatus status) => status switch
+    internal static string GetStatusKey(GridNetworkDisplayStatus status) => status switch
     {
         GridNetworkDisplayStatus.Online => "network_status_online",
         GridNetworkDisplayStatus.Unpowered => "network_status_unpowered",

@@ -1,3 +1,4 @@
+using ProbablyStolen.DigitalStorage.Common.Domain.Network.Energy;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -62,6 +63,7 @@ internal sealed class IoPortTransferFixture : IDisposable
             DriveCell = Cell(103);
             driveBay.Place(DriveCell);
         }
+        _controllerEnergy = new FixtureBalance(100, () => AfterPowerDraw);
         (Left, Right) = CreateBanks(Machine);
         Left[0].Place(Cell(101));
         var batterySlot = new GameSlotInventory { identifier = "battery", Owner = Controller };
@@ -69,17 +71,12 @@ internal sealed class IoPortTransferFixture : IDisposable
         var battery = new GameItem("ordinary_battery") { Owned = true };
         battery.state = PowerSourceState(100);
         battery.modifiedState = battery.state.Clone();
-        battery.AfterPowerDraw = () =>
-        {
-            FeeDraws++;
-            AfterPowerDraw?.Invoke();
-        };
         batterySlot.Place(battery);
         Controller.Slots.Add(batterySlot);
 
         // Each callback runs in its own frame with a generous budget, so the time slice never decides a test.
         _coordinator = new IoPortCoordinator(_scanner, _storage, transferDiagnostics, new NativeNetworkEvents(_events),
-            Tuning, () => _frame, frameBudget ?? TimeSpan.FromSeconds(10));
+            Tuning, () => _frame, EnergyOf, frameBudget ?? TimeSpan.FromSeconds(10));
         _coordinator.Attach(Machine, Left, Right);
         PlayerStore.Instance = new PlayerStore();
         EmporiumEntry.Instance = entry;
@@ -89,6 +86,8 @@ internal sealed class IoPortTransferFixture : IDisposable
         Assert.That(_scanner.Capture(Machine).FindGrid(Machine).GetPathingService().GetControllerState(),
             Is.EqualTo(ControllerState.Online));
     }
+
+    private readonly FixtureBalance _controllerEnergy;
 
     internal List<string> Logs { get; } = new();
     internal MutableTuning Tuning { get; } = new();
@@ -113,9 +112,49 @@ internal sealed class IoPortTransferFixture : IDisposable
     internal GameItem? DriveCell { get; }
     internal int DriveCount => Capture().FindGrid(Machine).DriveCount;
     internal NativeGridSnapshot Capture() => _scanner.Capture(Machine);
-    internal int Energy => Controller.BatterySlot!.childItem!.GetTagReadonly(PowerHelper.POWER_SOURCE_ITEM_ENERGY).GetInt();
-    internal int FeeDraws { get; private set; }
+    internal int Energy => (int)_controllerEnergy.Amount;
+    internal int FeeDraws => _controllerEnergy.Debits;
     internal Action? AfterPowerDraw { get; set; }
+
+    // Operation fees come from the network's stored energy; the controller buffer holds all of it here.
+    private EnergyService EnergyOf(GameItem machine)
+    {
+        var snapshot = _scanner.Capture(machine);
+        return EnergyService.Create(snapshot.FindGrid(machine),
+            node => ReferenceEquals(snapshot.FindMachine(node), Controller) ? _controllerEnergy : new FixtureBalance(0, null),
+            1000);
+    }
+
+    private sealed class FixtureBalance : IEnergyBalancePort
+    {
+        private readonly Func<Action?>? _afterDebit;
+
+        internal FixtureBalance(long amount, Func<Action?>? afterDebit)
+        {
+            Amount = amount;
+            _afterDebit = afterDebit;
+        }
+
+        internal long Amount { get; private set; }
+
+        internal int Debits { get; private set; }
+
+        public bool TryRead(out long amount)
+        {
+            amount = Amount;
+            return true;
+        }
+
+        public bool TryWrite(long expected, long replacement)
+        {
+            if (expected != Amount) return false;
+            Amount = replacement;
+            if (replacement >= expected) return true;
+            Debits++;
+            _afterDebit?.Invoke()?.Invoke();
+            return true;
+        }
+    }
 
     internal GameItem AddTerminal()
     {

@@ -120,8 +120,8 @@ network_power_io_port_desc,每晚结算时，每台接入网络的 IO 端口消�
 config_section_io_port,IO 端口
 io_port_rate_name,IO 端口转移速率
 io_port_rate_desc,每台 IO 端口每游戏秒最多转移的物品件数，一整堆算一件。默认: 64。
-io_port_fee_name,每单位电力可转移件数
-io_port_fee_desc,IO 端口每转移这么多件物品消耗 1 个游戏功率单位，每块输入元件分别计数。默认: 100。
+io_port_fee_name,每 kJ 可转移件数
+io_port_fee_desc,IO 端口每转移这么多件物品，从网络储能中扣 1 kJ。一整堆算一件，每块输入元件分别计数。默认：100。
 io_tooltip_rate,每秒最多转移 {0} 件物品
 io_tooltip_fee,每转移 {0} 件物品消耗 1 电力
 io_tooltip_state,{0} · {1}
@@ -159,7 +159,6 @@ network_power_terminal_name,终端耗电
 network_power_terminal_desc,每晚结算时，每台接入网络的终端消耗的游戏功率单位。默认: 1。
 network_tooltip_state,网络状态：{0}
 network_tooltip_device_power,计入网络耗能：{0}/天
-network_tooltip_total_power,网络总耗能：{0}/天
 network_tooltip_drive_slots,驱动器已占用槽位: {0}/{1}
 network_status_online,在线
 network_status_unpowered,未供电，网络离线
@@ -613,6 +612,25 @@ export_bus_name,输出总线
 export_bus_desc,按各槽的白名单，从网络向连接的店内库存补货。双击配置连接，装入槽位拓展模块可增加连接槽。销毁总线前请先取出所有模块。
 network_power_export_bus_name,输出总线耗电
 network_power_export_bus_desc,每台已联网的输出总线每晚消耗的电力。默认 2。
+network_energy_controller_capacity_name,控制器储能容量
+network_energy_controller_capacity_desc,控制器内置缓存能存多少能量（kJ）。控制器槽里的电池电量也计入网络，并会补满缓存；无线接收器只负责补满缓存。默认：100。
+controller_energy_title,储能
+controller_energy_stored,储能 {0} / {1} kJ
+controller_energy_idle,待机耗电 {0} kW，每晚结算
+controller_energy_unreadable,无法读取储能
+controller_network_title,网络组成
+controller_network_count,{0} 台机器
+controller_network_search,搜索机器
+controller_network_search_tip,按名称搜索网络中的机器
+controller_network_empty,网络中没有机器。
+controller_network_search_empty,没有符合搜索条件的机器。
+controller_network_unreadable,无法读取网络。请关闭窗口后重试。
+controller_row_count,× {0}
+controller_power,{0} kW
+controller_lore_count,数量：{0}
+controller_lore_unit,每台：{0} kW
+controller_lore_total,合计：{0} kW
+controller_draw_exceeds_capacity,待机耗电超过了网络的储能上限。请在控制器槽里放入更大的电池、电流转换器或无线接收器。
 network_card_digital_logistics,物流管理
 network_digital_logistics_starter_title,物流入门
 network_digital_logistics_starter_desc,获得一台输入总线、一台输出总线和一个槽位拓展模块。此后数据科学家每次来访都会尝试各上架一件。
@@ -734,9 +752,9 @@ manual_step_transfer,打开终端，把一件归你所有的物品拖进网格�
 manual_network_link_heading,连接设备
 manual_network_link,设备要位于同一个父格区，且两个占格的边相接。只碰到角不会连通。设备可通过其他已连通的存储机器接入网络。
 manual_network_supply_heading,控制器与电池
-manual_network_supply,能存取的网络需要一台控制器和可用电源。把电池装进控制器。在线网络的基础耗电在夜间结算。
+manual_network_supply,控制器自带 100 kJ 缓存，槽里电池的电量也算进网络。每晚先用电池支付待机耗电。槽里放电流转换器或无线接收器时，不够的部分由它们补上。
 manual_network_fix_heading,终端离线时
-manual_network_fix,检查设备之间有没有空隙、电池是否耗尽，或同一网络内是否有两台控制器。终端在线却存不进物品时，再检查是否装了元件、容量是否已满和分区是否接收。
+manual_network_fix,检查设备之间有没有空隙，或同一网络里是否有两台控制器。打开控制器可以对比储能和待机耗电；付不起一晚待机耗电的网络会离线。终端在线却存不进物品时，再检查元件、容量和分区。
 manual_drive_install_heading,元件槽
 manual_drive_install,驱动器最多装十四块存储元件。打开后，把元件拖入空槽。拔出元件时，其中的物品随元件移动，并从该网络的终端列表消失。
 manual_drive_priority_heading,优先级
@@ -834,7 +852,7 @@ manual_stacking_item_priority,同一个字段同时有两种规则时，使用�
 manual_stacking_item_shortcuts_heading,右侧快捷操作
 manual_stacking_item_shortcuts,可根据选中的格子添加或编辑规则。物品删除只移除使这组物品合并的规则行，没有剩余行才移除该物品规则。全局删除会移除相关全局行，作用于这台终端。
 manual_io_fit_heading,把元件装入左栏
-manual_io_fit,将 IO 端口接到有电的网络，再把待处理元件放进左栏。端口中的元件不作为驱动器中的网络库存显示。
+manual_io_fit,把 IO 端口接到有电的网络，再把待处理元件放进左栏，端口里的元件不在终端中显示。默认每转移 100 件物品扣 1 kJ 储能；扣完不够一晚待机耗电时，端口会等待。
 manual_io_transfer_heading,选择传输方向
 manual_io_transfer,用方向箭头选择「元件到网络」或「网络到元件」。在左栏设置出盘条件，再点开始。目的地的容量和分区规则仍然适用。
 manual_io_output_heading,从右栏取出

@@ -249,6 +249,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
         builder.End();
 
         _loadOverlay = new TerminalLoadOverlay(container, Window, text);
+        _offlineOverlay = _grid.Root is { } slotArea ? new TerminalOfflineOverlay(slotArea, Window) : null;
         SetContentInput(false);
         _dropHighlight = _grid.CreateDropHighlight(gridWidth, gridHeight);
         // The drop handler sits on the window root: its raycast treats every hit under that root as the terminal or
@@ -413,6 +414,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
         _inputHighlighter = null;
         _searchInput = null;
         _loadOverlay = null;
+        _offlineOverlay = null;
         _pictures.Clear();
         _pictureCapture.ResetDiagnostics();
         _dropHighlight = null;
@@ -1547,12 +1549,16 @@ internal sealed partial class StorageTerminalView : ITerminalView
     private void DrawPageControls(StorageScreenPage page, bool storageUnavailable, int pageSize)
     {
         var text = _services.Text;
+        // An offline network lists nothing; the slots are dimmed and say why, as the status line does.
+        var offlineKey = _menu.GetLinkState().StatusDescription ?? "terminal_storage_offline";
+        if (page.State == TerminalDisplayState.Offline) _offlineOverlay?.Show(text.Get(offlineKey));
+        else _offlineOverlay?.Hide();
         _status?.SetText(_messageKey == null && storageUnavailable
             ? text.Get("terminal_storage_unavailable")
             : _messageKey == null ? page.State switch
             {
                 TerminalDisplayState.Loading => text.Get("terminal_storage_loading"),
-                TerminalDisplayState.Offline => text.Get("terminal_storage_offline"),
+                TerminalDisplayState.Offline => text.Get(offlineKey),
                 TerminalDisplayState.Empty => text.Get("terminal_storage_empty"),
                 _ => string.Empty
             }

@@ -45,8 +45,6 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\ControllerTooltipDetail.cs" Link="Client\ControllerTooltipDetail.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\DriveTooltipDetail.cs" Link="Client\DriveTooltipDetail.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Composition\TooltipComposition.cs" Link="Composition\TooltipComposition.cs" />
-    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\NetworkPowerTooltipBridge.cs" Link="Client\NetworkPowerTooltipBridge.cs" />
-    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Mod\Patches\NetworkPowerTooltipPatch.cs" Link="Client\NetworkPowerTooltipPatch.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Mod\Patches\WorkbenchModuleHighlightPatch.cs" Link="Client\WorkbenchModuleHighlightPatch.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\WorkbenchModuleHighlight.cs" Link="Client\WorkbenchModuleHighlight.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Content\ItemContentCoordinator.cs" Link="Content\ItemContentCoordinator.cs" />
@@ -67,8 +65,16 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\IIoPortTuning.cs" Link="NativeNetwork\IIoPortTuning.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Events\NativeNetworkEvents.cs" Link="Events\NativeNetworkEvents.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Events\TransferRetry.cs" Link="Events\TransferRetry.cs" />
-    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Energy\NativeTransferEnergyPort.cs" Link="Energy\NativeTransferEnergyPort.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Events\EnergyChanged.cs" Link="Events\EnergyChanged.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Energy\GridTransferEnergyPort.cs" Link="Energy\GridTransferEnergyPort.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Energy\NativeTransferEnergyReservation.cs" Link="Energy\NativeTransferEnergyReservation.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Energy\DrawnPowerOverrides.cs" Link="Energy\DrawnPowerOverrides.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Energy\EnergyCycleHooks.cs" Link="Energy\EnergyCycleHooks.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Energy\EnergyChargeHooks.cs" Link="Energy\EnergyChargeHooks.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Energy\PricedFallbackSupply.cs" Link="Energy\PricedFallbackSupply.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Energy\SlotChargeSignals.cs" Link="Energy\SlotChargeSignals.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Energy\NativeControllerSlot.cs" Link="Energy\NativeControllerSlot.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Api\ApiEnergyService.cs" Link="Api\ApiEnergyService.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Diagnostics\CellDiagnostics.cs" Link="Diagnostics\CellDiagnostics.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Diagnostics\TransferDiagnostics.cs" Link="Diagnostics\TransferDiagnostics.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Diagnostics\TransferOperation.cs" Link="Diagnostics\TransferOperation.cs" />

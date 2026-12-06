@@ -231,7 +231,8 @@ internal sealed partial class StorageService
         var inventories = new List<(GameItem, BasicCellInventory)>();
         // A native callback can reenter through another storage entry point before a draft's source debit.
         if (_sourceTransferActive)
-            return new MountedNetwork(new Network(network.Snapshot, network.Grid, false, true, Array.Empty<GameItem>()), storage, inventories);
+            return new MountedNetwork(new Network(network.Snapshot, network.Grid, GridStorageStatus.StorageUnavailable, true,
+                Array.Empty<GameItem>()), storage, inventories);
         if (!network.Online) return new MountedNetwork(network, storage, inventories);
 
         foreach (var cell in network.Cells)
@@ -737,7 +738,7 @@ internal sealed partial class StorageService
         var status = new GridStorage(grid, _isPowered(snapshot, grid)).GetStatus();
         if (status != GridStorageStatus.Online)
         {
-            return new Network(snapshot, grid, false, false, Array.Empty<GameItem>());
+            return new Network(snapshot, grid, status, false, Array.Empty<GameItem>());
         }
 
         var all = grid.Nodes.Where(node => node.Kind == GridNodeKind.Drive)
@@ -745,7 +746,7 @@ internal sealed partial class StorageService
             .Where(cell => CellPages.Tabs(cell) != null)
             .ToArray();
         var available = all.Where(cell => CellHealth.Get(cell).IsMountable).ToArray();
-        return new Network(snapshot, grid, true, available.Length < all.Length, available);
+        return new Network(snapshot, grid, status, available.Length < all.Length, available);
     }
 
     private static TerminalEntry Entry(ItemKey key, long pieces, long units, GameItem sample)
@@ -770,11 +771,12 @@ internal sealed partial class StorageService
 
     internal readonly struct Network
     {
-        internal Network(NativeGridSnapshot snapshot, Grid grid, bool online, bool storageUnavailable, IReadOnlyList<GameItem> cells)
+        internal Network(NativeGridSnapshot snapshot, Grid grid, GridStorageStatus status, bool storageUnavailable,
+            IReadOnlyList<GameItem> cells)
         {
             Snapshot = snapshot;
             Grid = grid;
-            Online = online;
+            Status = status;
             StorageUnavailable = storageUnavailable;
             Cells = cells;
         }
@@ -783,7 +785,9 @@ internal sealed partial class StorageService
 
         internal Grid Grid { get; }
 
-        internal bool Online { get; }
+        internal GridStorageStatus Status { get; }
+
+        internal bool Online => Status == GridStorageStatus.Online;
 
         internal bool StorageUnavailable { get; }
 

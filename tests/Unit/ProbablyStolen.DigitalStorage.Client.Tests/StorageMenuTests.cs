@@ -3,6 +3,7 @@ using System.Linq;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
+using ProbablyStolen.DigitalStorage.Common.Application.Queries;
 
 namespace ProbablyStolen.DigitalStorage.Client.Tests;
 
@@ -280,6 +281,44 @@ public sealed class StorageMenuTests
             System.Array.Empty<TerminalEntry>(), storageUnavailable: true));
         Assert.That(menu.GetLinkState().IsConnected, Is.False);
         Assert.That(menu.GetLinkState().StatusDescription, Is.EqualTo("terminal_storage_unavailable"));
+    }
+
+    [Test]
+    public void OfflineSnapshot_CarriesItsReasonAndListsNothing()
+    {
+        var menu = new StorageMenu();
+        menu.BroadcastChanges(Snapshot(true, ("apple", 5)));
+
+        menu.BroadcastChanges(new TerminalInventorySnapshot(false, System.Array.Empty<TerminalEntry>(),
+            offlineReason: "network_status_unpowered"));
+        Assert.That(menu.GetLinkState().IsConnected, Is.False);
+        Assert.That(menu.GetLinkState().StatusDescription, Is.EqualTo("network_status_unpowered"));
+        Assert.That(Entries(menu), Is.Empty);
+
+        menu.BroadcastChanges(new TerminalInventorySnapshot(false, System.Array.Empty<TerminalEntry>(),
+            offlineReason: "network_status_no_controller"));
+        Assert.That(menu.GetLinkState().StatusDescription, Is.EqualTo("network_status_no_controller"));
+
+        menu.BroadcastChanges(new TerminalInventorySnapshot(false, System.Array.Empty<TerminalEntry>()));
+        Assert.That(menu.GetLinkState().StatusDescription, Is.EqualTo("terminal_storage_offline"));
+    }
+
+    [Test]
+    public void OnlineSnapshot_DropsAnOfflineReason()
+    {
+        var snapshot = new TerminalInventorySnapshot(true, System.Array.Empty<TerminalEntry>(), offlineReason: "x");
+
+        Assert.That(snapshot.OfflineReason, Is.Null);
+    }
+
+    [TestCase(GridStorageStatus.Online, null)]
+    [TestCase(GridStorageStatus.NoController, "network_status_no_controller")]
+    [TestCase(GridStorageStatus.ControllerConflict, "network_status_controller_conflict")]
+    [TestCase(GridStorageStatus.Unpowered, "network_status_unpowered")]
+    [TestCase(GridStorageStatus.StorageUnavailable, "terminal_storage_unavailable")]
+    public void OfflineReason_UsesTheMachineTooltipText(GridStorageStatus status, string? expected)
+    {
+        Assert.That(TerminalOfflineReason.KeyOf(status), Is.EqualTo(expected));
     }
 
     [TestCase(TerminalSortOrder.Name, TerminalSortDirection.Ascending, new[] { "apple", "banana", "cherry", "date" })]

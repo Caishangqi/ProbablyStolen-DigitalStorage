@@ -216,7 +216,7 @@ class ContentContractTests(unittest.TestCase):
         self.assertIn('if (scene.name != "InventoryScene") return;', scene_handler)
         self.assertIn("_ioPortCoordinator.EndRun();", scene_handler)
         self.assertIn("_integrations?.OnGameUnloaded();", scene_handler)
-        self.assertIn("new NativeTransferEnergyPort(snapshot.FindController(grid), grid.TotalPowerUsage, _store!, _station!)", coordinator)
+        self.assertIn("new GridTransferEnergyPort(() => _energyOf(machine), _events.PostEnergyChanged)", coordinator)
 
     def test_io_port_content_constants_and_art_resources_match_the_contract(self):
         check_content(self.root, self.output)
@@ -414,7 +414,9 @@ class ContentContractTests(unittest.TestCase):
         self.assertIn("if (acceptsBattery)", window)
         self.assertIn("MachineHelper.SetupBatterySlot(battery, machine)", window)
         self.assertIn("battery.maxSlotAddItemFunc = (_, _, _) => 0", window)
-        self.assertIn("machine.onCycleEndLateSlotItemFunc += (_, _, _) => _networkPower.OnControllerCycleEnd(machine)", window)
+        # Settled in the callback native shop machines draw their nightly power in.
+        self.assertIn("machine.onCycleEndSlotItemFunc += (_, _, _) => _networkPower.OnControllerCycleEnd(machine)", window)
+        self.assertNotIn("onCycleEndLateSlotItemFunc", window)
         self.assertNotIn("onTurnEndSlotItemFunc", window)
         controller = (original / "Content/ControllerItem.cs").read_text(encoding="utf-8")
         self.assertIn("acceptsBattery: true, consumesNetworkPower: true", controller)
@@ -431,14 +433,25 @@ class ContentContractTests(unittest.TestCase):
         self.assertIn("foreach (var item in parentInventory.childItems)", scanner)
         self.assertNotIn("GameMaster", scanner)
         self.assertNotIn("shipManager", scanner)
-        controller = (original / "Energy/NativeEnergySource.cs").read_text(encoding="utf-8")
-        self.assertIn("PowerHelper.CanDrawPowerSource(source, amount)", controller)
-        self.assertIn("PowerHelper.DrawPowerSource(source, amount)", controller)
+        slot = (original / "Energy/NativeControllerSlot.cs").read_text(encoding="utf-8")
+        self.assertIn("PowerHelper.CanDrawPowerSource(_item, (int)amount)", slot)
+        self.assertIn("PowerHelper.DrawPowerSource(_item, (int)amount)", slot)
+        self.assertIn("PowerHelper.TryRemoveEnergy(_item, request, useBandwidth: false)", slot)
+        # A slot battery counts where it is; its charge is changed through the game's setter, so the sprite follows.
+        self.assertIn("PowerHelper.SetPowerSourceAt(_item, (int)replacement)", slot)
+        self.assertIn("IsPowerSource(item) && MaxEnergy(item) <= 0", slot)
+        # A slot battery charged by others is reported through the sprite refresh; the mod's own writes stay silent.
+        self.assertIn("using (EnergyChargeHooks.Suppress()) PowerHelper.SetPowerSourceAt", slot)
+        hooks = (original / "Energy/EnergyChargeHooks.cs").read_text(encoding="utf-8")
+        self.assertIn("ReferenceEquals(MachineHelper.GetBatterySlot(controller), slot)", hooks)
+        self.assertIn("POWER_SOURCE_ITEM_MAX_ENERGY).GetInt() <= 0) return;", hooks)
         coordinator = (original / "Network/GridNetworkPowerCoordinator.cs").read_text(encoding="utf-8")
-        cycle_method = coordinator[coordinator.index("internal GridPowerResult OnControllerCycleEnd"):
-                                  coordinator.index("    internal bool IsPowered", coordinator.index("internal GridPowerResult OnControllerCycleEnd"))]
-        self.assertLess(cycle_method.index("if (grid.GetPathingService().GetControllerState() != ControllerState.Online)"),
-                        cycle_method.index("snapshot.FindController(grid)"))
+        # Only a network with exactly one controller looks the controller up.
+        self.assertIn("GetControllerState() == ControllerState.Online", coordinator)
+        self.assertIn("? snapshot.FindController(grid) : null;", coordinator)
+        cycle_method = coordinator[coordinator.index("internal EnergySettlement? OnControllerCycleEnd"):
+                                  coordinator.index("    internal void BeginNight", coordinator.index("internal EnergySettlement? OnControllerCycleEnd"))]
+        self.assertLess(cycle_method.index("if (!EnergyCycleHooks.InNight) return null;"), cycle_method.index("SettleCycle()"))
         presenter = (original / "Client/GridNetworkTooltipPresenter.cs").read_text(encoding="utf-8")
         for key in ("network_status_online", "network_status_unpowered",
                     "network_status_no_controller", "network_status_controller_conflict"):
@@ -448,14 +461,16 @@ class ContentContractTests(unittest.TestCase):
         self.assertNotIn("TryDraw(", presenter)
         context = (original / "Client/NativeTooltipContext.cs").read_text(encoding="utf-8")
         composition = (original / "Composition/TooltipComposition.cs").read_text(encoding="utf-8")
-        self.assertIn("NetworkPowerTooltipBridge.FindSnapshot(Item)", context)
+        self.assertIn("_snapshot ??= _scanner.Capture(Item)", context)
         self.assertIn("RegistrationEntries.Select(entry => entry.Value).ToArray()", composition)
         self.assertIn("_registries.Freeze()", composition)
         self.assertLess(composition.index("_registries.Freeze()"),
                         composition.index("ModHook.OnCreateTooltipLate += _dispatcher.OnCreateTooltipLate"))
         self.assertIn("OnCreateTooltipLate += _dispatcher.OnCreateTooltipLate", composition)
         self.assertIn("OnCreateTooltipLate -= dispatcher.OnCreateTooltipLate", composition)
-        self.assertIn("NetworkPowerTooltipBridge.Register(_scanner, _reportError)", composition)
+        # The controller lines read the unified energy service; no native tooltip state is projected.
+        self.assertIn("new ControllerTooltipDetail(text, power.GetEnergyService)", composition)
+        self.assertFalse((original / "Client/NetworkPowerTooltipBridge.cs").exists())
         self.assertIn("DeferredRegister<INativeTooltipContributor>", composition)
         self.assertIn("DeferredRegister<INetworkTooltipDetail>", composition)
         for filename in ("NativeTooltipContext.cs", "INativeTooltipContributor.cs", "INetworkTooltipDetail.cs",

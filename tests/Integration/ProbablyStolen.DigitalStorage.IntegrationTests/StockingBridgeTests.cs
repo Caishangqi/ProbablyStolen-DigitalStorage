@@ -1,3 +1,4 @@
+using ProbablyStolen.DigitalStorage.Api.Networking.Energy;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -302,6 +303,8 @@ public sealed class StockingBridgeTests
         public GameItem Owner { get; } = new("digital_storage.storage_drive");
 
         public IStorageService GetStorageService() => this;
+
+        public IEnergyService GetEnergyService() => throw new NotSupportedException();
 
         public IStorage GetInventory() => this;
 

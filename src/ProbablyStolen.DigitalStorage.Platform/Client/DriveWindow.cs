@@ -106,22 +106,8 @@ internal sealed class DriveTerminalView : ITerminalView
     // body never keeps native slots that still render, at a stale place, above the sub-page.
     private void LendCells()
     {
-        if (_holder == null) return;
-        if (_owner.Terminal.contentWindow?.childElement is not MachineryPanelRow row ||
-            row.GetPanel(MachineContentWindow.CellsPanelRole) is not { } panel)
-        {
+        if (_holder != null && !_cells.Lend(_owner.Terminal, MachineContentWindow.CellsPanelRole, _holder))
             _owner.WriteWarning("drive_cells result=missing");
-            return;
-        }
-
-        MachineryContainerUtils.TryResize(panel.content, 0, 0);
-        panel.ResizePixels(0, 0);
-        panel.Validate();
-        var scale = 1f / TerminalWindowMetrics.NativeScale;
-        var layout = _holder.GetComponent<LayoutElement>();
-        layout.minWidth = layout.preferredWidth = panel.widthPixels * scale;
-        layout.minHeight = layout.preferredHeight = panel.heightPixels * scale;
-        _cells.Show(panel, row, _holder, scale);
     }
 
     public void Resume()

@@ -41,14 +41,13 @@ public sealed class NetworkIndependenceTests
         Assert.That(node.StorageCells, Has.Count.EqualTo(1));
         Assert.That(node.StorageCells[0].GetStatus(), Is.EqualTo(CellState.Empty));
 
-        var energy = new EnergyService();
-        var source = new TestEnergySource(10);
-        var power = energy.OnTurnEnd(component, source);
+        var balance = new TestBalance(10);
+        var energy = EnergyService.Create(component, _ => balance, 100);
+        var power = energy.SettleCycle();
 
-        Assert.That(power.Status, Is.EqualTo(GridPowerStatus.Powered));
-        Assert.That(power.RequestedPower, Is.EqualTo(5));
-        Assert.That(power.DrawnPower, Is.EqualTo(5));
-        Assert.That(energy.IsNetworkPowered(component, source), Is.True);
+        Assert.That(power.Status, Is.EqualTo(EnergySettlementStatus.Paid));
+        Assert.That(power.Demand, Is.EqualTo(5));
+        Assert.That(power.FromStorage, Is.EqualTo(5));
         Assert.That(bay.childItem, Is.Not.Null);
     }
 
@@ -80,27 +79,29 @@ public sealed class NetworkIndependenceTests
         };
     }
 
-    private sealed class TestEnergySource : IEnergySourcePort
+    private sealed class TestBalance : IEnergyBalancePort
     {
-        private int _available;
+        private long _amount;
 
-        internal TestEnergySource(int available)
+        internal TestBalance(long amount)
         {
-            _available = available;
+            _amount = amount;
         }
 
-        public bool HasSource => true;
-
-        public bool CanDraw(int amount) => amount <= _available;
-
-        public bool TryDraw(int amount)
+        public bool TryRead(out long amount)
         {
-            if (amount > _available)
+            amount = _amount;
+            return true;
+        }
+
+        public bool TryWrite(long expected, long replacement)
+        {
+            if (expected != _amount)
             {
                 return false;
             }
 
-            _available -= amount;
+            _amount = replacement;
             return true;
         }
     }

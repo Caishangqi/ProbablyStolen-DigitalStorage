@@ -132,7 +132,8 @@ internal sealed partial class StorageService
                 entries.Add(EntryWithCounts(pair.Key, pair.Value));
                 yield return new TerminalLoadProgress(TerminalLoadStage.Entries, entries.Count, _totals.Count);
             }
-            Snapshot = new TerminalInventorySnapshot(_network.Online, entries, _unavailable);
+            Snapshot = new TerminalInventorySnapshot(_network.Online, entries, _unavailable,
+                TerminalOfflineReason.KeyOf(_network.Status));
         }
 
         // A network signal may have come from another component. Do not inspect pages until this network changes.
@@ -141,7 +142,7 @@ internal sealed partial class StorageService
             if (_network.Cells == null) return false; // The Connect stage has not captured a baseline yet.
             if (SaveManager.IsDecoding || !ReferenceEquals(_parent, _terminal.parentInventory)) return true;
             var current = _service.Connect(_terminal);
-            if (current.Online != _network.Online || current.StorageUnavailable != _network.StorageUnavailable ||
+            if (current.Status != _network.Status || current.StorageUnavailable != _network.StorageUnavailable ||
                 current.Grid.ControllerCount != _network.Grid.ControllerCount || current.Cells.Count != _network.Cells.Count)
                 return true;
             if (current.Grid.ControllerCount == 1 &&

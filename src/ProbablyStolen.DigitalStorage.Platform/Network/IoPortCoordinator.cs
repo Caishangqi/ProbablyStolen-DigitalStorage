@@ -15,6 +15,7 @@ using ProbablyStolen.DigitalStorage.Common.Domain.Machines;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Platform.Content;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
+using ProbablyStolen.DigitalStorage.Common.Domain.Network.Energy;
 using ProbablyStolen.DigitalStorage.Platform.Energy;
 using ProbablyStolen.DigitalStorage.Platform.Events;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
@@ -37,6 +38,7 @@ internal sealed class IoPortCoordinator : IDisposable
     private readonly NativeNetworkEvents _events;
     private readonly Func<int> _frameCount;
     private readonly IIoPortTuning _tuning;
+    private readonly Func<GameItem, EnergyService?> _energyOf;
     // Every IO Port callback of one frame shares this budget, so many machines never add up to a visible hitch.
     private readonly long _frameBudgetTicks;
     private readonly IDisposable _networkEvents;
@@ -55,8 +57,10 @@ internal sealed class IoPortCoordinator : IDisposable
     private bool _disposed;
 
     internal IoPortCoordinator(NativeNetworkScanner scanner, StorageService storage, TransferDiagnostics diagnostics,
-        NativeNetworkEvents events, IIoPortTuning tuning, Func<int> frameCount, TimeSpan? frameBudget = null)
+        NativeNetworkEvents events, IIoPortTuning tuning, Func<int> frameCount, Func<GameItem, EnergyService?> energyOf,
+        TimeSpan? frameBudget = null)
     {
+        _energyOf = energyOf ?? throw new ArgumentNullException(nameof(energyOf));
         _frameBudgetTicks = (long)((frameBudget ?? TimeSpan.FromMilliseconds(2)).TotalSeconds * Stopwatch.Frequency);
         (_scanner, _storage, _diagnostics, _events) = (scanner, storage, diagnostics, events);
         _frameCount = frameCount ?? throw new ArgumentNullException(nameof(frameCount));
@@ -273,7 +277,7 @@ internal sealed class IoPortCoordinator : IDisposable
             End(runtime, new IoPortDisplaySnapshot(offline, session.Settings, runtime.Progress), RetrySeconds);
             return false;
         }
-        var energy = new NativeTransferEnergyPort(snapshot.FindController(grid), grid.TotalPowerUsage, _store!, _station!);
+        var energy = new GridTransferEnergyPort(() => _energyOf(machine), _events.PostEnergyChanged);
         if (energy.GetFeeSourceBlock(0) is { } unpowered)
         {
             ReportEnd(machine, banks, session, "fee_source", unpowered);
@@ -629,7 +633,8 @@ internal sealed class IoPortCoordinator : IDisposable
 
     private void OnNetworkChanged(NetworkChanged change)
     {
-        if (change.Reason is NetworkChangeReason.PowerCycle or NetworkChangeReason.ItemMetadataChanged)
+        if (change.Reason is NetworkChangeReason.PowerCycle or NetworkChangeReason.PowerRestored
+            or NetworkChangeReason.ItemMetadataChanged)
             RouseWaiting();
         else
             foreach (var runtime in _runtime.Values) runtime.Wake();
@@ -764,7 +769,7 @@ internal sealed class IoPortCoordinator : IDisposable
         internal IReadOnlyDictionary<GameItem, long> StoredAtOpen { get; private set; } = new Dictionary<GameItem, long>();
         internal IReadOnlyList<(GameItem Cell, BasicCellInventory Inventory)> Local { get; private set; } =
             Array.Empty<(GameItem, BasicCellInventory)>();
-        internal NativeTransferEnergyPort? Energy { get; private set; }
+        internal GridTransferEnergyPort? Energy { get; private set; }
         internal Dictionary<GameItem, BasicCellInventory> Cells { get; } = new();
         internal bool[] Finished { get; } = new bool[SlotCount];
         internal IoPortBatchResult?[] Last { get; } = new IoPortBatchResult?[SlotCount];
@@ -783,7 +788,7 @@ internal sealed class IoPortCoordinator : IDisposable
         internal bool WasTouched(GameItem cell) => _everTouched.Contains(cell);
 
         internal void Opened(MountedNetwork mounted, IReadOnlyList<(GameItem Cell, BasicCellInventory Inventory)> local,
-            NativeTransferEnergyPort energy, long mountTicks)
+            GridTransferEnergyPort energy, long mountTicks)
         {
             (Mounted, Local, Energy, MountTicks) = (mounted, local, energy, mountTicks);
             foreach (var (cell, inventory) in mounted.Inventories) Cells[cell] = inventory;
