@@ -174,6 +174,14 @@ public class GameItem : GraphNodeStorage
     internal SlotMarker? GetStackSlot(GameItem item) =>
         (StackSlotSearch ?? throw new InvalidOperationException("unexpected stack search"))(item);
     internal readonly List<GameItem> Children = new();
+    internal Action<GameItem>? onChangeAmountItemFunc = null;
+    internal Action<GameItem, GameInventory, SlotMarker>? onSlotChangeAmountItemFunc = null;
+    internal long NegotiatedValue { get; set; }
+    internal long GetNegociatedValue() => NegotiatedValue;
+    internal bool MayStack(GameItem other) => mayStackItemFunc?.Invoke(this, other) == true && other.mayStackItemFunc?.Invoke(this, other) == true;
+    internal int MaxNumAdd() => maxSlotAmountItemFunc?.Invoke(this, this, 999) ?? 0;
+    public override List<GraphNodeStorage> children => new(Slots);
+
 
     internal bool IsTag(string tag) => tag == "CONTAINER_TAG" || tag == "CONTAINER_TOOLTIP_TAG"
         ? ContainerTooltip
@@ -200,6 +208,7 @@ public class ItemFeature
 public class GraphNodeStorage
 {
     public virtual List<GraphNodeStorage> parents { get; } = new();
+    public virtual List<GraphNodeStorage> children { get; } = new();
 }
 
 internal sealed class InventoryRoots : List<GameItem>
@@ -219,6 +228,7 @@ public class GameInventory : GraphNodeStorage
     internal GameItem? Owner;
     internal GraphNodeStorage? parent;
     internal readonly InventoryRoots childItems = new();
+    public override List<GraphNodeStorage> children => new(childItems);
 #nullable disable annotations
     internal GameItem GetParentItem() => Owner ?? (parent switch
     {
@@ -278,7 +288,7 @@ public class GameInventory : GraphNodeStorage
     internal virtual SlotMarker? TryFindOneValidInventorySlot(GameItem item) =>
         throw new InvalidOperationException("unexpected native automatic placement");
 
-    internal SlotMarker? TryInventorySlot(GameItem item, int count, GridShape shape, TagSystem tags) =>
+    internal virtual SlotMarker? TryInventorySlot(GameItem item, int count, GridShape shape, TagSystem tags) =>
         throw new InvalidOperationException("unexpected native inventory search");
 
     internal SlotMarker? TryInventorySlot(GameItem item, int count, int center, GridShape shape, TagSystem tags) =>
@@ -306,10 +316,14 @@ public sealed class GameGridInventory : GameInventory
     internal Func<GameItem, GameInventory, object?, bool>? mayActivateSlotItemFunc;
     internal Func<GameItem, GameInventory, object?, bool>? canActivateSlotItemFunc;
     internal Func<GameItem, bool>? PlacementProbe = null;
+    internal bool MayHaveValidInventorySlot(GameItem item) => PlacementProbe?.Invoke(item) != false;
     internal bool CheckShapePlacement(GameItem item, GridShape shape, List<GameItem> ignored) =>
         PlacementProbe?.Invoke(item) != false && childItems.All(root => ReferenceEquals(root, item) ||
             root.modifiedShape.minX != shape.minX || root.modifiedShape.minY != shape.minY);
     internal Func<GameItem, SlotMarker?>? SlotSearch { get; set; }
+    internal Func<GameItem, int, GridShape, SlotMarker?>? ShapedSlotSearch { get; set; }
+    internal override SlotMarker? TryInventorySlot(GameItem item, int count, GridShape shape, TagSystem tags) =>
+        (ShapedSlotSearch ?? throw new InvalidOperationException("unexpected native shaped slot search"))(item, count, shape);
     internal override SlotMarker? TryFindOneValidInventorySlot(GameItem item) =>
         TryFindOneValidInventorySlot(item, keepOrientation: false);
     internal SlotMarker? TryFindOneValidInventorySlot(GameItem item, bool keepOrientation) =>

@@ -6,6 +6,7 @@ using ProbablyStolen.DigitalStorage.Api.Networking.Security;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Api.Storage;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
+using ProbablyStolen.DigitalStorage.Platform.Identity;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Api;
@@ -15,7 +16,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Api;
 /// network again, exactly like a terminal call, and moves roots only through the cell transfer and
 /// <see cref="InventoryRootSink"/>/<see cref="ItemListSource"/>, so the pages stay the only record of what is stored.
 /// </summary>
-internal sealed class NetworkStorageFacade : IStorage, IWholeRootExtraction
+internal sealed class NetworkStorageFacade : IStorage, IWholeRootExtraction, IDirectWholeRootExtraction
 {
     private readonly StorageService _storage;
     private readonly GameItem _machine;
@@ -122,8 +123,24 @@ internal sealed class NetworkStorageFacade : IStorage, IWholeRootExtraction
     StorageResult IWholeRootExtraction.ExtractWholeRoot(GameItem root, GameGridInventory destination, Actionable mode,
         IActionSource source) => ExtractRootCore(root, root?.unitCount ?? 0, destination, mode, source, wholeRootOnly: true);
 
+    DirectRootOutcome IDirectWholeRootExtraction.ExtractWholeRoot(GameItem root, int units, GameGridInventory destination,
+        SlotMarker slot, Actionable mode, IActionSource source, Func<bool, bool> stillAuthorized, Func<GameItem, bool> canMerge,
+        Func<GameItem, bool> acceptPlaced, bool budgeted, Func<bool> sameContents, out Func<bool>? restored)
+    {
+        restored = null;
+        if (!_thread.IsMain || mode != Actionable.Modulate || root.unitCount != units || units <= 0)
+            return DirectRootOutcome.Refused;
+        var sink = new DirectWholeRootSink(root, units, destination, slot, stillAuthorized, canMerge, acceptPlaced, budgeted, sameContents);
+        restored = sink.Restored;
+        var result = ExtractRootCore(root, units, destination, mode, source, wholeRootOnly: true, sink);
+        if (result.Status == StorageStatus.Done && result.Units == units && sink.Outcome == DirectRootOutcome.Moved)
+            return DirectRootOutcome.Moved;
+        return sink.Outcome == DirectRootOutcome.Refused && result.Units == 0
+            ? DirectRootOutcome.Refused : DirectRootOutcome.Uncertain;
+    }
+
     private StorageResult ExtractRootCore(GameItem root, int units, GameGridInventory destination,
-        Actionable mode, IActionSource source, bool wholeRootOnly)
+        Actionable mode, IActionSource source, bool wholeRootOnly, DirectWholeRootSink? direct = null)
     {
         if (root == null) throw new ArgumentNullException(nameof(root));
         if (destination == null) throw new ArgumentNullException(nameof(destination));
@@ -132,7 +149,7 @@ internal sealed class NetworkStorageFacade : IStorage, IWholeRootExtraction
         if (!TryMount(out var mounted, out var refused)) return refused;
 
         var cell = CellPages.CellOfStored(root, out var page);
-        if (cell == null || StorageService.Identify(root) is not { } key) return StorageResult.None(StorageStatus.NotStored);
+        if (cell == null || StorageService.Identify(root, out var identityFailure) is not { } key) return StorageResult.None(StorageStatus.NotStored);
         if (!mounted!.Cells.Contains(cell))
         {
             // A cell this network skipped because it cannot be read is unavailable; any other cell is elsewhere.
@@ -143,30 +160,46 @@ internal sealed class NetworkStorageFacade : IStorage, IWholeRootExtraction
         if (inventory == null || page < 0 || page >= inventory.View.Pages.Count ||
             inventory.View.Pages[page].IsProtected) return StorageResult.None(StorageStatus.NotStored);
 
-        var sink = new InventoryRootSink(destination, wholeRootOnly: wholeRootOnly);
+        if (direct != null && root.parentInventory is GameGridInventory sourcePage)
+        {
+            var sourceBay = cell.parentInventory;
+            bool PageLinked() => CellPages.IsPageLinked(cell, page, sourcePage);
+            direct.BindSource(key, identityFailure == NativeItemIdentityFailure.None, PageLinked, () => ReferenceEquals(cell.parentInventory, sourceBay) && PageLinked() &&
+                GeneralHelper.IsItemEffectivelyOwned(cell) && TryMount(out var live, out _) && live!.Inventories.Any(entry => ReferenceEquals(entry.Cell, cell) &&
+                    page < entry.Inventory.View.Pages.Count && !entry.Inventory.View.Pages[page].IsProtected));
+        }
+
+        var sink = direct == null ? new InventoryRootSink(destination, wholeRootOnly: wholeRootOnly) : null;
         long moved;
         var rootWasMissing = false;
         var settled = false;
         try
         {
-            var result = inventory.ExtractRoot(key, page, root.modifiedShape.minX, root.modifiedShape.minY, sink, mode, source);
+            var result = inventory.ExtractRoot(key, page, root.modifiedShape.minX, root.modifiedShape.minY,
+                (IRootSink?)direct ?? sink!, mode, source);
             rootWasMissing = result.StoppedBy.Outcome == TransferOutcome.SourceEmpty;
-            moved = mode == Actionable.Simulate ? (result.StoppedBy.IsMoved ? units : 0) : sink.MovedUnits;
+            moved = mode == Actionable.Simulate ? (result.StoppedBy.IsMoved ? units : 0) :
+                direct == null ? sink!.MovedUnits : direct.Outcome == DirectRootOutcome.Moved ? units : 0;
             settled = result.StoppedBy.Outcome != TransferOutcome.Unowned;
         }
         catch (Exception error)
         {
-            moved = sink.MovedUnits;
+            moved = direct?.Outcome == DirectRootOutcome.Moved ? units : sink?.MovedUnits ?? 0;
             _log($"Digital Storage: API root extract failed ({error.GetType().Name}: {error.Message}).");
         }
         finally
         {
             if (mode == Actionable.Modulate)
             {
-                // This cell's inventory, not the mounted one, made the move; its view is the one that is current.
-                if (settled) BasicCellHandler.Keep(cell, inventory.View);
+                // Direct moves can change other slots during source callbacks while cell observers defer invalidation.
+                if (direct is { TouchedSource: true } or { Outcome: DirectRootOutcome.Uncertain })
+                {
+                    BasicCellHandler.Invalidate(cell);
+                    StoredRootKeys.ForgetCell(cell);
+                }
+                else if (settled) BasicCellHandler.Keep(cell, inventory.View);
                 else BasicCellHandler.Invalidate(cell);
-                _access.Touched(cell);
+                if (direct == null || direct.Outcome == DirectRootOutcome.Moved) _access.Touched(cell);
             }
         }
 

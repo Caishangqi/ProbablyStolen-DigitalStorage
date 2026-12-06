@@ -953,3 +953,12 @@ category_cards_title,Rule cards
 partition_rule_title,Rule
 bus_slots_title,Slots
 stacking_display_title,Display
+integration_shopassist_section,Shop Assist
+integration_shopassist_label,Take goods from the digital network
+integration_shopassist_tooltip,"Shop Assist can stock the counter from online digital networks in the shop. Digital stock has its own source permission and reserve counts. Review goods on the counter before confirming the trade."
+integration_shopassist_auto,Allow digital goods for automatic stocking
+integration_shopassist_auto_desc,"Digital goods can be used automatically when automatic stocking is also enabled in Shop Assist."
+integration_shopassist_stacks,Allow whole stacks when filling the budget
+integration_shopassist_stacks_desc,"A stored stack can move only if every unit fits the budget, reserve rules and counter. Single-item stocking uses individual items."
+integration_shopassist_contents,Allow containers with contents
+integration_shopassist_contents_desc,"Offer a container with its contents only when all contents pass Shop Assist's protection and reserve rules."

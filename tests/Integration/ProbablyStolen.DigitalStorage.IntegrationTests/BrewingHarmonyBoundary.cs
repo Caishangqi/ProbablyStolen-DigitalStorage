@@ -14,12 +14,21 @@ internal static class AccessTools
 
     internal static List<MethodInfo> GetDeclaredMethods(Type? type) => new(type?.GetMethods(DeclaredMembers) ?? Array.Empty<MethodInfo>());
 
-    internal static ConstructorInfo? Constructor(Type? type) => type?.GetConstructor(DeclaredMembers, null, Type.EmptyTypes, null);
+    internal static ConstructorInfo? Constructor(Type? type, Type[]? arguments = null) =>
+        type?.GetConstructor(DeclaredMembers, null, arguments ?? Type.EmptyTypes, null);
 
     internal static FieldInfo? Field(string target)
     {
         var parts = target.Split(':');
         return TypeByName(parts[0])?.GetField(parts[1], DeclaredMembers);
+    }
+
+    internal static MethodInfo? Method(string target, Type[]? parameters = null)
+    {
+        var parts = target.Split(':');
+        var owner = TypeByName(parts[0]);
+        return owner == null ? null : parameters == null ? owner.GetMethod(parts[1], DeclaredMembers) :
+            owner.GetMethod(parts[1], DeclaredMembers, null, parameters, null);
     }
 
     internal static MethodInfo? DeclaredMethod(string name, Type[] arguments) => throw new NotSupportedException();
@@ -59,6 +68,13 @@ public sealed class CodeInstruction
 
 internal static class CodeInstructionExtensions
 {
+    internal static CodeInstruction MoveLabelsTo(this CodeInstruction instruction, CodeInstruction other)
+    {
+        other.labels.AddRange(instruction.labels);
+        instruction.labels.Clear();
+        return instruction;
+    }
+
     internal static int LocalIndex(this CodeInstruction instruction)
     {
         if (instruction.opcode == OpCodes.Ldloc_0 || instruction.opcode == OpCodes.Stloc_0) return 0;
@@ -72,6 +88,13 @@ internal static class CodeInstructionExtensions
 internal static class PatchProcessor
 {
     internal static Func<MethodBase, IEnumerable<KeyValuePair<OpCode, object>>>? MethodBody { get; set; }
+    internal static Func<MethodBase, List<CodeInstruction>>? OriginalInstructions { get; set; }
+
+    public static List<CodeInstruction> GetOriginalInstructions(MethodBase method, out ILGenerator? generator)
+    {
+        generator = null;
+        return OriginalInstructions?.Invoke(method) ?? new();
+    }
 
     internal static IEnumerable<KeyValuePair<OpCode, object>> ReadMethodBody(MethodBase method) =>
         (MethodBody ?? throw new NotSupportedException())(method);

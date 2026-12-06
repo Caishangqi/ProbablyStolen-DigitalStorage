@@ -48,7 +48,7 @@ internal sealed class MachineryPanelRow : PixelElement
     internal int PagesPanelReads { get; private set; }
     internal int StorageReads { get; private set; }
 
-    internal List<GameInventory> children
+    internal new List<GameInventory> children
     {
         get
         {

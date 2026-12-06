@@ -163,6 +163,15 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Networking\Storage\IStorageService.cs" Link="Api\IStorageService.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Storage\IStorage.cs" Link="Api\IStorage.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Storage\IWholeRootExtraction.cs" Link="Api\IWholeRootExtraction.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Storage\DirectInventorySlot.cs" Link="Api\DirectInventorySlot.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Storage\IDirectWholeRootExtraction.cs" Link="Api\IDirectWholeRootExtraction.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\DirectWholeRootSink.cs" Link="Storage\DirectWholeRootSink.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\ShopAssist\ShopAssistMemberShape.cs" Link="Compat\ShopAssist\ShopAssistMemberShape.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\ShopAssist\ShopAssistPatches.cs" Link="Compat\ShopAssist\ShopAssistPatches.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\ShopAssist\ShopAssistPlacementPolicy.cs" Link="Compat\ShopAssist\ShopAssistPlacementPolicy.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\ShopAssist\ShopAssistPlugin.cs" Link="Compat\ShopAssist\ShopAssistPlugin.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\ShopAssist\ShopAssistStocking.cs" Link="Compat\ShopAssist\ShopAssistStocking.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\ShopAssist\ShopAssistTargets.cs" Link="Compat\ShopAssist\ShopAssistTargets.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Storage\StorageResult.cs" Link="Api\StorageResult.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Storage\CellPageIdentity.cs" Link="Api\CellPageIdentity.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\CustomerStocking\StockingBridge.cs" Link="Compat\StockingBridge.cs" />

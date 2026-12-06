@@ -12,12 +12,13 @@ internal sealed class EmporiumEntry
     internal readonly GameGridInventory invElement;
     internal readonly GameGridInventory afterhourInventory = new();
     internal readonly GameSlotInventory afterhourPocketSlotInvBackpack = new();
-    internal EmporiumEntry(GameGridInventory inventory) => invElement = inventory;
+    internal EmporiumEntry(GameGridInventory inventory, GameGridInventory? counter = null) =>
+        (invElement, backInvinvElement) = (inventory, counter!);
     internal IEnumerable<GameItem> GetAllItems() => throw new InvalidOperationException("unexpected load audit");
 #nullable disable annotations
     internal readonly GameGridInventory backInvinvElement = null;
 #nullable restore annotations
-    internal readonly GameInventory? frontInvinvElement = null;
+    internal readonly GameGridInventory? frontInvinvElement = null;
     internal readonly GameSlotInventory? docInvElement = null;
     internal GraphNodeStorage? showcaseElement = null;
     internal GameItem? selectedBackpack = null;
@@ -26,7 +27,7 @@ internal sealed class EmporiumEntry
     internal readonly GameInventory? swapBufferElement = null;
     internal readonly GameInventory? soldElement = null;
     internal readonly GameInventory? bazarLeftinvElement = null;
-    internal readonly GameInventory? backInvinvElementCounter = null;
+    internal readonly GameGridInventory? backInvinvElementCounter = null;
     internal readonly GameInventory? responseInventory = null;
     internal readonly GameInventory? responseInventoryClosable = null;
     internal readonly GameInventory? drainInvElement = null;
@@ -49,6 +50,7 @@ internal sealed class PlayerStore
     internal static bool HasInstance => Instance != null;
     internal readonly object? storeService = null;
     internal int playerCash = 0;
+    internal StoreClientInstance? currentClientInstance = null;
 }
 
 internal sealed class StoreStation
@@ -122,6 +124,8 @@ internal sealed record GridShape(int minX, int minY, int globalWidth = 1, int gl
     internal GridShape Copy() => this with { };
     internal byte GetOutsideBounds() => 0;
     internal byte GetLocal(int x, int y) => cell;
+    internal bool Intersects(GridShape other) => minX < other.minX + other.width && minX + width > other.minX &&
+        minY < other.minY + other.height && minY + height > other.minY;
 }
 
 internal static class GridShapeCopy
@@ -142,17 +146,18 @@ internal sealed class GridShapeBuilder
     }
 
     internal GridShape Build() => _shape;
+    internal GridShape shape => _shape;
 }
 
 internal sealed class SlotMarker
 {
-    internal SlotMarker(GameInventory owner, GameItem? source = null, GameItem? stack = null, int capacity = 1) =>
-        (inventory, item, targetItem, numTransfer) = (owner, source, stack, capacity);
+    internal SlotMarker(GameInventory owner, GameItem? source = null, GameItem? stack = null, int capacity = 1, GridShape? shape = null) =>
+        (inventory, item, targetItem, numTransfer, itemGridShape) = (owner, source, stack, capacity, shape ?? new(0, 0));
     internal readonly GameInventory inventory;
     internal readonly GameItem? targetItem;
     internal readonly GameItem? item;
     internal readonly int numTransfer;
-    internal GridShape itemGridShape => new(0, 0);
+    internal readonly GridShape itemGridShape;
 
     internal int TryAcceptOnce(int requested)
     {
@@ -163,7 +168,11 @@ internal sealed class SlotMarker
             targetItem.unitCount += accepted;
             item.unitCount -= accepted;
         }
-        else if (accepted == item.unitCount) inventory.UncheckedAccept(item);
+        else if (accepted == item.unitCount)
+        {
+            item.modifiedShape = itemGridShape;
+            inventory.UncheckedAccept(item);
+        }
         else throw new InvalidOperationException("unexpected split into an empty slot");
         return accepted;
     }

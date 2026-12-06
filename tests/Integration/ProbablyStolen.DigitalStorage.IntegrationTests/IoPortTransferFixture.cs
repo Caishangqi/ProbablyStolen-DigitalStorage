@@ -233,17 +233,15 @@ internal sealed class IoPortTransferFixture : IDisposable
         return cell;
     }
 
-    internal GameItem AddRoot(GameItem cell, int id)
+    internal GameItem AddRoot(GameItem cell, int id, GameItem? item = null)
     {
         // A transfer compacts the cells it emptied, which drops their empty strip page.
         if (Pages(cell).Length < 2)
             Assert.That(CellPages.TryAppendStripPage(cell, PageGeometry.Strip(new BoundingSize(1, 2), 16)), Is.True);
-        var root = new GameItem("test.material")
-        {
-            uniqueId = id,
-            shape = new GameItemShape { width = 1, height = 2 },
-            modifiedShape = new GridShape(Pages(cell)[1].childItems.Count, 0)
-        };
+        var root = item ?? new GameItem("test.material");
+        root.uniqueId = id;
+        root.shape = new GameItemShape { width = 1, height = 2 };
+        root.modifiedShape = new GridShape(Pages(cell)[1].childItems.Count, 0);
         var page = Pages(cell)[1];
         page.Place(root);
         // A native placement ends with the page's End callback, as any outside change to a cell does.

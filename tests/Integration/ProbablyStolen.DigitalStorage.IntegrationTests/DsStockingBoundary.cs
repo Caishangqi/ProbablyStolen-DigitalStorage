@@ -121,7 +121,23 @@ namespace DsStocking
     }
 }
 
-internal sealed class StoreClient { }
+internal sealed class StoreClient
+{
+    internal bool isRequireVariety = false;
+    internal bool useClientBudget = false;
+    internal int Budget = 100;
+    internal int GetBudget() => Budget;
+    internal bool IsItemInVarietyList(GameItem item) => item.IsTag("SOLD_TAG");
+}
+
+internal sealed class StoreClientInstance
+{
+    private readonly StoreClient _client;
+
+    internal StoreClientInstance(StoreClient client) => _client = client;
+
+    internal StoreClient GetClientBlueprint() => _client;
+}
 
 internal sealed class StockingInventories : PixelElement
 {
