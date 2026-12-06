@@ -154,20 +154,20 @@ internal sealed partial class BasicCellHandler
         IReadOnlyList<PageView> pages)
     {
         var index = new Dictionary<ItemKey, (int, int, GameItem?)>();
-        var native = CellPages.Pages(cell);
         for (var page = 0; page < pages.Count; page++)
         {
             var view = pages[page];
-            if (view.IsProtected) continue;
+            if (view.IsProtected || CellPages.PageAt(cell, page) is not { } nativePage) continue;
             if (view.Kind == PageKind.Strip)
             {
                 for (var slot = 0; slot < view.Geometry.SlotCount; slot++)
                     if (view.KeyAt(slot) is { } key && !index.ContainsKey(key)) index.Add(key, (page, slot, null));
             }
-            else if (page < native.Count)
+            else
             {
-                foreach (var root in native[page].childItems)
-                    if (StoredRootKeys.Identify(root) is { } key && !index.ContainsKey(key)) index.Add(key, (page, -1, root));
+                foreach (var root in nativePage.childItems)
+                    if (!CellPages.IsExcludedRoot(cell, root) && StoredRootKeys.Identify(root) is { } key && !index.ContainsKey(key))
+                        index.Add(key, (page, -1, root));
             }
         }
         return index;
@@ -175,12 +175,12 @@ internal sealed partial class BasicCellHandler
 
     private static GameItem? RootAt(GameItem cell, IReadOnlyList<PageView> pages, int page, int slot, GameItem? known)
     {
-        var native = CellPages.Pages(cell);
-        if (page >= native.Count) return null;
+        var native = CellPages.PageAt(cell, page);
+        if (native == null) return null;
         if (known != null)
-            return ReferenceEquals(known.parentInventory, native[page]) && !IsDestroyed(known) ? known : null;
+            return ReferenceEquals(known.parentInventory, native) && !IsDestroyed(known) ? known : null;
         var (x, y) = StripLayout.SlotOrigin(pages[page].Geometry, slot);
-        foreach (var root in native[page].childItems)
+        foreach (var root in native.childItems)
             if (root.modifiedShape.minX == x && root.modifiedShape.minY == y && !IsDestroyed(root)) return root;
         return null;
     }

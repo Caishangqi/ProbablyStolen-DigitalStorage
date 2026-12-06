@@ -29,13 +29,21 @@ internal sealed partial class BasicCellHandler
         if (!IsCell(cell) || SaveManager.IsDecoding || CellPages.Tabs(cell) == null) return null;
         var health = CellHealth.Get(cell);
         if (!health.IsMountable) return null;
+        if (!CellTags.TryReadLayout(cell, out _))
+        {
+            CellHealth.Set(cell, new CellHealthState(CellHealthStatus.Protected, CellUnavailableReason.InvalidLayout));
+            diagnostics.Once(cell, LogVerbosity.Error, "cell_layout_unreadable", "Cell roots were excluded because its layout cannot be verified.",
+                () => CellLogFields.For(cell, LogField.Of("reason", "layout_unreadable")));
+            return null;
+        }
         try
         {
-            var state = health.Status is CellHealthStatus.ReadOnly or CellHealthStatus.Protected
+            var state = health.Status == CellHealthStatus.ReadOnly
                 ? CellWriteState.ExtractOnly : CellWriteState.Writable;
-            if (!IsLoaded(cell) && !CellPages.IsComplete(cell))
-                throw new InvalidOperationException("The pages do not match the layout.");
             var view = LoadView(cell, state);
+            if (CellPages.HasExcludedRoots(cell))
+                diagnostics.Once(cell, LogVerbosity.Error, "cell_root_audit_failed", "Some roots were excluded because their ownership or footprint could not be verified.",
+                    () => CellLogFields.For(cell, LogField.Of("reason", "root_audit_failed")));
             diagnostics.Once(cell, LogVerbosity.Verbose, "cell_mounted", "Cell mounted.", () =>
                 CellLogFields.For(cell, LogField.Of("types", view.TypeCount), LogField.Of("area", view.Usage.AreaUnits)));
             return new BasicCellInventory(view,
@@ -43,9 +51,12 @@ internal sealed partial class BasicCellHandler
         }
         catch (Exception error) when (error is InvalidOperationException or ArgumentException)
         {
-            var reason = error is ArgumentException ? CellUnavailableReason.InvalidTypeLimit : CellUnavailableReason.InvalidLayout;
-            CellHealth.Set(cell, new CellHealthState(CellHealthStatus.Unavailable, reason));
-            diagnostics.Once(cell, LogVerbosity.Error, "cell_read_failed", "Cell cannot be read and is unavailable.",
+            var reason = error is ArgumentException ? CellUnavailableReason.InvalidTypeLimit : CellUnavailableReason.RestoreFailed;
+            if (reason == CellUnavailableReason.InvalidTypeLimit)
+                CellHealth.Set(cell, new CellHealthState(CellHealthStatus.Unavailable, reason));
+            else
+                CellHealth.Set(cell, new CellHealthState(CellHealthStatus.Protected, reason));
+            diagnostics.Once(cell, LogVerbosity.Error, "cell_read_failed", "Some cell roots could not be verified.",
                 () => CellLogFields.For(cell, LogField.Of("reason", reason.ToString())), error);
             return null;
         }
@@ -76,7 +87,7 @@ internal sealed partial class BasicCellHandler
         {
             try
             {
-                var state = input.Health.Status is CellHealthStatus.ReadOnly or CellHealthStatus.Protected
+                var state = input.Health.Status == CellHealthStatus.ReadOnly
                     ? CellWriteState.ExtractOnly : CellWriteState.Writable;
                 input.View = LoadView(cell, state);
                 input.Health = CellHealth.Get(cell);

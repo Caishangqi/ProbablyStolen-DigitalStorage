@@ -190,14 +190,14 @@ internal sealed class NetworkStorageFacade : IStorage, IWholeRootExtraction
         if (!TryMount(out var mounted, out var refused)) return refused.Status;
         foreach (var (cell, inventory) in mounted!.Inventories)
         {
-            var pages = CellPages.Pages(cell);
             var views = inventory.View.Pages;
-            for (var index = 0; index < pages.Count && index < views.Count; index++)
+            for (var index = 0; index < views.Count; index++)
             {
-                if (views[index].IsProtected) continue;
-                foreach (var root in pages[index].childItems)
+                if (views[index].IsProtected || CellPages.PageAt(cell, index) is not { } page ||
+                    !CellPages.IsPageLinked(cell, index, page)) continue;
+                foreach (var root in page.childItems)
                 {
-                    if (root != null) output.Add(root);
+                    if (root != null && !CellPages.IsExcludedRoot(cell, root)) output.Add(root);
                 }
             }
         }

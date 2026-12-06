@@ -357,7 +357,43 @@ public sealed class IoPortTransferIntegrationTests
     }
 
     [Test]
-    public void TerminalStore_ReloadedDriveWithInvalidPageLayoutRejectsTheItem()
+    public void TerminalStore_UsesVerifiedPageWhenAnotherPageIsBroken()
+    {
+        using var fixture = new IoPortTransferFixture(IoPortDirection.Forward);
+        var terminal = fixture.AddTerminal();
+        var cell = fixture.DriveCell!;
+        fixture.AddRoot(cell, 120);
+        Assert.That(CellPages.TryAppendStripPage(cell, PageGeometry.Strip(new BoundingSize(1, 2), 16)), Is.True);
+        var verifiedPage = fixture.Pages(cell)[2];
+        var resident = new GameItem("test.material")
+        {
+            uniqueId = 121,
+            shape = new GameItemShape { width = 1, height = 2 },
+            modifiedShape = new GridShape(0, 0)
+        };
+        verifiedPage.Place(resident);
+        verifiedPage.onSlotAddItemEndFunc?.Invoke(resident, verifiedPage, null);
+        fixture.Pages(cell)[1].inventoryShape.width--;
+        BasicCellHandler.Invalidate(cell);
+        var external = new GameInventory();
+        var candidate = new GameItem("test.material")
+        {
+            uniqueId = 122,
+            shape = new GameItemShape { width = 1, height = 2 },
+            modifiedShape = new GridShape(0, 0)
+        };
+        external.Place(candidate);
+
+        var result = fixture.Store(terminal, candidate);
+
+        Assert.That(result.Status, Is.EqualTo(TerminalInsertionStatus.Success));
+        Assert.That(candidate.parentInventory, Is.SameAs(verifiedPage));
+        Assert.That(candidate.modifiedShape.minX, Is.EqualTo(1));
+        Assert.That(CellHealth.Get(cell).Status, Is.EqualTo(CellHealthStatus.Available));
+    }
+
+    [Test]
+    public void TerminalStore_ReloadedDriveWithInvalidPageLayoutRejectsItemWithoutLockingCell()
     {
         using var fixture = new IoPortTransferFixture(IoPortDirection.Forward);
         var terminal = fixture.AddTerminal();
@@ -380,6 +416,6 @@ public sealed class IoPortTransferIntegrationTests
         Assert.That(result.StoredAmount, Is.Zero);
         Assert.That(candidate.parentInventory, Is.SameAs(external));
         Assert.That(fixture.Roots(cell), Is.EqualTo(new[] { resident }));
-        Assert.That(CellHealth.IsUnavailable(cell), Is.True);
+        Assert.That(CellHealth.Get(cell).Status, Is.EqualTo(CellHealthStatus.Available));
     }
 }

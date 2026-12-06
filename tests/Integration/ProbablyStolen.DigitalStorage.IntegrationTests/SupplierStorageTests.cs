@@ -7,6 +7,7 @@ using ProbablyStolen.DigitalStorage.Api.Networking.Security;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Api.Storage;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Platform.Api;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.StorageTerminal;
 using ProbablyStolen.DigitalStorage.Platform.Content;
@@ -384,20 +385,33 @@ public sealed class SupplierStorageTests
     }
 
     [Test]
-    public void Load_OnlineCellWithBrokenPageLinks_ReportsUnavailable()
+    public void Load_WithOneBrokenPage_ContinuesUsingOtherVerifiedPages()
     {
         using var fixture = new IoPortTransferFixture();
         var terminal = fixture.AddTerminal();
         var cell = fixture.DriveCell!;
-        var root = fixture.AddRoot(cell, 104);
+        fixture.AddRoot(cell, 104);
+        Assert.That(CellPages.TryAppendStripPage(cell, PageGeometry.Strip(new BoundingSize(1, 2), 16)), Is.True);
+        var verifiedRoot = new GameItem("test.material")
+        {
+            uniqueId = 105,
+            shape = new GameItemShape { width = 1, height = 2 },
+            modifiedShape = new GridShape(0, 0)
+        };
+        var verifiedPage = fixture.Pages(cell)[2];
+        verifiedPage.Place(verifiedRoot);
+        verifiedPage.onSlotAddItemEndFunc?.Invoke(verifiedRoot, verifiedPage, null);
         fixture.Pages(cell)[1].parents.Clear();
         BasicCellHandler.Invalidate(cell);
         using var read = Open(fixture, terminal);
 
         Assert.That(read.Snapshot!.Online, Is.True);
-        Assert.That(read.Snapshot.StorageUnavailable, Is.True);
-        Assert.That(read.Snapshot.Entries, Is.Empty);
-        Assert.That(read.FindPreviewSample(StorageService.Identify(root)!), Is.Null);
+        Assert.That(read.Snapshot.StorageUnavailable, Is.False);
+        var key = StorageService.Identify(verifiedRoot)!;
+        Assert.That(read.Snapshot.Entries.Select(entry => entry.Key), Does.Contain(key));
+        Assert.That(read.Snapshot.Entries.Single(entry => entry.Key.Equals(key)).Amount, Is.EqualTo(1));
+        Assert.That(read.Snapshot.Entries.Sum(entry => entry.Amount), Is.EqualTo(1));
+        Assert.That(read.FindPreviewSample(key), Is.SameAs(verifiedRoot));
     }
 
     [Test]

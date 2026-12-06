@@ -64,6 +64,24 @@ public sealed class PageView
         return new PageView(geometry, occupied, keys, count, isProtected: false);
     }
 
+    internal static PageView StripWithRootCount(PageGeometry geometry,
+        IEnumerable<(int Slot, ItemKey? Key)> occupiedSlots, int rootCount)
+    {
+        if (geometry.Kind != PageKind.Strip) throw new ArgumentException("Only strip pages have slots.", nameof(geometry));
+        if (occupiedSlots == null) throw new ArgumentNullException(nameof(occupiedSlots));
+        if (rootCount < 0) throw new ArgumentOutOfRangeException(nameof(rootCount));
+        var occupied = new bool[geometry.SlotCount];
+        var keys = new ItemKey?[geometry.SlotCount];
+        foreach (var (slot, key) in occupiedSlots)
+        {
+            if (slot < 0 || slot >= occupied.Length || occupied[slot])
+                throw new ArgumentException($"Slot {slot} is outside the page or repeated.", nameof(occupiedSlots));
+            occupied[slot] = true;
+            keys[slot] = key;
+        }
+        return new PageView(geometry, occupied, keys, rootCount, isProtected: false);
+    }
+
     /// <summary>Creates an anchor or legacy page projection holding <paramref name="rootCount"/> roots.</summary>
     /// <exception cref="ArgumentException">The geometry is a strip page or the count is negative.</exception>
     public static PageView Unslotted(PageGeometry geometry, int rootCount)

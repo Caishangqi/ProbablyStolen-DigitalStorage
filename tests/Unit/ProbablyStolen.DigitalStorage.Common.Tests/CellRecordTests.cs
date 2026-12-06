@@ -94,10 +94,16 @@ public sealed class CellRecordTests
         Assert.That(locked.RisksItemLoss, Is.False);
         Assert.That(locked.IsMountable, Is.False);
         var tooNew = CellHealthState.AfterLoad(SchemaGate.TooNew, true, true);
-        Assert.That((tooNew.Reason, tooNew.RisksItemLoss), Is.EqualTo((CellUnavailableReason.SchemaTooNew, true)));
+        Assert.That((tooNew.Status, tooNew.Reason, tooNew.RisksItemLoss),
+            Is.EqualTo((CellHealthStatus.Unavailable, CellUnavailableReason.SchemaTooNew, false)));
         Assert.That(CellHealthState.AfterLoad(SchemaGate.Invalid, true, true).Reason, Is.EqualTo(CellUnavailableReason.SchemaTooNew));
-        Assert.That(CellHealthState.AfterLoad(SchemaGate.Current, false, true).Reason, Is.EqualTo(CellUnavailableReason.InvalidLayout));
-        Assert.That(CellHealthState.AfterLoad(SchemaGate.Current, true, false).Reason, Is.EqualTo(CellUnavailableReason.RestoreFailed));
+        var invalidLayout = CellHealthState.AfterLoad(SchemaGate.Current, false, true);
+        Assert.That((invalidLayout.Status, invalidLayout.Reason),
+            Is.EqualTo((CellHealthStatus.Protected, CellUnavailableReason.InvalidLayout)));
+        var incompletePages = CellHealthState.AfterLoad(SchemaGate.Current, true, false);
+        Assert.That((incompletePages.Status, incompletePages.Reason),
+            Is.EqualTo((CellHealthStatus.Protected, CellUnavailableReason.RestoreFailed)));
+        Assert.That(CellHealthState.AfterLoad(SchemaGate.TooOld, false, false).Status, Is.EqualTo(CellHealthStatus.Locked));
         Assert.That(new CellHealthState(CellHealthStatus.ReadOnly).IsMountable, Is.True);
     }
 

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
+using ProbablyStolen.DigitalStorage.Common.Diagnostics;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Storage;
@@ -66,9 +67,7 @@ internal sealed partial class StorageService
         internal GameItem? FindSample(ItemKey key) =>
             !_disposed && _samples.TryGetValue(key, out var item) && IsSample(item, key) ? item : null;
 
-        internal GameItem? FindPreviewSample(ItemKey key) => _committed && FindSample(key) is { } root &&
-            CellPages.OwnerOfPage(root.parentInventory) is { } cell && CellHealth.Get(cell).Status != CellHealthStatus.Protected
-            ? root : null;
+        internal GameItem? FindPreviewSample(ItemKey key) => _committed ? FindSample(key) : null;
 
         /// <summary>
         /// Mounts the terminal's network and loads each cell that is not loaded yet, then builds one entry per type.
@@ -122,7 +121,9 @@ internal sealed partial class StorageService
                 if (_disposed) yield break;
                 if (Sample(pair.Key) is not { } sample)
                 {
-                    _unavailable = true;
+                    _service._diagnostics.Once(_terminal, LogVerbosity.Error, "terminal_sample_missing",
+                        "One stored type could not be represented because no verified sample root was found.",
+                        () => new[] { LogField.Of("reason", "sample_root_unavailable") });
                     continue;
                 }
                 _samples.Add(pair.Key, sample);
@@ -238,7 +239,7 @@ internal sealed partial class StorageService
         }
 
         private static bool CanLoadInSteps(GameItem cell) => BasicCellHandler.IsCell(cell) && !SaveManager.IsDecoding &&
-            CellHealth.Get(cell).IsMountable && CellPages.IsComplete(cell);
+            CellHealth.Get(cell).IsMountable && CellTags.TryReadLayout(cell, out _);
 
         // A failed step leaves the cell unloaded; mounting it then loads it at once and reports why it is unavailable.
         private static bool TryStep(IEnumerator<int> steps)
@@ -251,11 +252,10 @@ internal sealed partial class StorageService
         {
             if (_service.ReadCell(cell) is not { } inventory)
             {
-                _unavailable = true;
+                if (CellHealth.Get(cell).Status != CellHealthStatus.Protected) _unavailable = true;
                 return false;
             }
             var isProtected = IsProtected(inventory.View);
-            _unavailable |= isProtected;
             var contributions = Contributions(inventory.View.Usage);
             _mounted.Add(cell, _mounts.Count);
             _mounts.Add(new Mount(cell, BasicCellHandler.Version(cell), isProtected, contributions));

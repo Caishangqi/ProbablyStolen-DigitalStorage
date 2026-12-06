@@ -68,10 +68,10 @@ internal sealed class CellRootPort : ICellPagesPort
         TransferProfile.Add(TransferPart.LayoutRead, layoutMark);
         if (!hasLayout || page >= layout!.Pages.Count)
             throw new RootTransferNotStartedException("The target page is not in the cell layout.");
-        var pages = CellPages.Pages(_cell);
-        if (page >= pages.Count) throw new RootTransferNotStartedException("The target page does not exist.");
+        var target = CellPages.PageAt(_cell, page);
+        if (target == null || !CellPages.IsPageLinked(_cell, page, target))
+            throw new RootTransferNotStartedException("The target page is not linked to the cell.");
 
-        var target = pages[page];
         var (x, y) = StripLayout.SlotOrigin(layout.Pages[page], slot);
         var shape = new GridShapeBuilder(item.modifiedShape).SetPosition(x, y).Build();
         if (root.Origin is DetachedOverflowRoot overflow)
@@ -196,10 +196,10 @@ internal sealed class CellRootSource : INativeRootSource, IRootLookup
     /// </exception>
     public GameItem? Resolve(RootSnapshot root)
     {
-        var pages = CellPages.Pages(_cell);
-        var page = root.Page < pages.Count ? pages[root.Page] : null;
+        var page = CellPages.PageAt(_cell, root.Page);
         var item = page?.childItems.FirstOrDefault(candidate =>
             candidate.modifiedShape.minX == root.X && candidate.modifiedShape.minY == root.Y);
+        if (item != null && CellPages.IsExcludedRoot(_cell, item)) return null;
         if (item != null && root.PhysicalIdentity != null && !ReferenceEquals(root.PhysicalIdentity, PhysicalIdentityOf(item)))
             return null;
         if (item == null || _types.ContainsKey(item) || !_confirmed.Add(item)) return item;
@@ -220,21 +220,20 @@ internal sealed class CellRootSource : INativeRootSource, IRootLookup
 
     private IEnumerable<(int Index, GameGridInventory Page)> AllowedPages()
     {
-        var pages = CellPages.Pages(_cell);
-        if (_view != null && pages.Count != _view.Pages.Count)
-            throw new InvalidOperationException("The cell view no longer matches its pages.");
-        if (!_unslottedOnly)
-            return pages.Select((page, index) => (index, page)).Where(entry => IsAllowed(entry.index));
-        if (!CellTags.TryReadLayout(_cell, out var layout) || layout!.Pages.Count != pages.Count)
-            throw new InvalidOperationException("The cell layout does not match its pages.");
-        return pages.Select((page, index) => (index, page)).Where(entry => IsAllowed(entry.index) &&
-            layout.Pages[entry.index].Kind != PageKind.Strip);
+        if (!CellTags.TryReadLayout(_cell, out var layout)) yield break;
+        for (var index = 0; index < layout!.Pages.Count; index++)
+        {
+            if (_unslottedOnly && layout.Pages[index].Kind == PageKind.Strip) continue;
+            if (IsAllowed(index) && CellPages.PageAt(_cell, index) is { } page &&
+                CellPages.IsPageLinked(_cell, index, page)) yield return (index, page);
+        }
     }
 
-    private bool IsAllowed(int page) => _view == null || !_view.Pages[page].IsProtected;
+    private bool IsAllowed(int page) => _view == null || page < _view.Pages.Count && !_view.Pages[page].IsProtected;
 
 
-    private bool Matches(int page, GameItem item) => _key == null || _key.Equals(TypeOf(page, item));
+    private bool Matches(int page, GameItem item) => !CellPages.IsExcludedRoot(_cell, item) &&
+        (_key == null || _key.Equals(TypeOf(page, item)));
 
     private ItemKey? TypeOf(int page, GameItem item)
     {

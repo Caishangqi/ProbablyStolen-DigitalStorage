@@ -54,7 +54,7 @@ public readonly struct CellHealthState
     public CellHealthState(CellHealthStatus status, CellUnavailableReason reason = CellUnavailableReason.None)
     {
         Status = status;
-        Reason = status == CellHealthStatus.Unavailable ? reason : CellUnavailableReason.None;
+        Reason = reason;
     }
 
     /// <summary>Gets an available state.</summary>
@@ -63,12 +63,12 @@ public readonly struct CellHealthState
     /// <summary>Gets the status.</summary>
     public CellHealthStatus Status { get; }
 
-    /// <summary>Gets the reason of an unavailable state.</summary>
+    /// <summary>Gets the reason a cell or a subset of its pages is restricted.</summary>
     public CellUnavailableReason Reason { get; }
 
-    /// <summary>Gets whether saving now could lose items, so the player must be told not to save.</summary>
-    /// <remarks>Locked and pending cells keep their pages and are safe to save; they are never warned about.</remarks>
-    public bool RisksItemLoss => Status == CellHealthStatus.Unavailable && Reason != CellUnavailableReason.InvalidTypeLimit;
+    /// <summary>Gets whether the session policy requires a save warning.</summary>
+    /// <remarks>Native roots and tags are retained, so recovery faults never prohibit saving.</remarks>
+    public bool RisksItemLoss => false;
 
     /// <summary>Gets whether the cell may be mounted in a network.</summary>
     public bool IsMountable => Status is CellHealthStatus.Available or CellHealthStatus.ReadOnly or
@@ -82,8 +82,9 @@ public readonly struct CellHealthState
     {
         if (gate is SchemaGate.TooNew or SchemaGate.Invalid)
             return new CellHealthState(CellHealthStatus.Unavailable, CellUnavailableReason.SchemaTooNew);
-        if (!layoutValid) return new CellHealthState(CellHealthStatus.Unavailable, CellUnavailableReason.InvalidLayout);
-        if (!pagesComplete) return new CellHealthState(CellHealthStatus.Unavailable, CellUnavailableReason.RestoreFailed);
-        return gate == SchemaGate.TooOld ? new CellHealthState(CellHealthStatus.Locked) : Available;
+        if (gate == SchemaGate.TooOld) return new CellHealthState(CellHealthStatus.Locked);
+        if (!layoutValid || !pagesComplete) return new CellHealthState(CellHealthStatus.Protected,
+            !layoutValid ? CellUnavailableReason.InvalidLayout : CellUnavailableReason.RestoreFailed);
+        return Available;
     }
 }

@@ -108,9 +108,67 @@ public sealed class CellRecoveryPlan
     public bool IsSafe => Failure == RecoveryFailure.None;
 }
 
-/// <summary>Builds a deterministic recovery plan without touching native objects.</summary>
+internal readonly struct RecoveryRootPlan
+{
+    internal RecoveryRootPlan(int rootIndex, RecoveryMove? move, RecoveryFailure failure)
+    {
+        RootIndex = rootIndex;
+        Move = move;
+        Failure = failure;
+    }
+
+    internal int RootIndex { get; }
+    internal RecoveryMove? Move { get; }
+    internal RecoveryFailure Failure { get; }
+    internal bool IsSafe => Failure == RecoveryFailure.None;
+}
+
+/// <summary>Builds deterministic, side-effect-free recovery plans for restored strip pages.</summary>
 public static class CellRecoveryPlanner
 {
+    internal static RecoveryRootPlan PlanOne(IReadOnlyList<PageView> pages, RecoveryRoot root)
+    {
+        var plan = Plan(pages, new[] { root });
+        if (!plan.IsSafe) return new RecoveryRootPlan(0, null, plan.Failure);
+        return new RecoveryRootPlan(0, plan.Moves.Count == 0 ? null : plan.Moves[0], RecoveryFailure.None);
+    }
+
+    internal static void ProjectMove(IList<PageView> pages, RecoveryRoot root, RecoveryMove move)
+    {
+        var source = pages[move.SourcePage];
+        if (source.Kind == PageKind.Strip)
+        {
+            if (move.SourceSlot >= 0 && source.IsOccupied(move.SourceSlot)) source.Release(move.SourceSlot);
+        }
+        else
+        {
+            source.Release(-1);
+        }
+
+        if (move.AppendPage)
+            pages.Add(PageView.Strip(StripLayout.PageFor(move.Size), Array.Empty<int>()));
+        pages[move.TargetPage].Occupy(move.TargetSlot, root.Key);
+    }
+
+    internal static IReadOnlyList<RecoveryRootPlan> PlanEach(IReadOnlyList<PageView> pages,
+        IReadOnlyList<RecoveryRoot> roots)
+    {
+        if (pages == null) throw new ArgumentNullException(nameof(pages));
+        if (roots == null) throw new ArgumentNullException(nameof(roots));
+
+        var projected = pages.Select(page => page.Clone()).ToList();
+        var outcomes = new List<RecoveryRootPlan>(roots.Count);
+        for (var index = 0; index < roots.Count; index++)
+        {
+            var root = roots[index];
+            var outcome = PlanOne(projected, root);
+            outcomes.Add(new RecoveryRootPlan(index, outcome.Move, outcome.Failure));
+            if (outcome.Move is { } move) ProjectMove(projected, root, move);
+        }
+
+        return outcomes;
+    }
+
     /// <summary>
     /// Plans only roots whose actual size/slot does not match the current strip geometry. Existing valid roots reserve
     /// their slots. A source slot of an anomalous root is released before selecting a target, but duplicate ownership

@@ -78,11 +78,10 @@ public static class StoredItemPresence
     {
         if (inventory is not GameGridInventory page || !page.overrideLockInsert || owner == null ||
             !BasicCellHandler.IsCell(owner)) return false;
-        foreach (var candidate in CellPages.Pages(owner))
-        {
-            if (ReferenceEquals(candidate, page)) return true;
-        }
-
+        var tabs = CellPages.Tabs(owner);
+        if (tabs == null) return false;
+        for (var index = 0; index < tabs.count; index++)
+            if (ReferenceEquals(tabs.GetTabInventory(index), page)) return true;
         return false;
     }
 

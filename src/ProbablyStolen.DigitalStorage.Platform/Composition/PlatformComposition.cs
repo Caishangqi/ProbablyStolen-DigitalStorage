@@ -210,7 +210,10 @@ public sealed class PlatformComposition : IDisposable
             drive => NativeCellResolver.Get(drive));
         var cellHealth = new CellHealth(text, cellDiagnostics);
         var migration = new LegacyMigration(cellHealth, cellDiagnostics);
-        var recovery = new CellRecovery(cellHealth, cellDiagnostics);
+        var recovery = new CellRecovery(new ICellRecoveryStrategy[]
+        {
+            new ShapeRecoveryStrategy(cellDiagnostics)
+        });
         var inventorySources = new NativeInventorySources();
         var transferDiagnostics = new TransferDiagnostics(diagnosticLogger, categories.Transfer);
         var networkPower = new GridNetworkPowerCoordinator(networkScanner, logs.Transfer.Sink(LogVerbosity.Info, "store_rejected"),
@@ -218,7 +221,8 @@ public sealed class PlatformComposition : IDisposable
         {
             // Migration failures during play need the same warning as failures during loading.
             var migrated = migration.TryMigrate(cell);
-            if (!migrated) cellHealth.WarnDoNotSave(1, "failed to migrate");
+            if (!migrated)
+                cellDiagnostics.Write(LogVerbosity.Error, "cell_migration_failed", "Storage cell migration failed.");
             return migrated;
         }, cellDiagnostics, inventorySources);
         var eventBus = new StorageEventBus(logs.Network.Sink(LogVerbosity.Error, "event_handler_failed"));

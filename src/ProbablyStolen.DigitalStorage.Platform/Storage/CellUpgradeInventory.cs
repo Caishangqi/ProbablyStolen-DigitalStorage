@@ -164,8 +164,10 @@ internal static class CellUpgradeInventory
         {
             if (NeedsUsage(modules.Modules[index]))
             {
+                var pageFault = CellHealth.Get(cell).Status == CellHealthStatus.Protected;
                 usage = ReadUsage(cell, ReadLive);
-                available = usage.Status == CellModuleUsage.ReadStatus.Ready;
+                available = usage.Status == CellModuleUsage.ReadStatus.Ready &&
+                    (pageFault || !CellPages.HasExcludedRoots(cell));
             }
             else
             {

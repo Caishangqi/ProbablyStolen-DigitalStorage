@@ -234,13 +234,23 @@ internal sealed class WorkbenchUsageTests
         bench.FailRead(failure);
 
         Assert.That(bench.Refresh.Refresh(), Is.True);
-        Assert.That(fixture.Usage.Find(bench.Cell)?.Status, Is.EqualTo(CellModuleUsage.ReadStatus.Unavailable));
-        Assert.That(fixture.Usage.Find(bench.Cell)?.StoredTypes, Is.Zero);
-        Assert.That(fixture.Lines(bench.Module), Is.EqualTo(new[] { Unavailable }));
-        Assert.That(fixture.Lines(equal), Is.EqualTo(blockEqual ? new[] { Unavailable } : Array.Empty<string>()));
+        if (failure == "incomplete")
+        {
+            Assert.That(fixture.Usage.Find(bench.Cell)?.Status, Is.EqualTo(CellModuleUsage.ReadStatus.Unavailable));
+            Assert.That(fixture.Usage.Find(bench.Cell)?.StoredTypes, Is.Zero);
+            Assert.That(fixture.Lines(bench.Module), Is.EqualTo(new[] { Unavailable }));
+            Assert.That(fixture.Lines(equal), Is.EqualTo(blockEqual ? new[] { Unavailable } : Array.Empty<string>()));
+        }
+        else
+        {
+            Assert.That(fixture.Usage.Find(bench.Cell)?.Status, Is.EqualTo(CellModuleUsage.ReadStatus.Ready));
+            Assert.That(fixture.Usage.Find(bench.Cell)?.StoredTypes, Is.EqualTo(259));
+            Assert.That(fixture.Lines(bench.Module), Is.EqualTo(new[] { "module_refusal_typesexceedlimit:3" }));
+            Assert.That(fixture.Lines(equal), Is.Empty);
+        }
         Assert.That(bench.Refresh.Refresh(), Is.False);
         Assert.That(bench.LayoutChecks, Is.EqualTo(2));
-        Assert.That(fixture.Errors, Has.Count.EqualTo(failure == "unreadable" ? 1 : 0));
+        Assert.That(fixture.Errors, Is.Empty);
 
         bench.RestoreLayout();
         bench.SetContents(128);
@@ -289,17 +299,17 @@ internal sealed class WorkbenchUsageTests
         Assert.That(bench.RootReads, Is.EqualTo(4));
     }
 
-    [TestCase("incomplete", 0)]
-    [TestCase("unavailable", 0)]
-    [TestCase("unreadable", 1)]
-    [TestCase("protected", 1)]
-    public void Removal_ValidReductionFailsClosedWhenLiveUsageIsUnknown(string failure, int expectedReads)
+    [TestCase("incomplete", 0, false)]
+    [TestCase("unavailable", 0, false)]
+    [TestCase("unreadable", 1, false)]
+    [TestCase("protected", 1, false)]
+    public void Removal_ValidReductionUsesOnlyVerifiedUsage(string failure, int expectedReads, bool expectedAllowed)
     {
         using var fixture = new Fixture();
         var bench = fixture.Workbench(0);
         bench.Refresh.Refresh();
         bench.FailRead(failure);
-        Assert.That(CellUpgradeInventory.CanRemove(bench.Cell, bench.Bay, bench.Module), Is.False);
+        Assert.That(CellUpgradeInventory.CanRemove(bench.Cell, bench.Bay, bench.Module), Is.EqualTo(expectedAllowed));
         Assert.That(bench.RootReads, Is.EqualTo(1 + expectedReads));
     }
 

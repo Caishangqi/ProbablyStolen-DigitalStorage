@@ -22,14 +22,13 @@ namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 /// </remarks>
 internal sealed class LegacyMigration
 {
-    private readonly CellHealth _health;
     private readonly CellDiagnostics _diagnostics;
     private readonly HashSet<GameItem> _running = new();
 
     internal LegacyMigration(CellHealth health, CellDiagnostics diagnostics)
     {
-        _health = health ?? throw new ArgumentNullException(nameof(health));
-        _diagnostics = diagnostics;
+            _ = health ?? throw new ArgumentNullException(nameof(health));
+            _diagnostics = diagnostics;
     }
 
     /// <summary>Migrates every pending cell of the loaded save; runs after the load audit and type backfill.</summary>
@@ -49,7 +48,9 @@ internal sealed class LegacyMigration
                 () => new[] { LogField.Of("checked", pending), LogField.Of("failed", failed) });
         }
 
-        if (failed > 0) _health.WarnDoNotSave(failed, "failed to migrate");
+        if (failed > 0)
+            _diagnostics.Write(LogVerbosity.Error, "cell_migration_failed", "Some storage roots could not be migrated.",
+                () => new[] { LogField.Of("cells", failed) });
     }
 
     /// <summary>Gets whether a cell still uses schema 1 and may be migrated now.</summary>
@@ -71,7 +72,7 @@ internal sealed class LegacyMigration
         }
         catch (Exception error)
         {
-            CellHealth.Set(cell, new CellHealthState(CellHealthStatus.Unavailable, CellUnavailableReason.MigrationFailed));
+            CellHealth.Set(cell, new CellHealthState(CellHealthStatus.Protected, CellUnavailableReason.MigrationFailed));
             _diagnostics.Once(cell, LogVerbosity.Error, "cell_migration_failed", "Cell migration stopped.",
                 () => CellLogFields.For(cell), error);
             return false;

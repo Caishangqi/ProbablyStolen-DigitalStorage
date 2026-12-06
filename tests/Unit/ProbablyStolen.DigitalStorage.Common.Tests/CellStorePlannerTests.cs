@@ -91,6 +91,22 @@ public sealed class CellStorePlannerTests
     }
 
     [Test]
+    public void ProtectedPage_DoesNotMakeTheWholeCellExtractOnly()
+    {
+        var cell = Cell(new[]
+        {
+            PageView.Protected(StripLayout.PageFor(OneByOne), 1),
+            Strip(OneByOne, 0)
+        });
+
+        var plan = Plan(cell, OneByOne);
+
+        Assert.That(cell.WriteState, Is.EqualTo(CellWriteState.Writable));
+        Assert.That(plan.IsAccepted, Is.True);
+        Assert.That((plan.Page, plan.Slot), Is.EqualTo((2, 1)));
+    }
+
+    [Test]
     public void TooLarge_RejectsItemsOutside12x12InEveryScope()
     {
         Assert.That(Plan(Cell(), new BoundingSize(13, 1)).Rejection, Is.EqualTo(StoreRejection.TooLarge));

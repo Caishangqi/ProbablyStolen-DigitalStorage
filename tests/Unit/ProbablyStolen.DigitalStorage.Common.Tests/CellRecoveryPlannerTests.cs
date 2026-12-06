@@ -66,6 +66,80 @@ public sealed class CellRecoveryPlannerTests
         Assert.That(plan.Moves[1].AppendPage, Is.False);
     }
     [Test]
+    public void LaterUnsupportedRoot_LeavesEarlierIndependentMoveAvailable()
+    {
+        var plan = CellRecoveryPlanner.Plan(new[] { Anchor() }, new[]
+        {
+            new RecoveryRoot(0, -1, TwoByTwo, Apple, 1),
+            new RecoveryRoot(0, -1, new BoundingSize(13, 1), Apple, 1)
+        });
+
+        Assert.That(plan.IsSafe, Is.False);
+        Assert.That(plan.Failure, Is.EqualTo(RecoveryFailure.UnsupportedSize));
+        Assert.That(plan.Moves, Has.Count.EqualTo(1));
+        Assert.That((plan.Moves[0].SourcePage, plan.Moves[0].TargetPage, plan.Moves[0].TargetSlot),
+            Is.EqualTo((0, 1, 0)));
+    }
+
+    [Test]
+    public void PlanEach_FailedRootDoesNotBlockIndependentLaterRoot()
+    {
+        var roots = new[]
+        {
+            new RecoveryRoot(0, -1, new BoundingSize(13, 1), Apple, 1),
+            new RecoveryRoot(0, -1, TwoByTwo, Apple, 1)
+        };
+
+        var outcomes = CellRecoveryPlanner.PlanEach(new[] { PageView.Unslotted(PageGeometry.Anchor, roots.Length) }, roots);
+
+        Assert.That(outcomes, Has.Count.EqualTo(2));
+        Assert.That(outcomes.Select(outcome => outcome.RootIndex), Is.EqualTo(new[] { 0, 1 }));
+        Assert.That(outcomes[0].Failure, Is.EqualTo(RecoveryFailure.UnsupportedSize));
+        Assert.That(outcomes[0].Move, Is.Null);
+        Assert.That(outcomes[1].IsSafe, Is.True);
+        Assert.That(outcomes[1].Move!.Value.TargetPage, Is.EqualTo(1));
+        Assert.That(outcomes[1].Move!.Value.TargetSlot, Is.EqualTo(0));
+    }
+
+    [Test]
+    public void PlanEach_ReservesSuccessfulTargetsForLaterRoots()
+    {
+        var roots = new[]
+        {
+            new RecoveryRoot(0, -1, ThreeByThree, Apple, 1),
+            new RecoveryRoot(0, -1, ThreeByThree, Apple, 1)
+        };
+
+        var outcomes = CellRecoveryPlanner.PlanEach(new[] { PageView.Unslotted(PageGeometry.Anchor, roots.Length) }, roots);
+
+        Assert.That(outcomes.Select(outcome => outcome.Move!.Value.TargetSlot), Is.EqualTo(new[] { 0, 1 }));
+        Assert.That(outcomes.Select(outcome => outcome.Move!.Value.AppendPage), Is.EqualTo(new[] { true, false }));
+    }
+
+    [Test]
+    public void UnknownRootType_StillOccupiesItsStripSlot()
+    {
+        var page = PageView.Strip(StripLayout.PageFor(TwoByTwo), new[] { (0, (ItemKey?)null) });
+
+        Assert.That(page.IsOccupied(0), Is.True);
+        Assert.That(page.KeyAt(0), Is.Null);
+        Assert.That(page.FirstFreeSlot(), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void UnknownFootprint_ReservesEverySlotWithoutProtectingHealthyPageUse()
+    {
+        var geometry = StripLayout.PageFor(TwoByTwo);
+        var page = PageView.StripWithRootCount(geometry,
+            Enumerable.Range(0, geometry.SlotCount).Select(slot => (slot, (ItemKey?)null)), rootCount: 1);
+
+        Assert.That(page.IsProtected, Is.False);
+        Assert.That(page.RootCount, Is.EqualTo(1));
+        Assert.That(Enumerable.Range(0, geometry.SlotCount).All(page.IsOccupied), Is.True);
+        Assert.That(Enumerable.Range(0, geometry.SlotCount).All(slot => page.KeyAt(slot) == null), Is.True);
+    }
+
+    [Test]
     public void UnsupportedSize_LeavesPlanEmptyAndUnavailable()
     {
         var plan = CellRecoveryPlanner.Plan(new[] { Anchor() },

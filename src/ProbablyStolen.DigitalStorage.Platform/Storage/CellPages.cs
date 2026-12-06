@@ -29,6 +29,25 @@ internal static partial class CellPages
     internal const string PanelRole = "digital_storage.pages";
 
     private static readonly ConditionalWeakTable<GameItem, PageSetSwap<MachineryTabs>> Swaps = new();
+    private static readonly ConditionalWeakTable<GameItem, ExcludedRoots> Excluded = new();
+
+    internal static bool IsExcludedRoot(GameItem cell, GameItem root) =>
+        Excluded.TryGetValue(cell, out var roots) && roots.Items.Contains(root);
+
+    internal static bool HasExcludedRoots(GameItem cell) =>
+        Excluded.TryGetValue(cell, out var roots) && roots.Items.Count > 0;
+
+    internal static void ExcludeRoot(GameItem cell, GameItem root)
+    {
+        Excluded.GetValue(cell, _ => new ExcludedRoots()).Items.Add(root);
+        BasicCellHandler.InvalidateWithRoots(cell);
+        QueueInventoryChange(cell);
+    }
+
+    private sealed class ExcludedRoots
+    {
+        internal readonly HashSet<GameItem> Items = new();
+    }
 
     /// <summary>Creates the pages panel with its anchor page.</summary>
     internal static MachineryPanel CreatePanel(string label)
@@ -41,6 +60,28 @@ internal static partial class CellPages
     /// <summary>Gets the page tabs of a cell, or null when the item has no pages panel.</summary>
     internal static MachineryTabs? Tabs(GameItem cell) =>
         (cell.contentWindow?.childElement as MachineryPanelRow)?.GetPanel(PanelRole)?.content as MachineryTabs;
+
+    /// <summary>Gets a page without changing its native tab index.</summary>
+    internal static GameGridInventory? PageAt(GameItem cell, int index) =>
+        index >= 0 ? Tabs(cell)?.GetTabInventory(index) as GameGridInventory : null;
+
+    internal static bool IsPageLinked(GameItem cell, int index, GameGridInventory page)
+    {
+        try
+        {
+            var tabs = Tabs(cell);
+            var row = cell.contentWindow?.childElement as MachineryPanelRow;
+            var panel = row?.GetPanel(PanelRole);
+            return row != null && tabs != null && panel != null && ReferenceEquals(panel.content, tabs) && panel.owner != null &&
+                ((PixelElement)tabs).IsRenderingChildOf(panel) && ReferenceEquals(tabs.owner, panel.owner) &&
+                index >= 0 && index < tabs.count && ReferenceEquals(tabs.GetTabInventory(index), page) &&
+                page.parents.Contains(panel.owner);
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     /// <summary>Gets the pages in page order.</summary>
     internal static IReadOnlyList<GameGridInventory> Pages(GameItem cell)
@@ -167,10 +208,10 @@ internal static partial class CellPages
         if (root?.parentInventory is not GameGridInventory page || !page.overrideLockInsert) return null;
         var cell = page.GetParentItem();
         if (!BasicCellHandler.IsCell(cell)) return null;
-        var pages = Pages(cell!);
-        for (var index = 0; index < pages.Count; index++)
+        if (!CellTags.TryReadLayout(cell!, out var layout)) return null;
+        for (var index = 0; index < layout!.Pages.Count; index++)
         {
-            if (ReferenceEquals(pages[index], page))
+            if (ReferenceEquals(PageAt(cell!, index), page))
             {
                 pageIndex = index;
                 return cell;
@@ -229,68 +270,169 @@ internal static partial class CellPages
         Action<IReadOnlyList<PageView>, CellUsage> complete)
     {
         _ = StorageCellTier.FromCellId(cell.identifier) ?? throw new InvalidOperationException("Unknown storage cell tier.");
-        if (!CellTags.TryReadLayout(cell, out var layout)) throw new InvalidOperationException("The cell layout cannot be read.");
-        var pages = Pages(cell);
-        if (pages.Count != layout!.Pages.Count)
-            throw new InvalidOperationException($"The cell pages do not match its layout. expected_pages={layout.Pages.Count} actual_pages={pages.Count}");
-
+        if (!CellTags.TryReadLayout(cell, out var layout))
+            throw new InvalidOperationException("The cell layout cannot be read.");
+        var descriptor = layout!;
         var usage = new CellUsage();
-        var views = new List<PageView>(pages.Count);
+        var ambiguousRoots = new HashSet<GameItem>();
+        var occurrences = new Dictionary<GameItem, int>();
+        for (var pageIndex = 0; pageIndex < descriptor.Pages.Count; pageIndex++)
+        {
+            if (PageAt(cell, pageIndex) is not { } indexedPage) continue;
+            foreach (var root in indexedPage.childItems)
+            {
+                if (root == null) continue;
+                if (occurrences.TryGetValue(root, out var count))
+                {
+                    occurrences[root] = count + 1;
+                    ambiguousRoots.Add(root);
+                }
+                else occurrences.Add(root, 1);
+            }
+        }
+        var views = new List<PageView>(descriptor.Pages.Count);
         var seenRoots = new HashSet<GameItem>();
-        for (var index = 0; index < pages.Count; index++)
+        for (var index = 0; index < descriptor.Pages.Count; index++)
         {
             CellReadProfile.AddPage();
-            var geometry = layout.Pages[index];
-            var nativePage = pages[index];
+            var geometry = descriptor.Pages[index];
+            var nativePage = PageAt(cell, index);
+            if (nativePage == null || !IsPageLinked(cell, index, nativePage) ||
+                nativePage.inventoryShape.width != geometry.Width || nativePage.inventoryShape.height != geometry.Height)
+            {
+                views.Add(PageView.Protected(geometry, nativePage?.childItems.Count ?? 0));
+                yield return index + 1;
+                continue;
+            }
             var roots = nativePage.childItems.ToArray();
-            var slots = new List<(int Slot, ItemKey? Key)>();
-            var accepted = new List<(ItemKey Key, int Units, BoundingSize Size)>();
-            var protectedPage = false;
+
+            var slots = new Dictionary<int, (ItemKey? Key, GameItem Root)>();
+            var reservedSlots = new HashSet<int>();
+            var accepted = new List<(ItemKey Key, int Units, BoundingSize Size, GameItem Root)>();
+            var unknownFootprint = false;
             for (var at = 0; at < roots.Length; at++)
             {
                 var root = roots[at];
-                if (root == null || !seenRoots.Add(root) || !ReferenceEquals(root.parentInventory, nativePage) ||
-                    root is GameItemElement element && element.IsDestroyed())
-                    throw new InvalidOperationException($"A root has uncertain page ownership. page={index}");
-                var size = SizeOf(root);
-                var slot = -1;
-                if (geometry.Kind == PageKind.Strip)
+                if (root == null) continue;
+                if (!seenRoots.Add(root) || ambiguousRoots.Contains(root))
                 {
-                    slot = StripLayout.SlotIndexAt(geometry, root.modifiedShape.minX, root.modifiedShape.minY);
-                    if (!size.Equals(geometry.SlotSize) || slot < 0 || slots.Any(existing => existing.Slot == slot))
+                    ExcludeRoot(cell, root);
+                    if (geometry.Kind == PageKind.Strip) unknownFootprint = true;
+                    yield return index;
+                    continue;
+                }
+                if (IsExcludedRoot(cell, root))
+                {
+                    if (geometry.Kind == PageKind.Strip)
                     {
-                        protectedPage = true;
-                        yield return index;
-                        continue;
+                        var excludedSlot = StripLayout.SlotIndexAt(geometry, root.modifiedShape.minX, root.modifiedShape.minY);
+                        if (excludedSlot >= 0) reservedSlots.Add(excludedSlot);
+                        else unknownFootprint = true;
                     }
+                    yield return index;
+                    continue;
+                }
+                if (!ReferenceEquals(root.parentInventory, nativePage) ||
+                    root is GameItemElement element && element.IsDestroyed())
+                {
+                    ExcludeRoot(cell, root);
+                    if (geometry.Kind == PageKind.Strip) unknownFootprint = true;
+                    yield return index;
+                    continue;
                 }
 
-                var identifyStart = CellReadProfile.BeginIdentify();
-                var key = identify(root);
-                CellReadProfile.EndIdentify(identifyStart);
+                if (!TryReadShape(root, geometry, out var size, out var slot))
+                {
+                    ExcludeRoot(cell, root);
+                    if (geometry.Kind == PageKind.Strip) unknownFootprint = true;
+                    yield return index;
+                    continue;
+                }
+                if (geometry.Kind == PageKind.Strip &&
+                    (!size.Equals(geometry.SlotSize) || slot < 0 || slots.ContainsKey(slot) || reservedSlots.Contains(slot)))
+                {
+                    ExcludeRoot(cell, root);
+                    if (slot >= 0)
+                    {
+                        if (slots.Remove(slot, out var conflicting))
+                        {
+                            ExcludeRoot(cell, conflicting.Root);
+                            accepted.RemoveAll(item => ReferenceEquals(item.Root, conflicting.Root));
+                        }
+                        reservedSlots.Add(slot);
+                    }
+                    else unknownFootprint = true;
+                    yield return index;
+                    continue;
+                }
+
+                var key = IdentifySafely(identify, root);
                 if (key == null || root.unitCount <= 0)
-                    protectedPage = true;
+                {
+                    ExcludeRoot(cell, root);
+                    if (geometry.Kind == PageKind.Strip)
+                    {
+                        if (slot >= 0) reservedSlots.Add(slot);
+                        else unknownFootprint = true;
+                    }
+                }
                 else
                 {
-                    if (geometry.Kind == PageKind.Strip) slots.Add((slot, key));
-                    accepted.Add((key, root.unitCount, size));
+                    if (geometry.Kind == PageKind.Strip) slots.Add(slot, (key, root));
+                    accepted.Add((key, root.unitCount, size, root));
                 }
                 yield return index;
             }
 
-            if (protectedPage) views.Add(PageView.Protected(geometry, roots.Length));
-            else
-            {
-                foreach (var item in accepted)
-                    usage.Add(item.Key, item.Units, CellUsage.AreaOf(item.Size, item.Units));
-                views.Add(geometry.Kind == PageKind.Strip
-                    ? PageView.Strip(geometry, slots)
-                    : PageView.Unslotted(geometry, roots.Length));
-            }
+            foreach (var item in accepted)
+                usage.Add(item.Key, item.Units, CellUsage.AreaOf(item.Size, item.Units));
+            var pageRootCount = roots.Length;
+            views.Add(geometry.Kind == PageKind.Strip
+                ? PageView.StripWithRootCount(geometry,
+                    OccupiedSlots(geometry, slots, reservedSlots, unknownFootprint), pageRootCount)
+                : PageView.Unslotted(geometry, pageRootCount));
             yield return index + 1;
         }
 
         complete(views, usage);
+    }
+
+    private static bool TryReadShape(GameItem root, PageGeometry geometry, out BoundingSize size, out int slot)
+    {
+        try
+        {
+            size = SizeOf(root);
+            slot = geometry.Kind == PageKind.Strip
+                ? StripLayout.SlotIndexAt(geometry, root.modifiedShape.minX, root.modifiedShape.minY)
+                : -1;
+            return true;
+        }
+        catch
+        {
+            size = default;
+            slot = -1;
+            return false;
+        }
+    }
+
+    private static ItemKey? IdentifySafely(Func<GameItem, ItemKey?> identify, GameItem root)
+    {
+        var mark = CellReadProfile.BeginIdentify();
+        try { return identify(root); }
+        catch { return null; }
+        finally { CellReadProfile.EndIdentify(mark); }
+    }
+
+    private static IEnumerable<(int Slot, ItemKey? Key)> OccupiedSlots(PageGeometry geometry,
+        IReadOnlyDictionary<int, (ItemKey? Key, GameItem Root)> verified,
+        IReadOnlyCollection<int> reserved, bool unknownFootprint)
+    {
+        foreach (var pair in verified) yield return (pair.Key, pair.Value.Key);
+        foreach (var slot in reserved)
+            if (!verified.ContainsKey(slot)) yield return (slot, null);
+        if (!unknownFootprint) yield break;
+        for (var slot = 0; slot < geometry.SlotCount; slot++)
+            if (!verified.ContainsKey(slot) && !reserved.Contains(slot)) yield return (slot, null);
     }
 
     /// <summary>
@@ -335,7 +477,7 @@ internal static partial class CellPages
             if (!port.CanOperate || port.RecordedLayout is not { } layout) return;
             var plan = PageCompactionPlanner.Plan(layout, port.RootCounts());
             if (!plan.HasWork && !swap.Pending) return;
-            Swap(cell, swap, port, plan);
+            Swap(cell, swap, port, plan, diagnostics);
         }
         catch (Exception error)
         {
@@ -361,7 +503,8 @@ internal static partial class CellPages
         Tabs(cell) != null && SwapOf(cell).IsAtAnchor(new NativeSwapPort(cell, housing: true));
 
     /// <summary>Runs a planned swap and records the outcome in the cell health.</summary>
-    internal static void Swap(GameItem cell, PageSetSwap<MachineryTabs> swap, IPageSetSwapPort<MachineryTabs> port, PageCompaction plan)
+    internal static void Swap(GameItem cell, PageSetSwap<MachineryTabs> swap, IPageSetSwapPort<MachineryTabs> port,
+        PageCompaction plan, CellDiagnostics diagnostics)
     {
         try
         {
@@ -369,8 +512,9 @@ internal static partial class CellPages
         }
         catch (AggregateException)
         {
-            CellHealth.Set(cell, new CellHealthState(CellHealthStatus.Unavailable, CellUnavailableReason.RollbackFailed));
-            CellHealth.WarnDoNotSaveDuringPlay("page cleanup and its rollback failed");
+            CellHealth.Set(cell, new CellHealthState(CellHealthStatus.Protected, CellUnavailableReason.RollbackFailed));
+            diagnostics.Once(cell, LogVerbosity.Error, "cell_page_cleanup_failed", "Page cleanup failed; roots remain protected.",
+                () => CellLogFields.For(cell), new InvalidOperationException("Page cleanup and rollback failed."));
             throw;
         }
         catch (Exception) when (swap.Blocked)
