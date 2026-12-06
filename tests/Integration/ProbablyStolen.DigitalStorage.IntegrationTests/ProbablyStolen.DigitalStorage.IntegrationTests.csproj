@@ -35,6 +35,7 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Compatibility\GameFeature.cs" Link="Compatibility\GameFeature.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Compatibility\GamePatchInstaller.cs" Link="Compatibility\GamePatchInstaller.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Mod\Patches\TypeLimitModuleTooltipPatch.cs" Link="Patches\TypeLimitModuleTooltipPatch.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Mod\Patches\TerminalPowerTooltipPatch.cs" Link="Patches\TerminalPowerTooltipPatch.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellPages.View.cs" Link="Storage\CellPages.View.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Content\WorkbenchCellSummary.cs" Link="Content\WorkbenchCellSummary.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellModuleUsage.cs" Link="Storage\CellModuleUsage.cs" />

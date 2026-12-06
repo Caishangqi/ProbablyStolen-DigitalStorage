@@ -68,7 +68,6 @@ terminal_storage_offline,网络离线
 terminal_storage_empty,没有匹配物品
 terminal_storage_invalid_amount,请输入正整数数量.
 terminal_storage_no_items,没有可取出的物品.
-terminal_storage_insufficient_power,电力不足.
 terminal_storage_target_rejected,玩家库存无法接收完整堆叠.
 terminal_storage_unsupported_item,无法存储此物品的当前状态。
 terminal_storage_commit_failed,转移已停止，已确认转移数量: {0}。请核对保留的物品，并查看恢复提示。
@@ -80,8 +79,6 @@ storage_cell_bytes_used,已用格子: {0} / {1}.
 storage_cell_types_used,已用类型: {0} / {1}.
 terminal_storage_unavailable,存储内容不可用或转移需要恢复. 原始数据已保留.
 terminal_storage_recovery_pending,有一笔转移需要恢复. 请保留参与的机器和电源; 原始记录已保留.
-terminal_storage_unsupported_power,取出恢复当前支持普通储能电池. 此电源尚不受支持.
-terminal_storage_unique_split,此旧格式实例 ID 必须在电力足够时一次取回其完整存量.
 drive_name,驱动器
 drive_desc,容纳存储元件并接入网络.
 controller_name,控制器

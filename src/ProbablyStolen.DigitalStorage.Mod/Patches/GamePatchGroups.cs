@@ -13,6 +13,7 @@ internal static class GamePatchGroups
         StoredItemChangePatches.Group(),
         ModuleBayExpansionPatches.Group(),
         TerminalOpenPatch.Group(),
+        TerminalPowerTooltipPatch.Group(),
         TerminalSingleDropPatches.Group(),
         TerminalGroupDropPatches.Group(),
         PartitionEditorClosePatches.Group(),

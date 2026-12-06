@@ -15,11 +15,8 @@ public enum TerminalExtractionStatus
     /// <summary>The requested quantity could not fit as one complete native stack.</summary>
     TargetRejected,
 
-    /// <summary>The network could not pay for any quantity.</summary>
-    InsufficientPower,
-
     /// <summary>The native item state could not be reconstructed safely.</summary>
-    UnsupportedItem,
+    UnsupportedItem = 5,
 
     /// <summary>An unexpected commit or recovery failure occurred.</summary>
     Failed,

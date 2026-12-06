@@ -79,5 +79,8 @@ public enum GameFeature
     ImportBusOverflow,
 
     /// <summary>Writes each cell's contents record before the game encodes a save slot or a transit snapshot.</summary>
-    CellContentsRecord
+    CellContentsRecord,
+
+    /// <summary>Suppresses the native local battery warning on digital storage terminals.</summary>
+    TerminalPowerTooltip
 }

@@ -68,7 +68,6 @@ terminal_storage_offline,Network offline
 terminal_storage_empty,No matching items
 terminal_storage_invalid_amount,Enter a positive whole number.
 terminal_storage_no_items,No items available.
-terminal_storage_insufficient_power,Not enough power.
 terminal_storage_target_rejected,Your inventory cannot hold the whole stack.
 terminal_storage_unsupported_item,This item's current state cannot be stored.
 terminal_storage_commit_failed,Transfer stopped. Confirmed transfer amount: {0}. Check the remaining items and recovery messages.
@@ -80,8 +79,6 @@ storage_cell_bytes_used,Grid cells used: {0} / {1}.
 storage_cell_types_used,Types used: {0} / {1}.
 terminal_storage_unavailable,Stored contents are unavailable or a transfer needs recovery. Original data has been retained.
 terminal_storage_recovery_pending,A transfer needs recovery. Keep its machines and power source; stored records have been retained.
-terminal_storage_unsupported_power,Extraction recovery currently supports ordinary stored-energy batteries. This power source is not supported.
-terminal_storage_unique_split,This legacy native instance ID must be retrieved as one complete stored quantity with enough power.
 drive_name,Drive
 drive_desc,Holds storage cells and connects them to the network.
 controller_name,Controller

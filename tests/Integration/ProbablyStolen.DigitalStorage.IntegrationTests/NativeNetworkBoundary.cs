@@ -88,13 +88,6 @@ public sealed class TagSystem
 internal static class MachineryHelper
 {
     internal const string MACHINERY_DRAWN_POWER = "machinery_drawn_power";
-    internal const string MACHINERY_DRAWN_POWER_BASE = "MACHINERY_DRAWN_POWER_BASE";
-
-    public static void CreateMachineryTooltip(RichTextBuilder builder, GameItem item)
-    {
-        if (item.GetTagReadonly(MACHINERY_DRAWN_POWER).GetInt() > 0)
-            builder.AddLine("native_power", true, RenderHandler.ColorPalette.LightCyan);
-    }
 }
 
 public class GameItem : GraphNodeStorage

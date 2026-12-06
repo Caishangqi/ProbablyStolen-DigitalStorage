@@ -468,9 +468,7 @@ class ContentContractTests(unittest.TestCase):
                         composition.index("ModHook.OnCreateTooltipLate += _dispatcher.OnCreateTooltipLate"))
         self.assertIn("OnCreateTooltipLate += _dispatcher.OnCreateTooltipLate", composition)
         self.assertIn("OnCreateTooltipLate -= dispatcher.OnCreateTooltipLate", composition)
-        # The controller lines read the unified energy service; no native tooltip state is projected.
         self.assertIn("new ControllerTooltipDetail(text, power.GetEnergyService)", composition)
-        self.assertFalse((original / "Client/NetworkPowerTooltipBridge.cs").exists())
         self.assertIn("DeferredRegister<INativeTooltipContributor>", composition)
         self.assertIn("DeferredRegister<INetworkTooltipDetail>", composition)
         for filename in ("NativeTooltipContext.cs", "INativeTooltipContributor.cs", "INetworkTooltipDetail.cs",
