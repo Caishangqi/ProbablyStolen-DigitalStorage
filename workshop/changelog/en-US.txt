@@ -1,5 +1,10 @@
-1.0.1
+1.0.2
 
-Probably Industrial furnace stock can now supply an Import Bus.
+Digital storage networks now store energy in the controller and pay their standby draw once per night.
 
-- Set an Import Bus to import items from a furnace's stock.
+- The controller holds 100 kJ by default, and the battery in its slot adds its charge to the network. Nightly settlement draws from the battery first. A Current Converter, Hypertech battery, or wireless receiver can cover a shortfall.
+- Open the controller to see stored energy, standby draw, and connected machines. The window updates as charge changes. Terminals, buses, and IO Ports respond when the network gains or loses power.
+- IO Port transfers draw only from stored energy. The port waits if a transfer would leave too little energy to cover one night of standby draw.
+- Storage cells now recover items whose size no longer matches their storage page one at a time. Other verified items remain available if an item can't be recovered.
+- Dr. Jackson stocks the Category Terminal Module once you unlock Advanced Data Management in Wild's network.
+- The public API adds a network energy service for reading stored energy and power use.
