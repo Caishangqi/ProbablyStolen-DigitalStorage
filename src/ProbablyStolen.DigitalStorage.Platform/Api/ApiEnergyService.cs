@@ -14,12 +14,12 @@ internal sealed class ApiEnergyService : IEnergyService
 {
     private readonly EnergyService _energy;
     private readonly ApiThread _thread;
-    private readonly Action<bool, bool> _changed;
+    private readonly Action<bool, bool, bool> _changed;
 
     /// <param name="energy">The network's energy.</param>
     /// <param name="thread">The game thread.</param>
-    /// <param name="changed">Reports a changed stored total with the powered state before and after.</param>
-    internal ApiEnergyService(EnergyService energy, ApiThread thread, Action<bool, bool> changed)
+    /// <param name="changed">Reports the powered state before and after a commit and whether stored energy increased.</param>
+    internal ApiEnergyService(EnergyService energy, ApiThread thread, Action<bool, bool, bool> changed)
     {
         _energy = energy ?? throw new ArgumentNullException(nameof(energy));
         _thread = thread ?? throw new ArgumentNullException(nameof(thread));
@@ -69,7 +69,8 @@ internal sealed class ApiEnergyService : IEnergyService
         var wasPowered = _energy.IsNetworkPowered();
         var before = _energy.GetStoredPower();
         var result = move();
-        if (_energy.GetStoredPower() != before) _changed(wasPowered, _energy.IsNetworkPowered());
+        var after = _energy.GetStoredPower();
+        if (after != before) _changed(wasPowered, _energy.IsNetworkPowered(), after > before);
         return result;
     }
 }

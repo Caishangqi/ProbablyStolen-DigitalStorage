@@ -29,6 +29,13 @@ internal sealed class NativeNetworkEvents
         if (!SaveManager.IsDecoding) _bus.Post(new EnergyChanged());
     }
 
+    internal void PostEnergyChanged(bool wasPowered, bool powered, bool increased)
+    {
+        PostEnergyChanged();
+        if (wasPowered != powered) Post(powered ? NetworkChangeReason.PowerRestored : NetworkChangeReason.PowerLost);
+        else if (increased && powered) PostTransferRetry();
+    }
+
     internal void PostTransferRetry()
     {
         if (!SaveManager.IsDecoding) _bus.Post(new TransferRetry());

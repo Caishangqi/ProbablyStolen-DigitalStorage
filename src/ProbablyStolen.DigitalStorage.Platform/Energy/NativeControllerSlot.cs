@@ -8,7 +8,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Energy;
 /// <remarks>
 /// A power source with a maximum charge is a battery and counts where it is. One without, such as a Probably Industrial
 /// wireless receiver (created with a maximum of 0), only answers draws: it tops up the buffer and pays a night's
-/// shortfall. Current Converters and Hypertech batteries only pay shortfalls, by their own rules.
+/// shortfall. Current Converters buy energy for the buffer. Hypertech batteries cover a shortfall using their rated output.
 /// </remarks>
 internal static class NativeControllerSlot
 {
@@ -19,6 +19,14 @@ internal static class NativeControllerSlot
         CurrentConverterHelper.IsCurrentConverter(item) || HypertechBatteryHelper.IsHypertechBattery(item);
 
     internal static bool IsConverter(GameItem item) => CurrentConverterHelper.IsCurrentConverter(item);
+
+    internal static GameItem? RefillSource(GameItem controller)
+    {
+        if (MachineHelper.GetBatterySlot(controller) is not { childItem: { } source } slot ||
+            !ReferenceEquals(source.parentInventory, slot) || source.unitCount <= 0 ||
+            source is GameItemElement { } element && element.IsDestroyed()) return null;
+        return IsConverter(source) || IsPowerSource(source) ? source : null;
+    }
 
     /// <summary>The slot battery, counted where it is, or null.</summary>
     internal static SlotBattery? Battery(GameItem controller) =>
@@ -62,7 +70,9 @@ internal static class NativeControllerSlot
 
         public bool CanSupply(long amount) => amount <= int.MaxValue && PowerHelper.CanDrawPowerSource(_item, (int)amount);
 
-        public bool TrySupply(long amount) => amount <= int.MaxValue && PowerHelper.DrawPowerSource(_item, (int)amount);
+        public bool TrySupply(long amount) => amount <= int.MaxValue &&
+            (!IsConverter(_item) || EnergyCycleHooks.InNight && CurrentConverterHelper.isNightCycle) &&
+            PowerHelper.DrawPowerSource(_item, (int)amount);
     }
 
     /// <summary>The battery's own charge tag, changed through the game's setter so its sprite follows.</summary>

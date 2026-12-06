@@ -31,18 +31,29 @@ internal sealed class SlotChargeSignals
     /// <param name="controllerId">The controller's unique id.</param>
     /// <param name="charge">The battery's charge now.</param>
     /// <param name="readPowered">Scans the network; only called when the charge changed.</param>
-    internal SlotChargeChange Observe(int controllerId, int charge, Func<bool> readPowered)
+    /// <param name="restoredStorage">Whether a powered network gained stored energy.</param>
+    internal SlotChargeChange Observe(int controllerId, int charge, Func<bool> readPowered, out bool restoredStorage)
     {
         if (readPowered == null) throw new ArgumentNullException(nameof(readPowered));
+        restoredStorage = false;
         var known = _seen.TryGetValue(controllerId, out var seen);
         if (known && seen.Charge == charge) return SlotChargeChange.Unchanged;
         var powered = readPowered();
+        restoredStorage = powered && charge > seen.Charge;
         _seen[controllerId] = new Seen(charge, powered);
         if (known ? seen.Powered == powered : !powered) return SlotChargeChange.Changed;
         return powered ? SlotChargeChange.Restored : SlotChargeChange.Lost;
     }
 
     /// <summary>Sets the baseline after the mod itself moved energy.</summary>
+    internal void Remember(GameItem controller, Func<bool> readPowered)
+    {
+        if (NativeControllerSlot.ChargeOf(controller) is { } charge)
+            Remember(controller.GetUniqueID(), charge, readPowered());
+        else
+            Forget(controller.uniqueId);
+    }
+
     internal void Remember(int controllerId, int charge, bool powered) => _seen[controllerId] = new Seen(charge, powered);
 
     /// <summary>Forgets a controller whose slot no longer holds a readable battery.</summary>

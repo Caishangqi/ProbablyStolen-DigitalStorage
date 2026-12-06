@@ -15,7 +15,6 @@ using ProbablyStolen.DigitalStorage.Common.Domain.Machines;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Platform.Content;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
-using ProbablyStolen.DigitalStorage.Common.Domain.Network.Energy;
 using ProbablyStolen.DigitalStorage.Platform.Energy;
 using ProbablyStolen.DigitalStorage.Platform.Events;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
@@ -38,7 +37,7 @@ internal sealed class IoPortCoordinator : IDisposable
     private readonly NativeNetworkEvents _events;
     private readonly Func<int> _frameCount;
     private readonly IIoPortTuning _tuning;
-    private readonly Func<GameItem, EnergyService?> _energyOf;
+    private readonly Func<GameItem, GridTransferEnergyPort> _energyOf;
     // Every IO Port callback of one frame shares this budget, so many machines never add up to a visible hitch.
     private readonly long _frameBudgetTicks;
     private readonly IDisposable _networkEvents;
@@ -57,7 +56,7 @@ internal sealed class IoPortCoordinator : IDisposable
     private bool _disposed;
 
     internal IoPortCoordinator(NativeNetworkScanner scanner, StorageService storage, TransferDiagnostics diagnostics,
-        NativeNetworkEvents events, IIoPortTuning tuning, Func<int> frameCount, Func<GameItem, EnergyService?> energyOf,
+        NativeNetworkEvents events, IIoPortTuning tuning, Func<int> frameCount, Func<GameItem, GridTransferEnergyPort> energyOf,
         TimeSpan? frameBudget = null)
     {
         _energyOf = energyOf ?? throw new ArgumentNullException(nameof(energyOf));
@@ -277,7 +276,7 @@ internal sealed class IoPortCoordinator : IDisposable
             End(runtime, new IoPortDisplaySnapshot(offline, session.Settings, runtime.Progress), RetrySeconds);
             return false;
         }
-        var energy = new GridTransferEnergyPort(() => _energyOf(machine), _events.PostEnergyChanged);
+        var energy = _energyOf(machine);
         if (energy.GetFeeSourceBlock(0) is { } unpowered)
         {
             ReportEnd(machine, banks, session, "fee_source", unpowered);
@@ -672,17 +671,7 @@ internal sealed class IoPortCoordinator : IDisposable
         return false;
     }
 
-    private bool IsOnRunGrid(GameItem machine)
-    {
-        if (machine.unitCount <= 0 || machine is GameItemElement { } element && element.IsDestroyed() ||
-            machine.parentInventory is not GameGridInventory grid || !grid.childItems.Contains(machine) ||
-            _entry is not { } entry) return false;
-        // These are the roots of EmporiumEntry.GetAllItems, used by both one-second dispatchers.
-        return new GraphNodeStorage?[] { entry.invElement, entry.backInvinvElement, entry.frontInvinvElement,
-            entry.docInvElement, entry.showcaseElement, entry.trashInvElement, entry.hiddenElement,
-            entry.afterhourWindow, entry.vendingFountainElement, entry.vendingMachineElement }
-            .Any(root => root != null && (ReferenceEquals(grid, root) || GraphUtils.FindParentEquals(grid, root)));
-    }
+    private bool IsOnRunGrid(GameItem machine) => _entry is { } entry && NativeNetworkScanner.IsOnStoreGrid(machine, entry);
 
     /// <summary>
     /// Adds a batch's status to the session's. A batch the time slice ended before it moved anything says nothing about

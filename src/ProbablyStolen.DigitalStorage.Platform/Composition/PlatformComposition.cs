@@ -64,6 +64,7 @@ public sealed class PlatformComposition : IDisposable
     private readonly DigitalStorageContentService _contentApi;
     private readonly TerminalRegistry _terminalRegistry;
     private readonly DigitalStorageRuntime _runtime;
+    private readonly GridNetworkPowerCoordinator _networkPower;
     private readonly IoPortCoordinator _ioPortCoordinator;
     private IoPortFrameDriver? _ioPortFrames;
     private readonly BusTickManagerService _buses;
@@ -71,7 +72,6 @@ public sealed class PlatformComposition : IDisposable
     private IDisposable? _busHooks;
     private IDisposable? _energyHooks;
     private IDisposable? _chargeHooks;
-    private Action? _funnelOnLoad;
     private readonly CompatibilityDiagnostics _compatibility;
     private readonly IntegrationDecorationCatalog _decorations;
     private readonly NativeInventorySources _inventorySources;
@@ -93,7 +93,8 @@ public sealed class PlatformComposition : IDisposable
         NetworkSprites logisticsSprites,
         NativeCustomerCatalog customers,
         TerminalSearchComposition search, CellWorkbenchItem workbench,
-        DigitalStorageContentService contentApi, TerminalRegistry terminalRegistry, DigitalStorageRuntime runtime, IoPortCoordinator ioPortCoordinator,
+        DigitalStorageContentService contentApi, TerminalRegistry terminalRegistry, DigitalStorageRuntime runtime,
+        GridNetworkPowerCoordinator networkPower, IoPortCoordinator ioPortCoordinator,
         BusTickManagerService buses, ButtonIcons buttonIcons, SlotMetricsService slotMetrics, CompatibilityDiagnostics compatibility,
         IntegrationDecorationCatalog decorations, NativeInventorySources inventorySources)
     {
@@ -103,6 +104,7 @@ public sealed class PlatformComposition : IDisposable
         _inventorySources = inventorySources;
         _buttonIcons = buttonIcons;
         _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
+        _networkPower = networkPower ?? throw new ArgumentNullException(nameof(networkPower));
         _ioPortCoordinator = ioPortCoordinator ?? throw new ArgumentNullException(nameof(ioPortCoordinator));
         _buses = buses ?? throw new ArgumentNullException(nameof(buses));
         _contentApi = contentApi ?? throw new ArgumentNullException(nameof(contentApi));
@@ -230,9 +232,8 @@ public sealed class PlatformComposition : IDisposable
                 cellDiagnostics.Write(LogVerbosity.Error, "cell_migration_failed", "Storage cell migration failed.");
             return migrated;
         }, cellDiagnostics, networkPowerSettings.GetControllerEnergyCapacity,
-            logs.Network.Sink(LogVerbosity.Error, "energy_ledger_failed"), networkEvents.PostEnergyChanged,
-            powered => networkEvents.Post(powered ? NetworkChangeReason.PowerRestored : NetworkChangeReason.PowerLost),
-            inventorySources);
+            logs.Network.Sink(LogVerbosity.Error, "energy_ledger_failed"), networkEvents,
+            action => ModHelper.RunOnMainThread(identity.Id, action), inventorySources);
         var cellHandler = new BasicCellHandler(text);
         // Entry names and search text depend on the language and settings; both changes are posted as ConfigChanged.
         eventBus.Subscribe<NetworkChanged>(change =>
@@ -281,11 +282,7 @@ public sealed class PlatformComposition : IDisposable
         var logisticsSprites = new NetworkSprites(NetworkSprites.LogisticsSheet, logs.Content);
         var customers = new NativeCustomerCatalog(logs.Content);
         var coordinator = new IoPortCoordinator(networkScanner, networkPower.Storage, transferDiagnostics, networkEvents,
-            networkPowerSettings, () => UnityEngine.Time.frameCount, machine =>
-            {
-                if (!NativeNetworkScanner.IsNetworkMachine(machine)) return null;
-                return networkPower.GetEnergyService(machine);
-            });
+            networkPowerSettings, () => UnityEngine.Time.frameCount, networkPower.CreateTransferEnergyPort);
         var tooltip = new TooltipComposition(networkScanner, networkPower, text, cellHandler, workbench.FindUsage,
             logs.Ui.Sink(LogVerbosity.Error, "tooltip_failed"),
             () => new IoPortTooltipContributor(text, networkPowerSettings, coordinator.ReadDisplay));
@@ -328,14 +325,12 @@ public sealed class PlatformComposition : IDisposable
             customers, search, workbench,
             contentApi, terminalRegistry,
             new DigitalStorageRuntime(networkPower, networkScanner, slotMetrics, logs.Comp.Sink(LogVerbosity.Warning, "public_api"),
-                () => eventBus.Post(new TransferRetry())), coordinator, buses,
+                () => eventBus.Post(new TransferRetry())), networkPower, coordinator, buses,
             buttonIcons,
             slotMetrics, compatibility, decorations, inventorySources);
         composition._energyHooks = EnergyCycleHooks.Attach(networkPower.OnServicePricing, networkPower.BeginNight, networkPower.EndNight,
             networkPower.ReportHookFailure);
         composition._chargeHooks = EnergyChargeHooks.Attach(networkPower.OnSlotChargeChanged, networkPower.ReportHookFailure);
-        composition._funnelOnLoad = networkPower.FunnelAll;
-        ModHook.OnGameLoadedLate += composition._funnelOnLoad;
         log.Log(statusPresenter.Present(ModuleStartupPhase.Initialized));
         return composition;
     }
@@ -385,6 +380,7 @@ public sealed class PlatformComposition : IDisposable
             ModHook.OnGameLoadedInit += ApplyIdentitySettings;
             ModHook.OnNewGameStarted += ApplyIdentitySettingsForNewGame;
             ModHook.OnGameLoadedInit += _ioPortCoordinator.EndRun;
+            ModHook.OnGameLoadedInit += _networkPower.EndRun;
             ModHook.OnGameLoadedInit += _buses.Clear;
             ModHook.OnGameLoadedInit += _itemContent.BeginLoad;
             ModHook.OnNewGameStarted += _itemContent.NewGame;
@@ -398,11 +394,15 @@ public sealed class PlatformComposition : IDisposable
             ModHook.OnGameLoadedLate += _recovery.Run;
             ModHook.OnGameLoadedLate += PreparseCellContents;
             ModHook.OnGameLoadedLate += _itemContent.FinishLoad;
+            ModHook.OnGameLoadedLate += _networkPower.FunnelAll;
             ModHook.OnGameLoadedLate += StartIoPortRun;
             ModHook.OnGameLoadedLate += _buses.QueuePostLoad;
             ModHook.OnGameLoadedLate += _buses.NotifyTargetsMayRecover;
             ModHook.OnWakingUpLate += _buses.NotifyTargetsMayRecover;
             ModHook.OnReturningStoreLate += _buses.NotifyTargetsMayRecover;
+            ModHook.OnWakingUpLate += _networkPower.ResumeRefills;
+            ModHook.OnReturningStoreLate += _networkPower.ResumeRefills;
+            ModHook.OnShutterOpenedLate += _networkPower.ResumeRefills;
             ModHook.OnNetworkUpgradeUnlocked += OnNetworkUpgradeUnlocked;
             _ioPortFrames = IoPortFrameDriver.Create(_ioPortCoordinator.OnFrame,
                 error => _logs.Transfer.Error("io_port_frame_failed", $"IO Port frame step failed ({error.GetType().Name})."));
@@ -461,6 +461,7 @@ public sealed class PlatformComposition : IDisposable
         ModHook.OnGameLoadedInit -= ApplyIdentitySettings;
         ModHook.OnNewGameStarted -= ApplyIdentitySettingsForNewGame;
         ModHook.OnGameLoadedInit -= _ioPortCoordinator.EndRun;
+        ModHook.OnGameLoadedInit -= _networkPower.EndRun;
         ModHook.OnGameLoadedInit -= _buses.Clear;
         ModHook.OnGameLoadedInit -= _itemContent.BeginLoad;
         ModHook.OnNewGameStarted -= _itemContent.NewGame;
@@ -474,11 +475,15 @@ public sealed class PlatformComposition : IDisposable
         ModHook.OnGameLoadedLate -= _recovery.Run;
         ModHook.OnGameLoadedLate -= PreparseCellContents;
         ModHook.OnGameLoadedLate -= _itemContent.FinishLoad;
+        ModHook.OnGameLoadedLate -= _networkPower.FunnelAll;
         ModHook.OnGameLoadedLate -= StartIoPortRun;
         ModHook.OnGameLoadedLate -= _buses.QueuePostLoad;
         ModHook.OnGameLoadedLate -= _buses.NotifyTargetsMayRecover;
         ModHook.OnWakingUpLate -= _buses.NotifyTargetsMayRecover;
         ModHook.OnReturningStoreLate -= _buses.NotifyTargetsMayRecover;
+        ModHook.OnWakingUpLate -= _networkPower.ResumeRefills;
+        ModHook.OnReturningStoreLate -= _networkPower.ResumeRefills;
+        ModHook.OnShutterOpenedLate -= _networkPower.ResumeRefills;
         ModHook.OnNetworkUpgradeUnlocked -= OnNetworkUpgradeUnlocked;
         _ioPortFrames?.Destroy();
         _ioPortFrames = null;
@@ -489,8 +494,7 @@ public sealed class PlatformComposition : IDisposable
         _energyHooks = null;
         _chargeHooks?.Dispose();
         _chargeHooks = null;
-        if (_funnelOnLoad != null) ModHook.OnGameLoadedLate -= _funnelOnLoad;
-        _funnelOnLoad = null;
+        _networkPower.CloseRefills();
         _busHooks = null;
         _buses.Dispose();
         TerminalWindow.CloseCurrent();
@@ -594,6 +598,7 @@ public sealed class PlatformComposition : IDisposable
     {
         if (scene.name != "InventoryScene") return;
         _ioPortCoordinator.EndRun();
+        _networkPower.EndRun();
         _itemContent.EndGame();
         CellContentsTag.Clear();
         TerminalPictures.Clear();

@@ -6,12 +6,21 @@ namespace ProbablyStolen.DigitalStorage.Platform.Energy;
 internal sealed class NativeTransferEnergyReservation : ITransferEnergyReservation
 {
     private readonly Func<bool> _refund;
+    private readonly Action? _committed;
     private bool _settled;
 
-    internal NativeTransferEnergyReservation(Func<bool> refund) =>
+    internal NativeTransferEnergyReservation(Func<bool> refund, Action? committed)
+    {
         _refund = refund ?? throw new ArgumentNullException(nameof(refund));
+        _committed = committed;
+    }
 
-    public void Commit() => _settled = true;
+    public void Commit()
+    {
+        if (_settled) return;
+        _settled = true;
+        _committed?.Invoke();
+    }
 
     public bool Cancel()
     {

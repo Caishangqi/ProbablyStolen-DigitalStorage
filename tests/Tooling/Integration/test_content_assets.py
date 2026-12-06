@@ -216,7 +216,8 @@ class ContentContractTests(unittest.TestCase):
         self.assertIn('if (scene.name != "InventoryScene") return;', scene_handler)
         self.assertIn("_ioPortCoordinator.EndRun();", scene_handler)
         self.assertIn("_integrations?.OnGameUnloaded();", scene_handler)
-        self.assertIn("new GridTransferEnergyPort(() => _energyOf(machine), _events.PostEnergyChanged)", coordinator)
+        self.assertIn("networkPowerSettings, () => UnityEngine.Time.frameCount, networkPower.CreateTransferEnergyPort)", composition)
+        self.assertIn("var energy = _energyOf(machine);", coordinator)
 
     def test_io_port_content_constants_and_art_resources_match_the_contract(self):
         check_content(self.root, self.output)
@@ -413,6 +414,8 @@ class ContentContractTests(unittest.TestCase):
         window = (original / "Client/MachineContentWindow.cs").read_text(encoding="utf-8")
         self.assertIn("if (acceptsBattery)", window)
         self.assertIn("MachineHelper.SetupBatterySlot(battery, machine)", window)
+        self.assertIn("battery.onToggleSlotItemFunc += (source, _, _) =>", window)
+        self.assertIn("NativeControllerSlot.IsConverter(source) && CurrentConverterHelper.IsOn(source)", window)
         self.assertIn("battery.maxSlotAddItemFunc = (_, _, _) => 0", window)
         # Settled in the callback native shop machines draw their nightly power in.
         self.assertIn("machine.onCycleEndSlotItemFunc += (_, _, _) => _networkPower.OnControllerCycleEnd(machine)", window)

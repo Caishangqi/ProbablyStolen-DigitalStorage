@@ -56,8 +56,17 @@ internal sealed class MachineContentWindow
         {
             MachineHelper.SetupBatterySlot(battery, machine);
             _events.AttachSlot(battery, NetworkChangeReason.BatteryChanged, NetworkChangeReason.BatteryChanged);
-            battery.onSlotAddItemEndFunc += (_, _, _) => _networkPower.Funnel(machine);
-            battery.onSlotRemoveItemEndFunc += (_, _, _) => _networkPower.ForgetCharge(machine);
+            battery.onSlotAddItemEndFunc += (_, _, _) => _networkPower.OnBatteryAttached(machine);
+            battery.onToggleSlotItemFunc += (source, _, _) =>
+            {
+                if (NativeControllerSlot.IsConverter(source) && CurrentConverterHelper.IsOn(source))
+                    _networkPower.QueueRefill(machine);
+            };
+            battery.onSlotRemoveItemEndFunc += (_, _, _) =>
+            {
+                _networkPower.CancelRefill(machine);
+                _networkPower.ForgetCharge(machine);
+            };
         }
         else
         {
@@ -78,12 +87,25 @@ internal sealed class MachineContentWindow
         ModuleBayExpansionHooks.Initialize(machine);
         machine.mayStackItemFunc = (_, _) => false;
         machine.maxSlotAmountItemFunc = (_, _, _) => 1;
+        if (NativeNetworkScanner.IsNetworkMachine(machine))
+        {
+            _networkPower.TrackMachine(machine);
+            foreach (var inventory in GraphUtils.FindChildrenType<GameInventory>(machine))
+            {
+                // Shape validation follows these callbacks, so the next lookup reads the settled footprint.
+                inventory.onSlotAddItemEndFunc += (_, _, _) => _networkPower.RefreshPlacement(machine);
+                inventory.onSlotRemoveItemEndFunc += (_, _, _) => _networkPower.RefreshPlacement(machine);
+            }
+        }
         _events.AttachMachine(machine);
         // A machine's stored energy stays with it on the store floor and is lost once it goes anywhere else.
         machine.onSlotAddItemFunc += (item, inventory, _) =>
         {
-            if (!SaveManager.IsDecoding && !IsStoreFloor(inventory)) NativeEnergyBalance.Clear(item);
+            if (SaveManager.IsDecoding) return;
+            if (inventory is not GameGridInventory || inventory.parent is GameItem) NativeEnergyBalance.Clear(item);
+            else if (acceptsBattery && NativeNetworkScanner.IsFloorInventory(inventory)) _networkPower.QueueRefill(item);
         };
+        if (acceptsBattery) machine.onSlotRemoveItemFunc += (item, _, _) => _networkPower.CancelRefill(item);
         if (consumesNetworkPower)
         {
             // The same callback native shop machines draw their nightly power in (MachineHelper.TryDrawCyclePower).
@@ -104,10 +126,6 @@ internal sealed class MachineContentWindow
             MachineryTitleFit.Fit(machine.contentWindow, Array.Empty<int>());
         };
     }
-
-    // Floor grids hang from store windows; grids inside containers, cells and bags hang from an item.
-    private static bool IsStoreFloor(GameInventory? inventory) =>
-        inventory is GameGridInventory && inventory.parent is not GameItem;
 
     private sealed class NativeMachineContents : IMachineContentsPort
     {

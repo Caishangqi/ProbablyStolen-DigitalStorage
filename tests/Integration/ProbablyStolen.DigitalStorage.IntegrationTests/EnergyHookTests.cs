@@ -186,7 +186,7 @@ public sealed class EnergyHookTests
         var signals = new SlotChargeSignals();
         signals.Remember(1, 40, powered: true);
 
-        Assert.That(signals.Observe(1, 40, () => throw new InvalidOperationException("scan")),
+        Assert.That(signals.Observe(1, 40, () => throw new InvalidOperationException("scan"), out _),
             Is.EqualTo(SlotChargeChange.Unchanged));
     }
 
@@ -196,9 +196,9 @@ public sealed class EnergyHookTests
         var signals = new SlotChargeSignals();
         signals.Remember(1, 40, powered: true);
 
-        Assert.That(signals.Observe(1, 30, () => true), Is.EqualTo(SlotChargeChange.Changed));
-        Assert.That(signals.Observe(1, 2, () => false), Is.EqualTo(SlotChargeChange.Lost));
-        Assert.That(signals.Observe(1, 20, () => true), Is.EqualTo(SlotChargeChange.Restored));
+        Assert.That(signals.Observe(1, 30, () => true, out _), Is.EqualTo(SlotChargeChange.Changed));
+        Assert.That(signals.Observe(1, 2, () => false, out _), Is.EqualTo(SlotChargeChange.Lost));
+        Assert.That(signals.Observe(1, 20, () => true, out _), Is.EqualTo(SlotChargeChange.Restored));
     }
 
     [Test]
@@ -206,9 +206,48 @@ public sealed class EnergyHookTests
     {
         var signals = new SlotChargeSignals();
 
-        Assert.That(signals.Observe(1, 0, () => false), Is.EqualTo(SlotChargeChange.Changed));
+        Assert.That(signals.Observe(1, 0, () => false, out _), Is.EqualTo(SlotChargeChange.Changed));
         signals.Forget(1);
-        Assert.That(signals.Observe(1, 50, () => true), Is.EqualTo(SlotChargeChange.Restored));
+        Assert.That(signals.Observe(1, 50, () => true, out _), Is.EqualTo(SlotChargeChange.Restored));
+    }
+
+    [TestCase("ordinary_battery", 50, true, false, false, true)]
+    [TestCase("receiver", 0, false, true, true, true)]
+    [TestCase("hypertech_battery", 50, false, false, true, false)]
+    [TestCase("current_converter", 0, false, false, true, true)]
+    public void ControllerSlot_SeparatesBalancesReceiversAndStandbyOutput(string identifier, int capacity,
+        bool hasBalance, bool pulls, bool fallback, bool refills)
+    {
+        var controller = new GameItem(ControllerItem.ItemId);
+        var slot = new GameSlotInventory { Owner = controller };
+        controller.BatterySlot = slot;
+        var source = new GameItem(identifier);
+        source.ModifyTag(PowerHelper.POWER_SOURCE_ITEM_TAG, tag => tag.Enable());
+        source.ModifyTag(PowerHelper.POWER_SOURCE_ITEM_MAX_ENERGY, tag => tag.Enable().SetInt(capacity));
+        slot.Place(source);
+
+        Assert.That(NativeControllerSlot.Battery(controller).HasValue, Is.EqualTo(hasBalance));
+        Assert.That(NativeControllerSlot.FunnelSource(controller) != null, Is.EqualTo(pulls));
+        Assert.That(NativeControllerSlot.Fallback(controller) != null, Is.EqualTo(fallback));
+        Assert.That(NativeControllerSlot.RefillSource(controller) != null, Is.EqualTo(refills));
+    }
+
+    [Test]
+    public void SlotCharge_AfterCommittedDrain_RecognizesRechargeToTheOriginalAmount()
+    {
+        var (controller, battery) = ControllerWithSlotItem(maximum: 50);
+        battery.ModifyTag(PowerHelper.POWER_SOURCE_ITEM_TAG, tag => tag.Enable());
+        battery.ModifyTag(PowerHelper.POWER_SOURCE_ITEM_ENERGY, tag => tag.Enable().SetInt(4));
+        var signals = new SlotChargeSignals();
+        signals.Remember(controller, () => true);
+
+        PowerHelper.SetPowerSourceAt(battery, 0);
+        signals.Remember(controller, () => false);
+        PowerHelper.SetPowerSourceAt(battery, 4);
+
+        Assert.That(signals.Observe(controller.GetUniqueID(), 4, () => true, out var restored),
+            Is.EqualTo(SlotChargeChange.Restored));
+        Assert.That(restored, Is.True);
     }
 
     [Test]
@@ -254,19 +293,19 @@ public sealed class EnergyHookTests
     {
         var balance = new Balance(6);
         var grid = ControllerAndDrive();
-        var reports = new List<(bool, bool)>();
+        var reports = new List<(bool, bool, bool)>();
         var energy = new ApiEnergyService(EnergyService.Create(grid, _ => balance, 100), new ApiThread(),
-            (was, now) => reports.Add((was, now)));
+            (was, now, increased) => reports.Add((was, now, increased)));
 
         Assert.That(energy.ExtractPower(2, Actionable.Simulate, PowerMultiplier.One), Is.EqualTo(2));
         Assert.That(reports, Is.Empty);
 
         Assert.That(energy.ExtractPower(2, Actionable.Modulate, PowerMultiplier.One), Is.EqualTo(2));
         Assert.That(balance.Amount, Is.EqualTo(4));
-        Assert.That(reports, Is.EqualTo(new[] { (true, false) }));
+        Assert.That(reports, Is.EqualTo(new[] { (true, false, false) }));
 
         Assert.That(energy.InjectPower(3, Actionable.Modulate), Is.Zero);
-        Assert.That(reports[1], Is.EqualTo((false, true)));
+        Assert.That(reports[1], Is.EqualTo((false, true, true)));
     }
 
     [Test]
@@ -276,7 +315,7 @@ public sealed class EnergyHookTests
         var grid = ControllerAndDrive();
         var reports = 0;
         var energy = new ApiEnergyService(EnergyService.Create(grid, _ => balance, 100), new ApiThread(),
-            (_, _) => reports++);
+            (_, _, _) => reports++);
 
         var offThread = Task.Run(() => (energy.ExtractPower(5, Actionable.Modulate, PowerMultiplier.One),
             energy.InjectPower(5, Actionable.Modulate), energy.GetEnergyDemand(5))).Result;
@@ -382,7 +421,7 @@ public sealed class EnergyHookTests
         var balance = new Balance(100);
         var grid = ControllerAndDrive();
         var changes = 0;
-        var port = new GridTransferEnergyPort(() => EnergyService.Create(grid, _ => balance, 100), () => changes++);
+        var port = new GridTransferEnergyPort(() => (EnergyService.Create(grid, _ => balance, 100), null), () => changes++);
 
         Assert.That(port.TryReserve(5, out var reservation), Is.True);
         Assert.That(balance.Amount, Is.EqualTo(95));
@@ -400,12 +439,39 @@ public sealed class EnergyHookTests
         var balance = new Balance(100);
         var grid = ControllerAndDrive();
         var changes = 0;
-        var port = new GridTransferEnergyPort(() => EnergyService.Create(grid, _ => balance, 100), () => changes++);
+        var port = new GridTransferEnergyPort(() => (EnergyService.Create(grid, _ => balance, 100), null), () => changes++);
 
         Assert.That(port.TryReserve(5, out var reservation), Is.True);
         balance.Amount = 100;
         Assert.That(reservation!.Cancel(), Is.False);
         Assert.That(changes, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void Fee_OnlyCommitRequestsRefillOnce()
+    {
+        var balance = new Balance(10);
+        var grid = ControllerAndDrive();
+        var commits = 0;
+        var changes = 0;
+        var port = new GridTransferEnergyPort(() => (EnergyService.Create(grid, _ => balance, 10), () => commits++),
+            () => changes++);
+
+        Assert.That(port.TryReserve(6, out _), Is.False, "standby reserve");
+        Assert.That(port.TryReserve(5, out var cancelled), Is.True);
+        Assert.That(cancelled!.Cancel(), Is.True);
+        cancelled.Commit();
+        Assert.That(balance.Amount, Is.EqualTo(10));
+        Assert.That(changes, Is.EqualTo(2));
+        Assert.That(commits, Is.Zero);
+
+        Assert.That(port.TryReserve(5, out var committed), Is.True);
+        Assert.That(commits, Is.Zero);
+        committed!.Commit();
+        committed.Commit();
+        Assert.That(committed.Cancel(), Is.False);
+        Assert.That(balance.Amount, Is.EqualTo(5));
+        Assert.That(commits, Is.EqualTo(1));
     }
 
     private static (GameItem Controller, GameItem Item) ControllerWithSlotItem(int maximum)

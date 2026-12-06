@@ -16,21 +16,27 @@ internal sealed class NativeEnergyBalance : IEnergyBalancePort
 {
     internal const string Tag = "digital_storage.energy";
     private readonly GameItem _machine;
+    private readonly Func<GameItem, bool>? _blocked;
 
-    internal NativeEnergyBalance(GameItem machine)
+    internal NativeEnergyBalance(GameItem machine, Func<GameItem, bool>? blocked = null)
     {
         _machine = machine ?? throw new ArgumentNullException(nameof(machine));
+        _blocked = blocked;
     }
 
     /// <summary>Gets whether a tag key belongs to the energy balance, which is not part of an item's type.</summary>
     internal static bool IsEnergyTag(string key) => string.Equals(key, Tag, StringComparison.Ordinal);
 
-    public bool TryRead(out long amount) => TryRead(_machine, out amount);
+    public bool TryRead(out long amount)
+    {
+        amount = 0;
+        return _blocked?.Invoke(_machine) != true && TryRead(_machine, out amount);
+    }
 
     public bool TryWrite(long expected, long replacement)
     {
         if (replacement < 0 || replacement > int.MaxValue || SaveManager.IsDecoding) return false;
-        if (!TryRead(_machine, out var current) || current != expected) return false;
+        if (!TryRead(out var current) || current != expected) return false;
         if (replacement == current) return true;
         if (replacement == 0)
         {

@@ -22,7 +22,7 @@ internal sealed class EmporiumEntry
     internal readonly GameSlotInventory? docInvElement = null;
     internal GraphNodeStorage? showcaseElement = null;
     internal GameItem? selectedBackpack = null;
-    internal readonly GameSlotInventory? trashInvElement = null;
+    internal GameSlotInventory? trashInvElement { get; set; }
     internal readonly GameSlotInventory? cassettePlayerElement = null;
     internal readonly GameInventory? swapBufferElement = null;
     internal readonly GameInventory? soldElement = null;
@@ -81,6 +81,7 @@ internal static class PowerHelper
 
     internal static bool DrawPowerSource(GameItem source, int units)
     {
+        if (CurrentConverterHelper.IsCurrentConverter(source)) return CurrentConverterHelper.Supply(source, units);
         var energy = source.GetTagReadonly(POWER_SOURCE_ITEM_ENERGY).GetInt();
         if (energy < units) return false;
         source.ModifyTag(POWER_SOURCE_ITEM_ENERGY, tag => tag.SetInt(energy - units));
@@ -94,26 +95,94 @@ internal static class PowerHelper
     internal static void SetPowerSourceAt(GameItem source, int energy) =>
         source.ModifyTag(POWER_SOURCE_ITEM_ENERGY, tag => tag.SetInt(energy));
 
-    internal static int TryRemoveEnergy(GameItem source, int amount, bool useBandwidth) =>
-        throw new InvalidOperationException("fixture has no receivers");
+    internal static int TryRemoveEnergy(GameItem source, int amount, bool useBandwidth)
+    {
+        if (source.identifier != "receiver" || useBandwidth) throw new InvalidOperationException("unexpected fixture draw");
+        var tag = source.GetTagReadonly(POWER_SOURCE_ITEM_ENERGY);
+        var taken = Math.Min(amount, tag.GetInt());
+        return DrawPowerSource(source, taken) ? taken : 0;
+    }
 
     internal static void UpdateEnergyCreditSprite(GameItem source) { }
+}
+
+internal sealed class EndOfDayUIManager
+{
+    internal static EndOfDayUIManager? Instance { get; set; }
+    internal bool IsOpen { get; set; }
+}
+
+internal sealed class StoreUIManager
+{
+    internal static StoreUIManager? Instance { get; set; }
+    internal SavingText savingTMP { get; } = new();
+
+    internal sealed class SavingText
+    {
+        internal SavingObject gameObject { get; } = new();
+    }
+
+    internal sealed class SavingObject
+    {
+        internal bool activeSelf { get; set; }
+    }
+}
+
+public static class ReactorHelper
+{
+    private static int storeEnergyFrame = -1;
+    private static int _quoted;
+
+    internal static int Actual { get; set; }
+    internal static int DrawLimit { get; set; } = int.MaxValue;
+
+    public static int GetStoreEnergy()
+    {
+        if (storeEnergyFrame == 1) return _quoted;
+        storeEnergyFrame = 1;
+        return _quoted = Actual;
+    }
+
+    internal static void Draw(int amount)
+    {
+        var drawn = Math.Min(Math.Min(Actual, amount), DrawLimit);
+        if (drawn == 0) return;
+        Actual -= drawn;
+        storeEnergyFrame = -1;
+    }
+
+    internal static void Reset()
+    {
+        (Actual, DrawLimit, storeEnergyFrame) = (0, int.MaxValue, -1);
+    }
 }
 
 internal static class CurrentConverterHelper
 {
     internal const string CURRENT_CONVERTER_ON_BOOL = "test_converter_on";
     internal const string CURRENT_CONVERTER_RATE_FLOAT = "test_converter_rate";
-    internal static bool IsCurrentConverter(GameItem source) => false;
-    internal static bool isNightCycle => throw new InvalidOperationException("fixture has only ordinary batteries");
-    internal static float GetRate(GameItem source) => throw new InvalidOperationException("fixture has only ordinary batteries");
-    internal static int ToCredits(int units, float rate) => throw new InvalidOperationException("fixture has only ordinary batteries");
-    internal static bool CanSupply(GameItem source, int amount) => throw new InvalidOperationException("fixture has only ordinary batteries");
+    internal static bool IsCurrentConverter(GameItem source) => source.identifier == "current_converter";
+    internal static bool isNightCycle { get; set; }
+    internal static float GetRate(GameItem source) => 1.5f;
+    internal static int ToCredits(int units, float rate) => (int)Math.Ceiling(units * rate);
+    internal static bool CanSupply(GameItem source, int amount) => source.GetTagReadonly(CURRENT_CONVERTER_ON_BOOL).GetBool() &&
+        (isNightCycle || PlayerStore.Instance!.playerCash >= ToCredits(Math.Max(0, amount - ReactorHelper.GetStoreEnergy()), GetRate(source)));
+
+    internal static bool Supply(GameItem source, int amount)
+    {
+        if (!CanSupply(source, amount)) return false;
+        if (isNightCycle) return true;
+        var billed = Math.Max(0, amount - ReactorHelper.GetStoreEnergy());
+        ReactorHelper.Draw(amount - billed);
+        PlayerStore.Instance!.playerCash -= ToCredits(billed, GetRate(source));
+        source.AfterPowerDraw?.Invoke();
+        return true;
+    }
 }
 
 internal static class HypertechBatteryHelper
 {
-    internal static bool IsHypertechBattery(GameItem source) => false;
+    internal static bool IsHypertechBattery(GameItem source) => source.identifier == "hypertech_battery";
 }
 
 internal sealed record GridShape(int minX, int minY, int globalWidth = 1, int globalHeight = 2,
@@ -121,8 +190,11 @@ internal sealed record GridShape(int minX, int minY, int globalWidth = 1, int gl
 {
     internal int width => globalWidth;
     internal int height => globalHeight;
+    internal int maxX => minX + globalWidth - 1;
+    internal int maxY => minY + globalHeight - 1;
     internal GridShape Copy() => this with { };
     internal byte GetOutsideBounds() => 0;
+    internal byte Get(int x, int y) => x < minX || x > maxX || y < minY || y > maxY ? (byte)0 : cell;
     internal byte GetLocal(int x, int y) => cell;
     internal bool Intersects(GridShape other) => minX < other.minX + other.width && minX + width > other.minX &&
         minY < other.minY + other.height && minY + height > other.minY;

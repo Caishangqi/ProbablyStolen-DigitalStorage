@@ -1,6 +1,8 @@
 using System;
 using System.Linq;
 using NUnit.Framework;
+using ProbablyStolen.DigitalStorage.Api.Config;
+using ProbablyStolen.DigitalStorage.Api.Networking.Energy;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Common.Diagnostics;
 using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
@@ -224,6 +226,33 @@ public sealed class IoPortTransferIntegrationTests
 
         Assert.That(networkChanges, Is.Zero);
         Assert.That(fixture.Roots(fixture.DriveCell!), Is.EqualTo(new[] { root }));
+    }
+
+    [Test]
+    public void EnergyInjection_WakesFeeBlockedPortWhileGridStaysOnline()
+    {
+        using var fixture = new IoPortTransferFixture(IoPortDirection.Forward);
+        var energy = fixture.OpenEnergyService();
+        Assert.That(energy.ExtractPower(99, Actionable.Modulate, PowerMultiplier.One), Is.EqualTo(99));
+        Assert.That(energy.IsNetworkPowered(), Is.True);
+        var source = fixture.Left[0].childItem!;
+        var root = fixture.AddRoot(source, 96);
+
+        Assert.That(fixture.Callback().Status, Is.EqualTo(IoPortRuntimeStatus.Unpowered));
+        Assert.That(fixture.Roots(source), Is.EqualTo(new[] { root }));
+        var changes = 0;
+        using var listener = fixture.NetworkEvents.Subscribe(_ => changes++);
+        Assert.That(energy.InjectPower(1, Actionable.Simulate), Is.Zero);
+        fixture.Callback();
+        Assert.That(fixture.Roots(source), Is.EqualTo(new[] { root }));
+
+        Assert.That(energy.InjectPower(1, Actionable.Modulate), Is.Zero);
+        Assert.That(energy.IsNetworkPowered(), Is.True);
+        fixture.Callback();
+
+        Assert.That(fixture.Roots(fixture.DriveCell!), Is.EqualTo(new[] { root }));
+        Assert.That(fixture.Energy, Is.EqualTo(1));
+        Assert.That(changes, Is.Zero);
     }
 
     [Test]

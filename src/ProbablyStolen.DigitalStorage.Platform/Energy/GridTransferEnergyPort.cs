@@ -15,26 +15,25 @@ namespace ProbablyStolen.DigitalStorage.Platform.Energy;
 /// </summary>
 internal sealed class GridTransferEnergyPort : ITransferEnergyPort
 {
-    private readonly Func<EnergyService?> _service;
+    private readonly Func<(EnergyService Service, Action? Commit)?> _energy;
     private readonly Action _changed;
 
-    /// <param name="service">Reads the network's energy again for each call.</param>
+    /// <param name="energy">Reads the network's energy and captures the notification for its controller.</param>
     /// <param name="changed">Told after a fee is taken or returned.</param>
-    internal GridTransferEnergyPort(Func<EnergyService?> service, Action changed)
+    internal GridTransferEnergyPort(Func<(EnergyService Service, Action? Commit)?> energy, Action changed)
     {
-        _service = service ?? throw new ArgumentNullException(nameof(service));
+        _energy = energy ?? throw new ArgumentNullException(nameof(energy));
         _changed = changed ?? throw new ArgumentNullException(nameof(changed));
     }
 
-    internal IoPortRuntimeStatus? GetFeeSourceBlock(int amount) => Block(_service(), amount);
+    internal IoPortRuntimeStatus? GetFeeSourceBlock(int amount) => Block(_energy()?.Service, amount);
 
     public bool TryReserve(int amount, [NotNullWhen(true)] out ITransferEnergyReservation? reservation)
     {
         if (amount <= 0) throw new ArgumentOutOfRangeException(nameof(amount));
         reservation = null;
-        var service = _service();
-        if (Block(service, amount) != null) return false;
-        var taken = service!.ExtractPower(amount, Actionable.Modulate, PowerMultiplier.One);
+        if (_energy() is not { } energy || Block(energy.Service, amount) != null) return false;
+        var taken = energy.Service.ExtractPower(amount, Actionable.Modulate, PowerMultiplier.One);
         if (taken != amount)
         {
             if (taken > 0 && !Refund((long)taken))
@@ -43,14 +42,14 @@ internal sealed class GridTransferEnergyPort : ITransferEnergyPort
         }
 
         _changed();
-        reservation = new NativeTransferEnergyReservation(() => Refund(amount));
+        reservation = new NativeTransferEnergyReservation(() => Refund(amount), energy.Commit);
         return true;
     }
 
     // A partial refund still changed the balance, so it is reported, but the refund as a whole failed.
     private bool Refund(long amount)
     {
-        if (_service() is not { } service) return false;
+        if (_energy()?.Service is not { } service) return false;
         var left = service.InjectPower(amount, Actionable.Modulate);
         if (left < amount) _changed();
         return left == 0;

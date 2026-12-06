@@ -227,7 +227,10 @@ public class GameInventory : GraphNodeStorage
     internal string identifier = string.Empty;
     internal GameItem? Owner;
     internal GraphNodeStorage? parent;
-    internal readonly InventoryRoots childItems = new();
+    private readonly InventoryRoots _childItems = new();
+    internal bool RejectChildItemsReads { get; set; }
+    internal InventoryRoots childItems => RejectChildItemsReads
+        ? throw new InvalidOperationException("unexpected parent inventory enumeration") : _childItems;
     public override List<GraphNodeStorage> children => new(childItems);
 #nullable disable annotations
     internal GameItem GetParentItem() => Owner ?? (parent switch
@@ -264,6 +267,7 @@ public class GameInventory : GraphNodeStorage
     {
         if (!ReferenceEquals(item.parentInventory, this) || !childItems.Contains(item)) return false;
         BeforeExpel?.Invoke(item);
+        item.onSlotRemoveItemFunc?.Invoke(item, this, null);
         Remove(item);
         onSlotRemoveItemEndFunc?.Invoke(item, this, null);
         AfterExpel?.Invoke(item);
@@ -377,8 +381,21 @@ internal static class GeneralHelper
 internal static class GraphUtils
 {
     internal static T? FindParentType<T>(GameInventory inventory) where T : class => inventory.GetParentItem() as T;
-    internal static bool FindParentEquals(GameGridInventory inventory, GraphNodeStorage root) =>
-        ReferenceEquals(inventory.parent, root);
+    internal static bool FindParentEquals(GameGridInventory inventory, GraphNodeStorage root)
+    {
+        var pending = new Queue<GraphNodeStorage>();
+        if (inventory.parent is { } first) pending.Enqueue(first);
+        while (pending.TryDequeue(out var node))
+        {
+            if (ReferenceEquals(node, root)) return true;
+            if (node is GameInventory { parent: { } next }) pending.Enqueue(next);
+            else if (node is PixelWindow window)
+                foreach (var owner in window.parentItems) pending.Enqueue(owner);
+            else
+                foreach (var parent in node.parents) pending.Enqueue(parent);
+        }
+        return false;
+    }
 
     internal static List<T> FindAllChildrenType<T>(GameItem item) =>
         item.Slots.OfType<T>().Concat(item.Children.OfType<T>()).ToList();

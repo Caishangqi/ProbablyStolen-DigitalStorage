@@ -35,8 +35,12 @@ internal sealed class DigitalStorageRuntime : IDigitalStorageRuntime
         _access = new ExternalAccessScope(root => CellPages.CellOfStored(root, out _), IsCellOnline, networkPower.Storage.Compact,
             () => UnityEngine.Time.frameCount, () => thread.IsMain, log);
         _grids = new GridHelper(scanner,
-            (snapshot, grid) => new ApiEnergyService(networkPower.GetEnergyService(snapshot, grid), thread,
-                networkPower.ReportEnergyChanged),
+            (snapshot, grid) =>
+            {
+                var controller = GridNetworkPowerCoordinator.OnlineController(snapshot, grid);
+                return new ApiEnergyService(networkPower.GetEnergyService(snapshot, grid), thread,
+                    (wasPowered, powered, increased) => networkPower.ReportCommittedEnergy(controller, wasPowered, powered, increased));
+            },
             machine => new NetworkStorageFacade(networkPower.Storage, machine, _access, thread, log, retryTransfers));
     }
 

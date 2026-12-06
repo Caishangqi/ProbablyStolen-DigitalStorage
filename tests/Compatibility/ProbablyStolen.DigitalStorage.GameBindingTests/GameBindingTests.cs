@@ -58,6 +58,35 @@ internal sealed class GameBindingTests
     }
 
     [Test]
+    public void ConverterSupply_BetaExposesReactorBalanceAndInvalidatesItOnDebit()
+    {
+        var supply = typeof(CurrentConverterHelper).GetMethod(nameof(CurrentConverterHelper.Supply),
+            new[] { typeof(GameItem), typeof(int) })!;
+        var draw = typeof(ReactorHelper).GetMethod("DrawStoreEnergy", new[] { typeof(int) });
+        var read = typeof(ReactorHelper).GetMethod("GetStoreEnergy", Type.EmptyTypes);
+        var frame = typeof(ReactorHelper).GetField("storeEnergyFrame", BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.That(supply.ReturnType, Is.EqualTo(typeof(bool)));
+        if (draw == null)
+        {
+            Assert.That(read, Is.Null);
+            Assert.That(frame, Is.Null);
+            return;
+        }
+
+        Assert.That(draw.IsStatic, Is.True);
+        Assert.That(draw.ReturnType, Is.EqualTo(typeof(int)));
+        Assert.That(read?.IsStatic, Is.True);
+        Assert.That(read?.ReturnType, Is.EqualTo(typeof(int)));
+        Assert.That(frame?.FieldType, Is.EqualTo(typeof(int)));
+        Assert.That(frame?.IsInitOnly, Is.False);
+        Assert.That(PatchProcessor.GetOriginalInstructions(supply).Any(instruction => instruction.Calls(draw)), Is.True);
+        var setEnergy = typeof(ReactorHelper).GetMethod("SetEnergy", BindingFlags.Static | BindingFlags.NonPublic)!;
+        Assert.That(PatchProcessor.GetOriginalInstructions(draw).Any(instruction => instruction.Calls(setEnergy)), Is.True);
+        Assert.That(PatchProcessor.GetOriginalInstructions(setEnergy).Any(instruction =>
+            instruction.opcode == System.Reflection.Emit.OpCodes.Stsfld && Equals(instruction.operand, frame)), Is.True);
+    }
+
+    [Test]
     public void TheBandFollowsOneNativeRule() => Assert.That(BorrowedPanelInput.Scope, Is.Not.EqualTo(BandScope.None));
 
     [Test]

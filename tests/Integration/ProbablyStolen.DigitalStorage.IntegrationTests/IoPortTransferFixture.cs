@@ -12,9 +12,11 @@ using ProbablyStolen.DigitalStorage.Common.Domain.Network;
 using ProbablyStolen.DigitalStorage.Common.Domain.Network.Pathing;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Common.Ports;
+using ProbablyStolen.DigitalStorage.Platform.Api;
 using ProbablyStolen.DigitalStorage.Platform.Client;
 using ProbablyStolen.DigitalStorage.Platform.Content;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
+using ProbablyStolen.DigitalStorage.Platform.Energy;
 using ProbablyStolen.DigitalStorage.Platform.Events;
 using ProbablyStolen.DigitalStorage.Platform.Network;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
@@ -75,8 +77,10 @@ internal sealed class IoPortTransferFixture : IDisposable
         Controller.Slots.Add(batterySlot);
 
         // Each callback runs in its own frame with a generous budget, so the time slice never decides a test.
-        _coordinator = new IoPortCoordinator(_scanner, _storage, transferDiagnostics, new NativeNetworkEvents(_events),
-            Tuning, () => _frame, EnergyOf, frameBudget ?? TimeSpan.FromSeconds(10));
+        var networkEvents = new NativeNetworkEvents(_events);
+        _coordinator = new IoPortCoordinator(_scanner, _storage, transferDiagnostics, networkEvents,
+            Tuning, () => _frame, machine => new GridTransferEnergyPort(() => (EnergyOf(machine), null), networkEvents.PostEnergyChanged),
+            frameBudget ?? TimeSpan.FromSeconds(10));
         _coordinator.Attach(Machine, Left, Right);
         PlayerStore.Instance = new PlayerStore();
         EmporiumEntry.Instance = entry;
@@ -113,6 +117,8 @@ internal sealed class IoPortTransferFixture : IDisposable
     internal int DriveCount => Capture().FindGrid(Machine).DriveCount;
     internal NativeGridSnapshot Capture() => _scanner.Capture(Machine);
     internal int Energy => (int)_controllerEnergy.Amount;
+    internal ApiEnergyService OpenEnergyService() => new(EnergyOf(Machine), new ApiThread(), NetworkEvents.PostEnergyChanged);
+
     internal int FeeDraws => _controllerEnergy.Debits;
     internal Action? AfterPowerDraw { get; set; }
 

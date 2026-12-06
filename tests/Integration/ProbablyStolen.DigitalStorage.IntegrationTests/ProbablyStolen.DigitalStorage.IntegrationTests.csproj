@@ -62,6 +62,7 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Content\IoPortItem.Identity.cs" Link="Content\IoPortItem.Identity.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Content\IOBusDefinition.cs" Link="Content\IOBusDefinition.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\NativeNetworkScanner.cs" Link="NativeNetwork\NativeNetworkScanner.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\NativeMachineLayout.cs" Link="NativeNetwork\NativeMachineLayout.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\IoPortCoordinator.cs" Link="NativeNetwork\IoPortCoordinator.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\IIoPortTuning.cs" Link="NativeNetwork\IIoPortTuning.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Events\NativeNetworkEvents.cs" Link="Events\NativeNetworkEvents.cs" />
@@ -75,6 +76,9 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Energy\PricedFallbackSupply.cs" Link="Energy\PricedFallbackSupply.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Energy\SlotChargeSignals.cs" Link="Energy\SlotChargeSignals.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Energy\NativeControllerSlot.cs" Link="Energy\NativeControllerSlot.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Energy\NativeEnergyBalance.cs" Link="Energy\NativeEnergyBalance.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Energy\NativeConverterPurchase.cs" Link="Energy\NativeConverterPurchase.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Energy\ControllerCacheRefill.cs" Link="Energy\ControllerCacheRefill.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Api\ApiEnergyService.cs" Link="Api\ApiEnergyService.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Diagnostics\CellDiagnostics.cs" Link="Diagnostics\CellDiagnostics.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Diagnostics\TransferDiagnostics.cs" Link="Diagnostics\TransferDiagnostics.cs" />
