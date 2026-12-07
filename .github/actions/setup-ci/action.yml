@@ -1,0 +1,18 @@
+name: Set up Windows CI
+description: Install the pinned .NET SDK and mise tools and sync the locked Python environment.
+runs:
+  using: composite
+  steps:
+    - name: Set up .NET
+      uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+      with:
+        global-json-file: global.json
+    - name: Install pinned tools
+      uses: jdx/mise-action@6be3c7ed4c21d4f76b208d351d95aac273ebb76d # v5.2.4
+      with:
+        version: 2026.9.10
+        install: true
+        cache: false
+    - name: Prepare Python environment
+      shell: pwsh
+      run: mise run setup
