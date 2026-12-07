@@ -1,8 +1,7 @@
-1.0.3
+1.0.4
 
-Shop Assist can now stock the counter from online digital networks in your shop.
+You can now store Digital Storage equipment and components in your digital inventory.
 
-- Integration settings let you choose whether to use digital stock for automatic stocking, offer whole stacks to fill the budget, or stock containers with their contents. Shop Assist counts digital reserves separately.
-- Drop modules onto the terminal icon to store them in the network. To install a module, drag it into a slot in the Modules panel.
-- Fixed false low-power warnings on storage terminals.
-- Fixed a startup issue that caused the game to block the mod when it scanned the Shop Assist integration.
+- You can store machines from other networks with their contents intact. Disconnect machines from the destination network before storing them there.
+- You can store assembled cells even when they contain items. Take a cell out of its drive and place it in an inventory grid before dragging it into the terminal.
+- When the network layout changes, the controller tries to refill its energy buffer from the power source in its slot.
