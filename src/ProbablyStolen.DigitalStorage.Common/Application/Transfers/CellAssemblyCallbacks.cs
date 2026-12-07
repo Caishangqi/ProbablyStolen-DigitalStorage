@@ -134,14 +134,6 @@ public sealed class CellAssemblyCallbacks
         }
     }
 
-    /// <summary>Detects an incomplete graph without repairing, discarding, or replacing it.</summary>
-    public bool IsConsistent()
-    {
-        var state = _port.Read();
-        return state.Restoring || IsComplete(state) ||
-            _recipe.IsHousing(state.Host.Identifier, state.Host.Count, state.Component != null);
-    }
-
     private bool IsComplete(CellAssemblySnapshot state) =>
         _recipe.IsComplete(state.Host.Identifier, state.Host.Count,
             state.Component?.Identifier, state.Component?.Count ?? 0);

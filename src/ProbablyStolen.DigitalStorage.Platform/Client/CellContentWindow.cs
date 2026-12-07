@@ -18,6 +18,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Client;
 internal sealed class CellContentWindow : ICellAssemblyPort
 {
     internal const string SlotId = "digital_storage.component_slot";
+    private const string ComponentPanelRole = "component";
     internal const string BayPrefix = "digital_storage.cell_bay.";
     private readonly GameItem _host;
     private readonly ItemAppearance _appearance;
@@ -50,16 +51,20 @@ internal sealed class CellContentWindow : ICellAssemblyPort
             _callbacks.Removing(ReferenceEquals(Slot.childItem, item));
         Slot.onSlotAddItemEndFunc = (_, _, _) =>
         {
-            if (!_callbacks.Inserted())
-            {
-                CheckIntegrity();
-            }
+            _callbacks.Inserted();
+            OnAssemblyChanged();
         };
-        Slot.onSlotRemoveItemEndFunc = (_, _, _) => _callbacks.Removed();
+        Slot.onSlotRemoveItemEndFunc = (_, _, _) =>
+        {
+            _callbacks.Removed();
+            OnAssemblyChanged();
+        };
+        Slot.onSlotChangeAmountItemFunc += (_, _, _) => OnAssemblyChanged();
+        host.onChangeAmountItemFunc += _ => OnAssemblyChanged();
         // Panel order is the native save order. The module bay was added after the released pages panel, so saves
         // of older cells keep every child at its position; displayOrder still shows it between component and pages.
         var pages = CellPages.CreatePanel(text.Get("storage_pages_panel"));
-        var component = MachineHelper.Panel(text.Get("component_panel"), Slot, "component");
+        var component = MachineHelper.Panel(text.Get("component_panel"), Slot, ComponentPanelRole);
         var bay = new GameGridInventory(MachineHelper.DEFAULT_MODULE_BAY_CONFIG, MachineHelper.DEFAULT_MODULE_BAY_WIDTH)
         {
             identifier = CellUpgradeInventory.BayId
@@ -99,7 +104,6 @@ internal sealed class CellContentWindow : ICellAssemblyPort
         window.openCallback += RetryReset;
         window.openCallback += SyncTitle;
         SyncPages();
-        host.onOneSecondItemFunc += (_, _, _) => CheckIntegrity();
         host.mayStackItemFunc = (_, _) => false;
         host.maxSlotAmountItemFunc = (_, _, _) => 1;
         var initialTier = StorageCellTier.FromCellId(host.identifier);
@@ -146,13 +150,11 @@ internal sealed class CellContentWindow : ICellAssemblyPort
 
     void ICellAssemblyPort.Present(bool assembled) => Present(assembled);
 
-    // Drive bays ask this of whatever item is being dragged. MachineHelper.GetBodyStorage would also read a
-    // GridPixelElement root at row 1 without a bounds check, which throws for windows with one row from other mods.
+    // Drive bays ask this of the dragged item. Reading the component panel by role avoids collecting every page.
     internal static GameItem? Component(GameItem host) =>
-        (host.contentWindow?.childElement as MachineryPanelRow)?.GetStorage(0) is GameSlotInventory
-            { identifier: SlotId } slot
-            ? slot.childItem
-            : null;
+        (host.contentWindow?.childElement as MachineryPanelRow)?.GetPanel(ComponentPanelRole)?.content is MachineryIntake
+            { content: GameSlotInventory { identifier: SlotId } slot }
+            ? slot.childItem : null;
 
     internal static StorageContentsState StorageState(GameItem host) =>
         !CellPages.IsComplete(host) || CellHealth.IsUnavailable(host) ? StorageContentsState.Unavailable
@@ -245,14 +247,16 @@ internal sealed class CellContentWindow : ICellAssemblyPort
 
     private void SyncTitle() => RefreshTitle(_host);
 
-    private void CheckIntegrity()
+    private void OnAssemblyChanged()
     {
-        var valid = _callbacks.IsConsistent();
+        if (SaveManager.IsDecoding) return;
+        var valid = BasicCellHandler.IsAssemblyConsistent(_host);
         if (!valid && !_reportedInvalid)
         {
             _log.Error("cell_assembly_inconsistent", "inconsistent cell assembly retained. Mounting and disassembly are unavailable.");
         }
 
         _reportedInvalid = !valid;
+        CellPages.QueueInventoryChange(_host);
     }
 }

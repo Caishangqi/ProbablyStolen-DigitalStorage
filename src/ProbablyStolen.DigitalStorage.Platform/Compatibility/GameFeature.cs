@@ -82,5 +82,8 @@ public enum GameFeature
     CellContentsRecord,
 
     /// <summary>Suppresses the native local battery warning on digital storage terminals.</summary>
-    TerminalPowerTooltip
+    TerminalPowerTooltip,
+
+    /// <summary>Excludes stored items from the native valuation shown on cell tooltips.</summary>
+    CellTooltipValuation
 }

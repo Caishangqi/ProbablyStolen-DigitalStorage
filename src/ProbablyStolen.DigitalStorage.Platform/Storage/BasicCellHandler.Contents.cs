@@ -18,7 +18,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 /// loads the cell again.
 /// </para>
 /// </summary>
-internal sealed partial class BasicCellHandler
+internal static partial class BasicCellHandler
 {
     private static readonly ConditionalWeakTable<GameItem, Contents> Loaded = new();
     private static readonly ConditionalWeakTable<GameItem, Counter> Versions = new();
@@ -67,11 +67,14 @@ internal sealed partial class BasicCellHandler
         if (!IsLoaded(cell) || !Loaded.TryGetValue(cell, out var contents))
         {
             var view = CellPages.Read(cell, StoredRootKeys.Identify, writeState);
-            Loaded.Add(cell, new Contents(view.Pages.ToArray(), view.Usage));
-            CellContentsTag.Loaded(cell);
+            contents = new Contents(view.Pages.ToArray(), view.Usage);
+            Loaded.Add(cell, contents);
+            TrackContents(cell, contents);
             return view;
         }
-        return CellPages.ViewOf(cell, contents.Pages, contents.Usage, writeState);
+        var loadedView = CellPages.ViewOf(cell, contents.Pages, contents.Usage, writeState);
+        TrackContents(cell, contents);
+        return loadedView;
     }
 
     /// <summary>
@@ -80,21 +83,33 @@ internal sealed partial class BasicCellHandler
     /// it again. A cell loaded meanwhile by another use keeps that result.
     /// </summary>
     /// <exception cref="InvalidOperationException">The pages cannot be read.</exception>
-    internal static IEnumerable<int> LoadSteps(GameItem cell)
+    internal static IEnumerable<int> LoadSteps(GameItem cell, bool trackRecord = true)
     {
         if (Loaded.TryGetValue(cell, out _)) yield break;
         var version = Version(cell);
         IReadOnlyList<PageView>? pages = null;
         CellUsage? usage = null;
+        HashSet<GameItem>? exclusions = null;
         foreach (var step in CellPages.ReadContentSteps(cell, StoredRootKeys.Identify,
-                     (readPages, readUsage) => (pages, usage) = (readPages, readUsage)))
+                     (readPages, readUsage, excluded) => (pages, usage, exclusions) = (readPages, readUsage, excluded)))
         {
             if (Version(cell) != version) yield break;
             yield return step;
         }
-        if (Version(cell) != version || pages == null || usage == null || Loaded.TryGetValue(cell, out _)) yield break;
-        Loaded.Add(cell, new Contents(pages.ToArray(), usage));
+        if (Version(cell) != version || pages == null || usage == null || exclusions == null || Loaded.TryGetValue(cell, out _))
+            yield break;
+        CellPages.ExcludeRoots(cell, exclusions);
+        var contents = new Contents(pages.ToArray(), usage);
+        Loaded.Add(cell, contents);
+        if (trackRecord) TrackContents(cell, contents);
+    }
+
+    private static void TrackContents(GameItem cell, Contents contents)
+    {
+        // Reading a cold cell for its tooltip does not opt it into save-time record writes.
+        if (contents.RecordTracked) return;
         CellContentsTag.Loaded(cell);
+        contents.RecordTracked = true;
     }
 
     /// <summary>
@@ -128,7 +143,8 @@ internal sealed partial class BasicCellHandler
     internal static void InvalidateWithRoots(GameItem cell)
     {
         StoredRootKeys.ForgetCell(cell);
-        Invalidate(cell);
+        Loaded.Remove(cell);
+        CellPages.QueueInventoryChange(cell);
     }
 
     /// <summary>
@@ -197,6 +213,8 @@ internal sealed partial class BasicCellHandler
         internal Contents(IReadOnlyList<PageView> pages, CellUsage usage) => (Pages, Usage) = (pages, usage);
 
         internal IReadOnlyList<PageView> Pages { get; set; }
+
+        internal bool RecordTracked { get; set; }
 
         internal CellUsage Usage { get; }
 

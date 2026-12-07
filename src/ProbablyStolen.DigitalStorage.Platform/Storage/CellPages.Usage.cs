@@ -11,6 +11,7 @@ internal static partial class CellPages
     internal static void NotifyLayoutWritten(GameItem cell, bool contentsFollow)
     {
         if (!contentsFollow) BasicCellHandler.Invalidate(cell);
+        QueueInventoryChange(cell);
         NotifyUsageChanged(cell);
     }
 
@@ -33,7 +34,6 @@ internal static partial class CellPages
 
     private static void NotifyUsageChanged(GameItem cell)
     {
-        QueueInventoryChange(cell);
         if (UsageChanged is not { } handlers) return;
         foreach (Action<GameItem> handler in handlers.GetInvocationList())
         {
@@ -54,6 +54,7 @@ internal static partial class CellPages
             StoredRootKeys.Forget(item);
             if (OwnerOfPage(page) is not { } cell) return;
             if (!NativeItemMove.IsMoving(cell)) LeftBehind(cell);
+            QueueInventoryChange(cell);
             NotifyUsageChanged(cell);
         }
 

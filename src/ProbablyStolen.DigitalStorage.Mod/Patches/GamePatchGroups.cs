@@ -24,6 +24,7 @@ internal static class GamePatchGroups
         WindowBackPatches.Group(),
         WindowPositionForgetPatch.Group(),
         TypeLimitModuleTooltipPatch.Group(),
+        CellTooltipValuationPatches.Group(),
         WorkbenchModuleHighlightPatch.Group(),
         HighlightTintPatch.Group(),
         BusNightWindowPatch.Group(),

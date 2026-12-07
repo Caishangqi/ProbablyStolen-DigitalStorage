@@ -178,6 +178,7 @@ terminal_storage_reject_network_member,先断开这台机器与当前网络的�
 terminal_storage_reject_drive_bay,先把元件从驱动器移到普通格区，再拖入终端。
 terminal_storage_reject_no_space,存储元件已满。
 cell_storage_unavailable,存储不可用
+cell_storage_pending,正在读取存储…
 terminal_button_modules_tip,打开模块面板
 terminal_button_sort_tip,排序方式: {0}
 terminal_sort_name,名称

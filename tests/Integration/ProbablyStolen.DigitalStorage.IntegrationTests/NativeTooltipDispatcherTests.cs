@@ -61,7 +61,7 @@ public sealed class NativeTooltipDispatcherTests
 
         var cell = new RichTextBuilder();
         ModHook.RaiseTooltip(cell, new GameItem(StorageCellTier.All[0].CellId));
-        Assert.That(cell.Lines, Is.EqualTo(new[] { "cell_storage_unavailable" }), string.Join("|", cell.Lines));
+        Assert.That(cell.Lines, Is.EqualTo(new[] { "cell_storage_pending" }), string.Join("|", cell.Lines));
 
         var component = new RichTextBuilder();
         ModHook.RaiseTooltip(component, new GameItem(StorageCellTier.All[0].ComponentId));
@@ -121,22 +121,40 @@ public sealed class NativeTooltipDispatcherTests
     }
 
     [Test]
-    public void Composition_RendersAllCellLinesWhileActive()
+    public void Composition_HoverReadsOnlyTheEventPublishedCellSummary()
     {
-        using var composition = Create(new Settings(), new GridNetworkPowerCoordinator(), new List<string>());
+        using var work = new CellLoreTestWork();
+        using var composition = Create(new Settings(), new GridNetworkPowerCoordinator(), new List<string>(), work.Cache);
         composition.Enable();
+        var cell = CellInventoryFixture.Create();
+        var row = (MachineryPanelRow)cell.contentWindow!.childElement!;
+        var before = row.StorageReads;
+
         var builder = new RichTextBuilder();
-        ModHook.RaiseTooltip(builder, CellInventoryFixture.Create());
+        ModHook.RaiseTooltip(builder, cell);
+        Assert.That(builder.Lines, Is.EqualTo(new[] { "cell_storage_pending" }));
+        Assert.That(row.StorageReads, Is.EqualTo(before));
+        Assert.That(BasicCellHandler.TryGetContents(cell, out _, out _), Is.False);
+
+        work.Drain();
+        before = row.StorageReads;
+        builder = new RichTextBuilder();
+        ModHook.RaiseTooltip(builder, cell);
         Assert.That(builder.Lines, Is.EqualTo(new[] { "cell_storage_bytes", "cell_storage_types", "cell_storage_schema" }));
+        Assert.That(row.StorageReads, Is.EqualTo(before));
+        Assert.That(work.Pending, Is.Empty);
     }
 
     [Test]
     public void Composition_DisposalDuringContributionStopsRetainedCallbackAndFollowingHandlers()
     {
-        var composition = Create(new Settings(), new GridNetworkPowerCoordinator(), new List<string>());
+        using var work = new CellLoreTestWork();
+        using var composition = Create(new Settings(), new GridNetworkPowerCoordinator(), new List<string>(), work.Cache);
         composition.Enable();
+        var cell = CellInventoryFixture.Create();
+        work.Drain();
         var builder = new RichTextBuilder { OnAdd = _ => composition.Dispose() };
-        ModHook.RaiseTooltip(builder, CellInventoryFixture.Create());
+        ModHook.RaiseTooltip(builder, cell);
         Assert.That(builder.Lines, Is.EqualTo(new[] { "cell_storage_bytes" }));
         Assert.That(ModHook.TooltipSubscriberCount, Is.Zero);
         ModHook.RaiseTooltip(new RichTextBuilder(), new GameItem(ControllerItem.ItemId));
@@ -253,8 +271,8 @@ public sealed class NativeTooltipDispatcherTests
         using var composition = Create(new Settings(), new GridNetworkPowerCoordinator(), errors);
         composition.Enable();
         var cell = new GameItem(StorageCellTier.All[0].CellId);
-        ModHook.RaiseTooltip(new RichTextBuilder { ThrowOn = "cell_storage_unavailable" }, cell);
-        ModHook.RaiseTooltip(new RichTextBuilder { ThrowOn = "cell_storage_unavailable" }, cell);
+        ModHook.RaiseTooltip(new RichTextBuilder { ThrowOn = "cell_storage_pending" }, cell);
+        ModHook.RaiseTooltip(new RichTextBuilder { ThrowOn = "cell_storage_pending" }, cell);
 
         var item = new GameItem(ControllerItem.ItemId);
         var builder = new RichTextBuilder { ThrowOn = "controller_energy_idle:3" };
@@ -283,9 +301,9 @@ public sealed class NativeTooltipDispatcherTests
         Assert.That(calls, Is.Zero);
     }
 
-    private static TooltipComposition Create(Settings settings, GridNetworkPowerCoordinator power, List<string> errors) =>
-        new(new NativeNetworkScanner(settings), power, new ModText(), new BasicCellHandler(new ModText()),
-            _ => null, errors.Add);
+    private static TooltipComposition Create(Settings settings, GridNetworkPowerCoordinator power, List<string> errors,
+        CellLoreCache? lore = null) => new(new NativeNetworkScanner(settings), power, new ModText(),
+        lore ?? new CellLoreCache(_ => false, () => 0, error => errors.Add(error.Message)), _ => null, errors.Add);
 
     private sealed class TestContributor : INativeTooltipContributor
     {

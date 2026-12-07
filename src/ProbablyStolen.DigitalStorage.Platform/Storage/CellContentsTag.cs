@@ -78,10 +78,11 @@ public static class CellContentsTag
     internal static void Loaded(GameItem cell)
     {
         Tracked.Add(cell);
-        if (_hints.TryGetValue(cell, out var hint) && hint.Pages != null && hint.Misses == 0 &&
-            hint.Version == BasicCellHandler.Version(cell))
+        if (CellPages.HasExcludedRoots(cell)) _current.Remove(cell);
+        else if (_hints.TryGetValue(cell, out var hint) && hint.Pages != null && hint.Misses == 0 &&
+                 hint.Version == BasicCellHandler.Version(cell))
             MarkCurrent(cell, hint.Version);
-        SetHint(cell, Hint.None);
+        DiscardHint(cell);
     }
 
     /// <summary>
@@ -103,9 +104,12 @@ public static class CellContentsTag
     internal static void Distrust(GameItem cell)
     {
         if (SaveManager.IsDecoding) return;
-        SetHint(cell, Hint.None);
+        DiscardHint(cell);
         Behind(cell);
     }
+
+    // A partial read can retire a hint in memory before a storage operation opts into saving a new one.
+    internal static void DiscardHint(GameItem cell) => SetHint(cell, Hint.None);
 
     /// <summary>
     /// Brings the records of the tracked cells up to date; called before the game builds its save, which must go on

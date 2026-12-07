@@ -43,7 +43,7 @@ internal static class CellUpgradeInventory
     internal static void RaiseModulesChanged(GameItem cell)
     {
         if (SaveManager.IsDecoding) return;
-        BasicCellHandler.NoteChange(cell);
+        CellPages.QueueInventoryChange(cell);
         ModulesChanged?.Invoke(cell);
     }
 

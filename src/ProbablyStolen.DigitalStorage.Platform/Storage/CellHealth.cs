@@ -28,11 +28,11 @@ internal sealed class CellHealth
 
     internal static void Set(GameItem cell, CellHealthState state)
     {
-        var previous = Get(cell).Status;
-        if (previous == CellHealthStatus.Unavailable) return;
+        var previous = Get(cell);
+        if (previous.Status == CellHealthStatus.Unavailable) return;
         if (state.Status == CellHealthStatus.Available) States.Remove(cell);
         else States[cell] = state;
-        if (previous != state.Status) CellPages.QueueInventoryChange(cell);
+        if (previous.Status != state.Status || previous.Reason != state.Reason) CellPages.QueueInventoryChange(cell);
     }
 
     /// <summary>Checks every cell reachable from the store's inventories after a save loaded.</summary>
@@ -42,6 +42,10 @@ internal sealed class CellHealth
         foreach (var item in EmporiumEntry.Instance.GetAllItems())
         {
             if (CellPages.Tabs(item) == null) continue;
+            if (!BasicCellHandler.IsAssemblyConsistent(item))
+                _diagnostics.Once(item, LogVerbosity.Error, "cell_assembly_inconsistent",
+                    "inconsistent cell assembly retained. Mounting and disassembly are unavailable.",
+                    () => CellLogFields.For(item));
             var state = Assess(item);
             Set(item, state);
             if (state.Status is CellHealthStatus.Protected or CellHealthStatus.Unavailable)

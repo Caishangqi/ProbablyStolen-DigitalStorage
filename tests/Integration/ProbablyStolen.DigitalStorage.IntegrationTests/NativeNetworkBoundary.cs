@@ -173,6 +173,16 @@ public class GameItem : GraphNodeStorage
     internal Func<GameItem, SlotMarker?>? StackSlotSearch { get; set; }
     internal SlotMarker? GetStackSlot(GameItem item) =>
         (StackSlotSearch ?? throw new InvalidOperationException("unexpected stack search"))(item);
+    internal long GetCurrentValue(bool useMarkup, bool withChild, bool includeEvents, bool forceMarkup, long extraMarketMod) =>
+        GetBaseValue();
+    internal long GetBaseValue() =>
+        (ReadPrice ?? throw new InvalidOperationException("unexpected price read"))();
+    internal Func<long>? ReadPrice { get; set; }
+
+    internal List<GameItem> FindAllChildItems() =>
+        (ReadChildrenForValue ?? throw new InvalidOperationException("unexpected child valuation walk"))();
+
+    internal Func<List<GameItem>>? ReadChildrenForValue { get; set; }
     internal readonly List<GameItem> Children = new();
     internal Action<GameItem>? onChangeAmountItemFunc = null;
     internal Action<GameItem, GameInventory, SlotMarker>? onSlotChangeAmountItemFunc = null;

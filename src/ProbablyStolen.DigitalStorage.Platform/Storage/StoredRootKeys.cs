@@ -71,11 +71,14 @@ internal static class StoredRootKeys
         if (root?.parentInventory is GameGridInventory page && key != null) Keep(root, page, key);
     }
 
-    /// <summary>Drops one root's kept type.</summary>
+    // A read can reject an identity without observing a native mutation.
+    internal static void Evict(GameItem root) => _entries.Remove(root);
+
+    /// <summary>Drops the type of a root that changed or left its page.</summary>
     internal static void Forget(GameItem? root)
     {
         if (root == null) return;
-        _entries.Remove(root);
+        Evict(root);
         CellContentsTag.RootChanged(root);
     }
 

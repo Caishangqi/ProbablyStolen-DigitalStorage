@@ -384,8 +384,10 @@ class ContentContractTests(unittest.TestCase):
     def test_native_content_callbacks_use_the_tested_production_coordinators(self):
         original = REPOSITORY / "src" / self.platform.name
         cell = (original / "Client/CellContentWindow.cs").read_text(encoding="utf-8")
-        for callback in ("CanInsert", "CanRemove", "Removing", "Inserted", "Removed", "IsConsistent"):
+        for callback in ("CanInsert", "CanRemove", "Removing", "Inserted", "Removed"):
             self.assertIn("_callbacks." + callback + "(", cell)
+        self.assertIn("BasicCellHandler.IsAssemblyConsistent(_host)", cell)
+        self.assertNotIn("onOneSecondItemFunc", cell)
         self.assertIn("new CellAssemblyCallbacks(recipe, this)", cell)
         self.assertIn("ICellAssemblyPort.Read() => ContentSnapshots.Cell(_host)", cell)
         drive = (original / "Content/DriveItem.cs").read_text(encoding="utf-8")

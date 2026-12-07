@@ -43,7 +43,7 @@ public sealed class PlatformComposition : IDisposable
     private readonly string _modId;
     private readonly ItemAppearance _appearance;
     private readonly TooltipComposition _tooltip;
-    private readonly BasicCellHandler _cellHandler;
+    private IDisposable? _cellLoreLayoutChanges;
     private readonly StorageContentRegistration _content;
     private readonly ItemContentService _itemContent;
     private readonly CellWorkbenchItem _workbench;
@@ -88,8 +88,7 @@ public sealed class PlatformComposition : IDisposable
     private bool _isDisposed;
 
     private PlatformComposition(ModLog log, PlatformLogs logs, StartupStatusPresenter statusPresenter, string modId,
-        TooltipComposition tooltip, BasicCellHandler cellHandler,
-        ItemAppearance appearance,
+        TooltipComposition tooltip, ItemAppearance appearance,
         StorageContentRegistration content, ItemContentService itemContent, CellHealth health, CellRecovery recovery, LegacyMigration migration, StorageEventBus events,
         DigitalStorageSettings settings, StorageVendors vendors, StorageManualItem manual, DigitalStorageNetwork network, NetworkSprites networkSprites,
         NetworkSprites logisticsSprites,
@@ -130,7 +129,6 @@ public sealed class PlatformComposition : IDisposable
         _statusPresenter = statusPresenter;
         _modId = modId;
         _tooltip = tooltip;
-        _cellHandler = cellHandler;
         _appearance = appearance;
         _content = content;
         _itemContent = itemContent;
@@ -242,7 +240,9 @@ public sealed class PlatformComposition : IDisposable
         }, cellDiagnostics, networkPowerSettings.GetControllerEnergyCapacity,
             logs.Network.Sink(LogVerbosity.Error, "energy_ledger_failed"), networkEvents,
             Schedule, inventorySources, storedItems);
-        var cellHandler = new BasicCellHandler(text);
+        var cellLore = new CellLoreCache(routine => ModHelper.StartCoroutine(identity.Id, routine) != null,
+            () => UnityEngine.Time.frameCount,
+            error => logs.Ui.Warning("cell_lore_refresh_failed", $"Cell tooltip summary could not be refreshed ({error.GetType().Name})."));
         // Entry names and search text depend on the language and settings; both changes are posted as ConfigChanged.
         eventBus.Subscribe<NetworkChanged>(change =>
         {
@@ -291,7 +291,7 @@ public sealed class PlatformComposition : IDisposable
         var customers = new NativeCustomerCatalog(logs.Content);
         var coordinator = new IoPortCoordinator(networkScanner, networkPower.Storage, transferDiagnostics, networkEvents,
             networkPowerSettings, () => UnityEngine.Time.frameCount, networkPower.CreateTransferEnergyPort);
-        var tooltip = new TooltipComposition(networkScanner, networkPower, text, cellHandler, workbench.FindUsage,
+        var tooltip = new TooltipComposition(networkScanner, networkPower, text, cellLore, workbench.FindUsage,
             logs.Ui.Sink(LogVerbosity.Error, "tooltip_failed"),
             () => new IoPortTooltipContributor(text, networkPowerSettings, coordinator.ReadDisplay));
         var ioPort = new IoPortItem(appearance, windows,
@@ -326,7 +326,7 @@ public sealed class PlatformComposition : IDisposable
             key => StoreUIManager.Instance?.Notify(text.Get(key)),
             (eventName, error) => logs.Content.Error(eventName, $"Manual distribution failed: {error.GetType().Name}."));
         var composition = new PlatformComposition(log, logs, statusPresenter, identity.Id,
-            tooltip, cellHandler, appearance, content, itemContent, cellHealth, recovery, migration, eventBus,
+            tooltip, appearance, content, itemContent, cellHealth, recovery, migration, eventBus,
             networkPowerSettings, new StorageVendors(text, logs.Content, goods, customers, manualDistribution), manual,
             new DigitalStorageNetwork(identity.Id, text, goods, logs.Content,
                 new DigitalLogisticsNetwork(identity.Id, text, goods, logs.Content), manualDistribution), networkSprites, logisticsSprites,
@@ -374,6 +374,7 @@ public sealed class PlatformComposition : IDisposable
         {
             _moduleBayHooks = ModuleBayExpansionHooks.Attach(_contentApi);
             _tooltip.Enable(() => _buttonIcons.Frame("window_frame", 4));
+            _cellLoreLayoutChanges = _contentApi.SubscribeLayoutChanged((item, _) => _tooltip.CellLore.Enqueue(item));
             _content.Enable();
             _manual.Enable();
             _vendors.Enable();
@@ -391,6 +392,7 @@ public sealed class PlatformComposition : IDisposable
             ModHook.OnGameLoadedInit += _networkPower.EndRun;
             ModHook.OnGameLoadedInit += _buses.Clear;
             ModHook.OnGameLoadedInit += _itemContent.BeginLoad;
+            ModHook.OnGameLoadedInit += _tooltip.CellLore.Reset;
             ModHook.OnNewGameStarted += _itemContent.NewGame;
             ModHook.OnNewGameStarted += OnIoPortNewGameStarted;
             ModHook.OnNewGameStarted += OnBusNewGameStarted;
@@ -459,6 +461,8 @@ public sealed class PlatformComposition : IDisposable
 
         _isEnabled = false;
         _isDisposed = true;
+        _cellLoreLayoutChanges?.Dispose();
+        _cellLoreLayoutChanges = null;
         _tooltip.Dispose();
         _workbench.Detach();
         ModHook.OnModAssetsLoaded -= OnAssetsLoaded;
@@ -472,6 +476,7 @@ public sealed class PlatformComposition : IDisposable
         ModHook.OnGameLoadedInit -= _networkPower.EndRun;
         ModHook.OnGameLoadedInit -= _buses.Clear;
         ModHook.OnGameLoadedInit -= _itemContent.BeginLoad;
+        ModHook.OnGameLoadedInit -= _tooltip.CellLore.Reset;
         ModHook.OnNewGameStarted -= _itemContent.NewGame;
         ModHook.OnNewGameStarted -= OnIoPortNewGameStarted;
         ModHook.OnNewGameStarted -= OnBusNewGameStarted;
@@ -618,6 +623,7 @@ public sealed class PlatformComposition : IDisposable
         _ioPortCoordinator.EndRun();
         _networkPower.EndRun();
         _itemContent.EndGame();
+        _tooltip.CellLore.Reset();
         CellContentsTag.Clear();
         TerminalPictures.Clear();
         _integrations?.OnGameUnloaded();

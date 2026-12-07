@@ -44,6 +44,39 @@ internal sealed class GameBindingTests
     }
 
     [Test]
+    public void CellTooltipValuationRoutesExactlyTheNativeChildWalk()
+    {
+        var target = AccessTools.Method(typeof(GameItem), nameof(GameItem.GetCurrentChildValue));
+        var originalWalk = AccessTools.Method(typeof(GameItem), nameof(GameItem.FindAllChildItems));
+        var filteredWalk = AccessTools.Method(typeof(CellTooltipValuation), nameof(CellTooltipValuation.FindChildren));
+        var original = PatchProcessor.GetOriginalInstructions(target);
+        Assert.That(original.Count(instruction => instruction.Calls(originalWalk)), Is.EqualTo(1));
+
+        var patched = CellTooltipValuationPatches.RouteChildWalk(original).ToList();
+        Assert.That(patched.Count(instruction => instruction.Calls(filteredWalk)), Is.EqualTo(1));
+        Assert.That(patched.Any(instruction => instruction.Calls(originalWalk)), Is.False);
+    }
+
+    [Test]
+    public void CellTooltipValuationScopesOnlyTheNativePriceCallSites()
+    {
+        var target = AccessTools.Method(typeof(GameItemElement), "GetTooltipBasic");
+        var originalCurrent = AccessTools.Method(typeof(GameItem), nameof(GameItem.GetCurrentValue));
+        var originalBase = AccessTools.Method(typeof(GameItem), nameof(GameItem.GetBaseValue));
+        var scopedCurrent = AccessTools.Method(typeof(CellTooltipValuation), nameof(CellTooltipValuation.CurrentValue));
+        var scopedBase = AccessTools.Method(typeof(CellTooltipValuation), nameof(CellTooltipValuation.BaseValue));
+        var original = PatchProcessor.GetOriginalInstructions(target);
+        var currentCount = original.Count(instruction => instruction.Calls(originalCurrent));
+        Assert.That(currentCount, Is.Positive);
+        Assert.That(original.Count(instruction => instruction.Calls(originalBase)), Is.EqualTo(1));
+
+        var patched = CellTooltipValuationPatches.RouteTooltipPrices(original).ToList();
+        Assert.That(patched.Count(instruction => instruction.Calls(scopedCurrent)), Is.EqualTo(currentCount));
+        Assert.That(patched.Count(instruction => instruction.Calls(scopedBase)), Is.EqualTo(1));
+        Assert.That(patched.Any(instruction => instruction.Calls(originalCurrent) || instruction.Calls(originalBase)), Is.False);
+    }
+
+    [Test]
     public void ImportBusOverflow_UsesExactNativeMethodAndReentryGuard()
     {
         var group = GamePatchGroups.Create().Single(candidate => candidate.Feature == GameFeature.ImportBusOverflow);

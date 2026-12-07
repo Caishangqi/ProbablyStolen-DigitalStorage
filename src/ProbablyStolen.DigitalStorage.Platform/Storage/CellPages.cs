@@ -39,9 +39,21 @@ internal static partial class CellPages
 
     internal static void ExcludeRoot(GameItem cell, GameItem root)
     {
-        Excluded.GetValue(cell, _ => new ExcludedRoots()).Items.Add(root);
-        BasicCellHandler.InvalidateWithRoots(cell);
-        QueueInventoryChange(cell);
+        if (Excluded.GetValue(cell, _ => new ExcludedRoots()).Items.Add(root))
+            BasicCellHandler.InvalidateWithRoots(cell);
+    }
+
+    // A cold read judges every root before publishing. Excluding during the walk would invalidate that read.
+    internal static void ExcludeRoots(GameItem cell, HashSet<GameItem> roots)
+    {
+        if (roots.Count == 0) return;
+        var excluded = Excluded.GetValue(cell, _ => new ExcludedRoots()).Items;
+        roots.ExceptWith(excluded);
+        if (roots.Count == 0) return;
+        excluded.UnionWith(roots);
+        // The verified roots keep their identities. Only the rejected roots and this cell's saved hint are suspect.
+        foreach (var root in roots) StoredRootKeys.Evict(root);
+        CellContentsTag.DiscardHint(cell);
     }
 
     private sealed class ExcludedRoots
@@ -262,12 +274,16 @@ internal static partial class CellPages
     private static (IReadOnlyList<PageView> Pages, CellUsage Usage) ReadContent(GameItem cell, Func<GameItem, ItemKey?> identify)
     {
         (IReadOnlyList<PageView>, CellUsage) result = default;
-        foreach (var _ in ReadContentSteps(cell, identify, (pages, usage) => result = (pages, usage))) { }
+        foreach (var _ in ReadContentSteps(cell, identify, (pages, usage, excluded) =>
+        {
+            ExcludeRoots(cell, excluded);
+            result = (pages, usage);
+        })) { }
         return result;
     }
 
     internal static IEnumerable<int> ReadContentSteps(GameItem cell, Func<GameItem, ItemKey?> identify,
-        Action<IReadOnlyList<PageView>, CellUsage> complete)
+        Action<IReadOnlyList<PageView>, CellUsage, HashSet<GameItem>> complete)
     {
         _ = StorageCellTier.FromCellId(cell.identifier) ?? throw new InvalidOperationException("Unknown storage cell tier.");
         if (!CellTags.TryReadLayout(cell, out var layout))
@@ -288,10 +304,13 @@ internal static partial class CellPages
                     ambiguousRoots.Add(root);
                 }
                 else occurrences.Add(root, 1);
+                yield return pageIndex;
             }
+            yield return pageIndex;
         }
         var views = new List<PageView>(descriptor.Pages.Count);
         var seenRoots = new HashSet<GameItem>();
+        var excluded = new HashSet<GameItem>();
         for (var index = 0; index < descriptor.Pages.Count; index++)
         {
             CellReadProfile.AddPage();
@@ -316,7 +335,7 @@ internal static partial class CellPages
                 if (root == null) continue;
                 if (!seenRoots.Add(root) || ambiguousRoots.Contains(root))
                 {
-                    ExcludeRoot(cell, root);
+                    excluded.Add(root);
                     if (geometry.Kind == PageKind.Strip) unknownFootprint = true;
                     yield return index;
                     continue;
@@ -335,7 +354,7 @@ internal static partial class CellPages
                 if (!ReferenceEquals(root.parentInventory, nativePage) ||
                     root is GameItemElement element && element.IsDestroyed())
                 {
-                    ExcludeRoot(cell, root);
+                    excluded.Add(root);
                     if (geometry.Kind == PageKind.Strip) unknownFootprint = true;
                     yield return index;
                     continue;
@@ -343,7 +362,7 @@ internal static partial class CellPages
 
                 if (!TryReadShape(root, geometry, out var size, out var slot))
                 {
-                    ExcludeRoot(cell, root);
+                    excluded.Add(root);
                     if (geometry.Kind == PageKind.Strip) unknownFootprint = true;
                     yield return index;
                     continue;
@@ -351,12 +370,12 @@ internal static partial class CellPages
                 if (geometry.Kind == PageKind.Strip &&
                     (!size.Equals(geometry.SlotSize) || slot < 0 || slots.ContainsKey(slot) || reservedSlots.Contains(slot)))
                 {
-                    ExcludeRoot(cell, root);
+                    excluded.Add(root);
                     if (slot >= 0)
                     {
                         if (slots.Remove(slot, out var conflicting))
                         {
-                            ExcludeRoot(cell, conflicting.Root);
+                            excluded.Add(conflicting.Root);
                             accepted.RemoveAll(item => ReferenceEquals(item.Root, conflicting.Root));
                         }
                         reservedSlots.Add(slot);
@@ -369,7 +388,7 @@ internal static partial class CellPages
                 var key = IdentifySafely(identify, root);
                 if (key == null || root.unitCount <= 0)
                 {
-                    ExcludeRoot(cell, root);
+                    excluded.Add(root);
                     if (geometry.Kind == PageKind.Strip)
                     {
                         if (slot >= 0) reservedSlots.Add(slot);
@@ -394,7 +413,7 @@ internal static partial class CellPages
             yield return index + 1;
         }
 
-        complete(views, usage);
+        complete(views, usage, excluded);
     }
 
     private static bool TryReadShape(GameItem root, PageGeometry geometry, out BoundingSize size, out int slot)

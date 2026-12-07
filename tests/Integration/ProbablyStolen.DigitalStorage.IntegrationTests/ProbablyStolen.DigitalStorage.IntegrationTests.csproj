@@ -22,7 +22,9 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\NativeTooltipContext.cs" Link="Client\NativeTooltipContext.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\INativeTooltipContributor.cs" Link="Client\INativeTooltipContributor.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\INetworkTooltipDetail.cs" Link="Client\INetworkTooltipDetail.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\CellLoreCache.cs" Link="Client\CellLoreCache.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\CellTooltipContributor.cs" Link="Client\CellTooltipContributor.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\CellTooltipValuation.cs" Link="Client\CellTooltipValuation.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\ModuleTooltipContributor.cs" Link="Client\ModuleTooltipContributor.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\ModuleChangeTooltipPresenter.cs" Link="Client\ModuleChangeTooltipPresenter.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\WorkbenchUsage.cs" Link="Client\WorkbenchUsage.cs" />

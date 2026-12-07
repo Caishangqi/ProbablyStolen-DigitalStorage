@@ -20,8 +20,11 @@ internal static class CellTags
     internal static int ReadSchema(GameItem cell) =>
         CellRecord.Schema(cell.IsTag(SchemaTag), cell.IsTag(SchemaTag) ? cell.GetTagReadonly(SchemaTag).GetInt() : 0);
 
-    internal static void WriteSchema(GameItem cell, int schema) =>
+    internal static void WriteSchema(GameItem cell, int schema)
+    {
         cell.ModifyTag(SchemaTag, state => state.Enable().SetInt(schema));
+        CellPages.QueueInventoryChange(cell);
+    }
 
     /// <summary>
     /// Gets the page layout: the descriptor when present, otherwise the schema 1 page count. Values that cannot be

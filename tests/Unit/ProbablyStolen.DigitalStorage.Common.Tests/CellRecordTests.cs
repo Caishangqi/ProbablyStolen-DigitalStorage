@@ -117,11 +117,14 @@ public sealed class CellRecordTests
                     ProbablyStolen.DigitalStorage.Common.Domain.Storage.Upgrades.ModuleQuality.Common, 8, 5)),
             ProbablyStolen.DigitalStorage.Common.Domain.Storage.Upgrades.InstalledModule.EqualDistribution()
         });
-        var view = new CellView(CellRules.For(StorageCellTier.All[2]), 4384, 142,
-            new[] { PageView.Unslotted(PageGeometry.Anchor, 0) }, new CellUsage(),
-            CellPartition.Invalid(PartitionMode.Whitelist, CellPartitionFailure.MalformedRule), upgrades: modules);
-
-        var lines = CellLore.Lines(new CellLoreInput { View = view, ExpansionStage = 1 });
+        var lines = CellLore.Lines(new CellLoreInput
+        {
+            Tier = StorageCellTier.All[2],
+            Usage = new CellUsage(),
+            Partition = CellPartition.Invalid(PartitionMode.Whitelist, CellPartitionFailure.MalformedRule),
+            Upgrades = modules,
+            ExpansionStage = 1
+        });
 
         Assert.That(lines.Select(line => line.ToString()), Is.SupersetOf(new[]
         {
@@ -134,12 +137,12 @@ public sealed class CellRecordTests
     public void Lore_ListsBytesTypesPartitionSchemaAndStatusInOrder()
     {
         var partition = Partitions.Blacklist(new ItemKey("item.a"));
-        var view = new CellView(CellRules.For(StorageCellTier.All[0]), 352, 142,
-            new[] { PageView.Unslotted(PageGeometry.Anchor, 0) }, new CellUsage(), partition);
         var lines = CellLore.Lines(new CellLoreInput
         {
             Schema = 1,
-            View = view,
+            Tier = StorageCellTier.All[0],
+            Usage = new CellUsage(),
+            Partition = partition,
             Health = new CellHealthState(CellHealthStatus.ReadOnly)
         });
 
@@ -149,8 +152,8 @@ public sealed class CellRecordTests
             "cell_storage_migration_refused"
         }));
         Assert.That(lines[0].Arguments, Is.EqualTo(new object[] { 0L, 1024L }));
-        Assert.That(lines[1].Arguments, Is.EqualTo(new object[] { 0, 352 }));
-        Assert.That(lines[2].Arguments, Is.EqualTo(new object[] { 1, 142 }));
+        Assert.That(lines[1].Arguments, Is.EqualTo(new object[] { 0, 256 }));
+        Assert.That(lines[2].Arguments, Is.EqualTo(new object[] { 1, 128 }));
         Assert.That(lines[3].Arguments, Is.EqualTo(new object[] { 1, 2 }));
     }
 

@@ -345,7 +345,7 @@ internal sealed class WorkbenchUsageTests
             CellPages.UsageChanged += Usage.InvalidateContents;
             CellUpgradeInventory.ModulesChanged += Usage.RefreshSummary;
             _composition = new TooltipComposition(new NativeNetworkScanner(new Settings()), new GridNetworkPowerCoordinator(),
-                text, new BasicCellHandler(text), Usage.Find, Errors.Add);
+                text, new CellLoreCache(_ => false, () => 0, error => Errors.Add(error.Message)), Usage.Find, Errors.Add);
             _composition.Enable();
         }
 

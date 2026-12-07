@@ -131,8 +131,6 @@ public sealed class CellCallbackIntegrationTests
         cell.Component.TransferHere(original);
 
         Assert.That(cell.Callbacks.Inserted(), Is.True);
-        cell.Restoring = false;
-        Assert.That(cell.Callbacks.IsConsistent(), Is.True);
         Assert.That(cell.Component.Item, Is.SameAs(original));
         Assert.That(original.Fixed, Is.EqualTo(fixedInPlace));
     }
@@ -155,7 +153,6 @@ public sealed class CellCallbackIntegrationTests
         forcedDestination.TransferHere(unknown);
         cell.Callbacks.Removed();
         Assert.That(cell.Host.Id, Is.EqualTo(StorageCellDisassemblyRecipe.CellId));
-        Assert.That(cell.Callbacks.IsConsistent(), Is.False);
     }
 
     [Test]
@@ -221,6 +218,5 @@ public sealed class CellCallbackIntegrationTests
         Assert.That(original.Count, Is.EqualTo(1));
         Assert.That(cell.Host.Id, Is.EqualTo(StorageCellDisassemblyRecipe.HousingId));
         Assert.That(cell.Callbacks.CanRemove(), Is.False);
-        Assert.That(cell.Callbacks.IsConsistent(), Is.False);
     }
 }

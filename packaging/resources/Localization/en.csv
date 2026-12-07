@@ -178,6 +178,7 @@ terminal_storage_reject_network_member,Disconnect this machine from the network 
 terminal_storage_reject_drive_bay,"Move the cell from the drive to an inventory grid, then drag it into the terminal."
 terminal_storage_reject_no_space,The storage cells are full.
 cell_storage_unavailable,Storage unavailable
+cell_storage_pending,Reading storage…
 terminal_button_modules_tip,Open the module panel
 terminal_button_sort_tip,Sort by: {0}
 terminal_sort_name,Name

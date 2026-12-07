@@ -250,7 +250,6 @@ internal sealed class CellRootSource : INativeRootSource, IRootLookup
         var reason = StoredRootIdentityMismatch.Classify(root.Key, actual, nativeId, failure != NativeItemIdentityFailure.None);
         if (reason == null) return item;
         BasicCellHandler.InvalidateWithRoots(_cell);
-        CellPages.QueueInventoryChange(_cell);
         var slot = _view == null ? -1 : StripLayout.SlotIndexAt(_view.Pages[root.Page].Geometry, root.X, root.Y);
         throw new StoredRootIdentityMismatch(reason, root.Key.Identifier, nativeId, _cell.uniqueId, root.Page, slot);
     }

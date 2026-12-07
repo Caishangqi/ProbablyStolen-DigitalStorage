@@ -17,6 +17,7 @@ internal sealed class TooltipComposition : IDisposable
 {
     private readonly RegistryManager _registries = new();
     private readonly NativeNetworkScanner _scanner;
+    internal CellLoreCache CellLore { get; }
     private readonly ModText _text;
     private readonly Action<string> _reportError;
     private readonly HashSet<Identifier> _reportedFailures = new();
@@ -30,10 +31,11 @@ internal sealed class TooltipComposition : IDisposable
     private bool _disposed;
 
     internal TooltipComposition(NativeNetworkScanner scanner, GridNetworkPowerCoordinator power,
-        ModText text, BasicCellHandler cells, Func<GameItem, CellModuleUsage?> findWorkbenchUsage, Action<string> reportError,
+        ModText text, CellLoreCache cellLore, Func<GameItem, CellModuleUsage?> findWorkbenchUsage, Action<string> reportError,
         Func<INativeTooltipContributor>? createIoPortLines = null)
     {
         _scanner = scanner;
+        CellLore = cellLore;
         _text = text;
         _reportError = reportError;
         var contributorsId = ContributorsId;
@@ -47,7 +49,7 @@ internal sealed class TooltipComposition : IDisposable
         details.Register("controller", () => new ControllerTooltipDetail(text, power.GetEnergyService));
         details.Register("drive", () => new DriveTooltipDetail(text));
         var contributors = DeferredRegister<INativeTooltipContributor>.Create(_registries, contributorsId);
-        contributors.Register("cell", () => new CellTooltipContributor(cells));
+        contributors.Register("cell", () => new CellTooltipContributor(CellLore, text));
         contributors.Register("module", () => new ModuleTooltipContributor(text, findWorkbenchUsage));
         contributors.Register("network", () => _networkPresenter = new GridNetworkTooltipPresenter(
             power, text, Array.Empty<INetworkTooltipDetail>(), ReportFailure));
@@ -78,6 +80,7 @@ internal sealed class TooltipComposition : IDisposable
             _service = new NativeTooltipService(rgbFrame, _reportError);
             TerminalTooltipPresenter.SetService(_service);
 #endif
+            CellLore.Enable();
             _moduleProjection = TypeLimitModuleTooltipBridge.Register(_text, _reportError);
             _subscribed = true;
             ModHook.OnCreateTooltipLate += _dispatcher.OnCreateTooltipLate;
@@ -93,6 +96,7 @@ internal sealed class TooltipComposition : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        CellLore.Dispose();
         var dispatcher = _dispatcher;
         if (dispatcher != null) dispatcher.Disable();
         if (_subscribed && dispatcher != null)

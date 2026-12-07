@@ -541,7 +541,7 @@ def check_content(project: Path, output: Path) -> None:
         "storage_restore_failed_title", "storage_restore_failed_body", "storage_restore_unavailable",
         "terminal_storage_inserted_partial", "terminal_storage_reject_no_cell", "terminal_storage_reject_type_limit",
         "terminal_storage_reject_too_large", "terminal_storage_reject_no_space", "terminal_storage_reject_not_owned",
-        "cell_storage_partition_invalid", "cell_storage_unavailable", "cell_storage_bytes", "cell_storage_types",
+        "cell_storage_partition_invalid", "cell_storage_unavailable", "cell_storage_pending", "cell_storage_bytes", "cell_storage_types",
         "cell_storage_partition_include", "cell_storage_partition_exclude", "cell_storage_schema",
         "cell_storage_type_modules", "cell_storage_equal_distribution",
         "cell_storage_expansion", "cell_storage_migration_refused", "cell_storage_page_protected",
