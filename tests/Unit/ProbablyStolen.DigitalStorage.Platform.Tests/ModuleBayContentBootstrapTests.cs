@@ -299,7 +299,7 @@ public sealed class ModuleBayContentBootstrapTests
         service.Bootstrap(true);
         Assert.That(service.IsUnavailable, Is.False);
         Assert.That(service.ModuleBays.Entries, Has.Count.EqualTo(2));
-        Assert.That(service.ModuleBayBindings.Entries, Has.Count.EqualTo(11));
+        Assert.That(service.ModuleBayBindings.Entries, Has.Count.EqualTo(BuiltinBindings.Length));
         Assert.That(service.GetRegistry<IModuleBayProvider>(DigitalStorageRegistries.ModuleBayProvider.EntryId).Entries, Has.Count.EqualTo(2));
     }
 

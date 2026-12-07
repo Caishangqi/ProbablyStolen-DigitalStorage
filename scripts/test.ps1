@@ -121,9 +121,9 @@ try {
         $platformDirectory = Split-Path -Parent (Join-Path $repositoryRoot $platform)
         $reviewedSources = @(
             'BusInventoryEligibilityTests.cs', 'CanonicalFilterKeyCodecTests.cs', 'CellDiagnosticsTests.cs',
-            'ImportBusNativeStateTests.cs', 'IoPortNativeStateTests.cs', 'ItemContentSynchronizationTests.cs',
+            'IoPortNativeStateTests.cs', 'ItemContentSynchronizationTests.cs',
             'LogSettingTests.cs', 'LogSettingsRowEditTests.cs', 'ModuleBayContentBootstrapTests.cs',
-            'NativeItemIdentityReaderTests.cs', 'NativeItemViewTests.cs', 'NativeTransferEnergyPortTests.cs',
+            'NativeItemIdentityReaderTests.cs', 'NativeItemViewTests.cs',
             'SampleDropTargetTests.cs', 'TerminalDragControllerTests.cs', 'TerminalDragTargetResolverTests.cs',
             'TerminalDropPreviewTests.cs', 'TransferDiagnosticsTests.cs'
         )

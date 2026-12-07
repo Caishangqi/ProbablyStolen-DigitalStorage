@@ -324,12 +324,12 @@ class PackageValidationTests(unittest.TestCase):
             validate_package_directory(self.package_directory)
 
     def test_rejects_missing_capabilities_element(self) -> None:
-        self._replace_manifest_text("  <Capabilities />\n", "")
+        self._replace_manifest_text("  <Capabilities/>\n", "")
         with self.assertRaisesRegex(PackageValidationError, "approved order"):
             validate_package_directory(self.package_directory)
 
     def test_rejects_declared_capabilities_for_this_package(self) -> None:
-        self._replace_manifest_text("<Capabilities />", "<Capabilities><Capability>files</Capability></Capabilities>")
+        self._replace_manifest_text("<Capabilities/>", "<Capabilities><Capability>files</Capability></Capabilities>")
         with self.assertRaisesRegex(PackageValidationError, "must remain empty"):
             validate_package_directory(self.package_directory)
 
