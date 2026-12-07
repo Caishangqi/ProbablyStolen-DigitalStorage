@@ -105,6 +105,12 @@ public sealed class DsStockingPlugin : IntegrationPlugin, IIntegrationVersionPol
             return;
         }
 
+        if (!DsStockingPatches.ResolvePurchaseScan(runCalls))
+        {
+            registration.Fail("the purchase candidate scan or water refill call is incompatible or ambiguous");
+            return;
+        }
+
         if (barter != null && !HasBarterCalls(barter))
         {
             registration.Fail("the barter scan or transfer call is incompatible or missing");
@@ -116,6 +122,9 @@ public sealed class DsStockingPlugin : IntegrationPlugin, IIntegrationVersionPol
         registration.Patch(putUp, transpiler: DsStockingPatches.RedirectTransfersMethod);
         registration.Patch(sendBack, transpiler: DsStockingPatches.RedirectTransfersMethod);
         registration.Patch(putBack, prefix: DsStockingPatches.PutBackPrefixMethod);
+        if (DsStockingPatches.WaterPreparation is { } waterPreparation)
+            registration.Patch(waterPreparation, prefix: DsStockingPatches.WaterPreparationPrefixMethod,
+                finalizer: DsStockingPatches.WaterPreparationFinalizerMethod);
         if (machineWorkingReason != null)
             registration.Patch(machineWorkingReason, prefix: DsStockingPatches.MachineWorkingReasonPrefixMethod);
         if (reserves != null)

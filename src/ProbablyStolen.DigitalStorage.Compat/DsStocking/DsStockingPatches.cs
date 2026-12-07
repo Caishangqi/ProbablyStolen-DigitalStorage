@@ -28,6 +28,7 @@ public static class DsStockingPatches
     private static DsStockingSourceRules? _sourceRules;
     private static MethodInfo? _barter;
     private static MethodInfo? _purchase;
+    private static MethodInfo? _waterPreparation;
     private static FieldInfo? _maxSellUnits;
     private static FieldInfo? _candidateFound;
     private static FieldInfo? _candidateUnits;
@@ -69,6 +70,7 @@ public static class DsStockingPatches
         _sourceRules = sourceRules;
         _barter = barter;
         _purchase = purchase;
+        _waterPreparation = null;
         _maxSellUnits = maxSellUnits;
         _candidateFound = candidateFound;
         _candidateUnits = candidateUnits;
@@ -78,11 +80,30 @@ public static class DsStockingPatches
 
     internal static MethodInfo? FoundScan => _collect;
 
+    internal static bool ResolvePurchaseScan(IEnumerable<KeyValuePair<OpCode, object>> instructions)
+    {
+        var calls = instructions.Select(pair => DsStockingTargets.CalledMethod(pair.Key, pair.Value)).ToArray();
+        return _collect is { } collect && _purchase is { } purchase &&
+            DsStockingTargets.TryPurchaseScan(calls, collect, purchase, out _, out _waterPreparation);
+    }
+
+    internal static MethodInfo? WaterPreparation => _waterPreparation;
+
     internal static bool HasTransfers(IEnumerable<KeyValuePair<OpCode, object>> instructions) =>
         DsStockingTargets.CallsExpectedOverload(instructions, Original);
 
     /// <summary>Starts a run before DS Stocking Helper collects and puts up goods.</summary>
-    public static void RunPrefix() => DsStockingBridge.BeginRun();
+    public static void RunPrefix() => DsStockingBridge.BeginRun(_waterPreparation != null);
+
+    /// <summary>Keeps native bottle preparation out of digital inventory even during a later stocking pass.</summary>
+    public static void WaterPreparationPrefix(out bool __state) => __state = DsStockingBridge.CloseStockingAccess();
+
+    /// <summary>Restores the run's removal checks, preserving the original result or exception.</summary>
+    public static Exception? WaterPreparationFinalizer(bool __state, Exception? __exception)
+    {
+        if (__state) DsStockingBridge.OpenStockingAccess();
+        return __exception;
+    }
 
     /// <summary>Ends the run whether it returned or threw, and keeps DS Stocking Helper's own exception.</summary>
     public static Exception? RunFinalizer(Exception? __exception)
@@ -97,27 +118,36 @@ public static class DsStockingPatches
     /// </summary>
     public static IEnumerable<CodeInstruction> AddNetworkGoodsToScan(IEnumerable<CodeInstruction> instructions, MethodBase original)
     {
-        var collect = _collect;
+        var code = instructions.ToList();
+        Rewritten[original] = default;
+        if (_collect is not { } collect) return code;
+
         var barter = Equals(original, _barter);
-        var addGoods = barter ? AddBarterNetworkGoodsMethod : AddNetworkGoodsMethod;
-        var scans = 0;
+        int scan;
         var transfers = 0;
-        foreach (var instruction in instructions)
+        if (barter)
         {
-            if (barter && instruction.Calls(Original))
+            scan = code.FindIndex(instruction => instruction.Calls(collect));
+            if (scan < 0 || code.FindIndex(scan + 1, instruction => instruction.Calls(collect)) >= 0) return code;
+            foreach (var instruction in code)
             {
+                if (!instruction.Calls(Original)) continue;
                 instruction.operand = BarterTransfer;
                 transfers++;
             }
-
-            yield return instruction;
-            if (collect == null || !instruction.Calls(collect)) continue;
-            yield return new CodeInstruction(OpCodes.Dup);
-            yield return new CodeInstruction(OpCodes.Call, addGoods);
-            scans++;
+        }
+        else
+        {
+            var calls = code.Select(instruction => DsStockingTargets.CalledMethod(instruction.opcode, instruction.operand)).ToArray();
+            if (_purchase is not { } purchase ||
+                !DsStockingTargets.TryPurchaseScan(calls, collect, purchase, out scan, out var waterPreparation) ||
+                !Equals(waterPreparation, _waterPreparation)) return code;
         }
 
-        Rewritten[original] = (scans, transfers);
+        code.Insert(scan + 1, new CodeInstruction(OpCodes.Dup));
+        code.Insert(scan + 2, new CodeInstruction(OpCodes.Call, barter ? AddBarterNetworkGoodsMethod : AddNetworkGoodsMethod));
+        Rewritten[original] = (1, transfers);
+        return code;
     }
 
     /// <summary>
@@ -151,7 +181,7 @@ public static class DsStockingPatches
                 hasEligibleRoot |= candidate != null;
             }
 
-            // Water preparation runs ahead of this scan and inspects removal permissions on the same pages.
+            // Opening removal checks only at the stocking scan keeps the initial bottle preparation outside the scope.
             if (hasEligibleRoot && !DsStockingBridge.OpenStockingAccess()) return;
 
             // Compact in place so discarding a run of ineligible roots does not shift the list for each root.
@@ -361,6 +391,12 @@ public static class DsStockingPatches
     internal static MethodInfo RunPrefixMethod => AccessTools.Method(typeof(DsStockingPatches), nameof(RunPrefix));
 
     internal static MethodInfo RunFinalizerMethod => AccessTools.Method(typeof(DsStockingPatches), nameof(RunFinalizer));
+
+    internal static MethodInfo WaterPreparationPrefixMethod =>
+        AccessTools.Method(typeof(DsStockingPatches), nameof(WaterPreparationPrefix));
+
+    internal static MethodInfo WaterPreparationFinalizerMethod =>
+        AccessTools.Method(typeof(DsStockingPatches), nameof(WaterPreparationFinalizer));
 
     internal static MethodInfo AddNetworkGoodsToScanMethod =>
         AccessTools.Method(typeof(DsStockingPatches), nameof(AddNetworkGoodsToScan));

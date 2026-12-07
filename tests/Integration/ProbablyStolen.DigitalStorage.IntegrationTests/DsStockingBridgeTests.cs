@@ -99,9 +99,12 @@ public sealed class DsStockingBridgeTests
         Assert.That(registration.Patches, Is.Empty);
     }
 
-    [TestCase(true)]
-    [TestCase(false)]
-    public void BarterRegistration_RequiresTheScanAndTransferAndPatchesBothTogether(bool hasTransfer)
+    [TestCase(true, false, false)]
+    [TestCase(true, true, true)]
+    [TestCase(false, false, false)]
+    [TestCase(true, true, false)]
+    public void StockingRegistration_PatchesEachStockingScanAndKeepsTheWaterRefillScanNative(
+        bool hasBarterTransfer, bool refillsWater, bool hasRefillScan)
     {
         var stocker = DsStockingTargets.StockerMethods();
         var notify = DsStockingTargets.RunAndNotify(stocker)!;
@@ -113,21 +116,31 @@ public sealed class DsStockingBridgeTests
         var reserves = DsStockingTargets.ApplyReserves(stocker, typeof(global::DsStocking.Stocker.Candidate))!;
         var scan = DsStockingPatches.FoundScan!;
         var transfer = AccessTools.Method(typeof(GraphUtils), nameof(GraphUtils.TryAcceptAll));
+        var water = AccessTools.Method(typeof(global::DsStocking.WaterChain), nameof(global::DsStocking.WaterChain.TryPrepare));
+        var runCalls = new List<MethodInfo> { barter!, water, scan, reserves, putUp };
+        if (refillsWater) runCalls.Add(water);
+        if (hasRefillScan) runCalls.Add(scan);
         var instructions = new Dictionary<MethodBase, MethodInfo[]>
         {
             [notify] = new[] { run },
-            [run] = new[] { scan, reserves, putUp, barter! },
+            [run] = runCalls.ToArray(),
             [putUp] = new[] { transfer, sendBack },
             [sendBack] = new[] { transfer, putBack },
-            [barter!] = hasTransfer ? new[] { scan, transfer } : new[] { scan }
+            [barter!] = hasBarterTransfer ? new[] { scan, transfer } : new[] { scan }
         };
         PatchProcessor.MethodBody = method => instructions[method].Select(call => new KeyValuePair<OpCode, object>(OpCodes.Call, call));
         var plugin = new DsStockingPlugin();
-        var registration = new IntegrationRegistration("0.7.1", _runtime, plugin.PluginUid, _log);
+        var registration = new IntegrationRegistration(refillsWater ? "0.7.6" : "0.7.1", _runtime, plugin.PluginUid, _log);
 
         plugin.Register(registration);
 
-        if (!hasTransfer)
+        if (refillsWater && !hasRefillScan)
+        {
+            Assert.That(registration.Failure, Does.Contain("water refill call"));
+            Assert.That(registration.Patches, Is.Empty);
+            return;
+        }
+        if (!hasBarterTransfer)
         {
             Assert.That(registration.Failure, Does.Contain("barter scan or transfer"));
             Assert.That(registration.Patches, Is.Empty);
@@ -139,6 +152,13 @@ public sealed class DsStockingBridgeTests
             Is.EqualTo(DsStockingPatches.AddNetworkGoodsToScanMethod));
         Assert.That(registration.Patches.Single(patch => Equals(patch.Target, reserves)).Transpiler,
             Is.EqualTo(DsStockingPatches.RespectWholeStacksInReservesMethod));
+        var waterPatch = registration.Patches.SingleOrDefault(patch => Equals(patch.Target, water));
+        if (refillsWater)
+        {
+            Assert.That(waterPatch?.Prefix, Is.EqualTo(DsStockingPatches.WaterPreparationPrefixMethod));
+            Assert.That(waterPatch?.Finalizer, Is.EqualTo(DsStockingPatches.WaterPreparationFinalizerMethod));
+        }
+        else Assert.That(waterPatch, Is.Null);
         Assert.That(registration.Checks.Select(verify => verify()), Has.Some.Contains("barter"));
 
         var barterCode = DsStockingPatches.AddNetworkGoodsToScan(new[]
@@ -147,9 +167,16 @@ public sealed class DsStockingBridgeTests
         }, barter!).ToArray();
         var reserveCode = DsStockingPatches.RespectWholeStacksInReserves(ReserveInstructions(), reserves).ToArray();
         var putUpCode = DsStockingPatches.RedirectTransfers(new[] { new CodeInstruction(OpCodes.Call, transfer) }, putUp).ToArray();
-        DsStockingPatches.AddNetworkGoodsToScan(new[] { new CodeInstruction(OpCodes.Call, scan) }, run).ToArray();
+        var runCode = DsStockingPatches.AddNetworkGoodsToScan(runCalls.Select(method => new CodeInstruction(OpCodes.Call, method)), run)
+            .ToArray();
         DsStockingPatches.RedirectTransfers(new[] { new CodeInstruction(OpCodes.Call, transfer) }, sendBack).ToArray();
 
+        var primary = runCalls.IndexOf(scan);
+        Assert.That(runCode[primary + 1].opcode, Is.EqualTo(OpCodes.Dup));
+        Assert.That(runCode[primary + 2].operand, Is.EqualTo(AccessTools.Method(typeof(DsStockingPatches), nameof(DsStockingPatches.AddNetworkGoods))));
+        Assert.That(runCode.Where(instruction => instruction.opcode == OpCodes.Call)
+            .Select(instruction => instruction.operand).Where(operand => !Equals(operand, runCode[primary + 2].operand)),
+            Is.EqualTo(runCalls));
         Assert.That(((MethodInfo)barterCode[2].operand!).Name, Is.EqualTo(nameof(DsStockingPatches.AddBarterNetworkGoods)));
         Assert.That(((MethodInfo)barterCode[3].operand!).Name, Is.EqualTo(nameof(DsStockingBridge.TryAcceptBarter)));
         Assert.That(reserveCode[3].opcode, Is.EqualTo(OpCodes.Ldloc_0));
@@ -183,6 +210,26 @@ public sealed class DsStockingBridgeTests
         new(OpCodes.Sub), new(OpCodes.Stloc_3), new(OpCodes.Ldloc_0), new(OpCodes.Ldloc_2),
         new(OpCodes.Stfld, DsStockingTargets.MaxSellUnits())
     };
+
+    [Test]
+    public void PurchaseRewrite_LeavesAnUnrecognizedOrChangedScanUnpatched()
+    {
+        var stocker = DsStockingTargets.StockerMethods();
+        var run = DsStockingTargets.Run(stocker)!;
+        var putUp = DsStockingTargets.PutUp(stocker)!;
+        Assert.That(DsStockingPatches.Resolve(DsStockingTargets.SourcesMethods(), purchase: putUp), Is.Null);
+        var scan = DsStockingPatches.FoundScan!;
+        var water = AccessTools.Method(typeof(global::DsStocking.WaterChain), nameof(global::DsStocking.WaterChain.TryPrepare));
+        Assert.That(DsStockingPatches.ResolvePurchaseScan(new[] { scan, putUp, water, scan }
+            .Select(call => new KeyValuePair<OpCode, object>(OpCodes.Call, call))), Is.True);
+
+        foreach (var calls in new[] { new[] { scan, scan, putUp }, new[] { scan, putUp, scan }, new[] { putUp, water, scan } })
+        {
+            var code = calls.Select(method => new CodeInstruction(OpCodes.Call, method)).ToArray();
+            Assert.That(DsStockingPatches.AddNetworkGoodsToScan(code, run), Is.EqualTo(code));
+            Assert.That(DsStockingPatches.RewrittenIn(run).Scans, Is.Zero);
+        }
+    }
 
     [Test]
     public void Barter_OffersOnlySingleRootsAndUsesWholeRootExtraction()
@@ -329,6 +376,39 @@ public sealed class DsStockingBridgeTests
         Assert.That(DsStockingBridge.IsRunning, Is.False);
         Assert.That(_runtime.Access.IsOpen, Is.False);
         Assert.That(_runtime.Access.Opened, Is.EqualTo(1));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void WaterPreparation_PausesRemovalAndPreservesTheRunAndItsBatch(bool borrowBatch)
+    {
+        using var foreignBatch = borrowBatch ? _runtime.Access.Batch(ActionSource.OfMod("other")) : null;
+        var item = Stored("item.apple", 1);
+        var candidates = new List<global::DsStocking.Found>();
+        DsStockingBridge.BeginRun(deferCompaction: true);
+        DsStockingPatches.WaterPreparationPrefix(out var beforeScan);
+        Assert.That(beforeScan, Is.False);
+        DsStockingPatches.WaterPreparationFinalizer(beforeScan, null);
+        Assert.That(_runtime.Access.IsOpen, Is.False);
+
+        DsStockingPatches.AddNetworkGoods(candidates);
+        Assert.That(_runtime.Access.IsOpen, Is.True);
+        Assert.That(_runtime.Access.IsBatching, Is.True);
+        DsStockingPatches.WaterPreparationPrefix(out var duringRun);
+        Assert.That(duringRun, Is.True);
+        Assert.That(_runtime.Access.IsOpen, Is.False);
+        Assert.That(_runtime.Access.IsBatching, Is.True);
+        Assert.That(DsStockingBridge.WasOfferedThisRun(item), Is.True);
+
+        var upstreamError = new InvalidOperationException();
+        Assert.That(DsStockingPatches.WaterPreparationFinalizer(duringRun, upstreamError), Is.SameAs(upstreamError));
+        Assert.That(_runtime.Access.IsOpen, Is.True);
+        Assert.That(_runtime.Access.Opened, Is.EqualTo(2));
+        Assert.That(_runtime.Access.Batches, Is.EqualTo(1));
+        DsStockingPatches.RunFinalizer(upstreamError);
+        Assert.That(_runtime.Access.IsOpen, Is.False);
+        Assert.That(_runtime.Access.IsBatching, Is.EqualTo(borrowBatch));
+        Assert.That(DsStockingBridge.WasOfferedThisRun(item), Is.False);
     }
 
     [Test]
@@ -904,10 +984,17 @@ public sealed class DsStockingBridgeTests
             return new Closer(() => _depth--);
         }
 
-        public bool IsBatching => false;
+        internal int Batches { get; private set; }
 
-        public IDisposable Batch(IActionSource source) =>
-            throw new NotSupportedException("A synchronous run needs no batch.");
+        public bool IsBatching { get; private set; }
+
+        public IDisposable Batch(IActionSource source)
+        {
+            Assert.That(IsBatching, Is.False);
+            Batches++;
+            IsBatching = true;
+            return new Closer(() => IsBatching = false);
+        }
 
         private sealed class Closer : IDisposable
         {

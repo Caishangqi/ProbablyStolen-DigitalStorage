@@ -40,6 +40,14 @@ namespace DsStocking
         internal static bool PutBack(GameItem item, Origin from, GameInventory counter) => throw new NotSupportedException();
     }
 
+    internal static class WaterChain
+    {
+        internal struct BatchStats { }
+
+        internal static string TryPrepare(StoreClient client, bool merchantOnly, List<Found> sources,
+            out HashSet<GameItem> produced, out BatchStats stats) => throw new NotSupportedException();
+    }
+
     internal static class StockerOverloads
     {
         internal sealed class Put { }

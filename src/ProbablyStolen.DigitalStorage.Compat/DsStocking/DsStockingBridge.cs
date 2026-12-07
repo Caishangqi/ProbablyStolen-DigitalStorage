@@ -13,7 +13,8 @@ namespace ProbablyStolen.DigitalStorage.Compat.DsStocking;
 /// <summary>
 /// The DS Stocking Helper side of the public API. A stocking run is one synchronous call, so it runs inside one
 /// external access scope: stored roots pass DS Stocking Helper's removal checks, and the cells that changed are compacted
-/// when the run ends. The run offers stored roots of online networks in the store (<see cref="StoredGoods"/>).
+/// when the run ends. Bottle preparation temporarily closes removal access. The run offers stored roots of online networks
+/// in the store (<see cref="StoredGoods"/>).
 /// Those roots replace any candidates already found by the native scan. Their moves are redirected here during a run:
 /// <list type="bullet">
 /// <item>a stored root goes to the counter whole through <see cref="IWholeRootExtraction"/>, even when one unit was
@@ -35,6 +36,8 @@ public static class DsStockingBridge
     private static readonly HashSet<GameInventory> SourcePages = new();
     private static IDigitalStorageRuntime? _runtime;
     private static IDisposable? _scope;
+    private static IDisposable? _batch;
+    private static bool _deferCompaction;
     private static bool _running;
 
     internal static bool IsRunning => _running;
@@ -51,10 +54,11 @@ public static class DsStockingBridge
     }
 
     /// <summary>Starts a run; without a runtime every move stays native.</summary>
-    internal static void BeginRun()
+    internal static void BeginRun(bool deferCompaction = false)
     {
         EndRun();
         _running = _runtime != null;
+        _deferCompaction = deferCompaction;
     }
 
     /// <summary>Opens cell removal checks after the run reaches the scan for actual stocking.</summary>
@@ -65,7 +69,9 @@ public static class DsStockingBridge
         if (_scope != null) return true;
         try
         {
-            _scope = runtime.ExternalAccess.Open(Source);
+            var access = runtime.ExternalAccess;
+            if (_deferCompaction && _batch == null && !access.IsBatching) _batch = access.Batch(Source);
+            _scope = access.Open(Source);
             return true;
         }
         catch (Exception error)
@@ -75,18 +81,34 @@ public static class DsStockingBridge
         }
     }
 
-    /// <summary>Ends the run: forgets taken roots and closes the scope, which compacts the cells that changed.</summary>
+    /// <summary>Closes this run's native removal access while the upstream code prepares bottles.</summary>
+    internal static bool CloseStockingAccess()
+    {
+        var scope = _scope;
+        _scope = null;
+        DisposeAccess(scope);
+        return scope != null;
+    }
+
+    /// <summary>Ends the run, drops its candidates, and releases removal access and deferred compaction.</summary>
     internal static void EndRun()
     {
         _running = false;
+        _deferCompaction = false;
         OfferedRoots.Clear();
         Taken.Clear();
         SourcePages.Clear();
-        var scope = _scope;
-        _scope = null;
+        CloseStockingAccess();
+        var batch = _batch;
+        _batch = null;
+        DisposeAccess(batch);
+    }
+
+    private static void DisposeAccess(IDisposable? access)
+    {
         try
         {
-            scope?.Dispose();
+            access?.Dispose();
         }
         catch (Exception error)
         {

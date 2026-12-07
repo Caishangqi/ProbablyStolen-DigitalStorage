@@ -113,14 +113,52 @@ internal static class DsStockingTargets
 
     internal static bool HasMethod(IReadOnlyList<MethodInfo> methods, string name) => methods.Any(method => method.Name == name);
 
+    internal static MethodInfo? CalledMethod(OpCode opcode, object? operand) =>
+        opcode == OpCodes.Call || opcode == OpCodes.Callvirt ? operand as MethodInfo : null;
+
+    internal static bool TryPurchaseScan(MethodInfo?[] calls, MethodInfo collect, MethodInfo putUp,
+        out int scan, out MethodInfo? waterPreparation)
+    {
+        scan = Array.IndexOf(calls, collect);
+        waterPreparation = null;
+        var placement = Array.IndexOf(calls, putUp);
+        if (scan < 0 || placement <= scan) return false;
+
+        var refillScan = Array.IndexOf(calls, collect, scan + 1);
+        var waterCall = Array.FindIndex(calls, scan + 1, IsWaterPreparationCall);
+        if (refillScan < 0) return waterCall < 0;
+
+        // Only the scan after the merchant's water preparation reads newly filled bottles for the next pass.
+        if (waterCall <= placement || waterCall >= refillScan || Array.IndexOf(calls, collect, refillScan + 1) >= 0 ||
+            Array.FindIndex(calls, waterCall + 1, IsWaterPreparationCall) >= 0 ||
+            calls[waterCall] is not { } water || !IsWaterPreparation(water, collect.ReturnType)) return false;
+        waterPreparation = water;
+        return true;
+    }
+
+    private static bool IsWaterPreparationCall(MethodInfo? method) =>
+        method is { Name: "TryPrepare", DeclaringType.FullName: "DsStocking.WaterChain" };
+
+    private static bool IsWaterPreparation(MethodInfo method, Type sources)
+    {
+        if (!method.IsStatic || method.IsGenericMethod || method.ReturnType != typeof(string)) return false;
+        var parameters = method.GetParameters();
+        if (parameters.Length != 5 || parameters[0].ParameterType != typeof(StoreClient) ||
+            parameters[1].ParameterType != typeof(bool) || parameters[2].ParameterType != sources ||
+            !IsOut(parameters[3], typeof(HashSet<GameItem>)) || !parameters[4].IsOut ||
+            !parameters[4].ParameterType.IsByRef) return false;
+        var stats = parameters[4].ParameterType.GetElementType();
+        return stats is { IsValueType: true } && IsNestedType(method, stats, "BatchStats");
+    }
+
     // The scanner can find a retained overload even when the upstream run now calls a different one.
     internal static bool CallsExpectedOverload(IEnumerable<KeyValuePair<OpCode, object>> instructions, MethodInfo target)
     {
         var found = false;
         foreach (var (opcode, operand) in instructions)
         {
-            if ((opcode != OpCodes.Call && opcode != OpCodes.Callvirt) || operand is not MethodInfo method ||
-                method.Name != target.Name || method.DeclaringType != target.DeclaringType) continue;
+            if (CalledMethod(opcode, operand) is not { } method || method.Name != target.Name ||
+                method.DeclaringType != target.DeclaringType) continue;
             if (!method.Equals(target)) return false;
             found = true;
         }
