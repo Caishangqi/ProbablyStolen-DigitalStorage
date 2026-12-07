@@ -22,7 +22,7 @@ class GameSnapshotTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        self.root = Path(temporary.name).resolve(strict=True)
         self.game = self.root / "steamapps" / "common" / "Probably Stolen"
         self.managed = self.game / "Probably Stolen_Data" / "Managed"
         self.managed.mkdir(parents=True)
