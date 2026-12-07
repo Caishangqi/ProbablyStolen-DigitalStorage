@@ -1599,6 +1599,17 @@ internal sealed class NativeIdentityAdapter
                     return Array.Empty<INativeIdentityGraphSource>();
                 }
 
+                if (_window.childElement is MachineryPanelRow row && row.GetType() == typeof(MachineryPanelRow))
+                {
+                    // Native encoding addresses the row's inventories in storage order, regardless of the panel display order.
+                    if (!ReferenceEquals(row.parent, _window))
+                        throw new NativeItemIdentityReader.StaleIdentityException(NativeItemIdentityFailure.OwnershipMismatch);
+                    var children = row.children;
+                    if (children.Count > NativeItemIdentityReader.MaxNodes)
+                        throw new NativeItemIdentityReader.UnsupportedIdentityException(NativeItemIdentityFailure.InvalidNativeState);
+                    return children.Select(_owner.WrapGraph).ToArray();
+                }
+
                 if (_window.childElement is not GraphNodeStorage storage)
                 {
                     throw new NativeItemIdentityReader.UnsupportedIdentityException(
@@ -1631,7 +1642,13 @@ internal sealed class NativeIdentityAdapter
         public NativeIdentityInventoryKind Kind => _inventory.GetType() == typeof(GameGridInventory) ? NativeIdentityInventoryKind.Grid :
             _inventory.GetType() == typeof(GameGridScrollableInventory) ? NativeIdentityInventoryKind.Scrollable :
             _inventory.GetType() == typeof(GameSlotInventory) ? NativeIdentityInventoryKind.Slot : NativeIdentityInventoryKind.Unsupported;
-        public INativeIdentityWindowSource? ParentWindow => _inventory.parent is PixelWindow window ? _owner.WrapWindow(window) : null;
+        public INativeIdentityWindowSource? ParentWindow => _inventory.parent switch
+        {
+            PixelWindow window => _owner.WrapWindow(window),
+            MachineryPanelRow { parent: PixelWindow window } row when row.GetType() == typeof(MachineryPanelRow) &&
+                ReferenceEquals(window.childElement, row) => _owner.WrapWindow(window),
+            _ => null
+        };
         public IReadOnlyList<INativeIdentityItemSource> Items => CopyItems();
         public IReadOnlyList<INativeIdentityGraphSource> Children => CopyChildren();
         public INativeIdentityItemSource? SlotItem => _inventory is GameSlotInventory slot && slot.childItem != null ? _owner.WrapItem(slot.childItem) : null;

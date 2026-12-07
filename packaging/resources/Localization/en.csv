@@ -4,10 +4,11 @@ terminal_storage_title,Terminal
 terminal_storage_drag_hint,Release to store {0} stacks in {1}.
 terminal_storage_drag_pending,Release to try storing {0} stacks in {1}.
 terminal_storage_drag_refused,Can't insert {0} into {1}: {2}.
-terminal_module_store_drag_hint,Release to store the module in the network.
-terminal_module_store_drag_pending,Release to try storing the selected modules in the network.
+terminal_storage_drag_try_others,Release to try storing the other eligible items.
 terminal_module_install_drag_hint,Release to install the module.
 terminal_drag_reason_not_owned,not owned
+terminal_drag_reason_network_member,the machine belongs to this network
+terminal_drag_reason_drive_bay,move the cell to another grid first
 terminal_drag_reason_whole_stack,drag the whole stack
 terminal_drag_reason_unsupported,this item can't be stored
 terminal_drag_reason_offline,network unavailable
@@ -173,6 +174,8 @@ terminal_storage_reject_no_cell,No storage cell accepts this item. Check partiti
 terminal_storage_reject_type_limit,The storage cells already hold their maximum number of item types.
 terminal_storage_reject_too_large,This item is too large to fit in a storage cell.
 terminal_storage_reject_not_owned,You don't own this item. Buy it before storing it.
+terminal_storage_reject_network_member,The machine belongs to this network and cannot be stored here.
+terminal_storage_reject_drive_bay,Move the cell to another grid before dragging it into the terminal.
 terminal_storage_reject_no_space,The storage cells are full.
 cell_storage_unavailable,Storage unavailable
 terminal_button_modules_tip,Open the module panel

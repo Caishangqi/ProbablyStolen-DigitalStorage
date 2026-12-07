@@ -286,7 +286,7 @@ public sealed class SupplierStorageTests
         var apiRetry = 0;
         var access = new ExternalAccessScope(item => CellPages.CellOfStored(item, out _), _ => true,
             fixture.Storage.Compact, () => 0, () => true, _ => { });
-        var api = new NetworkStorageFacade(fixture.Storage, terminal, access, new ApiThread(), _ => { }, () => apiRetry++);
+        var api = new NetworkStorageFacade(fixture.Storage, terminal, access, new ApiThread(), _ => { }, () => apiRetry++, () => true);
         var fromApi = new GameItem("carrot") { unitCount = 5 };
         new GameGridInventory().Place(fromApi);
         var player = new PlayerSource("test");

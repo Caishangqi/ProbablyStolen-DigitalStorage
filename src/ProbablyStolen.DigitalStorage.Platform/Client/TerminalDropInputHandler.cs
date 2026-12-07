@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using ProbablyStolen.DigitalStorage.Client.Interaction.Drag;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -15,16 +14,18 @@ internal enum TerminalDropPreviewState { Unavailable, Pending, Accepted, Rejecte
 
 internal readonly struct TerminalDropPreview
 {
-    private TerminalDropPreview(TerminalDropPreviewState state, GameItem? refusedItem, string? refusal)
+    private TerminalDropPreview(TerminalDropPreviewState state, GameItem? refusedItem, string? refusal, bool canAttemptOthers = false)
     {
         State = state;
         RefusedItem = refusedItem;
         Refusal = refusal;
+        CanAttemptOthers = canAttemptOthers;
     }
 
     internal TerminalDropPreviewState State { get; }
     internal GameItem? RefusedItem { get; }
     internal string? Refusal { get; }
+    internal bool CanAttemptOthers { get; }
 
     internal static TerminalDropPreview Unavailable() =>
         new(TerminalDropPreviewState.Unavailable, null, null);
@@ -52,31 +53,31 @@ internal readonly struct TerminalDropPreview
         TerminalDropPreview preview, bool previewGroup, int previewAmount,
         IReadOnlyList<GameItem> previewItems, IReadOnlyList<int> previewCounts,
         IReadOnlyList<GameItem> items, IReadOnlyList<int> itemCounts, int amount) =>
-        groupDrag ? Pending() : Matches(preview, previewGroup, previewAmount, previewItems, previewCounts,
-            items, itemCounts, groupDrag, amount) ? preview : Unavailable();
+        Matches(preview, previewGroup, previewAmount, previewItems, previewCounts, items, itemCounts, groupDrag, amount)
+            ? preview : groupDrag ? Pending() : Unavailable();
 
     internal static TerminalDropPreview Evaluate(IReadOnlyList<GameItem> items, bool groupDrag, int amount,
         Func<IReadOnlyList<GameItem>, int?, IReadOnlyList<string?>>? storeRefusals, string unknownRefusal)
     {
         if (items == null) throw new ArgumentNullException(nameof(items));
-        if (groupDrag) return Pending();
-        if (items.Count == 0) return new TerminalDropPreview(TerminalDropPreviewState.Rejected, null, unknownRefusal);
+        if (items.Count == 0) return Rejected(null, unknownRefusal);
 
-        var refusals = storeRefusals?.Invoke(items, amount);
+        var refusals = storeRefusals?.Invoke(items, groupDrag ? null : amount);
         GameItem? firstRefused = null;
         string? firstRefusal = null;
+        var accepted = false;
         for (var index = 0; index < items.Count; index++)
         {
             var refusal = refusals == null || index >= refusals.Count ? unknownRefusal : refusals[index];
-            if (refusal == null) return new TerminalDropPreview(TerminalDropPreviewState.Accepted, null, null);
-            if (firstRefused == null)
-            {
-                firstRefused = items[index];
-                firstRefusal = refusal;
-            }
+            accepted |= refusal == null;
+            if (refusal == null || firstRefused != null) continue;
+            firstRefused = items[index];
+            firstRefusal = refusal;
         }
 
-        return new TerminalDropPreview(TerminalDropPreviewState.Rejected, firstRefused, firstRefusal ?? unknownRefusal);
+        if (firstRefusal != null)
+            return new TerminalDropPreview(TerminalDropPreviewState.Rejected, firstRefused, firstRefusal, groupDrag && accepted);
+        return groupDrag ? Pending() : new TerminalDropPreview(TerminalDropPreviewState.Accepted, null, null);
     }
 
     internal static TerminalDropPreview Rejected(GameItem? item, string refusal) =>
@@ -89,12 +90,11 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
     private CustomUIWindow? _window;
     private InputActionManager? _manager;
     private Func<bool>? _isCurrentSession;
-    private TerminalDropCallbacks<GameItem>? _legacyDrop;
-    private TerminalDropCallbacks<GameItem>? _managedDrop;
-    private Func<IReadOnlyList<GameItem>, bool?>? _selectManaged;
+    private Action<IReadOnlyList<GameItem>>? _storeSelection;
+    private Action<GameItem, int>? _storeSingle;
+    private Func<IReadOnlyList<GameItem>, int?, IReadOnlyList<string?>>? _storeRefusals;
     private Func<long>? _sourceRevision;
     private long _previewSourceRevision;
-    // Single-item previews may report a refusal; group previews remain pending until the release-time store.
     private const string UnknownRefusal = "terminal_storage_unsupported_item";
     private GameItemElement[] _groupSelection = Array.Empty<GameItemElement>();
     private GameItem[] _groupItems = Array.Empty<GameItem>();
@@ -103,7 +103,7 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
     private Func<bool>? _isLoadingContent;
     private Func<bool>? _blocksIdleContentInput;
     private TerminalDiagnostics? _diagnostics;
-    private Action<int, GameItem?, string?, bool>? _showHint;
+    private Action<int, GameItem?, string?, bool, bool>? _showHint;
     private bool _hintVisible;
     private bool _consumedRelease;
     private TerminalDropPreview _preview;
@@ -141,18 +141,20 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
         KeyCode.Mouse1
     }.Distinct().ToList();
 
-    // External legacy binders intercept this method and wrap the three storage delegates.
-    [MethodImpl(MethodImplOptions.NoInlining)]
     internal void Initialize(CustomUIWindow window, Func<bool> isCurrentSession,
-        Action<IReadOnlyList<GameItem>> storeSelection, TerminalDiagnostics? diagnostics = null,
-        Action<int, GameItem?, string?, bool>? showHint = null, Action<GameItem, int>? storeSingle = null,
-        Func<IReadOnlyList<GameItem>, int?, IReadOnlyList<string?>>? storeRefusals = null, Action<TerminalDropHighlight>? setHighlight = null,
-        Func<bool>? isOverDropArea = null, Func<bool>? isLoadingContent = null, Func<bool>? blocksIdleContentInput = null)
+        Action<IReadOnlyList<GameItem>> storeSelection, Action<GameItem, int> storeSingle,
+        Func<IReadOnlyList<GameItem>, int?, IReadOnlyList<string?>> storeRefusals, Func<long> sourceRevision,
+        TerminalDiagnostics? diagnostics, Action<int, GameItem?, string?, bool, bool> showHint,
+        Action<TerminalDropHighlight> setHighlight, Func<bool> isOverDropArea, Func<bool> isLoadingContent,
+        Func<bool> blocksIdleContentInput)
     {
         ResetPreview();
         _window = window;
         _isCurrentSession = isCurrentSession;
-        _legacyDrop = new TerminalDropCallbacks<GameItem>(storeSelection, storeSingle, storeRefusals);
+        _storeSelection = storeSelection;
+        _storeSingle = storeSingle;
+        _storeRefusals = storeRefusals;
+        _sourceRevision = sourceRevision;
         _setHighlight = setHighlight;
         _isOverDropArea = isOverDropArea;
         _isLoadingContent = isLoadingContent;
@@ -161,18 +163,6 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
         _showHint = showHint;
         _diagnostics?.Record("input_created", "awaiting_registration=true");
     }
-
-    internal void SetManagedDrop(TerminalDropCallbacks<GameItem> callbacks,
-        Func<IReadOnlyList<GameItem>, bool?> selectManaged, Func<long> sourceRevision)
-    {
-        _managedDrop = callbacks;
-        _selectManaged = selectManaged;
-        _sourceRevision = sourceRevision;
-        ResetPreview();
-    }
-
-    private TerminalDropCallbacks<GameItem>? DropCallbacks(IReadOnlyList<GameItem> items) =>
-        TerminalDropCallbacks<GameItem>.Select(_legacyDrop, _managedDrop, _selectManaged == null ? false : _selectManaged(items));
 
     private bool IsCurrent => _window != null && _window.IsVisible && _isCurrentSession?.Invoke() == true;
 
@@ -347,9 +337,8 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
             var cancelled = groupDrag ? group!.Cancel() : single != null && NativeTerminalDragAccess.CancelWithoutPlacement(single);
             _diagnostics?.Record("drop_dispatch", $"mode={(groupDrag ? "group" : "single")} selected={items.Length} amount={amount} native_cancelled={cancelled} target={target}");
             if (!cancelled || target != "terminal") return;
-            var callbacks = DropCallbacks(items);
-            if (groupDrag) callbacks?.Selection?.Invoke(items);
-            else callbacks?.Single?.Invoke(items[0], amount);
+            if (groupDrag) _storeSelection?.Invoke(items);
+            else _storeSingle?.Invoke(items[0], amount);
         }
         catch
         {
@@ -445,7 +434,7 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
         if (Time.unscaledTime < _nextObservation)
         {
             var throttledTarget = items.Length > 0 ? PointerTarget(items) : "idle";
-            var itemCounts = groupDrag ? Array.Empty<int>() : GetUnitCounts(items);
+            var itemCounts = GetUnitCounts(items);
             var preview = TerminalDropPreview.ForThrottledObservation(groupDrag, _preview, _previewGroup,
                 _previewAmount, _previewItems, _previewCounts, items, itemCounts, amount);
             ApplyFeedback(items.Length, throttledTarget, preview);
@@ -470,8 +459,7 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
         }
 
         var currentCounts = GetUnitCounts(items);
-        if (!TerminalDropPreview.Matches(_preview, _previewGroup, _previewAmount, _previewItems, _previewCounts,
-            items, currentCounts, groupDrag, amount))
+        if (target == "terminal")
         {
             // Native reconstruction can create render objects. Cache only this gesture's hint, never its commit.
             _previewItems = items;
@@ -480,7 +468,7 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
             _previewAmount = amount;
             try
             {
-                _preview = TerminalDropPreview.Evaluate(items, groupDrag, amount, DropCallbacks(items)?.Refusals, UnknownRefusal);
+                _preview = TerminalDropPreview.Evaluate(items, groupDrag, amount, _storeRefusals, UnknownRefusal);
             }
             catch
             {
@@ -519,7 +507,7 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
         if (target == "terminal")
         {
             _showHint?.Invoke(count, preview.RefusedItem, preview.Refusal,
-                preview.State == TerminalDropPreviewState.Pending);
+                preview.State == TerminalDropPreviewState.Pending, preview.CanAttemptOthers);
             _hintVisible = true;
         }
         else ClearHint();
@@ -543,7 +531,7 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
     {
         if (_hintVisible)
         {
-            _showHint?.Invoke(0, null, null, false);
+            _showHint?.Invoke(0, null, null, false, false);
             _hintVisible = false;
         }
     }

@@ -168,7 +168,7 @@ public class GameItem : GraphNodeStorage
     }
 
     internal void ValidateShapeState() => throw new InvalidOperationException("unexpected native shape validation");
-    public bool MayRemove() => RemovalProbe?.Invoke() ?? throw new InvalidOperationException("unexpected removal probe");
+    public bool MayRemove() => parentInventory != null && (RemovalProbe?.Invoke() ?? true);
     public int MaxNumRemove() => MayRemove() ? Math.Min(RemovalLimit ?? unitCount, unitCount) : 0;
     internal Func<GameItem, SlotMarker?>? StackSlotSearch { get; set; }
     internal SlotMarker? GetStackSlot(GameItem item) =>
@@ -381,7 +381,7 @@ internal static class GeneralHelper
 internal static class GraphUtils
 {
     internal static T? FindParentType<T>(GameInventory inventory) where T : class => inventory.GetParentItem() as T;
-    internal static bool FindParentEquals(GameGridInventory inventory, GraphNodeStorage root)
+    internal static bool FindParentEquals(GameInventory inventory, GraphNodeStorage root)
     {
         var pending = new Queue<GraphNodeStorage>();
         if (inventory.parent is { } first) pending.Enqueue(first);

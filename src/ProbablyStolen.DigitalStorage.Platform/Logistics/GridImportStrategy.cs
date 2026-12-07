@@ -51,13 +51,15 @@ internal sealed class GridImportStrategy
             var sources = storage.InventorySources;
             var run = sources.Run;
             bool LinkInCurrentRun() => sources.Run == run && links() && sources.Run == run;
-            var roots = grid.childItems.Where(item => item != null).ToList();
+            var roots = grid.childItems.Where(item => item != null && ReferenceEquals(item.parentInventory, grid)).Distinct().ToList();
+            var admission = storage.CheckStoreAdmission(bus, roots);
             var candidates = new List<BusCandidate<GameItem>>(roots.Count);
             var matches = new Dictionary<GameItem, (NativeInventorySources.Match Match, ItemKey Key)>();
             var refusals = new Dictionary<GameItem, string?>();
-            foreach (var root in roots)
+            for (var index = 0; index < roots.Count; index++)
             {
-                if (!ReferenceEquals(root.parentInventory, grid) || matches.ContainsKey(root)) continue;
+                var root = roots[index];
+                if (!ReferenceEquals(root.parentInventory, grid)) continue;
                 var match = sources.Inspect(root, automated: true);
                 if (match.Claimed && !sources.IsActive(match))
                     return (new BusRunResult(0, root.unitCount, "terminal_storage_source_failed"), false);
@@ -65,12 +67,12 @@ internal sealed class GridImportStrategy
                 var key = StorageService.ImportIdentity(root, grid, match);
                 if (key == null || !filter.Admits(key)) continue;
 
-                var refusal = match.Transfer switch
+                var refusal = admission[index] ?? (match.Transfer switch
                 {
                     NativeSourceTransfer.Refused => "bus_refuse_locked",
                     NativeSourceTransfer.Singles => BusItemExtractionGuard.SourceRefusal(root),
                     _ => BusItemExtractionGuard.Refusal(root)
-                };
+                });
                 int? splitLimit = null;
                 int? shared = null;
                 if (match.Claimed)

@@ -480,34 +480,26 @@ public sealed class NativeInventorySourceTransferTests
     }
 
     [Test]
-    public void WindowDispatchChoosesOnlyOneRouteAcrossActivationAndWithdrawal()
+    public void WholeNativeSource_DestinationLeavesItsBayDuringAttach_ReportsAnUncertainMove()
     {
         using var fixture = new IoPortTransferFixture();
-        var root = Stock(new GameGridInventory(), 3);
-        var ordinary = Stock(new GameGridInventory(), 1);
+        var terminal = fixture.AddTerminal();
+        var item = Stock(new GameGridInventory(), 1);
+        var destination = fixture.DriveCell!;
         var catalog = fixture.Storage.InventorySources;
-        var source = new Source(root);
-        var calls = new List<string>();
-        TerminalDropCallbacks<GameItem> Route(string name) => new(_ => calls.Add(name), (_, _) => calls.Add(name),
-            (_, _) => new[] { name });
-        var legacy = Route("legacy");
-        var managed = Route("managed");
-        TerminalDropCallbacks<GameItem> Select(params GameItem[] selection) =>
-            TerminalDropCallbacks<GameItem>.Select(legacy, managed, catalog.SelectTerminalDrop(selection))!;
+        var adapter = new Source(item);
+        var faults = new List<string>();
+        catalog.Bind((_, reason, _) => faults.Add(reason));
+        catalog.Activate("stock", adapter);
+        item.onSlotAddItemFunc = (_, _, _) => destination.parentInventory.Expel(destination);
 
-        Select(root).Single!(root, 2);
-        catalog.Activate("stock", source);
-        var firstActivation = catalog.Inspect(root, automated: false);
-        Assert.That(Select(root).Refusals!(new[] { root }, 2), Is.EqualTo(new[] { "managed" }));
-        Select(ordinary, root).Selection!(new[] { ordinary, root });
-        Select(ordinary).Single!(ordinary, 1);
-        catalog.Withdraw("stock");
-        Select(root).Single!(root, 2);
-        catalog.Activate("stock", source);
-        Assert.That(catalog.IsActive(firstActivation), Is.False);
-        Select(root).Single!(root, 2);
+        var result = fixture.Storage.Store(terminal, new[] { item }, operation: null);
 
-        Assert.That(calls, Is.EqualTo(new[] { "legacy", "managed", "legacy", "legacy", "managed" }));
+        Assert.That(result.Status, Is.EqualTo(TerminalInsertionStatus.Failed));
+        Assert.That(result.StoredAmount, Is.Zero);
+        Assert.That(faults, Is.EqualTo(new[] { "inventory_source_transfer_stopped" }));
+        Assert.That(CellPages.CellOfStored(item, out _), Is.SameAs(destination));
+        Assert.That(destination.parentInventory, Is.Null);
     }
 
     [Test]
@@ -528,9 +520,12 @@ public sealed class NativeInventorySourceTransferTests
             throw new InvalidOperationException("from superseded activation");
         };
 
-        Assert.That(catalog.SelectTerminalDrop(new[] { root }), Is.Null);
+        var stopped = catalog.Inspect(root, automated: false);
+        Assert.That(stopped.Transfer, Is.EqualTo(NativeSourceTransfer.Refused));
+        Assert.That(catalog.IsActive(stopped), Is.False);
         Assert.That(faults, Is.Empty);
-        Assert.That(catalog.SelectTerminalDrop(new[] { root }), Is.True);
+        var current = catalog.Inspect(root, automated: false);
+        Assert.That(current.Claimed && catalog.IsActive(current), Is.True);
     }
 
     private static GameItem Stock(GameGridInventory home, int units)

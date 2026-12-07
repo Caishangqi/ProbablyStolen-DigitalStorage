@@ -285,7 +285,7 @@ internal sealed class IoPortCoordinator : IDisposable
         }
 
         var cells = banks.Left.Select(slot => slot.childItem).Where(cell => cell != null).Cast<GameItem>().ToArray();
-        var mounted = _storage.MountCaptured(snapshot, grid, cells, out var local);
+        var mounted = _storage.MountCaptured(machine, snapshot, grid, cells, out var local);
         if (!mounted.Network.Online)
         {
             ReportEnd(machine, banks, session, "network_offline", IoPortRuntimeStatus.Unpowered);

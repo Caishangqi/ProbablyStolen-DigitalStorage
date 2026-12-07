@@ -7,6 +7,7 @@ using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Upgrades;
 using ProbablyStolen.DigitalStorage.Common.Ports;
 using ProbablyStolen.DigitalStorage.Platform.Content;
+using ProbablyStolen.DigitalStorage.Platform.Network;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
 using ProbablyStolen.DigitalStorage.Platform.NativeContent;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
@@ -164,8 +165,7 @@ internal sealed class CellContentWindow : ICellAssemblyPort
     internal static bool HasPartitionRules(GameItem host) => CellPartitionTags.HasRules(host);
 
     internal static bool IsMounted(GameItem host) =>
-        host.parentInventory?.identifier?.StartsWith(BayPrefix, StringComparison.Ordinal) == true ||
-        IoPortItem.IsCellInBay(host);
+        NativeCellResolver.IsInDriveBay(host) || IoPortItem.IsCellInBay(host);
 
     internal static bool CanRemoveComponent(GameItem component, StorageCellDisassemblyRecipe recipe)
     {

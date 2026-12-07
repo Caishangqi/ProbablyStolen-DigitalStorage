@@ -27,8 +27,10 @@ public sealed class NetworkIndependenceTests
         grid.Place(drive);
         grid.Touch(controller, drive);
         var bay = NativeCellResolverTests.Bay();
+        bay.Owner = drive;
         bay.childItem = NativeCellResolverTests.CompleteCell();
         drive.Slots.Add(bay);
+        NativeCellResolver.RegisterBays(drive, new[] { bay });
         var scanner = new NativeNetworkScanner(new PowerSettings(), null, NativeCellResolver.Get);
 
         var snapshot = scanner.Capture(drive);

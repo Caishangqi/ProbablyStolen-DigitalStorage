@@ -13,6 +13,7 @@ using ProbablyStolen.DigitalStorage.Common.Diagnostics;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Common.Ports;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
+using ProbablyStolen.DigitalStorage.Platform.Events;
 using ProbablyStolen.DigitalStorage.Platform.Identity;
 using ProbablyStolen.DigitalStorage.Platform.Logistics;
 
@@ -35,6 +36,8 @@ internal sealed class CellRootPort : ICellPagesPort
     private readonly Func<GameItem, ItemKey?> _identify;
     private readonly CellView? _view;
     private readonly TransferOperation? _operation;
+    private readonly Func<bool>? _stillMounted;
+    private readonly Action<ItemStored>? _itemStored;
 
     /// <param name="cell">The cell whose pages this port moves roots on.</param>
     /// <param name="identify">Reads a root's type.</param>
@@ -42,18 +45,23 @@ internal sealed class CellRootPort : ICellPagesPort
     /// The view whose slot types locate roots of one type; without one, every root's type is read.
     /// </param>
     /// <param name="operation">Collects native move failures for the operation, when present.</param>
+    /// <param name="stillMounted">Checks that the destination still belongs to the operation's network.</param>
+    /// <param name="itemStored">Queues a notice after a root enters storage.</param>
     internal CellRootPort(GameItem cell, Func<GameItem, ItemKey?> identify, CellView? view = null,
-        TransferOperation? operation = null)
+        TransferOperation? operation = null, Func<bool>? stillMounted = null, Action<ItemStored>? itemStored = null)
     {
         _cell = cell ?? throw new ArgumentNullException(nameof(cell));
         _identify = identify ?? throw new ArgumentNullException(nameof(identify));
         _view = view;
         _operation = operation;
+        _stillMounted = stillMounted;
+        _itemStored = itemStored;
     }
 
     /// <inheritdoc />
     public bool TryAppendStripPage(PageGeometry page) =>
-        _view?.WriteState != CellWriteState.ExtractOnly && CellPages.TryAppendStripPage(_cell, page);
+        _view?.WriteState != CellWriteState.ExtractOnly && _stillMounted?.Invoke() != false &&
+        CellPages.TryAppendStripPage(_cell, page);
 
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The root cannot be found, or the target page or layout is not readable.</exception>
@@ -72,12 +80,21 @@ internal sealed class CellRootPort : ICellPagesPort
         if (target == null || !CellPages.IsPageLinked(_cell, page, target))
             throw new RootTransferNotStartedException("The target page is not linked to the cell.");
 
+        bool CanPlace() => _stillMounted?.Invoke() != false && CellPages.IsPageLinked(_cell, page, target) &&
+            NetworkStoreAdmission.HasValidParent(item, target);
+        if (!CanPlace()) return TransferStep.Rejected(StoreRejection.PhysicalLimit);
+
+        var original = item.modifiedShape.Clone();
         var (x, y) = StripLayout.SlotOrigin(layout.Pages[page], slot);
-        var shape = new GridShapeBuilder(item.modifiedShape).SetPosition(x, y).Build();
+        var shape = new GridShapeBuilder(original).SetPosition(x, y).Build();
         if (root.Origin is DetachedOverflowRoot overflow)
         {
-            var step = overflow.Place(_cell, target, shape);
-            if (step.IsMoved) StoredRootKeys.Remember(item, root.Key);
+            var step = overflow.Place(_cell, target, shape, CanPlace);
+            if (step.IsMoved)
+            {
+                _itemStored?.Invoke(new ItemStored(item, _cell, item.unitCount));
+                StoredRootKeys.Remember(item, root.Key);
+            }
             return step;
         }
 
@@ -85,19 +102,31 @@ internal sealed class CellRootPort : ICellPagesPort
         var placementMark = TransferProfile.Mark();
         var placeable = target.CheckShapePlacement(item, shape, new List<GameItem>());
         TransferProfile.Add(TransferPart.PlacementCheck, placementMark);
+        if (root.Origin is ItemListSource selected && !selected.SourceIsCurrent(root, item))
+            return TransferStep.Rejected(StoreRejection.PhysicalLimit);
         var checks = (root.Origin as ItemListSource)?.MoveChecks ?? default;
-        if (!placeable || checks.BeforeDetach?.Invoke() == false) return TransferStep.Rejected(StoreRejection.PhysicalLimit);
-
+        if (!placeable || checks.BeforeDetach?.Invoke() == false || !CanPlace())
+            return TransferStep.Rejected(StoreRejection.PhysicalLimit);
+        var placement = new NativeItemMove.Checks(observeDetach: checks.ObserveDetach,
+            approveAttach: () => checks.ApproveAttach?.Invoke() != false && CanPlace(), approveReturn: checks.ApproveReturn);
         var source = item.parentInventory;
+        var enteringStorage = _itemStored != null && !StoredItemPresence.IsStoredInventory(source);
+        var units = item.unitCount;
 
         var moveMark = TransferProfile.Mark();
-        var result = ItemMove.Run(NativeItemMove.Into(item, target, shape, checks));
+        var result = ItemMove.Run(NativeItemMove.Into(item, target, shape, placement));
         TransferProfile.Add(TransferPart.NativeMove, moveMark);
         NativeItemMove.Report(result, item, "store", _operation);
         if (result.Outcome == ItemMoveOutcome.Moved)
         {
-            if (item.parentInventory != target || item.modifiedShape.minX != x || item.modifiedShape.minY != y)
+            if (item.unitCount != root.Units || !NativeItemMove.IsSafe(item) || !ReferenceEquals(item.parentInventory, target) ||
+                !SameShape(shape, item.modifiedShape) || !CanPlace())
+            {
+                BasicCellHandler.Invalidate(_cell);
                 return TransferStep.Unowned;
+            }
+
+            if (enteringStorage) _itemStored!(new ItemStored(item, _cell, units));
 
             // Native detach and attach callbacks can change a root's features without changing its slot or units.
             if (root.Key.Equals(_identify(item))) StoredRootKeys.Remember(item, root.Key);
@@ -105,9 +134,21 @@ internal sealed class CellRootPort : ICellPagesPort
             return TransferStep.Moved;
         }
 
-        return item.parentInventory == source && source != null && NativeItemMove.IsSafe(item)
+        return item.unitCount == root.Units && ReferenceEquals(item.parentInventory, source) && source != null &&
+            NativeItemMove.IsSafe(item) && SameShape(original, item.modifiedShape)
             ? TransferStep.Returned
             : TransferStep.Unowned;
+    }
+
+    internal static bool SameShape(GridShape? left, GridShape? right)
+    {
+        if (left == null || right == null || left.minX != right.minX || left.minY != right.minY ||
+            left.orientation != right.orientation || left.flipped != right.flipped ||
+            left.width != right.width || left.height != right.height || left.GetOutsideBounds() != right.GetOutsideBounds()) return false;
+        for (var y = 0; y < left.height; y++)
+            for (var x = 0; x < left.width; x++)
+                if (left.GetLocal(x, y) != right.GetLocal(x, y)) return false;
+        return true;
     }
 
     /// <inheritdoc />
@@ -295,6 +336,9 @@ internal sealed class ItemListSource : INativeRootSource
                 yield return new RootSnapshot(index, 0, 0, CellPages.SizeOf(item), _keys[index], item.unitCount, this);
         }
     }
+
+    internal bool SourceIsCurrent(RootSnapshot root, GameItem item) => root.Page >= 0 && root.Page < _homes.Length &&
+        ReferenceEquals(item.parentInventory, _homes[root.Page]) && item.unitCount == root.Units;
 
     public GameItem? Resolve(RootSnapshot root) => root.Page < _items.Length ? _items[root.Page] : null;
 }
@@ -532,6 +576,8 @@ internal sealed class InventoryRootSink : IRootSink
 
     private static int AcceptIntoSlot(SlotMarker slot, int requested)
     {
+        var item = slot.item;
+        if (item == null || slot.inventory == null || !NetworkStoreAdmission.HasValidParent(item, slot.inventory)) return 0;
         var stack = slot.targetItem;
         var cell = CellPages.OwnerOfPage(slot.inventory);
         var before = stack?.unitCount;

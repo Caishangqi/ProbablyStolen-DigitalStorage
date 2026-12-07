@@ -55,12 +55,13 @@ internal sealed class NativeItemMove : IItemMovePort
         finally { _checks.ObserveDetach?.Invoke(); }
     }
 
-    public bool CanAttach() => (_checks.ApproveAttach?.Invoke() ?? true) &&
-        (_checkedPlacement == null || (_checkedShape = _checkedPlacement()) != null);
+    public bool CanAttach() => _item.parentInventory == null && (_checks.ApproveAttach?.Invoke() ?? true) &&
+        (_checkedPlacement == null || (_checkedShape = _checkedPlacement()) != null) && _item.parentInventory == null &&
+        (_target == null || NetworkStoreAdmission.HasValidParent(_item, _target));
 
     public void Attach()
     {
-        if (_target == null || (_checkedShape ?? _targetShape) is not { } shape) return;
+        if (_target == null || _item.parentInventory != null || (_checkedShape ?? _targetShape) is not { } shape) return;
         using var quiet = StoredItemChanges.Silence();
         _item.modifiedShape = shape;
         Mutate(_target, () => _target.UncheckedAccept(_item));
@@ -96,7 +97,8 @@ internal sealed class NativeItemMove : IItemMovePort
             if (slot.childItem != null) return;
         }
         else return;
-        if (_checks.ApproveReturn?.Invoke() == false || _item.parentInventory != null) return;
+        if (_checks.ApproveReturn?.Invoke() == false || _item.parentInventory != null ||
+            !NetworkStoreAdmission.HasValidParent(_item, _source)) return;
         using var quiet = StoredItemChanges.Silence();
         _item.modifiedShape = shape;
         Mutate(_source, () => _source.UncheckedAccept(_item));

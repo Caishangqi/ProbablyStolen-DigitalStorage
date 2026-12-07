@@ -113,21 +113,6 @@ internal sealed class GameBindingTests
         Assert.That(field?.FieldType, Is.EqualTo(typeof(int)));
     }
 
-    [Test]
-    public void TerminalDropInitializerPreservesTheLegacyDelegatePositions()
-    {
-        var handler = typeof(PlatformComposition).Assembly.GetType("ProbablyStolen.DigitalStorage.Platform.Client.TerminalDropInputHandler")!;
-        var initialize = handler.GetMethod("Initialize", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var parameters = initialize.GetParameters();
-
-        Assert.That(parameters[2].Name, Is.EqualTo("storeSelection"));
-        Assert.That(parameters[2].ParameterType, Is.EqualTo(typeof(Action<IReadOnlyList<GameItem>>)));
-        Assert.That(parameters[5].Name, Is.EqualTo("storeSingle"));
-        Assert.That(parameters[5].ParameterType, Is.EqualTo(typeof(Action<GameItem, int>)));
-        Assert.That(parameters[6].Name, Is.EqualTo("storeRefusals"));
-        Assert.That(parameters[6].ParameterType, Is.EqualTo(typeof(Func<IReadOnlyList<GameItem>, int?, IReadOnlyList<string>>)));
-    }
-
     [TestCase(typeof(ItemMouseDragHandler), "Drag", 3)]
     [TestCase(typeof(ItemMouseDragHandler), "EndDrag", 1)]
     [TestCase(typeof(ItemMultiSelectHandler), "UpdateDropTarget", 1)]

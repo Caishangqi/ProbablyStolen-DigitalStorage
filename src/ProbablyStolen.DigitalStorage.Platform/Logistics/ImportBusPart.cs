@@ -113,7 +113,7 @@ internal sealed class ImportBusPart : IOBusPart
         bool Links()
         {
             var read = ReadConfig();
-            return !IsGone && Bus.parentInventory != null && IsUnlocked(ordinal) && read.State == BusConfigState.Readable &&
+            return IsUnlocked(ordinal) && read.State == BusConfigState.Readable &&
                 read.Config.TryGet(ordinal, out var current) && ReferenceEquals(slot, current) && slot.Target is { } key &&
                 Service.Resolver.TryResolve(key, out var linked, out _, allowSourceInventory: true) && ReferenceEquals(grid, linked);
         }

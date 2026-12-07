@@ -395,7 +395,8 @@ class ContentContractTests(unittest.TestCase):
         window = (original / "Client/MachineContentWindow.cs").read_text(encoding="utf-8")
         self.assertIn("new MachineContentLifecycle(new NativeMachineContents(machine))", window)
         self.assertIn("openCallback += () => lifecycle.RestoreIfReady(SaveManager.IsDecoding)", window)
-        self.assertIn("onOneSecondItemFunc += (_, _, _) => lifecycle.RestoreIfReady(SaveManager.IsDecoding)", window)
+        self.assertRegex(window, r"onOneSecondItemFunc \+= \(_, _, _\) =>\s*\{\s*if \(NativeNetworkScanner\.CanAccessGrid\(machine\)\) "
+                                 r"lifecycle\.RestoreIfReady\(SaveManager\.IsDecoding\);")
 
     def test_network_power_config_and_native_controller_battery_wiring(self):
         original = REPOSITORY / "src" / self.platform.name

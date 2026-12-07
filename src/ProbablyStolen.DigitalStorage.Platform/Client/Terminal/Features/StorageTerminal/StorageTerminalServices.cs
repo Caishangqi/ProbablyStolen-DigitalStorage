@@ -26,8 +26,8 @@ internal sealed class StorageTerminalServices
         Func<TerminalEntry, long, TransferOperation, TerminalExtractionResult> extract,
         Func<TerminalDragBatch, InventoryDropTarget, TransferOperation, TerminalExtractionResult> extractBatch,
         IReadOnlyList<IEntryAttributeCapture> attributeCaptures,
-        Func<IReadOnlyList<GameItem>, TransferOperation, bool, TerminalInsertionResult> storeSelection,
-        Func<GameItem, int, TransferOperation, bool, TerminalInsertionResult> storeSingle,
+        Func<IReadOnlyList<GameItem>, TransferOperation, TerminalInsertionResult> storeSelection,
+        Func<GameItem, int, TransferOperation, TerminalInsertionResult> storeSingle,
         Func<IReadOnlyList<GameItem>, int?, bool, IReadOnlyList<string?>> storeRefusals,
         Func<GameItemElement, RichText> renderStoredTooltip,
         CategoryLog log, Func<bool> identityLogEnabled, CategoryLog identityLog,
@@ -69,8 +69,8 @@ internal sealed class StorageTerminalServices
     internal Func<TerminalDragBatch, InventoryDropTarget, TransferOperation, TerminalExtractionResult> ExtractBatch { get; }
     /// <summary>Reads named attributes from samples for an active storage projector.</summary>
     internal IReadOnlyList<IEntryAttributeCapture> AttributeCaptures { get; }
-    internal Func<IReadOnlyList<GameItem>, TransferOperation, bool, TerminalInsertionResult> StoreSelection { get; }
-    internal Func<GameItem, int, TransferOperation, bool, TerminalInsertionResult> StoreSingle { get; }
+    internal Func<IReadOnlyList<GameItem>, TransferOperation, TerminalInsertionResult> StoreSelection { get; }
+    internal Func<GameItem, int, TransferOperation, TerminalInsertionResult> StoreSingle { get; }
     /// <summary>
     /// Gets why each dragged item could not be stored as a text key, or null when it could, reading the network once.
     /// The amount is the single drag's quantity; null for a group drag, which moves whole stacks.

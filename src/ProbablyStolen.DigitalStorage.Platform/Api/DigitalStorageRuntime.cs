@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using ProbablyStolen.DigitalStorage.Api;
 using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Api.Networking;
@@ -16,6 +17,7 @@ internal sealed class DigitalStorageRuntime : IDigitalStorageRuntime
     private readonly ExternalAccessScope _access;
     private readonly GridHelper _grids;
     private readonly SlotMetricsService _slotMetrics;
+    private long _run;
 
     /// <param name="networkPower">Network scanning, power and terminal storage operations.</param>
     /// <param name="scanner">The network scanner.</param>
@@ -38,10 +40,29 @@ internal sealed class DigitalStorageRuntime : IDigitalStorageRuntime
             (snapshot, grid) =>
             {
                 var controller = GridNetworkPowerCoordinator.OnlineController(snapshot, grid);
-                return new ApiEnergyService(networkPower.GetEnergyService(snapshot, grid), thread,
+                var revision = scanner.TopologyRevision;
+                var anchor = snapshot.FindMachine(grid.Nodes[0]);
+                var run = _run;
+                bool IsLive()
+                {
+                    if (_run != run || !grid.Nodes.All(node => NativeNetworkScanner.CanAccessGrid(snapshot.FindMachine(node))))
+                        return false;
+                    if (scanner.TopologyRevision == revision) return true;
+                    var current = scanner.Capture(anchor);
+                    var nodes = current.FindGrid(anchor).Nodes;
+                    if (nodes.Count != grid.Nodes.Count || !grid.Nodes.All(node =>
+                        nodes.Any(candidate => ReferenceEquals(current.FindMachine(candidate), snapshot.FindMachine(node))))) return false;
+                    revision = scanner.TopologyRevision;
+                    return true;
+                }
+                return new ApiEnergyService(networkPower.GetEnergyService(snapshot, grid), thread, IsLive,
                     (wasPowered, powered, increased) => networkPower.ReportCommittedEnergy(controller, wasPowered, powered, increased));
             },
-            machine => new NetworkStorageFacade(networkPower.Storage, machine, _access, thread, log, retryTransfers));
+            machine =>
+            {
+                var run = _run;
+                return new NetworkStorageFacade(networkPower.Storage, machine, _access, thread, log, retryTransfers, () => _run == run);
+            });
     }
 
     /// <inheritdoc />
@@ -54,13 +75,18 @@ internal sealed class DigitalStorageRuntime : IDigitalStorageRuntime
     public ISlotMetricsProvider SlotMetrics => _slotMetrics;
 
     /// <summary>Forgets work left from the previous game; call before integrations see the new one.</summary>
-    internal void OnGameLoading() => _access.DiscardPending();
+    internal void OnGameLoading()
+    {
+        _run++;
+        _access.DiscardPending();
+    }
 
     // A cell is reachable when it sits in a drive bay of an online network and its pages can be read.
     private bool IsCellOnline(GameItem cell)
     {
         var drive = cell.parentInventory?.GetParentItem();
-        return drive != null && drive.identifier == DriveItem.ItemId && CellHealth.Get(cell).IsMountable &&
+        return drive != null && drive.identifier == DriveItem.ItemId && NativeCellResolver.IsInDriveBay(cell) &&
+            CellHealth.Get(cell).IsMountable &&
             _grids.TryGetNode(drive, out var node) && node!.IsOnline;
     }
 }

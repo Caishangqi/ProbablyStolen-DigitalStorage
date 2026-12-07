@@ -79,6 +79,7 @@ internal sealed class DirectWholeRootSink : IRootSink
             !ReferenceEquals((root.Origin as INativeRootSource)?.Resolve(root), _root) ||
             !Owns(page, _root) || !GeneralHelper.IsItemEffectivelyOwned(_root) || !InventoryDropTarget.IsUsable(_destination, null) ||
             _root.unitCount != _units || !SameShape(_original, _root.modifiedShape) ||
+            !NetworkStoreAdmission.HasValidParent(_root, _destination) ||
             (_mergeTarget == null ? _shape == null : _mergeUnits <= 0 || !Owns(_destination, _mergeTarget)))
             return TransferStep.Rejected(StoreRejection.PhysicalLimit);
 
@@ -106,7 +107,8 @@ internal sealed class DirectWholeRootSink : IRootSink
                 var slot = DirectInventorySlot.Find(_destination, _root, _units);
                 if (Matches(slot) && IsReady(out var currentKey) && Equals(currentKey, mergeKey) &&
                     _stillAuthorized(true) && _sourceAvailable?.Invoke() != false && Matches(slot) &&
-                    IsDetached(page) && SameRoot() && SameShape(_original, _root.modifiedShape) && HasSourceKey() && IsTargetCurrent())
+                    IsDetached(page) && SameRoot() && SameShape(_original, _root.modifiedShape) && HasSourceKey() &&
+                    IsTargetCurrent() && NetworkStoreAdmission.HasValidParent(_root, _destination))
                 {
                     attemptedPlacement = true;
                     slot!.TryAcceptOnce(_units);

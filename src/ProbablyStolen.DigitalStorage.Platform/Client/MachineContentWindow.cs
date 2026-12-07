@@ -102,8 +102,9 @@ internal sealed class MachineContentWindow
         machine.onSlotAddItemFunc += (item, inventory, _) =>
         {
             if (SaveManager.IsDecoding) return;
-            if (inventory is not GameGridInventory || inventory.parent is GameItem) NativeEnergyBalance.Clear(item);
-            else if (acceptsBattery && NativeNetworkScanner.IsFloorInventory(inventory)) _networkPower.QueueRefill(item);
+            if (StoredItemPresence.IsStoredInventory(inventory) || !NativeNetworkScanner.IsFloorInventory(inventory))
+                NativeEnergyBalance.Clear(item);
+            else if (acceptsBattery) _networkPower.QueueRefill(item);
         };
         if (acceptsBattery) machine.onSlotRemoveItemFunc += (item, _, _) => _networkPower.CancelRefill(item);
         if (consumesNetworkPower)
@@ -111,12 +112,18 @@ internal sealed class MachineContentWindow
             // The same callback native shop machines draw their nightly power in (MachineHelper.TryDrawCyclePower).
             machine.onCycleEndSlotItemFunc += (_, _, _) => _networkPower.OnControllerCycleEnd(machine);
             // Multicast delegates run in subscription order, so the signal follows this night's settlement.
-            machine.onCycleEndSlotItemFunc += (_, _, _) => _events.Post(NetworkChangeReason.PowerCycle);
+            machine.onCycleEndSlotItemFunc += (_, _, _) =>
+            {
+                if (NativeNetworkScanner.CanAccessGrid(machine)) _events.Post(NetworkChangeReason.PowerCycle);
+            };
         }
 
         var lifecycle = new MachineContentLifecycle(new NativeMachineContents(machine));
         machine.contentWindow.openCallback += () => lifecycle.RestoreIfReady(SaveManager.IsDecoding);
-        machine.onOneSecondItemFunc += (_, _, _) => lifecycle.RestoreIfReady(SaveManager.IsDecoding);
+        machine.onOneSecondItemFunc += (_, _, _) =>
+        {
+            if (NativeNetworkScanner.CanAccessGrid(machine)) lifecycle.RestoreIfReady(SaveManager.IsDecoding);
+        };
 
         // Loading restores the saved name. The content callback updates it on load, while this callback keeps the
         // currently displayed title aligned with the localized name and preserves CUSTOM_NAME_TAG precedence.

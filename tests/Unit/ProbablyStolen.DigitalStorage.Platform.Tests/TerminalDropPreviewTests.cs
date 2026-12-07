@@ -8,8 +8,9 @@ namespace ProbablyStolen.DigitalStorage.Platform.Tests;
 [TestFixture]
 internal sealed class TerminalDropPreviewTests
 {
-    [Test]
-    public void GroupPreview_DefersCapacityWithoutCallingStoreRefusals()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void GroupPreview_ChecksAdmissionAndDefersCapacity(bool firstRefused)
     {
         var first = OpaqueItem();
         var second = OpaqueItem();
@@ -17,16 +18,19 @@ internal sealed class TerminalDropPreviewTests
         var calls = 0;
 
         var preview = TerminalDropPreview.Evaluate(items, groupDrag: true, amount: 0,
-            storeRefusals: (_, _) =>
+            storeRefusals: (selection, amount) =>
             {
                 calls++;
-                return Array.Empty<string?>();
+                Assert.That(selection, Is.SameAs(items));
+                Assert.That(amount, Is.Null);
+                return new[] { firstRefused ? "network_member" : null, null };
             }, unknownRefusal: "unknown");
 
-        Assert.That(preview.State, Is.EqualTo(TerminalDropPreviewState.Pending));
-        Assert.That(preview.RefusedItem, Is.Null);
-        Assert.That(preview.Refusal, Is.Null);
-        Assert.That(calls, Is.Zero);
+        Assert.That(preview.State, Is.EqualTo(firstRefused ? TerminalDropPreviewState.Rejected : TerminalDropPreviewState.Pending));
+        Assert.That(preview.RefusedItem, Is.SameAs(firstRefused ? first : null));
+        Assert.That(preview.Refusal, Is.EqualTo(firstRefused ? "network_member" : null));
+        Assert.That(preview.CanAttemptOthers, Is.EqualTo(firstRefused));
+        Assert.That(calls, Is.EqualTo(1));
     }
 
     [Test]

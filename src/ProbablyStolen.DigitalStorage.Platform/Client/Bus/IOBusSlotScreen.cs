@@ -649,7 +649,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
     private static ItemKey? SampleIdentity(GameItem item, bool readDetails)
     {
         var identifier = item.identifier;
-        if (string.IsNullOrWhiteSpace(identifier) || StoreAdmission.IsModItem(item)) return null;
+        if (string.IsNullOrWhiteSpace(identifier)) return null;
         return readDetails ? StorageService.Identify(item) : new ItemKey(identifier);
     }
 

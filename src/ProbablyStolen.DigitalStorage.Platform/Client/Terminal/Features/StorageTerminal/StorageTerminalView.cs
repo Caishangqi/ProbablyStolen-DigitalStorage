@@ -255,14 +255,10 @@ internal sealed partial class StorageTerminalView : ITerminalView
         // The drop handler sits on the window root: its raycast treats every hit under that root as the terminal or
         // its frame. It answers only while this view is shown.
         _dropInput = Window.root.AddComponent<TerminalDropInputHandler>();
-        _dropInput.Initialize(Window, AcceptsContentInput, items => StoreSelection(items, useSources: false), Diagnostics,
-            ShowDragHint, (item, amount) => StoreSingle(item, amount, useSources: false),
-            (items, amount) => _services.StoreRefusals(items, amount, false), SetDropHighlight, IsPointerOverSlots,
+        _dropInput.Initialize(Window, AcceptsContentInput, StoreSelection, StoreSingle,
+            (items, amount) => _services.StoreRefusals(items, amount, amount.HasValue),
+            () => _services.InventorySources.Revision, Diagnostics, ShowDragHint, SetDropHighlight, IsPointerOverSlots,
             IsLoadingContent, BlocksIdleContentInput);
-        _dropInput.SetManagedDrop(new TerminalDropCallbacks<GameItem>(items => StoreSelection(items, useSources: true),
-            (item, amount) => StoreSingle(item, amount, useSources: true),
-            (items, amount) => _services.StoreRefusals(items, amount, true)),
-            _services.InventorySources.SelectTerminalDrop, () => _services.InventorySources.Revision);
         var dragLayer = Window.root.transform as RectTransform ?? throw new InvalidOperationException(
             "The terminal window root must be a RectTransform.");
         _dragGhost = new DragGhostView(dragLayer, _pictureCapture, slots);
@@ -933,7 +929,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
     /// Shows the drop hint over the terminal, or hides it when <paramref name="count"/> is zero. A null
     /// <paramref name="refusal"/> accepts a single-item preview unless <paramref name="pending"/> is true.
     /// </summary>
-    private void ShowDragHint(int count, GameItem? refused, string? refusal, bool pending)
+    private void ShowDragHint(int count, GameItem? refused, string? refusal, bool pending, bool canAttemptOthers)
     {
         var overlay = OverlayHandler.current;
         if (overlay == null)
@@ -950,23 +946,23 @@ internal sealed partial class StorageTerminalView : ITerminalView
         _grid.HideTooltips();
 
         overlay.ShowTooltip(Input.mousePosition, new Vector2(32f, 0f),
-            TerminalDropHint.Build(_services.Text, count, refused, refusal, pending));
+            TerminalDropHint.Build(_services.Text, count, refused, refusal, pending, canAttemptOthers));
     }
 
-    private void StoreSelection(IReadOnlyList<GameItem> items, bool useSources)
+    private void StoreSelection(IReadOnlyList<GameItem> items)
     {
         if (!AcceptsContentCommit()) return;
 
         var operation = _services.Transfers.Begin("store_selection", items.Count);
-        var result = Store(operation, () => _menu.HandleInsertion(() => _services.StoreSelection(items, operation, useSources)));
+        var result = Store(operation, () => _menu.HandleInsertion(() => _services.StoreSelection(items, operation)));
         ShowStoreResult(result);
     }
 
-    private void StoreSingle(GameItem item, int amount, bool useSources)
+    private void StoreSingle(GameItem item, int amount)
     {
         if (!AcceptsContentCommit()) return;
         var operation = _services.Transfers.Begin("store_single", 1);
-        var result = Store(operation, () => _menu.HandleInsertion(() => _services.StoreSingle(item, amount, operation, useSources)));
+        var result = Store(operation, () => _menu.HandleInsertion(() => _services.StoreSingle(item, amount, operation)));
         ShowStoreResult(result);
     }
 

@@ -535,7 +535,7 @@ internal sealed class ShopAssistStockingTests
                 var terminal = native.AddTerminal();
                 var access = new ExternalAccessScope(item => CellPages.CellOfStored(item, out _), _ => true,
                     native.Storage.Compact, () => 0, () => true, _ => { });
-                Network.Facade = new NetworkStorageFacade(native.Storage, terminal, access, new ApiThread(), _ => { }, () => { });
+                Network.Facade = new NetworkStorageFacade(native.Storage, terminal, access, new ApiThread(), _ => { }, () => { }, () => true);
             }
             Counter.SlotSearch = item => new SlotMarker(Counter, item, capacity: item.unitCount);
             Stocking = new ShopAssistStocking(new ShopAssistTargets(), Runtime, new RecordingIntegrationLog(), () => Policy);

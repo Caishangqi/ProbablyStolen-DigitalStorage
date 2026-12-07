@@ -20,7 +20,7 @@ internal static class BusItemExtractionGuard
         if (!GeneralHelper.IsItemOwned(root)) return "bus_refuse_not_owned";
         if (ItemPinHelper.IsPinned(root)) return "bus_refuse_pinned";
         if (!root.MayRemove()) return "bus_refuse_locked";
-        return StoreAdmission.Refusal(root);
+        return NetworkStoreAdmission.SourceRefusal(root);
     }
 
     internal static string? DetachedRefusal(GameItem root)
@@ -28,6 +28,6 @@ internal static class BusItemExtractionGuard
         if (ItemPinHelper.IsPinned(root)) return "bus_refuse_pinned";
         // MayRemove requires a parent inventory, but a detached item can still carry the native lock tag.
         if (GeneralHelper.IsItemLocked(root)) return "bus_refuse_locked";
-        return StoreAdmission.Refusal(root);
+        return NetworkStoreAdmission.SourceRefusal(root);
     }
 }

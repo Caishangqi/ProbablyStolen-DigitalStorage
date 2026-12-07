@@ -36,13 +36,13 @@ internal sealed class GridNetworkPowerCoordinator
 
     internal GridNetworkPowerCoordinator(NativeNetworkScanner scanner, Action<string> nativeLog, Func<GameItem, bool> migrate,
         CellDiagnostics diagnostics, Func<long> bufferCapacity, Action<string> energyLog, NativeNetworkEvents events,
-        Action<Action> schedule, NativeInventorySources? inventorySources = null)
+        Action<Action> schedule, NativeInventorySources? inventorySources = null, StoredItemEvents? storedItems = null)
     {
         _events = events ?? throw new ArgumentNullException(nameof(events));
         _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
         _bufferCapacity = bufferCapacity ?? throw new ArgumentNullException(nameof(bufferCapacity));
         _energyLog = energyLog ?? throw new ArgumentNullException(nameof(energyLog));
-        _storage = new StorageService(scanner, IsPowered, nativeLog, migrate, diagnostics, inventorySources);
+        _storage = new StorageService(scanner, IsPowered, nativeLog, migrate, diagnostics, inventorySources, storedItems);
         _refill = new ControllerCacheRefill(schedule, _bufferCapacity, ReadRefillEnergy, RecordRefill, _events, _energyLog);
     }
 
@@ -58,14 +58,13 @@ internal sealed class GridNetworkPowerCoordinator
         _storage.BeginExport(bus, operation);
 
     internal TerminalInsertionResult StoreSelected(GameItem terminal, IReadOnlyList<GameItem> items,
-        TransferOperation operation, bool useSources = true) => _storage.Store(terminal, items, operation, useSources: useSources);
+        TransferOperation operation) => _storage.Store(terminal, items, operation);
 
     internal TerminalInsertionResult StoreSingle(GameItem terminal, GameItem item, int amount,
-        TransferOperation? operation = null, bool useSources = true) =>
-        _storage.Store(terminal, new[] { item }, operation, amount, useSources: useSources);
+        TransferOperation? operation = null) => _storage.Store(terminal, new[] { item }, operation, amount);
 
-    internal string?[] StoreRefusals(GameItem terminal, IReadOnlyList<GameItem> items, int? amount, bool useSources = true) =>
-        _storage.StoreRefusals(terminal, items, amount, useSources);
+    internal string?[] StoreRefusals(GameItem terminal, IReadOnlyList<GameItem> items, int? amount, bool checkCapacity) =>
+        _storage.StoreRefusals(terminal, items, amount, checkCapacity);
 
     internal TerminalExtractionResult ExtractPiecesToPlayer(GameItem terminal, ItemKey key, long pieces,
         ExtractionPriority priority, TransferOperation operation) =>
@@ -210,7 +209,7 @@ internal sealed class GridNetworkPowerCoordinator
     /// <returns>The amount pulled from a receiver; energy moved from the battery is already counted.</returns>
     internal long Funnel(GameItem controller)
     {
-        if (SaveManager.IsDecoding) return 0;
+        if (SaveManager.IsDecoding || !NativeNetworkScanner.CanAccessGrid(controller)) return 0;
         if (NativeControllerSlot.Item(controller) is not { } item || NativeControllerSlot.IsFallback(item))
         {
             ForgetCharge(controller);
@@ -246,7 +245,7 @@ internal sealed class GridNetworkPowerCoordinator
     /// </summary>
     internal void OnSlotChargeChanged(GameItem controller)
     {
-        if (NativeControllerSlot.ChargeOf(controller) is not { } charge) return;
+        if (!NativeNetworkScanner.CanAccessGrid(controller) || NativeControllerSlot.ChargeOf(controller) is not { } charge) return;
         var change = _charges.Observe(controller.GetUniqueID(), charge, () => GetEnergyService(controller).IsNetworkPowered(),
             out var restoredStorage);
         if (change == SlotChargeChange.Unchanged) return;
@@ -275,6 +274,7 @@ internal sealed class GridNetworkPowerCoordinator
     /// <summary>Settles the night's standby draw once per night pass of the store.</summary>
     internal EnergySettlement? OnControllerCycleEnd(GameItem controller)
     {
+        if (!NativeNetworkScanner.CanAccessGrid(controller)) return null;
         if (SaveManager.IsDecoding) return null;
         if (EnergyCycleHooks.Installed)
         {

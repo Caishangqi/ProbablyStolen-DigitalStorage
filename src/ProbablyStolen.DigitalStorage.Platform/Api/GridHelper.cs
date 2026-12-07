@@ -39,7 +39,7 @@ internal sealed class GridHelper : IGridHelper
     public bool TryGetNode(GameItem item, out IGridNode? node)
     {
         node = null;
-        if (item == null || !NativeNetworkScanner.IsNetworkMachine(item)) return false;
+        if (item == null || !NativeNetworkScanner.IsNetworkMachine(item) || !NativeNetworkScanner.CanAccessGrid(item)) return false;
         var snapshot = _scanner.Capture(item);
         var grid = snapshot.FindGrid(item);
         node = new NodeView(item, View(snapshot, grid, item));
@@ -53,7 +53,8 @@ internal sealed class GridHelper : IGridHelper
         var cell = CellPages.CellOfStored(storedRoot, out _);
         // A mounted cell sits directly in a drive bay; the bay's parent item is the drive.
         var drive = cell?.parentInventory?.GetParentItem();
-        return drive != null && drive.identifier == DriveItem.ItemId && TryGetNode(drive, out node);
+        return drive != null && drive.identifier == DriveItem.ItemId && NativeCellResolver.IsInDriveBay(cell!) &&
+            TryGetNode(drive, out node);
     }
 
     /// <inheritdoc />
@@ -64,7 +65,7 @@ internal sealed class GridHelper : IGridHelper
         var covered = new HashSet<GameItem>();
         foreach (var drive in GraphUtils.FindAllChildrenType<GameItem>(scope, item => item.identifier == DriveItem.ItemId))
         {
-            if (covered.Contains(drive)) continue;
+            if (covered.Contains(drive) || !NativeNetworkScanner.CanAccessGrid(drive)) continue;
             var snapshot = _scanner.Capture(drive);
             var grid = snapshot.FindGrid(drive);
             foreach (var machine in grid.Nodes.Select(snapshot.FindMachine)) covered.Add(machine);

@@ -4,6 +4,7 @@ using System.Linq;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Platform.Content;
+using ProbablyStolen.DigitalStorage.Platform.Network;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Logistics;
 
@@ -76,7 +77,7 @@ internal abstract class IOBusPart
     internal bool IsGone => Bus.unitCount <= 0 || Bus is GameItemElement element && element.IsDestroyed();
 
     /// <summary>Gets whether the bus stands in an owned grid and can move items.</summary>
-    internal bool IsPlaced => !IsGone && Bus.parentInventory is GameGridInventory parent &&
+    internal bool IsPlaced => NativeNetworkScanner.CanAccessGrid(Bus) && Bus.parentInventory is GameGridInventory parent &&
         parent.childItems.Any(candidate => ReferenceEquals(candidate, Bus)) && GeneralHelper.IsItemOwned(Bus);
 
     /// <summary>Gets whether a slot is inside the current stage of a placed bus.</summary>
@@ -134,7 +135,7 @@ internal abstract class IOBusPart
     /// <summary>Marks lost targets that can resolve again.</summary>
     internal void QueueRecoverableLostTargets()
     {
-        if (IsGone || Bus.parentInventory == null) return;
+        if (!IsPlaced) return;
         var read = ReadConfig();
         if (read.State != BusConfigState.Readable) return;
         var limit = AvailableSlots;
@@ -167,7 +168,11 @@ internal abstract class IOBusPart
             return false;
         }
 
-        if (Bus.parentInventory == null) return false;
+        if (!IsPlaced)
+        {
+            Service.Subscriptions.Release(Bus, ordinal);
+            return false;
+        }
         // The shop is not simulated while the player is away; the native hopper skips the same way.
         if (MapUIManager.Instance != null && MapUIManager.Instance.IsOutside) return false;
         var read = ReadConfig();

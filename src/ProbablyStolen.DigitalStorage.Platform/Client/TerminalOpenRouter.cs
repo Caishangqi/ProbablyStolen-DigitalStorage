@@ -2,6 +2,8 @@ using System;
 using System.Runtime.CompilerServices;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
+using ProbablyStolen.DigitalStorage.Platform.Events;
+using ProbablyStolen.DigitalStorage.Platform.Storage;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client;
 
@@ -19,6 +21,12 @@ public static class TerminalOpenRouter
         Windows.Add(terminal, window);
     }
 
+    internal static void CloseForStored(ItemStored entry, Action<Action> tryClose)
+    {
+        foreach (var binding in Windows)
+            if (binding.Value.IsOpen && entry.Contains(binding.Key)) tryClose(binding.Value.CloseIfOpen);
+    }
+
     /// <summary>
     /// Called before <c>ItemMouseDoubleClickHandler.OpenContentAction</c>, which double-click, single-click interact
     /// and the context-menu Open all use. Returns whether the terminal window handled it.
@@ -26,6 +34,7 @@ public static class TerminalOpenRouter
     public static bool TryOpen(GameItem? item)
     {
         if (item == null || !Windows.TryGetValue(item, out var window)) return false;
+        if (StoredItemPresence.IsStoredInventory(item.parentInventory)) return true;
         try
         {
             window.Toggle();

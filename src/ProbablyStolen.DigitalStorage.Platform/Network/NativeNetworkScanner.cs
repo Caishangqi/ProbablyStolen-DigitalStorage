@@ -5,8 +5,8 @@ using System.Runtime.CompilerServices;
 using ProbablyStolen.DigitalStorage.Common.Domain.Network;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Common.Ports;
-using ProbablyStolen.DigitalStorage.Platform.Client;
 using ProbablyStolen.DigitalStorage.Platform.Content;
+using ProbablyStolen.DigitalStorage.Platform.Storage;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Network;
 
@@ -17,6 +17,8 @@ internal sealed class NativeNetworkScanner
     private readonly Func<GameItem, IReadOnlyList<IStorageCell>>? _storageCellResolver;
     private readonly GridPropagator _propagator = new();
     private ConditionalWeakTable<GameGridInventory, NativeMachineLayout> _layouts = new();
+
+    internal long TopologyRevision { get; private set; }
 
     internal NativeNetworkScanner(IGridPowerSettingsPort powerSettings,
         Action<string>? reportError = null,
@@ -35,7 +37,7 @@ internal sealed class NativeNetworkScanner
 
     internal NativeGridSnapshot? CapturePlacedEnergy(GameItem focus)
     {
-        if (focus.parentInventory is not GameGridInventory grid || !_layouts.TryGetValue(grid, out var layout) ||
+        if (!CanAccessGrid(focus) || focus.parentInventory is not GameGridInventory grid || !_layouts.TryGetValue(grid, out var layout) ||
             !layout.Prepare(focus)) return null;
         return Capture(new List<GameItem> { focus }, layout);
     }
@@ -44,21 +46,29 @@ internal sealed class NativeNetworkScanner
     {
         machine.onSlotAddItemFunc += (item, inventory, _) =>
         {
-            if (inventory is GameGridInventory grid) _layouts.GetValue(grid, key => new NativeMachineLayout(key)).MarkPlaced(item);
+            TopologyRevision++;
+            if (inventory is GameGridInventory grid && !StoredItemPresence.IsStoredInventory(grid))
+                _layouts.GetValue(grid, key => new NativeMachineLayout(key)).MarkPlaced(item);
         };
         machine.onSlotRemoveItemFunc += (item, inventory, _) =>
         {
+            TopologyRevision++;
             if (inventory is GameGridInventory grid && _layouts.TryGetValue(grid, out var layout)) layout.Remove(item);
         };
     }
 
     internal void RefreshPlacement(GameItem machine)
     {
+        TopologyRevision++;
         if (machine.parentInventory is GameGridInventory grid && _layouts.TryGetValue(grid, out var layout))
             layout.MarkPlaced(machine);
     }
 
-    internal void ResetPlacements() => _layouts = new();
+    internal void ResetPlacements()
+    {
+        TopologyRevision++;
+        _layouts = new();
+    }
 
     private NativeGridSnapshot Capture(List<GameItem> machines, NativeMachineLayout? layout)
     {
@@ -66,12 +76,12 @@ internal sealed class NativeNetworkScanner
         for (var index = 0; index < machines.Count; index++)
         {
             var machine = machines[index];
-            if (machine.parentInventory is not GameGridInventory) continue;
+            if (!CanAccessGrid(machine) || machine.parentInventory is not GameGridInventory) continue;
             var neighbors = layout?.Neighbors(machine) ?? machine.FindAdjacentType<GameItem>();
             foreach (var adjacent in neighbors)
             {
                 var adjacentIndex = FindByReference(machines, adjacent);
-                if (layout != null && adjacentIndex < 0)
+                if (layout != null && adjacentIndex < 0 && CanAccessGrid(adjacent))
                 {
                     adjacentIndex = machines.Count;
                     machines.Add(adjacent);
@@ -89,7 +99,7 @@ internal sealed class NativeNetworkScanner
             var readStorage = layout == null && kind == GridNodeKind.Drive;
             var storageCells = readStorage ? _storageCellResolver?.Invoke(machine) ?? Array.Empty<IStorageCell>()
                 : Array.Empty<IStorageCell>();
-            var occupied = readStorage ? CountOccupiedDriveSlots(machine) : 0;
+            var occupied = readStorage ? NativeCellResolver.GetBays(machine).Count(slot => slot.childItem != null) : 0;
             nodes[index] = new GridNode(index, kind, _powerSettings.GetPowerUsage(kind), occupied,
                 kind == GridNodeKind.Drive ? 14 : 0, storageCells);
         }
@@ -100,7 +110,7 @@ internal sealed class NativeNetworkScanner
     private static List<GameItem> FindMachinesInCurrentGrid(GameItem focus)
     {
         var parentInventory = focus.parentInventory;
-        if (parentInventory is not GameGridInventory)
+        if (parentInventory is not GameGridInventory || !CanAccessGrid(focus))
         {
             return new List<GameItem> { focus };
         }
@@ -108,7 +118,7 @@ internal sealed class NativeNetworkScanner
         var result = new List<GameItem>();
         foreach (var item in parentInventory.childItems)
         {
-            if (IsNetworkMachine(item) && ReferenceEquals(item.parentInventory, parentInventory) &&
+            if (IsNetworkMachine(item) && IsLiveMachine(item) && ReferenceEquals(item.parentInventory, parentInventory) &&
                 FindByReference(result, item) < 0)
             {
                 result.Add(item);
@@ -124,8 +134,11 @@ internal sealed class NativeNetworkScanner
     }
 
     internal static bool IsOnStoreGrid(GameItem machine, EmporiumEntry entry) =>
-        IsLiveMachine(machine) && machine.parentInventory is GameGridInventory grid && grid.childItems.Contains(machine) &&
+        CanAccessGrid(machine) && machine.parentInventory is GameGridInventory grid && grid.childItems.Contains(machine) &&
         IsStoreGrid(grid, entry);
+
+    internal static bool CanAccessGrid(GameItem machine) => IsLiveMachine(machine) &&
+        !StoredItemPresence.IsStoredInventory(machine.parentInventory);
 
     internal static bool IsLiveMachine(GameItem machine) => machine.unitCount > 0 &&
         (machine is not GameItemElement element || !element.IsDestroyed());
@@ -155,13 +168,6 @@ internal sealed class NativeNetworkScanner
         IOBusDefinition.ExportItemId => GridNodeKind.ExportBus,
         _ => null
     };
-
-    private static int CountOccupiedDriveSlots(GameItem drive)
-    {
-        return GraphUtils.FindAllChildrenType<GameSlotInventory>(drive).Count(slot =>
-            slot.identifier != null && slot.identifier.StartsWith(CellContentWindow.BayPrefix, StringComparison.Ordinal) &&
-            slot.childItem != null);
-    }
 
     private static int FindByReference(IReadOnlyList<GameItem> items, GameItem target)
     {

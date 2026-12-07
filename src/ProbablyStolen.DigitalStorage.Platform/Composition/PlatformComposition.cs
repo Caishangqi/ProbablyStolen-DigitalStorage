@@ -51,6 +51,8 @@ public sealed class PlatformComposition : IDisposable
     private readonly CellRecovery _recovery;
     private readonly LegacyMigration _migration;
     private readonly StorageEventBus _events;
+    private readonly StoredItemEvents _storedItems;
+    private readonly StoredItemWindows _storedItemWindows;
     private StoredRootChecks<GameItem, GameItem>? _storedRootChecks;
     private readonly DigitalStorageSettings _settings;
     private readonly StorageVendors _vendors;
@@ -96,7 +98,7 @@ public sealed class PlatformComposition : IDisposable
         DigitalStorageContentService contentApi, TerminalRegistry terminalRegistry, DigitalStorageRuntime runtime,
         GridNetworkPowerCoordinator networkPower, IoPortCoordinator ioPortCoordinator,
         BusTickManagerService buses, ButtonIcons buttonIcons, SlotMetricsService slotMetrics, CompatibilityDiagnostics compatibility,
-        IntegrationDecorationCatalog decorations, NativeInventorySources inventorySources)
+        IntegrationDecorationCatalog decorations, NativeInventorySources inventorySources, StoredItemEvents storedItems)
     {
         _slotMetrics = slotMetrics ?? throw new ArgumentNullException(nameof(slotMetrics));
         _compatibility = compatibility;
@@ -110,6 +112,9 @@ public sealed class PlatformComposition : IDisposable
         _contentApi = contentApi ?? throw new ArgumentNullException(nameof(contentApi));
         _terminalRegistry = terminalRegistry;
         _events = events;
+        _storedItems = storedItems;
+        _storedItemWindows = new StoredItemWindows(events,
+            error => logs.Ui.Warning("stored_item_window_failed", $"An item window could not close ({error.GetType().Name})."));
         _settings = settings;
         _vendors = vendors;
         _manual = manual;
@@ -223,6 +228,9 @@ public sealed class PlatformComposition : IDisposable
         var transferDiagnostics = new TransferDiagnostics(diagnosticLogger, categories.Transfer);
         var eventBus = new StorageEventBus(logs.Network.Sink(LogVerbosity.Error, "event_handler_failed"));
         var networkEvents = new NativeNetworkEvents(eventBus);
+        void Schedule(Action action) => ModHelper.RunOnMainThread(identity.Id, action);
+        var storedItems = new StoredItemEvents(eventBus, Schedule,
+            error => logs.Storage.Warning("stored_item_event_failed", $"An intake event could not be delivered ({error.GetType().Name})."));
         var networkPower = new GridNetworkPowerCoordinator(networkScanner, logs.Transfer.Sink(LogVerbosity.Info, "store_rejected"),
             cell =>
         {
@@ -233,7 +241,7 @@ public sealed class PlatformComposition : IDisposable
             return migrated;
         }, cellDiagnostics, networkPowerSettings.GetControllerEnergyCapacity,
             logs.Network.Sink(LogVerbosity.Error, "energy_ledger_failed"), networkEvents,
-            action => ModHelper.RunOnMainThread(identity.Id, action), inventorySources);
+            Schedule, inventorySources, storedItems);
         var cellHandler = new BasicCellHandler(text);
         // Entry names and search text depend on the language and settings; both changes are posted as ConfigChanged.
         eventBus.Subscribe<NetworkChanged>(change =>
@@ -327,7 +335,7 @@ public sealed class PlatformComposition : IDisposable
             new DigitalStorageRuntime(networkPower, networkScanner, slotMetrics, logs.Comp.Sink(LogVerbosity.Warning, "public_api"),
                 () => eventBus.Post(new TransferRetry())), networkPower, coordinator, buses,
             buttonIcons,
-            slotMetrics, compatibility, decorations, inventorySources);
+            slotMetrics, compatibility, decorations, inventorySources, storedItems);
         composition._energyHooks = EnergyCycleHooks.Attach(networkPower.OnServicePricing, networkPower.BeginNight, networkPower.EndNight,
             networkPower.ReportHookFailure);
         composition._chargeHooks = EnergyChargeHooks.Attach(networkPower.OnSlotChargeChanged, networkPower.ReportHookFailure);
@@ -533,6 +541,9 @@ public sealed class PlatformComposition : IDisposable
         _content.Dispose();
         _itemContent.Dispose();
         _ioPortCoordinator.Dispose();
+        _storedItems.Dispose();
+        _storedItemWindows.Dispose();
+        _runtime.OnGameLoading();
         _events.Dispose();
         _search.Dispose();
     }
@@ -552,7 +563,11 @@ public sealed class PlatformComposition : IDisposable
         }
     }
 
-    private void OnIoPortNewGameStarted(string scenarioId) => StartIoPortRun();
+    private void OnIoPortNewGameStarted(string scenarioId)
+    {
+        _storedItems.Reset();
+        StartIoPortRun();
+    }
 
     private void OnBusNewGameStarted(string scenarioId) => _buses.ResetSession();
 
@@ -584,6 +599,7 @@ public sealed class PlatformComposition : IDisposable
 
     private void OnGameLoaded()
     {
+        _storedItems.Reset();
         TerminalWindow.CloseCurrent();
         PartitionWindow.CloseCurrent();
     }
@@ -597,6 +613,8 @@ public sealed class PlatformComposition : IDisposable
     private void OnSceneUnloaded(Scene scene)
     {
         if (scene.name != "InventoryScene") return;
+        _storedItems.Reset();
+        _runtime.OnGameLoading();
         _ioPortCoordinator.EndRun();
         _networkPower.EndRun();
         _itemContent.EndGame();

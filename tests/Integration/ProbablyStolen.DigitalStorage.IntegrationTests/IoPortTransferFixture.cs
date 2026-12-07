@@ -30,11 +30,12 @@ internal sealed class IoPortTransferFixture : IDisposable
     private readonly StorageEventBus _events;
     private readonly StorageService _storage;
     private readonly CellDiagnostics _cellDiagnostics;
+    private readonly StoredItemEvents? _itemEvents;
     private int _frame;
 
     internal IoPortTransferFixture(IoPortDirection direction = IoPortDirection.Forward, bool includeDrive = true,
         IoPortCompletionMode completion = IoPortCompletionMode.WorkComplete, TimeSpan? frameBudget = null,
-        LogVerbosity logLevel = LogVerbosity.Warning)
+        LogVerbosity logLevel = LogVerbosity.Warning, Action<Action>? scheduleItemEvents = null, Action<string>? eventError = null)
     {
         var categories = new LogCategories();
         var transferCategory = categories.Register("log_transfer", null, "transfer", LogVerbosity.Warning, true);
@@ -44,9 +45,11 @@ internal sealed class IoPortTransferFixture : IDisposable
             _ => new LogCategorySettings(true, logLevel), (_, line) => Logs.Add(line));
         var transferDiagnostics = new TransferDiagnostics(logger, transferCategory);
         _cellDiagnostics = new CellDiagnostics(logger, cellCategory);
-        _events = new StorageEventBus(error => Assert.Fail(error));
+        _events = new StorageEventBus(eventError ?? (error => Assert.Fail(error)));
+        if (scheduleItemEvents != null)
+            _itemEvents = new StoredItemEvents(_events, scheduleItemEvents, error => Assert.Fail(error.ToString()));
         _scanner = new NativeNetworkScanner(new PowerSettings(), storageCellResolver: NativeCellResolver.Get);
-        _storage = new StorageService(_scanner, (_, _) => Powered, _ => { }, _ => true, _cellDiagnostics);
+        _storage = new StorageService(_scanner, (_, _) => Powered, _ => { }, _ => true, _cellDiagnostics, storedItems: _itemEvents);
 
         Grid = new GameGridInventory();
         var entry = new EmporiumEntry(Grid);
@@ -62,6 +65,7 @@ internal sealed class IoPortTransferFixture : IDisposable
             Grid.Touch(Machine, drive);
             var driveBay = Bay(CellContentWindow.BayPrefix + "0", drive);
             drive.Slots.Add(driveBay);
+            NativeCellResolver.RegisterBays(drive, new[] { driveBay });
             DriveCell = Cell(103);
             driveBay.Place(DriveCell);
         }
@@ -105,6 +109,10 @@ internal sealed class IoPortTransferFixture : IDisposable
 
     internal NativeNetworkEvents NetworkEvents => new(_events);
 
+    internal IDisposable OnItemStored(Action<ItemStored> handler) => _events.Subscribe(handler);
+
+    internal void ResetStoredItems() => _itemEvents?.Reset();
+
     internal NativeNetworkScanner Scanner => _scanner;
 
     internal bool Powered { get; set; } = true;
@@ -117,7 +125,7 @@ internal sealed class IoPortTransferFixture : IDisposable
     internal int DriveCount => Capture().FindGrid(Machine).DriveCount;
     internal NativeGridSnapshot Capture() => _scanner.Capture(Machine);
     internal int Energy => (int)_controllerEnergy.Amount;
-    internal ApiEnergyService OpenEnergyService() => new(EnergyOf(Machine), new ApiThread(), NetworkEvents.PostEnergyChanged);
+    internal ApiEnergyService OpenEnergyService() => new(EnergyOf(Machine), new ApiThread(), () => true, NetworkEvents.PostEnergyChanged);
 
     internal int FeeDraws => _controllerEnergy.Debits;
     internal Action? AfterPowerDraw { get; set; }
@@ -174,6 +182,7 @@ internal sealed class IoPortTransferFixture : IDisposable
     {
         var bay = Bay(CellContentWindow.BayPrefix + "0", machine);
         machine.Slots.Add(bay);
+        NativeCellResolver.RegisterBays(machine, new[] { bay });
         return bay;
     }
 
@@ -258,6 +267,7 @@ internal sealed class IoPortTransferFixture : IDisposable
     public void Dispose()
     {
         _coordinator.Dispose();
+        _itemEvents?.Dispose();
         _events.Dispose();
         foreach (var cell in Grid.childItems.SelectMany(item => item.Slots).Select(slot => slot.childItem)
                      .Where(item => item != null).Cast<GameItem>()) BasicCellHandler.Invalidate(cell);

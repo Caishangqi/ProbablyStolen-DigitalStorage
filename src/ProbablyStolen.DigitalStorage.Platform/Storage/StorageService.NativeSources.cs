@@ -15,7 +15,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 internal sealed partial class StorageService
 {
     private const string WholeStackOnlyKey = "terminal_storage_whole_stack_only";
-    private const string SourceLockedKey = "bus_refuse_locked";
+    private const string SourceLockedKey = NetworkStoreAdmission.LockedSourceKey;
     private const string SourceIdentityKey = "terminal_storage_source_identity";
     private const string SourceFailedKey = "terminal_storage_source_failed";
     private bool _sourceTransferActive;
@@ -34,7 +34,7 @@ internal sealed partial class StorageService
     private string? InputRefusal(GameItem root, NativeInventorySources.Match match, int? amount)
     {
         if (!match.Claimed)
-            return amount < root.unitCount ? WholeStackOnlyKey : StoreAdmission.Refusal(root);
+            return amount < root.unitCount ? WholeStackOnlyKey : null;
         if (SaveManager.IsDecoding || match.Transfer == NativeSourceTransfer.Refused || !InventorySources.IsActive(match))
             return SourceLockedKey;
         if (BusItemExtractionGuard.SourceRefusal(root) is { } refusal) return refusal;
@@ -81,6 +81,7 @@ internal sealed partial class StorageService
     private (int Units, string? Refusal, bool Stopped) StoreInput(MountedNetwork mounted, GameItem root,
         ImportRequest request, bool automated, int keep, TransferOperation? operation)
     {
+        if (AdmissionRefusal(mounted.Network, root) is { } rejected) return (0, rejected, false);
         var expected = request.Match;
         var inspectedRevision = InventorySources.Revision;
         var match = automated || expected.Claimed ? InventorySources.Inspect(root, automated) : expected;
@@ -113,7 +114,7 @@ internal sealed partial class StorageService
                     new NativeItemMove.Checks(BeforeDetach, approveAttach: ApproveAttach, approveReturn: () => SameRun(importRun)));
             }
             else refusal = TryStore(mounted, root, Actionable.Modulate, operation);
-            return (refusal == null ? units : 0, refusal, false);
+            return (refusal == null ? units : 0, refusal, refusal != null && _contentsUncertain);
         }
 
         if (!InventorySources.IsActive(match)) return (0, SourceFailedKey, true);
@@ -237,7 +238,7 @@ internal sealed partial class StorageService
 
         var checks = new NativeItemMove.Checks(BeforeDetach, ObserveDetach, ApproveAttach, ApproveReturn);
         var refusal = TryStore(mounted, root, Actionable.Modulate, operation, key, checks);
-        if (uncertain) return (0, FailSource(match, operation), true);
+        if (uncertain || _contentsUncertain && refusal != null) return (0, FailSource(match, operation), true);
         if (HasStoredRoot(mounted, root) && root.unitCount == units && (debit == null || paid))
             return SameRun(run) && InventorySources.IsActive(match) ? (units, null, false) : (units, SourceFailedKey, true);
 
@@ -311,6 +312,7 @@ internal sealed partial class StorageService
                 !SourceUnchanged(root, source, before, uniqueId, identity) || !draft.IsExactDraft(identity, null) ||
                 InventorySources.Revision != inspectedRevision)
                 return (0, SourceLockedKey, false);
+            if (AdmissionRefusal(mounted.Network, root) != null) return (0, SourceLockedKey, false);
             root.unitCount = before - 1;
             paid = true;
 

@@ -380,7 +380,7 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
     }
 
     private static ItemKey? Identify(GameItem item) =>
-        string.IsNullOrWhiteSpace(item.identifier) || StoreAdmission.IsModItem(item) ? null : StorageService.Identify(item);
+        StorageService.Identify(item);
 
     // Items whose attributes cannot be read, such as other mods' items, are refused with a message and change nothing.
     private void UseSample(ItemKey? key, ItemPicture? picture)

@@ -15,6 +15,8 @@ public static class DropRefusalReasons
     private static readonly Dictionary<string, string> Reasons = new(StringComparer.Ordinal)
     {
         ["terminal_storage_reject_not_owned"] = "terminal_drag_reason_not_owned",
+        ["terminal_storage_reject_network_member"] = "terminal_drag_reason_network_member",
+        ["terminal_storage_reject_drive_bay"] = "terminal_drag_reason_drive_bay",
         ["terminal_storage_whole_stack_only"] = "terminal_drag_reason_whole_stack",
         ["terminal_storage_unsupported_item"] = FallbackKey,
         ["terminal_storage_source_identity"] = "terminal_storage_source_identity",

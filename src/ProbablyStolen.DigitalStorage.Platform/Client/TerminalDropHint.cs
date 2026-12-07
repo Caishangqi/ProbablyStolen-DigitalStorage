@@ -10,7 +10,8 @@ namespace ProbablyStolen.DigitalStorage.Platform.Client;
 internal static class TerminalDropHint
 {
     /// <summary>Builds the hint; pending feedback makes no claim about capacity.</summary>
-    internal static RichText Build(ModText text, int count, GameItem? refused, string? refusal, bool pending = false)
+    internal static RichText Build(ModText text, int count, GameItem? refused, string? refusal, bool pending = false,
+        bool canAttemptOthers = false)
     {
         var target = "<u>" + text.Get("terminal_name") + "</u>";
         var builder = new RichTextBuilder(60);
@@ -26,6 +27,8 @@ internal static class TerminalDropHint
         {
             builder.Add(text.Get("terminal_storage_drag_refused", refused?.GetDisplayName(preferCustomName: true) ?? string.Empty,
                 target, text.Get(DropRefusalReasons.ReasonKey(refusal))), RenderHandler.ColorPalette.Red);
+            if (canAttemptOthers)
+                builder.Add(" " + text.Get("terminal_storage_drag_try_others"), RenderHandler.ColorPalette.LightGray);
         }
 
         return builder.Build();

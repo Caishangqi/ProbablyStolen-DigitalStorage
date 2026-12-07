@@ -125,8 +125,9 @@ public sealed class NativeNetworkScannerTests
         var settings = new PowerSettings();
         var scanner = new NativeNetworkScanner(settings);
         var drive = machines[2];
-        var bay = new GameSlotInventory { identifier = CellContentWindow.BayPrefix + "0" };
+        var bay = new GameSlotInventory { identifier = CellContentWindow.BayPrefix + "0", Owner = drive };
         drive.Slots.Add(bay);
+        NativeCellResolver.RegisterBays(drive, new[] { bay });
         drive.Slots.Add(new GameSlotInventory { identifier = "module", childItem = new GameItem("module") });
         var before = scanner.Capture(drive);
         bay.childItem = new GameItem("digital_storage.item_storage_cell_1k");

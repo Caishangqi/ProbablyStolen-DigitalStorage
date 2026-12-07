@@ -145,6 +145,12 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
         if (_current != null && _current._session.Accepts(cell)) _current.Close();
     }
 
+    internal static void CloseForStored(ProbablyStolen.DigitalStorage.Platform.Events.ItemStored entry)
+    {
+        if (_current is { } current && (entry.Contains(current._cell) ||
+            current._workbench is { } workbench && entry.Contains(workbench))) current.Close();
+    }
+
     /// <summary>Closes any open editor, discarding its draft.</summary>
     internal static new void CloseCurrent() => _current?.Close();
 

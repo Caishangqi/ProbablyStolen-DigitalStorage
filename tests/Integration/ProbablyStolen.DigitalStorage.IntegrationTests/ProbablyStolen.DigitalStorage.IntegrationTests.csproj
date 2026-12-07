@@ -94,7 +94,8 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StorageService.SupplierStorage.cs" Link="Storage\StorageService.SupplierStorage.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\TerminalLoadProgress.cs" Link="Storage\TerminalLoadProgress.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\Terminal\Features\StorageTerminal\TerminalFirstLoad.cs" Link="Client\TerminalFirstLoad.cs" />
-    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\TerminalDropCallbacks.cs" Link="Client\TerminalDropCallbacks.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Events\ItemStored.cs" Link="Events\ItemStored.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Events\StoredItemEvents.cs" Link="Events\StoredItemEvents.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\TerminalDropRelease.cs" Link="Client\TerminalDropRelease.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\DetachedOverflowRoot.cs" Link="Storage\DetachedOverflowRoot.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\ImportBusOverflowRouter.cs" Link="Logistics\ImportBusOverflowRouter.cs" />
@@ -143,7 +144,7 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Api\StorageOutcomes.cs" Link="Api\StorageOutcomes.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Api\NetworkStorageFacade.cs" Link="Api\NetworkStorageFacade.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Api\ApiThread.cs" Link="Api\ApiThread.cs" />
-    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoreAdmission.cs" Link="Storage\StoreAdmission.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\NetworkStoreAdmission.cs" Link="Storage\NetworkStoreAdmission.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Storage\IExternalAccess.cs" Link="Api\IExternalAccess.cs" />
 
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Diagnostics\CompatibilityDiagnostics.cs" Link="Diagnostics\CompatibilityDiagnostics.cs" />

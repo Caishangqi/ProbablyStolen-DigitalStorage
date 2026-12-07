@@ -12,6 +12,7 @@ using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Modules;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.StorageTerminal;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Widgets;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
+using ProbablyStolen.DigitalStorage.Platform.Storage;
 using UnityEngine;
 using UnityEngine.UI;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
@@ -232,15 +233,22 @@ internal class TerminalWindowHost : ITerminalHostView, ITerminalViewHost
     /// <summary>Toggles the window as a native container does on a double click.</summary>
     internal void Toggle()
     {
-        if (_window != null && _window.IsAlive && _window.IsVisible) _window.Close();
+        if (IsOpen) CloseIfOpen();
         else Open();
+    }
+
+    internal bool IsOpen => _window is { IsAlive: true, IsVisible: true };
+
+    internal void CloseIfOpen()
+    {
+        if (_window is { IsAlive: true } window) window.Close();
     }
 
     internal static void CloseCurrent() => CustomUIManager.Instance?.CloseWindow(WindowId);
 
     internal virtual void Open()
     {
-        if (CustomUIManager.Instance == null) return;
+        if (CustomUIManager.Instance == null || StoredItemPresence.IsStoredInventory(PositionOwner?.parentInventory)) return;
         if (!Icons.Ready || !_registry.IsFrozen)
         {
             Icons.ShowUnavailable(Text);

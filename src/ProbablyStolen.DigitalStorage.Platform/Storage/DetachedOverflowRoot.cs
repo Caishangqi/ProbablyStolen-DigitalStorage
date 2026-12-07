@@ -74,7 +74,7 @@ internal sealed class DetachedOverflowRoot : INativeRootSource
     public GameItem? Resolve(RootSnapshot root) =>
         ReferenceEquals(root.Origin, this) && Observe() == OverflowOutcome.PendingFallback ? Item : null;
 
-    internal TransferStep Place(GameItem cell, GameGridInventory target, GridShape shape)
+    internal TransferStep Place(GameItem cell, GameGridInventory target, GridShape shape, Func<bool> canPlace)
     {
         if (Observe() != OverflowOutcome.PendingFallback) return TransferStep.Unowned;
         // The inventory hook runs after the native parent check but before list insertion. The item's own hook
@@ -97,6 +97,7 @@ internal sealed class DetachedOverflowRoot : INativeRootSource
                     return TransferStep.Rejected(StoreRejection.PhysicalLimit);
             }
 
+            if (!canPlace()) return TransferStep.Rejected(StoreRejection.PhysicalLimit);
             _cell = cell;
             _target = target;
             _placedShape = shape.Clone();

@@ -13,6 +13,7 @@ using ProbablyStolen.DigitalStorage.Platform.Content;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Logistics;
 using ProbablyStolen.DigitalStorage.Platform.Network;
+using ProbablyStolen.DigitalStorage.Platform.Storage;
 
 namespace ProbablyStolen.DigitalStorage.IntegrationTests;
 
@@ -95,6 +96,26 @@ public sealed class BusTickManagerServiceTests
                     Is.EqualTo(accepted ? TerminalInsertionStatus.Success : TerminalInsertionStatus.Rejected));
             }
         }
+    }
+
+    [Test]
+    public void ImportBus_LeavesItsNetworkMachineAndStoresDisconnectedMachineOnTheSameFloor()
+    {
+        using var fixture = new IoPortTransferFixture();
+        var targets = new BusTargetResolver();
+        using var buses = Create(fixture, targets);
+        var terminal = fixture.AddTerminal();
+        terminal.RemovalProbe = () => true;
+        var spare = new GameItem(TerminalItem.ItemId) { uniqueId = 142, RemovalProbe = () => true };
+        fixture.Grid.Place(spare);
+        var bus = Attach(buses, targets, fixture, IOBusDefinition.Import, 55, fixture.Grid, terminal, TerminalItem.ItemId);
+
+        buses.MarkAll(bus.Bus);
+        buses.OnFrame();
+
+        Assert.That(terminal.parentInventory, Is.SameAs(fixture.Grid));
+        Assert.That(CellPages.CellOfStored(spare, out _), Is.SameAs(fixture.DriveCell));
+        Assert.That(bus.Results[0].MovedUnits, Is.EqualTo(1));
     }
 
     [Test]

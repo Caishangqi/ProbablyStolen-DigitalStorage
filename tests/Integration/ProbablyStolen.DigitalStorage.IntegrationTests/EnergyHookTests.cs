@@ -294,7 +294,7 @@ public sealed class EnergyHookTests
         var balance = new Balance(6);
         var grid = ControllerAndDrive();
         var reports = new List<(bool, bool, bool)>();
-        var energy = new ApiEnergyService(EnergyService.Create(grid, _ => balance, 100), new ApiThread(),
+        var energy = new ApiEnergyService(EnergyService.Create(grid, _ => balance, 100), new ApiThread(), () => true,
             (was, now, increased) => reports.Add((was, now, increased)));
 
         Assert.That(energy.ExtractPower(2, Actionable.Simulate, PowerMultiplier.One), Is.EqualTo(2));
@@ -314,7 +314,7 @@ public sealed class EnergyHookTests
         var balance = new Balance(50);
         var grid = ControllerAndDrive();
         var reports = 0;
-        var energy = new ApiEnergyService(EnergyService.Create(grid, _ => balance, 100), new ApiThread(),
+        var energy = new ApiEnergyService(EnergyService.Create(grid, _ => balance, 100), new ApiThread(), () => true,
             (_, _, _) => reports++);
 
         var offThread = Task.Run(() => (energy.ExtractPower(5, Actionable.Modulate, PowerMultiplier.One),

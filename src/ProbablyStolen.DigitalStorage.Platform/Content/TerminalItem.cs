@@ -100,14 +100,14 @@ internal sealed class TerminalItem
                     _networkPower.ExtractPiecesToPlayer(item, entry.Key, pieces, _view.ExtractionPriority, operation),
                 (batch, target, operation) => _networkPower.ExtractBatch(item, batch, target, operation),
                 TerminalFeatures.AttributeCaptures,
-                (items, diagnostic, useSources) => _networkPower.StoreSelected(item, items, diagnostic, useSources),
-                (source, amount, diagnostic, useSources) => _networkPower.StoreSingle(item, source, amount, diagnostic, useSources),
-                (sources, amount, useSources) => _networkPower.StoreRefusals(item, sources, amount, useSources),
+                (items, diagnostic) => _networkPower.StoreSelected(item, items, diagnostic),
+                (source, amount, diagnostic) => _networkPower.StoreSingle(item, source, amount, diagnostic),
+                (sources, amount, checkCapacity) => _networkPower.StoreRefusals(item, sources, amount, checkCapacity),
                 RenderStoredTooltip,
                 _logs.Ui, _identityLogEnabled, _logs.Storage, _events.Subscribe, _search, _transfers,
                 _decorations, _modId, _readDragBadgeStyle, _networkPower.Storage.InventorySources);
             new TerminalWindow(_registry, storage, _view, _testViewEnabled, _icons, _slotMetrics).Attach(item);
-            new TerminalItemDrop(item, (sources, amount) => _networkPower.StoreRefusals(item, sources, amount),
+            new TerminalItemDrop(item, (sources, amount) => _networkPower.StoreRefusals(item, sources, amount, amount.HasValue),
                 (source, amount) => _networkPower.StoreSingle(item, source, amount), _text,
                 _logs.Ui.Sink(LogVerbosity.Warning, "terminal_drop")).Attach();
             return item;

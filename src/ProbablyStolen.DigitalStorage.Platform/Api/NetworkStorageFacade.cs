@@ -7,6 +7,7 @@ using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Api.Storage;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
 using ProbablyStolen.DigitalStorage.Platform.Identity;
+using ProbablyStolen.DigitalStorage.Platform.Network;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Api;
@@ -24,10 +25,12 @@ internal sealed class NetworkStorageFacade : IStorage, IWholeRootExtraction, IDi
     private readonly ApiThread _thread;
     private readonly Action<string> _log;
     private readonly Action _retryTransfers;
+    private readonly Func<bool> _sameRun;
 
     internal NetworkStorageFacade(StorageService storage, GameItem machine, ExternalAccessScope access, ApiThread thread,
-        Action<string> log, Action retryTransfers)
+        Action<string> log, Action retryTransfers, Func<bool> sameRun)
     {
+        _sameRun = sameRun ?? throw new ArgumentNullException(nameof(sameRun));
         _retryTransfers = retryTransfers ?? throw new ArgumentNullException(nameof(retryTransfers));
         _storage = storage ?? throw new ArgumentNullException(nameof(storage));
         _machine = machine ?? throw new ArgumentNullException(nameof(machine));
@@ -47,19 +50,19 @@ internal sealed class NetworkStorageFacade : IStorage, IWholeRootExtraction, IDi
         if (source == null) throw new ArgumentNullException(nameof(source));
         if (!TryMount(out var mounted, out var refused)) return refused;
         if (!StorageOutcomes.IsWholeRoot(units, root.unitCount)) return StorageResult.None(StorageStatus.Rejected);
-        if (CellPages.CellOfStored(root, out _) != null || StoreAdmission.Refusal(root) != null ||
-            StorageService.Identify(root) is not { } key)
+        if (StorageService.Identify(root) is not { } key || !StorageOutcomes.IsWholeRoot(units, root.unitCount))
         {
             return StorageResult.None(StorageStatus.Rejected);
         }
 
         try
         {
-            var result = mounted!.Storage.Insert(new ItemListSource(new[] { root }, new[] { key }), mode, source);
+            var result = _storage.InsertRoot(mounted!, root, key, mode, source, out _);
             if (result.StoppedBy.Outcome == TransferOutcome.Unowned)
             {
                 _storage.MarkUncertain();
-                _log($"Digital Storage: API insert left {root.identifier} without an owner.");
+                _log($"Digital Storage: API insert could not verify ownership or quantity for {root.identifier}.");
+                return StorageResult.None(StorageStatus.Unavailable);
             }
 
             return Report(mode, StorageOutcomes.Inserted(result.InsertedUnits, units));
@@ -68,10 +71,10 @@ internal sealed class NetworkStorageFacade : IStorage, IWholeRootExtraction, IDi
         {
             // A verified native move can still fail in the bookkeeping afterwards; the root is then stored.
             _storage.MarkUncertain();
-            var stored = mode == Actionable.Modulate && CellPages.CellOfStored(root, out _) is { } cell &&
-                mounted!.Cells.Contains(cell);
+            var stored = mode == Actionable.Modulate && root.unitCount == units && NativeItemMove.IsSafe(root) &&
+                CellPages.CellOfStored(root, out _) is { } cell && mounted!.Cells.Contains(cell);
             _log($"Digital Storage: API insert {(stored ? "bookkeeping " : "")}failed ({error.GetType().Name}).");
-            return Report(mode, stored ? new StorageResult(units, StorageStatus.Done) : StorageResult.None(StorageStatus.Rejected));
+            return Report(mode, stored ? new StorageResult(units, StorageStatus.Done) : StorageResult.None(StorageStatus.Unavailable));
         }
         finally
         {
@@ -265,6 +268,12 @@ internal sealed class NetworkStorageFacade : IStorage, IWholeRootExtraction, IDi
         if (early is { } before)
         {
             refused = before;
+            return false;
+        }
+
+        if (!_sameRun() || !NativeNetworkScanner.CanAccessGrid(_machine))
+        {
+            refused = StorageResult.None(StorageStatus.Unavailable);
             return false;
         }
 

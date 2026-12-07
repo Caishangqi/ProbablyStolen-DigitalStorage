@@ -14,40 +14,43 @@ internal sealed class ApiEnergyService : IEnergyService
 {
     private readonly EnergyService _energy;
     private readonly ApiThread _thread;
+    private readonly Func<bool> _isLive;
     private readonly Action<bool, bool, bool> _changed;
 
     /// <param name="energy">The network's energy.</param>
     /// <param name="thread">The game thread.</param>
+    /// <param name="isLive">Checks that the captured component can still be used.</param>
     /// <param name="changed">Reports the powered state before and after a commit and whether stored energy increased.</param>
-    internal ApiEnergyService(EnergyService energy, ApiThread thread, Action<bool, bool, bool> changed)
+    internal ApiEnergyService(EnergyService energy, ApiThread thread, Func<bool> isLive, Action<bool, bool, bool> changed)
     {
         _energy = energy ?? throw new ArgumentNullException(nameof(energy));
         _thread = thread ?? throw new ArgumentNullException(nameof(thread));
+        _isLive = isLive ?? throw new ArgumentNullException(nameof(isLive));
         _changed = changed ?? throw new ArgumentNullException(nameof(changed));
     }
 
-    private bool CanMove => _thread.IsMain && !SaveManager.IsDecoding;
+    private bool CanMove => _thread.IsMain && !SaveManager.IsDecoding && _isLive();
 
     /// <inheritdoc />
-    public double GetIdlePowerUsage() => _energy.GetIdlePowerUsage();
+    public double GetIdlePowerUsage() => CanMove ? _energy.GetIdlePowerUsage() : 0;
 
     /// <inheritdoc />
-    public double GetChannelPowerUsage() => _energy.GetChannelPowerUsage();
+    public double GetChannelPowerUsage() => CanMove ? _energy.GetChannelPowerUsage() : 0;
 
     /// <inheritdoc />
-    public double GetAvgPowerUsage() => _energy.GetAvgPowerUsage();
+    public double GetAvgPowerUsage() => CanMove ? _energy.GetAvgPowerUsage() : 0;
 
     /// <inheritdoc />
-    public double GetAvgPowerInjection() => _energy.GetAvgPowerInjection();
+    public double GetAvgPowerInjection() => CanMove ? _energy.GetAvgPowerInjection() : 0;
 
     /// <inheritdoc />
-    public bool IsNetworkPowered() => _energy.IsNetworkPowered();
+    public bool IsNetworkPowered() => CanMove && _energy.IsNetworkPowered();
 
     /// <inheritdoc />
-    public double GetStoredPower() => _energy.GetStoredPower();
+    public double GetStoredPower() => CanMove ? _energy.GetStoredPower() : 0;
 
     /// <inheritdoc />
-    public double GetMaxStoredPower() => _energy.GetMaxStoredPower();
+    public double GetMaxStoredPower() => CanMove ? _energy.GetMaxStoredPower() : 0;
 
     /// <inheritdoc />
     public double GetEnergyDemand(double maxRequired) => CanMove ? _energy.GetEnergyDemand(maxRequired) : 0;

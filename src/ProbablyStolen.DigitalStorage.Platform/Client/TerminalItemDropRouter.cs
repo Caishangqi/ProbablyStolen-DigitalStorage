@@ -16,7 +16,9 @@ public static class TerminalItemDropRouter
     private static GameItem? _paintedTerminal;
     private static bool _paintedAccepted;
     private static GameItem? _groupPainted;
-    private static bool _groupModuleHint;
+    private static bool _groupHintVisible;
+    private static float _nextGroupPreview;
+    private static RenderHandler.BackgroundColor? _groupColor;
     [ThreadStatic] private static int _groupDropDepth;
 
     internal static bool IsGroupDropInProgress => _groupDropDepth > 0;
@@ -116,15 +118,14 @@ public static class TerminalItemDropRouter
     private static void CompletePendingDrop(PendingDrop? drop)
     {
         if (drop == null) return;
-        RichText? firstModuleRefusal = null;
+        RichText? firstRefusal = null;
         foreach (var item in drop.Items)
         {
             try
             {
                 if (!item.StillInPlace()) continue;
-                var showRefusal = firstModuleRefusal == null && drop.Drop.IsModuleStore(item.Item);
                 var refusal = drop.Drop.StoreFallback(item.Item, item.Amount);
-                if (showRefusal && refusal != null) firstModuleRefusal = drop.Drop.ModuleRefusalHint(item.Item, refusal);
+                if (firstRefusal == null && refusal != null) firstRefusal = drop.Drop.HoverHint(item.Item, refusal);
             }
             catch (Exception error)
             {
@@ -132,10 +133,10 @@ public static class TerminalItemDropRouter
             }
         }
 
-        if (firstModuleRefusal == null) return;
+        if (firstRefusal == null) return;
         try
         {
-            TerminalDropNotice.Show(firstModuleRefusal);
+            TerminalDropNotice.Show(firstRefusal);
         }
         catch (Exception error)
         {
@@ -175,9 +176,10 @@ public static class TerminalItemDropRouter
             }
 
             var amount = NativeTerminalDragAccess.GetAmount(drag);
-            if (drop.NeedsFallback(source))
+            var refusal = drop.Refusal(source, amount);
+            if (drop.NeedsFallback(source) || refusal != null)
             {
-                var accepted = drop.Refusal(source, amount) == null;
+                var accepted = refusal == null;
                 if (!ReferenceEquals(_paintedSource, source) || !ReferenceEquals(_paintedTerminal, terminal) ||
                     _paintedAccepted != accepted)
                 {
@@ -189,7 +191,7 @@ public static class TerminalItemDropRouter
                 }
             }
 
-            ShowSingleHint(drag, source, drop.HoverHint(source, amount));
+            ShowSingleHint(drag, source, drop.HoverHint(source, refusal));
         }
         catch (Exception error)
         {
@@ -206,20 +208,32 @@ public static class TerminalItemDropRouter
         try
         {
             var target = NativeTerminalDragAccess.GetGroupHoverItem(group);
-            if (ReferenceEquals(_groupPainted, target)) return;
-            ClearGroupHover();
+            var changed = !ReferenceEquals(_groupPainted, target);
+            if (changed) ClearGroupHover();
             var drop = TerminalItemDrop.Find(target);
-            if (drop == null) return;
+            if (drop == null || !changed && Time.unscaledTime < _nextGroupPreview) return;
 
             _groupPainted = target;
+            _nextGroupPreview = Time.unscaledTime + 0.15f;
             var items = NativeTerminalDragAccess.GetGroupItems(group);
+            var candidates = items.Where(drop.EndsInStore).ToArray();
+            if (candidates.Length == 0) return;
+            var preview = drop.GroupPreview(candidates);
             var nativeAction = drop.HasNativeAction(items);
-            if (ShouldPaintGroupStoreFeedback(nativeAction, !nativeAction && drop.AnyPotentiallyStorable(items)))
-                NativeTerminalDragAccess.HighlightGroupTarget(group, target!, RenderHandler.BackgroundColor.Blue);
-            if (items.Any(drop.IsModuleStore) && OverlayHandler.current is { } overlay)
+            if (target != null && (ShouldPaintGroupStoreFeedback(nativeAction, storageCandidate: true) || _groupColor != null))
             {
-                overlay.ShowTooltip(Input.mousePosition, new Vector2(24f, 0f), drop.GroupModuleHint());
-                _groupModuleHint = true;
+                var color = nativeAction ? RenderHandler.BackgroundColor.Green :
+                    preview.State == TerminalDropPreviewState.Rejected ? RenderHandler.BackgroundColor.Red : RenderHandler.BackgroundColor.Blue;
+                if (_groupColor != color)
+                {
+                    NativeTerminalDragAccess.HighlightGroupTarget(group, target, color);
+                    _groupColor = color;
+                }
+            }
+            if (OverlayHandler.current is { } overlay)
+            {
+                overlay.ShowTooltip(Input.mousePosition, new Vector2(24f, 0f), drop.GroupHint(candidates.Length, preview));
+                _groupHintVisible = true;
             }
         }
         catch (Exception error)
@@ -228,12 +242,13 @@ public static class TerminalItemDropRouter
         }
     }
 
-    /// <summary>Clears the module storage hint when a native group drag leaves its target or finishes.</summary>
+    /// <summary>Clears the storage hint when a native group drag leaves its target or finishes.</summary>
     public static void ClearGroupHover()
     {
         _groupPainted = null;
-        if (!_groupModuleHint) return;
-        _groupModuleHint = false;
+        _groupColor = null;
+        if (!_groupHintVisible) return;
+        _groupHintVisible = false;
         try
         {
             OverlayHandler.current?.HideTooltip();

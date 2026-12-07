@@ -3,6 +3,7 @@ using ProbablyStolen.DigitalStorage.Common.Application.Storage;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Common.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
+using ProbablyStolen.DigitalStorage.Platform.Events;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
 using ProbablyStolen.DigitalStorage.Platform.Client;
 
@@ -24,7 +25,7 @@ internal sealed partial class BasicCellHandler
     /// unreadable. An unreadable cell becomes unavailable; it is never treated as empty.
     /// </summary>
     internal static BasicCellInventory? GetCellInventory(GameItem cell, CellDiagnostics diagnostics,
-        TransferOperation? operation = null)
+        TransferOperation? operation = null, Func<bool>? stillMounted = null, Action<ItemStored>? itemStored = null)
     {
         if (!IsCell(cell) || SaveManager.IsDecoding || CellPages.Tabs(cell) == null) return null;
         var health = CellHealth.Get(cell);
@@ -47,7 +48,7 @@ internal sealed partial class BasicCellHandler
             diagnostics.Once(cell, LogVerbosity.Verbose, "cell_mounted", "Cell mounted.", () =>
                 CellLogFields.For(cell, LogField.Of("types", view.TypeCount), LogField.Of("area", view.Usage.AreaUnits)));
             return new BasicCellInventory(view,
-                new CellRootPort(cell, StorageService.Identify, view, operation));
+                new CellRootPort(cell, StorageService.Identify, view, operation, stillMounted, itemStored));
         }
         catch (Exception error) when (error is InvalidOperationException or ArgumentException)
         {

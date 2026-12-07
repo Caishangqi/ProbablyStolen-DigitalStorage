@@ -9,6 +9,7 @@ using ProbablyStolen.DigitalStorage.Platform.Client;
 using ProbablyStolen.DigitalStorage.Platform.Events;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
 using ProbablyStolen.DigitalStorage.Platform.NativeContent;
+using ProbablyStolen.DigitalStorage.Platform.Network;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Content;
@@ -79,6 +80,7 @@ internal sealed class DriveItem
 
             // The native window keeps the cell bays and module bay; the drive window borrows them while it is open.
             _windows.Attach(item, bays, additionalPanels: new[] { DrivePriorityPanel.Create(item, _text).Panel });
+            NativeCellResolver.RegisterBays(item, slots);
             _createWindow().Attach(item);
             return item;
         }

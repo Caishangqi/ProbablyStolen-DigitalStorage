@@ -20,6 +20,7 @@ using ProbablyStolen.DigitalStorage.Common.Domain.Items;
 using ProbablyStolen.DigitalStorage.Common.Domain.Network;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
+using ProbablyStolen.DigitalStorage.Platform.Events;
 using ProbablyStolen.DigitalStorage.Platform.Identity;
 using ProbablyStolen.DigitalStorage.Platform.Integration;
 using ProbablyStolen.DigitalStorage.Platform.Network;
@@ -40,6 +41,7 @@ internal sealed partial class StorageService
     private readonly Func<NativeGridSnapshot, Grid, bool> _isPowered;
     private readonly CellDiagnostics _diagnostics;
     private readonly Action<string> _nativeLog;
+    private readonly StoredItemEvents? _storedItems;
     private const string NoSpaceKey = "terminal_storage_reject_no_space";
     private static readonly IActionSource Player = new PlayerSource("player");
     private readonly Func<GameItem, bool> _migrate;
@@ -52,9 +54,11 @@ internal sealed partial class StorageService
     private bool? _restoreApplied;
 
     internal StorageService(NativeNetworkScanner scanner, Func<NativeGridSnapshot, Grid, bool> isPowered,
-        Action<string> nativeLog, Func<GameItem, bool> migrate, CellDiagnostics diagnostics, NativeInventorySources? inventorySources = null)
+        Action<string> nativeLog, Func<GameItem, bool> migrate, CellDiagnostics diagnostics, NativeInventorySources? inventorySources = null,
+        StoredItemEvents? storedItems = null)
     {
         _nativeLog = nativeLog;
+        _storedItems = storedItems;
         InventorySources = inventorySources ?? new NativeInventorySources();
         _migrate = migrate ?? throw new ArgumentNullException(nameof(migrate));
         _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
@@ -97,7 +101,6 @@ internal sealed partial class StorageService
     /// Gets an item's type. Items whose full state cannot be read get a fallback key: by default one shared by every
     /// unreadable item with the same identifier, or, with merging turned off, one unique to that item for this session.
     /// Either way they can still be stored, never equal a key read in full, and match partitions by identifier only.
-    /// Network devices and other excluded mod items get no key.
     /// </summary>
     internal static ItemKey? Identify(GameItem item) => Identify(item, out _);
 
@@ -105,7 +108,7 @@ internal sealed partial class StorageService
     internal static ItemKey? Identify(GameItem item, out NativeItemIdentityFailure failure)
     {
         failure = NativeItemIdentityFailure.None;
-        if (item == null || StoreAdmission.IsExcludedModItem(item))
+        if (item == null || string.IsNullOrWhiteSpace(item.identifier))
         {
             return null;
         }
@@ -205,7 +208,7 @@ internal sealed partial class StorageService
     // Only storage page grids have insertion locked by this mod (CellPages.AddPage).
     private static bool IsStoredIn(GameItem item, IReadOnlyList<GameItem> cells) =>
         !(item is GameItemElement element && element.IsDestroyed()) && item.parentInventory is GameGridInventory page &&
-        cells.Any(cell => CellPages.Pages(cell).Contains(page));
+        page.childItems.Contains(item) && cells.Any(cell => CellPages.Pages(cell).Contains(page));
 
     /// <summary>
     /// Mounts every usable cell of the terminal's network. Pending schema 1
@@ -231,14 +234,19 @@ internal sealed partial class StorageService
         var inventories = new List<(GameItem, BasicCellInventory)>();
         // A native callback can reenter through another storage entry point before a draft's source debit.
         if (_sourceTransferActive)
-            return new MountedNetwork(new Network(network.Snapshot, network.Grid, GridStorageStatus.StorageUnavailable, true,
-                Array.Empty<GameItem>()), storage, inventories);
+            return new MountedNetwork(new Network(network.Anchor, network.Revision, network.Snapshot, network.Grid,
+                GridStorageStatus.StorageUnavailable, true, Array.Empty<GameItem>()), storage, inventories);
         if (!network.Online) return new MountedNetwork(network, storage, inventories);
 
         foreach (var cell in network.Cells)
         {
             if (migratePending) _migrate(cell);
-            var inventory = BasicCellHandler.GetCellInventory(cell, _diagnostics, operation);
+            var bay = cell.parentInventory;
+            bool StillMounted() => ReferenceEquals(cell.parentInventory, bay) && NativeCellResolver.IsInDriveBay(cell) &&
+                NativeNetworkScanner.CanAccessGrid(network.Anchor) &&
+                (_scanner.TopologyRevision == network.Revision || Connect(network.Anchor).Cells.Contains(cell));
+            Action<ItemStored>? notify = _storedItems == null ? null : _storedItems.Queue;
+            var inventory = BasicCellHandler.GetCellInventory(cell, _diagnostics, operation, StillMounted, notify);
             if (inventory == null) continue;
             var readOnly = inventory.View.WriteState == CellWriteState.ExtractOnly;
             storage.Mount(inventory.View.Priority,
@@ -280,16 +288,16 @@ internal sealed partial class StorageService
     /// <see cref="Settle(MountedNetwork, IReadOnlyList{ValueTuple{GameItem, BasicCellInventory}})"/> keeps or drops
     /// every touched cell's contents. Never migrates pending cells.
     /// </summary>
-    internal MountedNetwork MountCaptured(NativeGridSnapshot snapshot, Grid grid, IReadOnlyList<GameItem> localCells,
+    internal MountedNetwork MountCaptured(GameItem machine, NativeGridSnapshot snapshot, Grid grid, IReadOnlyList<GameItem> localCells,
         out IReadOnlyList<(GameItem Cell, BasicCellInventory Inventory)> local)
     {
         if (_sourceTransferActive)
         {
             local = Array.Empty<(GameItem, BasicCellInventory)>();
-            return Mount(Connect(snapshot, grid), migratePending: false, operation: null);
+            return Mount(Connect(machine, snapshot, grid), migratePending: false, operation: null);
         }
         _contentsUncertain = false;
-        var mounted = Mount(Connect(snapshot, grid), migratePending: false, operation: null);
+        var mounted = Mount(Connect(machine, snapshot, grid), migratePending: false, operation: null);
         var read = new List<(GameItem, BasicCellInventory)>(localCells.Count);
         foreach (var cell in localCells)
             if (BasicCellHandler.GetCellInventory(cell, _diagnostics) is { } inventory)
@@ -326,7 +334,7 @@ internal sealed partial class StorageService
 
     /// <summary>Stores each item independently in selection order; stored items are never rolled back.</summary>
     internal TerminalInsertionResult Store(GameItem terminal, IReadOnlyList<GameItem> items, TransferOperation? operation,
-        int? amount = null, IReadOnlyDictionary<GameItem, ImportRequest>? imports = null, int keep = 0, bool useSources = true)
+        int? amount = null, IReadOnlyDictionary<GameItem, ImportRequest>? imports = null, int keep = 0)
     {
         if (_sourceTransferActive) return TerminalInsertionResult.Create(TerminalInsertionStatus.Rejected, 0, SourceLockedKey);
         if (SaveManager.IsDecoding) return TerminalInsertionResult.Create(TerminalInsertionStatus.Offline, 0, RestoreUnavailableKey);
@@ -335,7 +343,7 @@ internal sealed partial class StorageService
         NativeInventorySources.Match? singleMatch = null;
         if (amount.HasValue && items.Count == 1 && items[0] is { } single)
         {
-            singleMatch = useSources ? InventorySources.Inspect(single, automated: false) : default(NativeInventorySources.Match);
+            singleMatch = InventorySources.Inspect(single, automated: false);
             if (!singleMatch.Value.Claimed && amount < single.unitCount)
             {
                 if (operation == null)
@@ -367,9 +375,9 @@ internal sealed partial class StorageService
                 if (!SameRun(run)) return TerminalInsertionResult.Create(TerminalInsertionStatus.Failed, stored, SourceFailedKey);
                 candidates++;
                 var request = imports == null
-                    ? new ImportRequest(amount, singleMatch ?? (useSources ? InventorySources.Inspect(item, automated: false) : default))
+                    ? new ImportRequest(amount, singleMatch ?? InventorySources.Inspect(item, automated: false))
                     : imports[item];
-                if (_contentsUncertain || HasStaleView(mounted.Inventories))
+                if (_contentsUncertain || HasStaleView(mounted.Inventories) || mounted.Network.Revision != _scanner.TopologyRevision)
                 {
                     var previous = mounted;
                     var notify = storedOnMount;
@@ -378,7 +386,7 @@ internal sealed partial class StorageService
                     mounted = GetInventory(terminal, migratePending: false, operation);
                 }
 
-                if (!SameRun(run) || useSources && imports == null && sourceRevision != InventorySources.Revision)
+                if (!SameRun(run) || imports == null && sourceRevision != InventorySources.Revision)
                     return TerminalInsertionResult.Create(TerminalInsertionStatus.Failed, stored, SourceFailedKey);
                 var result = StoreInput(mounted, item, request, imports != null, keep, operation);
                 stored += result.Units;
@@ -425,11 +433,9 @@ internal sealed partial class StorageService
     internal OverflowOutcome StoreOverflow(GameItem bus, DetachedOverflowRoot root)
     {
         if (root.Observe() != OverflowOutcome.PendingFallback) return OverflowOutcome.StoppedUnsafe;
-        if (!IsRestoreApplied() || root.Key == null || StoreAdmission.Refusal(root.Item) != null)
-            return root.Observe();
-
+        if (!IsRestoreApplied() || root.Key == null) return root.Observe();
         var mounted = Mount(bus);
-        if (!mounted.Network.Online) return root.Observe();
+        if (!mounted.Network.Online || AdmissionRefusal(mounted.Network, root.Item) != null) return root.Observe();
         try
         {
             mounted.Storage.Insert(root, Actionable.Modulate, Player);
@@ -452,22 +458,28 @@ internal sealed partial class StorageService
     /// checked alone against the current contents. The network is mounted once for the whole list, and not at all
     /// when every item is refused before storage is asked.
     /// </summary>
-    internal string?[] StoreRefusals(GameItem terminal, IReadOnlyList<GameItem> items, int? amount = null, bool useSources = true)
+    internal string?[] StoreRefusals(GameItem terminal, IReadOnlyList<GameItem> items, int? amount = null,
+        bool checkCapacity = true)
     {
+        var network = Connect(terminal);
         var refusals = new string?[items.Count];
         var matches = new NativeInventorySources.Match[items.Count];
         var pending = false;
         for (var index = 0; index < items.Count; index++)
         {
             var item = items[index];
-            matches[index] = useSources ? InventorySources.Inspect(item, automated: false) : default;
-            refusals[index] = !matches[index].Claimed && amount < item.unitCount ? WholeStackOnlyKey :
-                IsRestoreApplied() ? InputRefusal(item, matches[index], amount) : RestoreUnavailableKey;
+            refusals[index] = AdmissionRefusal(network, item);
+            if (refusals[index] != null) continue;
+            matches[index] = InventorySources.Inspect(item, automated: false);
+            refusals[index] = IsRestoreApplied() ? InputRefusal(item, matches[index], amount) : RestoreUnavailableKey;
+            if (refusals[index] == null && checkCapacity && !matches[index].Claimed && !NetworkStoreAdmission.CanRemoveWhole(item))
+                refusals[index] = NetworkStoreAdmission.LockedSourceKey;
+            if (refusals[index] == null && !network.Online) refusals[index] = UnavailableKey;
             pending |= refusals[index] == null;
         }
 
-        if (!pending) return refusals;
-        var mounted = GetInventory(terminal, migratePending: false);
+        if (!pending || !checkCapacity) return refusals;
+        var mounted = Mount(network, migratePending: false, operation: null);
         for (var index = 0; index < items.Count; index++)
         {
             if (refusals[index] != null) continue;
@@ -652,29 +664,68 @@ internal sealed partial class StorageService
         }
     }
 
+    private string? AdmissionRefusal(Network network, GameItem item)
+    {
+        if (network.Revision != _scanner.TopologyRevision) network = Connect(network.Anchor);
+        return NetworkStoreAdmission.Refusal(item, network.Snapshot, network.Grid);
+    }
+
+    internal string?[] CheckStoreAdmission(GameItem machine, IReadOnlyList<GameItem> items)
+    {
+        var snapshot = _scanner.Capture(machine);
+        var grid = snapshot.FindGrid(machine);
+        return items.Select(item => NetworkStoreAdmission.Refusal(item, snapshot, grid)).ToArray();
+    }
+
     /// <summary>Stores or simulates one item; returns the rejection text key, or null when it went in.</summary>
     private string? TryStore(MountedNetwork mounted, GameItem item, Actionable mode, TransferOperation? operation = null,
         ItemKey? sourceKey = null, NativeItemMove.Checks checks = default)
     {
-        if (StoreAdmission.Refusal(item) is { } refusal) return refusal;
-        if ((sourceKey ?? Identify(item)) is not { } key) return StoreAdmission.UnsupportedKey;
+        if (AdmissionRefusal(mounted.Network, item) is { } refusal) return refusal;
+        if ((sourceKey ?? Identify(item)) is not { } key) return NetworkStoreAdmission.UnsupportedKey;
         if (mounted.Cells.Count == 0) return "terminal_storage_reject_no_cell";
+        var units = item.unitCount;
         try
         {
-            var result = mounted.Storage.Insert(new ItemListSource(new[] { item }, new[] { key }, checks), mode, Player);
-            return result.InsertedUnits > 0 ? null : MessageKey(result.StoppedBy, operation);
+            var result = InsertRoot(mounted, item, key, mode, Player, out var refused, checks);
+            return result.InsertedUnits > 0 ? null : refused ?? MessageKey(result.StoppedBy, operation);
         }
         catch (Exception error)
         {
             // A verified native move can still fail in the operation's bookkeeping; the item is then
             // stored, and reporting a rejection would be wrong.
-            var stored = mode == Actionable.Modulate && IsStoredIn(item, mounted.Cells);
+            var stored = mode == Actionable.Modulate && item.unitCount == units && IsStoredIn(item, mounted.Cells);
             if (mode == Actionable.Modulate) _contentsUncertain = true;
             if (operation != null) operation.Record(error);
             else if (mode == Actionable.Modulate)
                 _nativeLog($"Digital Storage: store {(stored ? "bookkeeping " : "")}failed ({error.GetType().Name}: {error.Message}).");
             return stored ? null : NoSpaceKey;
         }
+    }
+
+    internal InsertResult InsertRoot(MountedNetwork mounted, GameItem item, ItemKey key, Actionable mode,
+        IActionSource source, out string? refusal, NativeItemMove.Checks checks = default)
+    {
+        refusal = AdmissionRefusal(mounted.Network, item);
+        var run = InventorySources.Run;
+        var home = item.parentInventory;
+        var units = item.unitCount;
+        if (refusal == null && (!NetworkStoreAdmission.CanRemoveWhole(item) || !SameRun(run) || units != item.unitCount ||
+            !ReferenceEquals(home, item.parentInventory))) refusal = NetworkStoreAdmission.LockedSourceKey;
+        if (refusal != null)
+            return new InsertResult(0, TransferStep.Rejected(StoreRejection.PhysicalLimit), new StorageChangeSet());
+        if (mode == Actionable.Modulate)
+        {
+            var original = checks;
+            checks = new NativeItemMove.Checks(
+                () => original.BeforeDetach?.Invoke() != false && NetworkStoreAdmission.CanRemoveWhole(item) &&
+                    SameRun(run) && item.unitCount == units && ReferenceEquals(item.parentInventory, home) &&
+                    AdmissionRefusal(mounted.Network, item) == null,
+                original.ObserveDetach,
+                () => original.ApproveAttach?.Invoke() != false && SameRun(run) && item.unitCount == units,
+                () => SameRun(run) && original.ApproveReturn?.Invoke() != false);
+        }
+        return mounted.Storage.Insert(new ItemListSource(new[] { item }, new[] { key }, checks), mode, source);
     }
 
     private string MessageKey(TransferStep step, TransferOperation? operation)
@@ -730,15 +781,18 @@ internal sealed partial class StorageService
     private Network Connect(GameItem terminal)
     {
         var snapshot = _scanner.Capture(terminal);
-        return Connect(snapshot, snapshot.FindGrid(terminal));
+        return Connect(terminal, snapshot, snapshot.FindGrid(terminal));
     }
 
-    private Network Connect(NativeGridSnapshot snapshot, Grid grid)
+    private Network Connect(GameItem anchor, NativeGridSnapshot snapshot, Grid grid)
     {
-        var status = new GridStorage(grid, _isPowered(snapshot, grid)).GetStatus();
+        var revision = _scanner.TopologyRevision;
+        var status = NativeNetworkScanner.CanAccessGrid(anchor)
+            ? new GridStorage(grid, _isPowered(snapshot, grid)).GetStatus()
+            : GridStorageStatus.StorageUnavailable;
         if (status != GridStorageStatus.Online)
         {
-            return new Network(snapshot, grid, status, false, Array.Empty<GameItem>());
+            return new Network(anchor, revision, snapshot, grid, status, false, Array.Empty<GameItem>());
         }
 
         var all = grid.Nodes.Where(node => node.Kind == GridNodeKind.Drive)
@@ -746,7 +800,7 @@ internal sealed partial class StorageService
             .Where(cell => CellPages.Tabs(cell) != null)
             .ToArray();
         var available = all.Where(cell => CellHealth.Get(cell).IsMountable).ToArray();
-        return new Network(snapshot, grid, status, available.Length < all.Length, available);
+        return new Network(anchor, revision, snapshot, grid, status, available.Length < all.Length, available);
     }
 
     private static TerminalEntry Entry(ItemKey key, long pieces, long units, GameItem sample)
@@ -771,15 +825,21 @@ internal sealed partial class StorageService
 
     internal readonly struct Network
     {
-        internal Network(NativeGridSnapshot snapshot, Grid grid, GridStorageStatus status, bool storageUnavailable,
-            IReadOnlyList<GameItem> cells)
+        internal Network(GameItem anchor, long revision, NativeGridSnapshot snapshot, Grid grid, GridStorageStatus status,
+            bool storageUnavailable, IReadOnlyList<GameItem> cells)
         {
+            Anchor = anchor;
+            Revision = revision;
             Snapshot = snapshot;
             Grid = grid;
             Status = status;
             StorageUnavailable = storageUnavailable;
             Cells = cells;
         }
+
+        internal GameItem Anchor { get; }
+
+        internal long Revision { get; }
 
         internal NativeGridSnapshot Snapshot { get; }
 

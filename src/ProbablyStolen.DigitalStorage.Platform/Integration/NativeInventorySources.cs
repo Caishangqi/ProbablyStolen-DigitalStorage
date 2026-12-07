@@ -82,19 +82,6 @@ internal sealed class NativeInventorySources
         return match;
     }
 
-    internal bool? SelectTerminalDrop(IReadOnlyList<GameItem> items)
-    {
-        if (_active.Count == 0) return false;
-        var revision = Revision;
-        foreach (var item in items)
-        {
-            var match = Inspect(item, automated: false);
-            if (Revision != revision) return null;
-            if (match.Claimed) return true;
-        }
-        return false;
-    }
-
     private bool IsCurrent(string id, Activation activation) =>
         _active.TryGetValue(id, out var current) && ReferenceEquals(current, activation);
 

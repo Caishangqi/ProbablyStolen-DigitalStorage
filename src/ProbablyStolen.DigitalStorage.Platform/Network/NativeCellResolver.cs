@@ -10,7 +10,6 @@ using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Storage;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
-using ProbablyStolen.DigitalStorage.Platform.Client;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Network;
@@ -22,6 +21,13 @@ internal static class NativeCellResolver
     // a single shared instance made every network with two or more cells unreadable, and keying by cell keeps that
     // check meaningful if a scan ever lists the same cell twice.
     private static readonly ConditionalWeakTable<GameItem, MountedCell> Mounted = new();
+    private static readonly ConditionalWeakTable<GameItem, GameSlotInventory[]> Bays = new();
+
+    internal static void RegisterBays(GameItem drive, GameSlotInventory[] bays) => Bays.Add(drive, bays);
+
+    internal static bool IsInDriveBay(GameItem cell) => cell.parentInventory is GameSlotInventory bay &&
+        ReferenceEquals(bay.childItem, cell) && bay.GetParentItem() is { } drive &&
+        GetBays(drive).Any(registered => ReferenceEquals(registered, bay));
 
     /// <summary>Gets grid-status cells for a drive; per-cell availability is checked by the storage operations.</summary>
     internal static IReadOnlyList<IStorageCell> Get(GameItem drive) =>
@@ -39,10 +45,9 @@ internal static class NativeCellResolver
             throw new ArgumentNullException(nameof(drive));
         }
 
-        return GraphUtils.FindAllChildrenType<GameSlotInventory>(drive)
-            .Where(slot => slot.identifier != null &&
-                slot.identifier.StartsWith(CellContentWindow.BayPrefix, StringComparison.Ordinal))
-            .ToArray();
+        return Bays.TryGetValue(drive, out var bays)
+            ? bays.Where(slot => ReferenceEquals(slot.GetParentItem(), drive)).ToArray()
+            : Array.Empty<GameSlotInventory>();
     }
 
     // Grid status scans run for every terminal operation and tooltip and only ask whether a cell is present, so they

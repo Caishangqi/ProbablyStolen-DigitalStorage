@@ -23,7 +23,9 @@ public sealed class NativeCellResolverTests
         var bay = Bay();
         var mountedCell = CompleteCell();
         bay.childItem = mountedCell;
+        bay.Owner = drive;
         drive.Slots.Add(bay);
+        NativeCellResolver.RegisterBays(drive, new[] { bay });
 
         var cells = NativeCellResolver.Get(drive);
 
@@ -44,8 +46,11 @@ public sealed class NativeCellResolverTests
         first.childItem = CompleteCell();
         var second = Bay();
         second.childItem = CompleteCell();
+        first.Owner = drive;
+        second.Owner = drive;
         drive.Slots.Add(first);
         drive.Slots.Add(second);
+        NativeCellResolver.RegisterBays(drive, new[] { first, second });
 
         var cells = NativeCellResolver.Get(drive);
         var again = NativeCellResolver.Get(drive);
@@ -73,7 +78,10 @@ public sealed class NativeCellResolverTests
 
         var componentless = Bay();
         componentless.childItem = new GameItem(StorageCellDisassemblyRecipe.CellId);
+        componentless.Owner = drive;
+        wrongIdentifier.Owner = drive;
         drive.Slots.Add(componentless);
+        NativeCellResolver.RegisterBays(drive, new[] { wrongIdentifier, componentless });
 
         Assert.That(NativeCellResolver.Get(drive), Is.Empty);
     }

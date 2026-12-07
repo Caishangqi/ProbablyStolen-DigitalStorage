@@ -91,19 +91,14 @@ internal sealed class TerminalItemDrop
         }
         catch
         {
-            _cachedRefusal = StoreAdmission.UnsupportedKey;
+            _cachedRefusal = NetworkStoreAdmission.UnsupportedKey;
         }
 
         return _cachedRefusal;
     }
 
-    /// <summary>Gets whether any group member may be worth trying to store; capacity is checked only on release.</summary>
-    internal bool AnyPotentiallyStorable(IReadOnlyList<GameItem> items)
-    {
-        for (var index = 0; index < items.Count; index++)
-            if (MayAttemptStorage(items[index])) return true;
-        return false;
-    }
+    internal TerminalDropPreview GroupPreview(IReadOnlyList<GameItem> items) =>
+        TerminalDropPreview.Evaluate(items, groupDrag: true, amount: 0, _storeRefusals, NetworkStoreAdmission.UnsupportedKey);
 
     internal bool HasNativeAction(IReadOnlyList<GameItem> items)
     {
@@ -117,26 +112,14 @@ internal sealed class TerminalItemDrop
         return false;
     }
 
-    internal bool MayAttemptStorage(GameItem source) =>
-        EndsInStore(source) && StoreAdmission.Refusal(source) == null;
+    internal RichText HoverHint(GameItem source, string? refusal) => TerminalDropHint.Build(_text, 1, source, refusal);
 
+    internal RichText GroupHint(int count, TerminalDropPreview preview) =>
+        TerminalDropHint.Build(_text, count, preview.RefusedItem, preview.Refusal,
+            preview.State == TerminalDropPreviewState.Pending, preview.CanAttemptOthers);
 
-    /// <summary>Builds the hover tooltip for dragging <paramref name="source"/> over the terminal.</summary>
-    internal RichText HoverHint(GameItem source, int amount)
-    {
-        var refusal = Refusal(source, amount);
-        return IsModuleStore(source) && refusal == null
-            ? ModuleHint("terminal_module_store_drag_hint", RenderHandler.ColorPalette.LightGreen)
-            : TerminalDropHint.Build(_text, 1, refusal == null ? null : source, refusal);
-    }
-
-    internal RichText GroupModuleHint() => ModuleHint("terminal_module_store_drag_pending", RenderHandler.ColorPalette.LightGray);
-
-    internal RichText ModuleInstallHint() => ModuleHint("terminal_module_install_drag_hint", RenderHandler.ColorPalette.LightGreen);
-
-    internal RichText ModuleRefusalHint(GameItem source, string refusal) => TerminalDropHint.Build(_text, 1, source, refusal);
-
-    private RichText ModuleHint(string key, RenderHandler.ColorPalette color) => new RichTextBuilder().Add(_text.Get(key), color).Build();
+    internal RichText ModuleInstallHint() => new RichTextBuilder()
+        .Add(_text.Get("terminal_module_install_drag_hint"), RenderHandler.ColorPalette.LightGreen).Build();
 
     /// <summary>Stores an item the native drop left in place; returns the refusal key when the requested amount could not be stored.</summary>
     internal string? StoreFallback(GameItem source, int amount) => Store(source, amount, "icon drop fallback");
@@ -147,7 +130,7 @@ internal sealed class TerminalItemDrop
     private bool MayTarget(GameItem source, GameItem target) => Classify(source) switch
     {
         DropKind.Defer => true,
-        DropKind.Store => StoreAdmission.Refusal(source) == null,
+        DropKind.Store => NetworkStoreAdmission.SourceRefusal(source) == null,
         _ => false
     };
 
@@ -158,8 +141,9 @@ internal sealed class TerminalItemDrop
         {
             DropKind.Defer => true,
             DropKind.Store => CanTargetStorage(groupDrag, groupDrag && TerminalItemDropRouter.IsGroupDropInProgress,
-                () => StoreAdmission.Refusal(source) == null,
-                () => Refusal(source, DraggedAmount(source)) == null),
+                () => NetworkStoreAdmission.SourceRefusal(source) == null,
+                () => groupDrag ? _storeRefusals(new[] { source }, source.unitCount)[0] == null :
+                    Refusal(source, DraggedAmount(source)) == null),
             _ => false
         };
     }
