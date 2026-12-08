@@ -1,7 +1,6 @@
-1.0.7
+1.0.8
 
-Import and Export Buses can now link to Probably Industrial furnace input grids.
+Drag an item from the storage terminal onto the partition grid to create a rule from it. The item stays in network storage.
 
-- Linked buses find the same furnace input grid again after you load a save.
-- Tooltip prices for drives and containers still include the storage cells they hold. Items stored inside those cells are excluded.
-- The public API is now 2.5. Integrations can declare which inventory grids they manage can receive items from an Export Bus.
+- The partition overview now uses the same grid layout as the storage terminal.
+- Fixed the display of partition rule titles.
