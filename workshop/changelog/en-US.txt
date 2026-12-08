@@ -1,7 +1,7 @@
-1.0.6
+1.0.7
 
-Stolen items in storage now lose heat overnight. Late-night restocking sees the updated items.
+Import and Export Buses can now link to Probably Industrial furnace input grids.
 
-- The IO Port transfers items and ejects cells only during the day. Jobs still running at nightfall resume the next morning.
-- When stored item tags or stack counts change, the mod updates the affected slots. It rereads the whole cell only when a slot can't be updated safely.
-- The NightRun integration checks the installed version's item return and ground-loss handling when it starts. If the checks fail, the integration stays off.
+- Linked buses find the same furnace input grid again after you load a save.
+- Tooltip prices for drives and containers still include the storage cells they hold. Items stored inside those cells are excluded.
+- The public API is now 2.5. Integrations can declare which inventory grids they manage can receive items from an Export Bus.
