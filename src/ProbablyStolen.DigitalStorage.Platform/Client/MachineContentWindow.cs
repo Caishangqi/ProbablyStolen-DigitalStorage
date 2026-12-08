@@ -98,15 +98,11 @@ internal sealed class MachineContentWindow
             }
         }
         _events.AttachMachine(machine);
-        // A machine's stored energy stays with it on the store floor and is lost once it goes anywhere else.
-        machine.onSlotAddItemFunc += (item, inventory, _) =>
+        if (acceptsBattery)
         {
-            if (SaveManager.IsDecoding) return;
-            if (StoredItemPresence.IsStoredInventory(inventory) || !NativeNetworkScanner.IsFloorInventory(inventory))
-                NativeEnergyBalance.Clear(item);
-            else if (acceptsBattery) _networkPower.QueueRefill(item);
-        };
-        if (acceptsBattery) machine.onSlotRemoveItemFunc += (item, _, _) => _networkPower.CancelRefill(item);
+            machine.onSlotAddItemFunc += (item, _, _) => _networkPower.QueueRefill(item);
+            machine.onSlotRemoveItemFunc += (item, _, _) => _networkPower.CancelRefill(item);
+        }
         if (consumesNetworkPower)
         {
             // The same callback native shop machines draw their nightly power in (MachineHelper.TryDrawCyclePower).

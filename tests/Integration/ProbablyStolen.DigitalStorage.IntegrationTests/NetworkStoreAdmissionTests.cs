@@ -5,6 +5,7 @@ using ProbablyStolen.DigitalStorage.Api.Storage;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Platform.Api;
 using ProbablyStolen.DigitalStorage.Platform.Content;
+using ProbablyStolen.DigitalStorage.Platform.Energy;
 using ProbablyStolen.DigitalStorage.Platform.Network;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
 
@@ -42,6 +43,31 @@ public sealed class NetworkStoreAdmissionTests
         Assert.That(NativeCellResolver.GetCellItems(drive), Is.EqualTo(new[] { cell }));
         Assert.That(fixture.Roots(cell), Is.EqualTo(new[] { content }));
         Assert.That(fixture.Roots(fixture.DriveCell!), Is.Empty);
+    }
+
+    [Test]
+    public void Store_ControllerRetainsItsCacheThroughStorageAndExtraction()
+    {
+        using var fixture = new IoPortTransferFixture();
+        var terminal = fixture.AddTerminal();
+        var controller = new GameItem(ControllerItem.ItemId) { uniqueId = 45 };
+        fixture.Grid.Place(controller);
+        var balance = new NativeEnergyBalance(controller);
+        Assert.That(balance.TryWrite(0, 37), Is.True);
+
+        Assert.That(fixture.Storage.Store(terminal, new[] { controller }, null).Status, Is.EqualTo(TerminalInsertionStatus.Success));
+        Assert.That(CellPages.CellOfStored(controller, out _), Is.SameAs(fixture.DriveCell));
+        Assert.That(NativeNetworkScanner.CanAccessGrid(controller), Is.False);
+        Assert.That(balance.TryRead(out var stored), Is.True);
+        Assert.That(stored, Is.EqualTo(37));
+
+        var target = new GameGridInventory { Visible = true };
+        target.SlotSearch = item => new SlotMarker(target, item, capacity: item.unitCount);
+        var result = Facade(fixture, terminal).ExtractRoot(controller, 1, target, Actionable.Modulate, new PlayerSource("test"));
+        Assert.That(result.Status, Is.EqualTo(StorageStatus.Done));
+        Assert.That(target.childItems, Is.EqualTo(new[] { controller }));
+        Assert.That(balance.TryRead(out stored), Is.True);
+        Assert.That(stored, Is.EqualTo(37));
     }
 
     [Test]

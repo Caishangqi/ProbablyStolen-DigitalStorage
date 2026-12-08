@@ -112,9 +112,10 @@ public sealed class ControllerCacheRefillTests
     }
 
     [Test]
-    public void CacheRefill_RefusesAStoreGridOwnedByAnItemThroughItsWindow()
+    public void CacheRefill_PreservesBalanceWhileAControllerIsInTheTrash()
     {
         using var run = new PaidRefillRun();
+        Assert.That(run.Balance.TryWrite(0, 6), Is.True);
         var trashcan = new GameItem("trashcan");
         var window = new PixelWindow();
         window.parentItems.Add(trashcan);
@@ -132,8 +133,12 @@ public sealed class ControllerCacheRefillTests
         run.Finish();
         run.Refill.Queue(run.Controller);
         Assert.That(run.Pending, Is.Empty);
-        Assert.That(run.Stored, Is.Zero);
+        Assert.That(run.Stored, Is.EqualTo(6));
         Assert.That(run.Store.playerCash, Is.EqualTo(100));
+
+        Assert.That(trash.Expel(run.Controller), Is.True);
+        Assert.That(run.Grid.UncheckedAccept(run.Controller), Is.True);
+        Assert.That(run.ReadEnergy(run.Controller)!.GetStoredPower(), Is.EqualTo(6));
     }
 
     [Test]

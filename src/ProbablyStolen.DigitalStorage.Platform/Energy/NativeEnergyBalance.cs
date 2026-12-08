@@ -8,9 +8,8 @@ namespace ProbablyStolen.DigitalStorage.Platform.Energy;
 /// The energy buffer of a controller, kept in one private tag as an <see cref="EnergyBalanceRecord"/>.
 /// </summary>
 /// <remarks>
-/// A missing tag is an empty balance: a machine that left the store has its tag removed. <c>GameItem.Clone</c> copies
-/// the state but not the unique ID the record names, so a copy reads as empty. A malformed tag reads as unavailable
-/// and is left as it is.
+/// A missing tag is an empty balance. <c>GameItem.Clone</c> copies the state but not the unique ID the record names,
+/// so a copy reads as empty. A malformed tag reads as unavailable and is left as it is.
 /// </remarks>
 internal sealed class NativeEnergyBalance : IEnergyBalancePort
 {
@@ -40,7 +39,7 @@ internal sealed class NativeEnergyBalance : IEnergyBalancePort
         if (replacement == current) return true;
         if (replacement == 0)
         {
-            Clear(_machine);
+            _machine.state.dict.Remove(Tag);
         }
         else
         {
@@ -49,12 +48,6 @@ internal sealed class NativeEnergyBalance : IEnergyBalancePort
         }
 
         return TryRead(_machine, out var written) && written == replacement;
-    }
-
-    /// <summary>Removes the balance; used when the machine leaves the store.</summary>
-    internal static void Clear(GameItem machine)
-    {
-        if (machine.state?.dict is { } tags && tags.ContainsKey(Tag)) tags.Remove(Tag);
     }
 
     private static bool TryRead(GameItem machine, out long amount)
