@@ -22,9 +22,8 @@ using ProbablyStolen.DigitalStorage.Platform.Storage;
 namespace ProbablyStolen.DigitalStorage.Platform.Network;
 
 /// <summary>
-/// Runs every IO Port from its native one-second callback. A machine sleeps while it has no input cell or is paused
-/// and then returns at once from the callback; slot, setting, module and network events wake it. An awake machine
-/// moves a bounded batch each second, and waits a few seconds before retrying when nothing could move.
+/// Runs IO Port transfers during regular gameplay. A machine sleeps while it has no input cell or is paused, and
+/// slot, setting, module and network events wake it. An awake machine moves a bounded batch each game second.
 /// </summary>
 internal sealed class IoPortCoordinator : IDisposable
 {
@@ -52,6 +51,7 @@ internal sealed class IoPortCoordinator : IDisposable
     private int _frame = -1;
     private long _frameSpent;
     private bool _running;
+    private bool _nightSuspended;
     private Session? _stepping;
     private bool _disposed;
 
@@ -83,6 +83,7 @@ internal sealed class IoPortCoordinator : IDisposable
     internal void EndRun()
     {
         _runtime.Clear();
+        _nightSuspended = false;
         (_store, _station, _entry, _ejection) = (null, null, null, null);
     }
 
@@ -157,25 +158,45 @@ internal sealed class IoPortCoordinator : IDisposable
         return true;
     }
 
+    internal void SuspendForNight()
+    {
+        if (_nightSuspended) return;
+        _nightSuspended = true;
+        foreach (var runtime in _runtime.Values)
+        {
+            if (runtime.Session is not { } session) continue;
+            // The last frame already checkpointed its changes. Carry forward only the cells due for compaction.
+            RememberCompaction(runtime, session);
+            runtime.Session = null;
+            runtime.Rouse();
+        }
+    }
+
+    private bool SkipNight()
+    {
+        if (EnergyCycleHooks.InNight || CurrentConverterHelper.isNightCycle)
+        {
+            SuspendForNight();
+            return true;
+        }
+        _nightSuspended = false;
+        return false;
+    }
+
     internal void OnGameSecond(GameItem machine)
     {
-        if (_running || !RunIsCurrent()) return;
+        if (_running || SkipNight() || !RunIsCurrent()) return;
         if (!TryGetMachine(machine, out var banks))
         {
             _runtime.Remove(machine);
             return;
         }
         if (!_runtime.TryGetValue(machine, out var runtime)) _runtime.Add(machine, runtime = new Runtime());
-        // The shop clock calls each item at most once per frame. A second call in the same frame comes from the
-        // compressed night simulation, which runs 360 game seconds behind a loading screen, so no frame budget applies.
         var frame = _frameCount();
-        var compressed = runtime.LastFrame == frame;
-        runtime.LastFrame = frame;
         if (runtime.Session is { } open)
         {
             // A second's quota does not carry over: a session still running gets a fresh one instead of a larger one.
             open.Credits = Math.Max(1, _tuning.RootsPerSecond);
-            if (compressed) Step(machine, runtime, frame, compressed: true);
             return;
         }
         if (!runtime.IsDue()) return;
@@ -200,7 +221,7 @@ internal sealed class IoPortCoordinator : IDisposable
 
         runtime.Session = new Session(state.Settings, Math.Max(1, _tuning.RootsPerSecond), runtime.NextSlot);
         runtime.NextSlot = (runtime.NextSlot + 1) % SlotCount;
-        Step(machine, runtime, frame, compressed);
+        Step(machine, runtime, frame);
     }
 
     /// <summary>
@@ -209,17 +230,17 @@ internal sealed class IoPortCoordinator : IDisposable
     /// </summary>
     internal void OnFrame()
     {
-        if (_running || !RunIsCurrent()) return;
+        if (_running || SkipNight() || !RunIsCurrent()) return;
         var frame = _frameCount();
         foreach (var pair in _runtime.Where(pair => pair.Value.Session != null).ToArray())
-            Step(pair.Key, pair.Value, frame, compressed: false);
+            Step(pair.Key, pair.Value, frame);
     }
 
     // Opens the session on its first step, moves roots for one slice, then either keeps the touched cells' contents for
     // the next frame or, once the quota is spent or nothing can move, closes the session.
-    private void Step(GameItem machine, Runtime runtime, int frame, bool compressed)
+    private void Step(GameItem machine, Runtime runtime, int frame)
     {
-        if (runtime.Session is not { } session || !TryBeginSlice(frame, compressed, out var slice)) return;
+        if (runtime.Session is not { } session || !TryBeginSlice(frame, out var slice)) return;
         var started = Stopwatch.GetTimestamp();
         _running = true;
         _stepping = session;
@@ -242,7 +263,7 @@ internal sealed class IoPortCoordinator : IDisposable
                 return;
             }
 
-            var deadline = slice is { } length ? Stopwatch.GetTimestamp() + length : long.MaxValue;
+            var deadline = Stopwatch.GetTimestamp() + slice;
             Move(machine, banks, session, ref state, deadline);
             if (session.IsFinished(banks)) Close(machine, banks, runtime, session, state);
             else Keep(machine, banks, runtime, session, state);
@@ -390,9 +411,7 @@ internal sealed class IoPortCoordinator : IDisposable
         // Removing emptied pages rebuilds a cell's page set, a cost that grows with the cell, and makes the next read
         // start over. It waits until the machine has nothing more to move, or a cell is about to leave, so it runs once
         // per job instead of every second. Uncompacted empty pages hold nothing and change no capacity.
-        var sources = settings.Direction == IoPortDirection.Forward
-            ? session.Local.Select(pair => pair.Cell) : session.Mounted!.Cells;
-        runtime.PendingCompaction.UnionWith(sources.Where(session.WasTouched));
+        RememberCompaction(runtime, session);
         var finishedWork = session.Moved == 0;
         foreach (var slot in done)
             if (banks.Left[slot].childItem is { } leaving) CompactPending(runtime, leaving);
@@ -433,6 +452,14 @@ internal sealed class IoPortCoordinator : IDisposable
         }
         var display = new IoPortDisplaySnapshot(status, settings, progress);
         runtime.Retry(display, session.Moved > 0 || ejected > 0 || status == IoPortRuntimeStatus.Working ? 0 : RetrySeconds);
+    }
+
+    private static void RememberCompaction(Runtime runtime, Session session)
+    {
+        if (session.Mounted == null) return;
+        var sources = session.Settings.Direction == IoPortDirection.Forward
+            ? session.Local.Select(pair => pair.Cell) : session.Mounted.Cells;
+        runtime.PendingCompaction.UnionWith(sources.Where(session.WasTouched));
     }
 
     // Compacts one pending cell, or all of them when no cell is named.
@@ -578,11 +605,8 @@ internal sealed class IoPortCoordinator : IDisposable
         }
     }
 
-    // Gets how long this machine may spend moving roots; null means no limit (the night simulation).
-    private bool TryBeginSlice(int frame, bool compressed, out long? slice)
+    private bool TryBeginSlice(int frame, out long slice)
     {
-        slice = null;
-        if (compressed) return true;
         if (frame != _frame)
         {
             _frame = frame;
@@ -692,7 +716,7 @@ internal sealed class IoPortCoordinator : IDisposable
         IoPortRuntimeStatus.Faulted => 7,
         IoPortRuntimeStatus.OutputFull => 6,
         IoPortRuntimeStatus.StorageUnavailable => 5,
-        IoPortRuntimeStatus.Unpowered or IoPortRuntimeStatus.OperationFeeUnavailable or IoPortRuntimeStatus.UnsupportedEnergySource => 4,
+        IoPortRuntimeStatus.Unpowered => 4,
         IoPortRuntimeStatus.Working => 3,
         IoPortRuntimeStatus.WaitingForCapacity => 2,
         IoPortRuntimeStatus.NoEligibleContent => 1,
@@ -710,7 +734,6 @@ internal sealed class IoPortCoordinator : IDisposable
         internal int NextSlot { get; set; }
         internal Session? Session { get; set; }
         internal HashSet<GameItem> PendingCompaction { get; } = new();
-        internal int LastFrame { get; set; } = -1;
         internal bool IsAwake => !_asleep;
 
         internal bool IsDue()

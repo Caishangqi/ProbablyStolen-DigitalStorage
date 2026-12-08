@@ -88,7 +88,7 @@ drive_desc,容纳存储元件并接入网络.
 controller_name,控制器
 controller_desc,为存储网络供电.
 io_port_name,IO 端口
-io_port_desc,把存储元件中的物品转入网络，或把网络中的物品转入元件。销毁机器前，请取出所有元件和模块。
+io_port_desc,白天在存储元件和网络之间转移物品。销毁机器前，请取出所有元件和模块。
 io_direction_cell_to_network,元件到网络
 io_direction_network_to_cell,网络到元件
 io_bank_input,待处理元件
@@ -108,10 +108,8 @@ io_status_no_eligible_content,没有可转移的物品
 io_status_no_controller,未连接控制器
 io_status_controller_conflict,网络中有多个控制器
 io_status_unpowered,等待网络供电
-io_status_operation_fee_unavailable,等待可支付转移费的电源
 io_status_waiting_for_capacity,等待可接收物品的目标
 io_status_storage_unavailable,存储不可用
-io_status_unsupported_energy_source,当前电源无法支付转移费
 io_status_output_full,出盘受阻。请取出一个已处理元件，腾出出盘槽。
 io_status_faulted,IO 端口出错，请查看日志。
 io_status_settings_unavailable,设置不可用
@@ -864,7 +862,7 @@ manual_io_output,处理结束后，元件移到右栏。右栏满时，腾出空
 manual_io_eject_heading,出盘条件
 manual_io_eject,在「本次工作完成时」「元件清空时」和「元件满载时」之间切换。工作完成指一轮尝试无法再移动物品。种类数到上限但还有字节时，不算满载。
 manual_io_job_heading,开始、暂停、取消
-manual_io_job,开始执行作业，暂停保留计数，取消清空计数并暂停。已搬运的物品留在原处。切换方向会开始新作业。
+manual_io_job,开始后仅白天运行，次日自动续作。暂停保留计数，取消清空计数并暂停。切换方向会开始新作业。已搬运的物品留在原处。
 manual_bus_in_link_heading,连接进货来源
 manual_bus_in_link,把输入总线接到有电的网络。双击连接槽，将目标按钮拖到店内格区或已打开的容器格区。右键目标按钮可清除连接。
 manual_bus_in_mode_heading,选择白名单或黑名单

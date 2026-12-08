@@ -337,8 +337,11 @@ public sealed class PlatformComposition : IDisposable
                 () => eventBus.Post(new TransferRetry())), networkPower, coordinator, buses,
             buttonIcons,
             slotMetrics, compatibility, decorations, inventorySources, storedItems);
-        composition._energyHooks = EnergyCycleHooks.Attach(networkPower.OnServicePricing, networkPower.BeginNight, networkPower.EndNight,
-            networkPower.ReportHookFailure);
+        composition._energyHooks = EnergyCycleHooks.Attach(networkPower.OnServicePricing, () =>
+        {
+            coordinator.SuspendForNight();
+            networkPower.BeginNight();
+        }, networkPower.EndNight, networkPower.ReportHookFailure);
         composition._chargeHooks = EnergyChargeHooks.Attach(networkPower.OnSlotChargeChanged, networkPower.ReportHookFailure);
         log.Log(statusPresenter.Present(ModuleStartupPhase.Initialized));
         return composition;

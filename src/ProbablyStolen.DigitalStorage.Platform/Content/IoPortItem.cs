@@ -50,7 +50,6 @@ internal sealed partial class IoPortItem
             modules.onSlotRemoveItemEndFunc += OnModuleChanged;
             _coordinator.Attach(machine, leftSlots, rightSlots);
             _createWindow(machine).Attach(machine);
-            // Both the ordinary tick and compressed night simulation supply the actual item instance.
             machine.onOneSecondItemFunc += (current, _, _) => _coordinator.OnGameSecond(current);
             return machine;
         }

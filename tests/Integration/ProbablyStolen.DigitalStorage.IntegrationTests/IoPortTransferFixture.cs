@@ -223,13 +223,6 @@ internal sealed class IoPortTransferFixture : IDisposable
         return Callback();
     }
 
-    /// <summary>Runs one more game second in the current frame, as the compressed night simulation does.</summary>
-    internal IoPortDisplaySnapshot CallbackInSameFrame()
-    {
-        _coordinator.OnGameSecond(Machine);
-        return _coordinator.ReadDisplay(Machine);
-    }
-
     internal IoPortNativeState State =>
         IoPortNativeState.TryRead(Machine, out var state) ? state! : throw new InvalidOperationException("unreadable state");
     internal GameGridInventory[] Pages(GameItem cell) => CellInventoryFixture.Tabs(cell).Inventories.ToArray();

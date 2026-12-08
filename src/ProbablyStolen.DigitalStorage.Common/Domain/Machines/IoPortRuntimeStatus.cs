@@ -21,17 +21,11 @@ public enum IoPortRuntimeStatus
     /// <summary>The connected network cannot meet its power demand.</summary>
     Unpowered = 5,
 
-    /// <summary>The network service is active but cannot pay the IO Port operation fee.</summary>
-    OperationFeeUnavailable = 6,
-
     /// <summary>The target cannot accept the remaining items.</summary>
     WaitingForCapacity = 7,
 
     /// <summary>A cell or the machine's saved settings could not be read.</summary>
     StorageUnavailable = 8,
-
-    /// <summary>The power source cannot pay metered IO Port work.</summary>
-    UnsupportedEnergySource = 9,
 
     /// <summary>A finished cell is waiting for a free output slot.</summary>
     OutputFull = 10,

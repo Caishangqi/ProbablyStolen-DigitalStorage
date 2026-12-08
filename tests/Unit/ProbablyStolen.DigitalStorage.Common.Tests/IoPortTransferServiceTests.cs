@@ -86,8 +86,6 @@ public sealed class IoPortTransferServiceTests
     }
 
     [TestCase(IoPortRuntimeStatus.Unpowered)]
-    [TestCase(IoPortRuntimeStatus.OperationFeeUnavailable)]
-    [TestCase(IoPortRuntimeStatus.UnsupportedEnergySource)]
     public void Transfer_PowerBlockLeavesEveryRootAndReservesNothing(IoPortRuntimeStatus block)
     {
         var source = NewCell(2);

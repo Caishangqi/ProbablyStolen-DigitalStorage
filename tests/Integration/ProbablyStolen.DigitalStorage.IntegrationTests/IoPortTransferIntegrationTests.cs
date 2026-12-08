@@ -10,6 +10,7 @@ using ProbablyStolen.DigitalStorage.Common.Domain.Machines;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Platform.Network;
 using ProbablyStolen.DigitalStorage.Platform.Content;
+using ProbablyStolen.DigitalStorage.Platform.Energy;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
 
 namespace ProbablyStolen.DigitalStorage.IntegrationTests;
@@ -295,21 +296,125 @@ public sealed class IoPortTransferIntegrationTests
     }
 
     [Test]
-    public void SpentFrameBudget_WaitsByDayButNightSimulationStillMoves()
+    public void SameFrameCallbacks_DoNotBypassFrameBudget()
     {
-        using var fixture = new IoPortTransferFixture(IoPortDirection.Forward, frameBudget: TimeSpan.Zero);
+        using var fixture = new IoPortTransferFixture(frameBudget: TimeSpan.Zero);
         var source = fixture.Left[0].childItem!;
         var root = fixture.AddRoot(source, 97);
 
         fixture.SecondWithoutFrames();
+        fixture.Coordinator.OnGameSecond(fixture.Machine);
         fixture.Frame();
+
+        Assert.That(fixture.Roots(source), Is.EqualTo(new[] { root }));
+        Assert.That(fixture.FeeDraws, Is.Zero);
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Night_DropsTheBatchAndResumesOnTheNextDaytimeSecond(bool useNightHook)
+    {
+        using var fixture = new IoPortTransferFixture(completion: IoPortCompletionMode.Empty,
+            frameBudget: TimeSpan.FromTicks(1));
+        var source = fixture.Left[0].childItem!;
+        var roots = new[] { fixture.AddRoot(source, 97), fixture.AddRoot(source, 98), fixture.AddRoot(source, 99) };
         fixture.SecondWithoutFrames();
-        Assert.That(fixture.Roots(source), Is.EqualTo(new[] { root }), "With no frame time left, a daytime second waits.");
+        Assert.That(fixture.Coordinator.HasOpenSession(fixture.Machine), Is.True);
+        var beforeNight = fixture.Roots(source);
+        var movedBeforeNight = fixture.Roots(fixture.DriveCell!);
+        Assert.That(movedBeforeNight, Is.Not.Empty);
+        Assert.That(beforeNight, Is.Not.Empty);
+        Assert.That(fixture.FeeDraws, Is.EqualTo(1));
+        var state = fixture.State.Encode();
 
-        fixture.CallbackInSameFrame();
+        using var hook = useNightHook ? EnergyCycleHooks.Attach(() => { }, fixture.Coordinator.SuspendForNight,
+            () => { }, error => Assert.Fail(error.ToString())) : null;
+        if (useNightHook) EnergyCycleHooks.OnNightBegin();
+        else CurrentConverterHelper.isNightCycle = true;
+        try
+        {
+            if (useNightHook) Assert.That(fixture.Coordinator.HasOpenSession(fixture.Machine), Is.False);
+            fixture.Frame();
+            for (var second = 0; second < 360; second++) fixture.Coordinator.OnGameSecond(fixture.Machine);
 
-        Assert.That(fixture.Roots(fixture.DriveCell!), Is.EqualTo(new[] { root }),
-            "A second call in one frame is the night simulation, which has no frame budget.");
+            Assert.That(fixture.Coordinator.HasOpenSession(fixture.Machine), Is.False);
+            Assert.That(fixture.Roots(source), Is.EqualTo(beforeNight));
+            Assert.That(fixture.Roots(fixture.DriveCell!), Is.EqualTo(movedBeforeNight));
+            Assert.That(fixture.Right[0].childItem, Is.Null);
+            Assert.That(fixture.State.Encode(), Is.EqualTo(state));
+            Assert.That(fixture.FeeDraws, Is.EqualTo(1));
+        }
+        finally
+        {
+            if (useNightHook) EnergyCycleHooks.OnNightEnd();
+            else CurrentConverterHelper.isNightCycle = false;
+        }
+
+        fixture.Frame();
+        Assert.That(fixture.Roots(source), Is.EqualTo(beforeNight));
+        fixture.Callback();
+        Assert.That(fixture.Roots(fixture.DriveCell!), Is.EquivalentTo(roots));
+        Assert.That(fixture.Right[0].childItem, Is.SameAs(source));
+        Assert.That(fixture.Pages(source), Has.Length.EqualTo(1));
+        Assert.That(fixture.FeeDraws, Is.EqualTo(1), "The resumed job stays in the same fee block.");
+    }
+
+    [Test]
+    public void Night_PreservesDeferredCompactionForAnAlreadyDrainedCell()
+    {
+        using var fixture = new IoPortTransferFixture(completion: IoPortCompletionMode.Empty,
+            frameBudget: TimeSpan.FromTicks(1));
+        var drained = fixture.Left[0].childItem!;
+        var waiting = fixture.AddCellToSlot(fixture.Left[1], 102);
+        fixture.AddRoot(drained, 110);
+        var remaining = fixture.AddRoot(waiting, 111);
+
+        fixture.SecondWithoutFrames();
+        Assert.That(fixture.Coordinator.HasOpenSession(fixture.Machine), Is.True);
+        Assert.That(fixture.Roots(drained), Is.Empty);
+        Assert.That(fixture.Pages(drained), Has.Length.EqualTo(2));
+        Assert.That(fixture.Roots(waiting), Is.EqualTo(new[] { remaining }));
+
+        using var hook = EnergyCycleHooks.Attach(() => { }, fixture.Coordinator.SuspendForNight,
+            () => { }, error => Assert.Fail(error.ToString()));
+        EnergyCycleHooks.OnNightBegin();
+        try
+        {
+            Assert.That(fixture.Left[0].childItem, Is.SameAs(drained));
+            Assert.That(fixture.Pages(drained), Has.Length.EqualTo(2));
+        }
+        finally { EnergyCycleHooks.OnNightEnd(); }
+
+        fixture.Callback();
+        Assert.That(fixture.Right[0].childItem, Is.SameAs(drained));
+        Assert.That(fixture.Pages(drained), Has.Length.EqualTo(1));
+    }
+
+    [Test]
+    public void Night_DoesNotStartNewTransfersOrEjectEmptyCells()
+    {
+        using var fixture = new IoPortTransferFixture(IoPortDirection.Reverse, completion: IoPortCompletionMode.Empty);
+        var cell = fixture.Left[0].childItem!;
+        var root = fixture.AddRoot(fixture.DriveCell!, 100);
+        CurrentConverterHelper.isNightCycle = true;
+        try
+        {
+            fixture.SecondWithoutFrames();
+            fixture.Frame();
+            Assert.That(fixture.Coordinator.HasOpenSession(fixture.Machine), Is.False);
+            Assert.That(fixture.Roots(fixture.DriveCell!), Is.EqualTo(new[] { root }));
+            Assert.That(fixture.Left[0].childItem, Is.SameAs(cell));
+            Assert.That(fixture.Right[0].childItem, Is.Null);
+            Assert.That(fixture.FeeDraws, Is.Zero);
+        }
+        finally
+        {
+            CurrentConverterHelper.isNightCycle = false;
+        }
+
+        fixture.Callback();
+        Assert.That(fixture.Roots(cell), Is.EqualTo(new[] { root }));
+        Assert.That(fixture.FeeDraws, Is.EqualTo(1));
     }
 
     [Test]
