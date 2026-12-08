@@ -141,6 +141,7 @@ internal sealed partial class PartitionWindow
     // A selection belongs to the shown overview; another page or a closed window starts without one.
     internal void SuspendOverview()
     {
+        _terminalSampleHover = null;
         EndRuleDrag();
         _selection.Clear();
     }
@@ -260,6 +261,7 @@ internal sealed class PartitionTerminalView : ITerminalView, ITerminalBackHandle
 {
     private readonly PartitionWindow _owner;
     private RectTransform? _container;
+    private IDisposable? _sinkRegistration;
 
     internal PartitionTerminalView(PartitionWindow owner) => _owner = owner ?? throw new ArgumentNullException(nameof(owner));
 
@@ -267,6 +269,7 @@ internal sealed class PartitionTerminalView : ITerminalView, ITerminalBackHandle
     {
         _container = container ?? throw new ArgumentNullException(nameof(container));
         _owner.AttachOverview(container, _owner.CustomWindow);
+        _sinkRegistration = TerminalSampleSinks.Register(_owner);
     }
 
     public void Resume()
@@ -300,6 +303,8 @@ internal sealed class PartitionTerminalView : ITerminalView, ITerminalBackHandle
 
     public void Dispose()
     {
+        _sinkRegistration?.Dispose();
+        _sinkRegistration = null;
         _owner.SuspendOverview();
         if (_container != null) CustomUIBuilder.ClearContainer(_container);
         _container = null;

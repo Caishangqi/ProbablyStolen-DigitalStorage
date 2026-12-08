@@ -32,7 +32,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Client;
 /// Edits the workbench cell's partition. Overview changes save immediately; detail edits save when valid.
 /// The rule limit follows module changes while the editor is open.
 /// </summary>
-internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockActions, IRuleDetailHost
+internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockActions, IRuleDetailHost, ITerminalSampleSink
 {
     private new const string WindowId = "digital_storage_partition";
     private const int Columns = TerminalWindowMetrics.Columns;
@@ -69,6 +69,7 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
     // The grid's range, never shown: drops and the wheel test the pointer against it.
     private Image? _gridRange;
     private int _refused = -1;
+    private (ItemKey? Key, bool Detailed)? _terminalSampleHover;
     private DragGhostView? _ghost;
     private TerminalSelectionBandView? _band;
     private PointerPoint _marqueeOrigin;
@@ -378,6 +379,12 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
             _pointer.Cancel();
             return;
         }
+        if (_terminalSampleHover is { } sample)
+        {
+            var detailed = SampleDropModifier.Detailed;
+            if (sample.Detailed != detailed) PreviewTerminalSample(Input.mousePosition, sample.Key, detailed);
+            return;
+        }
         var camera = CameraOf(_window);
         var mouse = (Vector2)Input.mousePosition;
         // Geometry alone is not enough: a focused native window, such as the workbench, can lie over the editor on the
@@ -682,6 +689,58 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
         return new SampleDropTarget(_grid, _draft.Baseline, index < 0 ? -1 : SlotOf(index));
     }
 
+    bool ITerminalSampleSink.Accepts(PointerPoint point)
+    {
+        if (IsHostClosing || !SessionIsCurrent() || _window is not { IsAlive: true, IsVisible: true } window) return false;
+        var pointer = new Vector2(point.X, point.Y);
+        return SampleTargetAt(pointer) != null && SampleDropHandler.IsPointerOverWindow(window, InputShield, pointer);
+    }
+
+    void ITerminalSampleSink.Hover(PointerPoint point, IReadOnlyList<ItemKey> samples) =>
+        PreviewTerminalSample(new Vector2(point.X, point.Y), samples.Count > 0 ? samples[0] : null,
+            SampleDropModifier.Detailed);
+
+    private void PreviewTerminalSample(Vector2 pointer, ItemKey? key, bool detailed)
+    {
+        if (SampleTargetAt(pointer) is not { } target)
+        {
+            ClearTerminalSamplePreview();
+            return;
+        }
+        if (_terminalSampleHover == null) EndRuleDrag();
+        _terminalSampleHover = (key, detailed);
+        var landing = key is { IsCanonical: true } ? _draft.PreviewSample(key, target.Position, detailed).Slot : -1;
+        SetTarget(landing, refused: landing < 0 ? target.Position : -1);
+    }
+
+    void ITerminalSampleSink.ClearHover() => ClearTerminalSamplePreview();
+
+    private void ClearTerminalSamplePreview()
+    {
+        if (_terminalSampleHover == null) return;
+        _terminalSampleHover = null;
+        SetTarget(-1);
+    }
+
+    Action? ITerminalSampleSink.PrepareCommit(PointerPoint point, IReadOnlyList<TerminalRuleSample> samples, ItemPicture? representative)
+    {
+        var pointer = new Vector2(point.X, point.Y);
+        if (samples.Count == 0 || SampleTargetAt(pointer) is not { } target) return null;
+        var sample = samples[0];
+        var detailed = SampleDropModifier.Detailed;
+        return () =>
+        {
+            if (!ReferenceEquals(TerminalSampleSinks.Find(point), this) || !target.Matches(SampleTargetAt(pointer))) return;
+            if (!sample.Key.IsCanonical)
+            {
+                Message("partition_sample_unsupported");
+                return;
+            }
+
+            AddSampleRule(sample.Key, sample.Picture, target.Position, detailed);
+        };
+    }
+
     private void OnSample(GameItem item, Vector2 point, Func<bool> stillValid)
     {
         var key = StorageService.Identify(item);
@@ -693,9 +752,14 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
 
         var picture = _pictures.Capture(item);
         if (!stillValid() || SampleTargetAt(point) is not { } target) return;
-        _pictureCache[key] = picture;
+        AddSampleRule(key, picture, target.Position, SampleDropModifier.Detailed);
+    }
+
+    private void AddSampleRule(ItemKey key, ItemPicture? picture, int slot, bool detailed)
+    {
+        if (picture != null) _pictureCache[key] = picture;
         _messageKey = null;
-        AddResult(_draft.AddSample(key, target.Position, SampleDropModifier.Detailed));
+        AddResult(_draft.AddSample(key, slot, detailed));
         Render();
     }
 

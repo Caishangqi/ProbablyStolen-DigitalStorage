@@ -94,7 +94,7 @@ internal static class MachineryBox
         var size = plate.gameObject.AddComponent<LayoutElement>();
         size.minWidth = LabelMinWidth;
         size.minHeight = size.preferredHeight = LabelHeight;
-        size.flexibleWidth = 0f;
+        size.flexibleWidth = size.flexibleHeight = 0f;
 
         var label = NewPlateText(plate.transform, text);
         var textSize = label.gameObject.AddComponent<LayoutElement>();
