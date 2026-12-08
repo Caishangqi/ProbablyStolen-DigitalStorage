@@ -88,7 +88,7 @@ drive_desc,Holds storage cells and connects them to the network.
 controller_name,Controller
 controller_desc,Powers the storage network.
 io_port_name,IO Port
-io_port_desc,Moves items between storage cells and the network during the day. Remove all cells and modules before destroying the machine.
+io_port_desc,Transfers items between storage cells and the network only during the day. Remove all cells and modules before destroying the machine.
 io_direction_cell_to_network,Cell to network
 io_direction_network_to_cell,Network to cell
 io_bank_input,Cells to process
@@ -862,7 +862,7 @@ manual_io_output,The port ejects finished cells to the right bank. A full right 
 manual_io_eject_heading,Eject condition
 manual_io_eject,Cycle when work is complete, when the cell is empty and when the cell is full. Work completion ejects after a pass moves nothing and has no viable items left. When Full checks byte fullness, beyond merely hitting the type cap.
 manual_io_job_heading,Start, Pause and Cancel
-manual_io_job,Jobs run by day and resume in the morning. Pause keeps the counters. Cancel clears them and pauses the port. Changing direction starts a new job. Moved items stay put.
+manual_io_job,Press Start to begin. The IO Port transfers only during the day and resumes active jobs the next morning. Pause keeps the transfer counts. Cancel clears those counts and pauses the port. Changing direction starts a new job. Items already moved stay where they are.
 manual_bus_in_link_heading,Connect an import source
 manual_bus_in_link,Connect the bus to a powered network. Double-click a connection slot, then drag its target button onto a shop grid or an open container grid. Right-click the target button to unlink it.
 manual_bus_in_mode_heading,Whitelist or blacklist

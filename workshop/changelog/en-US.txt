@@ -1,8 +1,7 @@
-1.0.5
+1.0.6
 
-Storage cell tooltips now show cached usage totals without scanning every stored item on hover.
+Stolen items in storage now lose heat overnight. Late-night restocking sees the updated items.
 
-- The tooltip shows Loading cell details... while those totals are being read. The displayed value now excludes stored items and still includes the installed storage component and modules.
-- Fixed compatibility with DS Stocking Helper 0.7.6.
-- Controllers retain their stored energy when moved, including when stored in and retrieved from the digital inventory.
-- Split GitHub Actions into separate workflows for core checks, tooling tests, and quality checks.
+- The IO Port transfers items and ejects cells only during the day. Jobs still running at nightfall resume the next morning.
+- When stored item tags or stack counts change, the mod updates the affected slots. It rereads the whole cell only when a slot can't be updated safely.
+- The NightRun integration checks the installed version's item return and ground-loss handling when it starts. If the checks fail, the integration stays off.

@@ -35,7 +35,7 @@ The Export Bus restocks from the network. A whitelist is required; an empty list
 Hover over a slot to show its target. Use the overview to clear links and check transfers. Linking both kinds of bus to the same inventory on one network can move items back and forth.
 
 [h2]IO Port[/h2]
-Connect the IO Port to a powered network and load cells on the left. Choose a transfer direction and when to eject: empty, full, or work complete. Collect processed cells on the right. Transfers run during the day, use network power and follow the destination's partition and capacity limits. Remove cells and modules before destroying the port.
+Connect the IO Port to a powered network and load cells on the left. Choose a direction and when to eject (empty, full, or work complete). Take processed cells from the right. Active jobs stop at night and resume in the morning. Transfers use network power and follow the destination's partition and capacity limits. Remove cells and modules before destroying the port.
 
 [h2]Storage cells[/h2]
 Cells and components come in five tiers. Capacity covers item types and the combined bounding area of items, rounded up. Cells group items by size on locked pages and recycle empty pages. Hover to see capacity, partitions, and modules. Empty a cell and remove its rules and modules before taking out the component.
