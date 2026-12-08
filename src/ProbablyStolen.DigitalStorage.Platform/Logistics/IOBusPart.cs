@@ -144,7 +144,7 @@ internal abstract class IOBusPart
             if (status != BusTargetStatus.Lost || ordinal >= limit) continue;
             if (_losses.TryGetValue(ordinal, out var loss) && loss == BusTargetLoss.SessionExpired) continue;
             if (!read.Config.TryGet(ordinal, out var slot) || slot.Target is not { } key) continue;
-            if (Service.Resolver.CanResolve(key, Kind == IOBusKind.Import)) Service.MarkDirty(this, ordinal);
+            if (Service.Resolver.CanResolve(key, Kind)) Service.MarkDirty(this, ordinal);
         }
     }
 
@@ -155,10 +155,10 @@ internal abstract class IOBusPart
     internal void Forget() => Configs.Forget(Bus);
 
     /// <summary>
-    /// Reads a slot and resolves its target, recording the target state. Returns false, without watching the target,
-    /// when the bus or slot cannot run now.
+    /// Reads a slot and resolves its target, recording the target state. Returns false if the bus or slot cannot run now.
+    /// A slot that cannot transfer items does not subscribe to its target.
     /// </summary>
-    protected bool TryResolveSlot(int ordinal, out BusSlotConfig slot, out GameInventory grid)
+    protected bool TryResolveSlot(int ordinal, out BusSlotConfig slot, out GameInventory grid, bool watchTarget = true)
     {
         slot = null!;
         grid = null!;
@@ -183,7 +183,7 @@ internal abstract class IOBusPart
             return false;
         }
 
-        if (!Service.Resolver.TryResolve(key, out var resolved, out var loss, Kind == IOBusKind.Import) || resolved == null)
+        if (!Service.Resolver.TryResolve(key, Kind, out var resolved, out var loss) || resolved == null)
         {
             Service.Subscriptions.Release(Bus, ordinal);
             SetLoss(ordinal, loss);
@@ -194,7 +194,8 @@ internal abstract class IOBusPart
 
         SetLoss(ordinal, BusTargetLoss.None);
         SetTarget(ordinal, BusTargetStatus.Connected);
-        Service.Subscriptions.Ensure(resolved, Bus, ordinal, WatchEvents, Kind);
+        if (watchTarget) Service.Subscriptions.Ensure(resolved, Bus, ordinal, WatchEvents, Kind);
+        else Service.Subscriptions.Release(Bus, ordinal);
         slot = found;
         grid = resolved;
         return true;

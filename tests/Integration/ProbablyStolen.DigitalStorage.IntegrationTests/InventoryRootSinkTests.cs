@@ -136,6 +136,51 @@ public sealed class InventoryRootSinkTests
         Assert.That(remounted.ReadStock().Get(key), Is.EqualTo(7 - moved));
     }
 
+    [TestCase(false, 2)]
+    [TestCase(true, 0)]
+    public void Export_DerivedGridUsesNativeMergeAndRevalidatesProvider(bool withdrawDuringSearch, int moved)
+    {
+        using var fixture = new IoPortTransferFixture();
+        var terminal = fixture.AddTerminal();
+        var item = new GameItem("ore") { uniqueId = 42, unitCount = 7 };
+        new GameGridInventory().Place(item);
+        Assert.That(fixture.Store(terminal, item).Status, Is.EqualTo(TerminalInsertionStatus.Success));
+        var page = item.parentInventory;
+        var shape = item.modifiedShape;
+        var target = new FeedGrid { Owner = new GameItem("furnace") { uniqueId = 20 } };
+        var stack = new GameItem("ore") { unitCount = 5 };
+        target.Place(stack);
+        var sources = fixture.Storage.InventorySources;
+        sources.Activate("feed", new ExportInventorySource(target));
+        var searches = 0;
+        target.Search = moving =>
+        {
+            Assert.That(moving, Is.SameAs(item));
+            Assert.That(moving.parentInventory, Is.Null);
+            searches++;
+            if (withdrawDuringSearch) sources.Withdraw("feed");
+            return new SlotMarker(target, moving, stack, capacity: 2);
+        };
+        var operation = new TransferOperation(1, "export_bus", 1);
+        var key = StorageService.Identify(item)!;
+        ExportStep result;
+        using (var session = fixture.Storage.BeginExport(terminal, operation))
+            result = session.Export(key, target, maxPieces: 1, maxUnits: 3);
+
+        Assert.That(searches, Is.EqualTo(1));
+        Assert.That(result.Units, Is.EqualTo(moved));
+        Assert.That(result.Pieces, Is.EqualTo(moved > 0 ? 1 : 0));
+        Assert.That(result.Stop, Is.EqualTo(withdrawDuringSearch ? ExportStop.Room : ExportStop.None));
+        Assert.That(target.childItems, Is.EqualTo(new[] { stack }));
+        Assert.That(stack.unitCount, Is.EqualTo(5 + moved));
+        Assert.That(item.parentInventory, Is.SameAs(page));
+        Assert.That(page.childItems, Is.EqualTo(new[] { item }));
+        Assert.That(item.modifiedShape, Is.EqualTo(shape));
+        Assert.That(item.unitCount, Is.EqualTo(7 - moved));
+        using var remounted = fixture.Storage.BeginExport(terminal, operation);
+        Assert.That(remounted.ReadStock().Get(key), Is.EqualTo(7 - moved));
+    }
+
     [TestCase("accept", TransferOutcome.Moved)]
     [TestCase("refuse", TransferOutcome.Rejected)]
     [TestCase("partial", TransferOutcome.Rejected)]
@@ -183,6 +228,12 @@ public sealed class InventoryRootSinkTests
         Assert.That(target.childItems, Is.EqualTo(moved ? new[] { item } : Array.Empty<GameItem>()));
         Assert.That(other.childItems, Is.Empty);
         if (!moved) Assert.That(item.modifiedShape, Is.EqualTo(originalShape));
+    }
+
+    private sealed class FeedGrid : GameGridInventory
+    {
+        internal Func<GameItem, SlotMarker?> Search { get; set; } = null!;
+        internal override SlotMarker? TryFindOneValidInventorySlot(GameItem item) => Search(item);
     }
 
     private sealed class ScrollableMachineInput : GameGridScrollableInventory

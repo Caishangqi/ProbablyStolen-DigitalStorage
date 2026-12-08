@@ -497,8 +497,12 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         if (!_selection.IsMarqueeActive && !_pointer.IsPressed && _targetButton != null &&
             RectTransformUtility.RectangleContainsScreenPoint(_targetButton.Rect, mouse, camera))
         {
-            _highlighter.ShowSlot(Draft.Editing);
-            if (Input.GetMouseButtonDown(0) && !Draft.IsReadOnly) _drag.Begin();
+            if (Input.GetMouseButtonDown(0) && !Draft.IsReadOnly)
+            {
+                _highlighter.Hide();
+                _drag.Begin();
+            }
+            else _highlighter.ShowSlot(Draft.Editing);
             return;
         }
 

@@ -106,6 +106,7 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\BusConfigCache.cs" Link="Logistics\BusConfigCache.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Content\BuiltinBusLayouts.cs" Link="Content\BuiltinBusLayouts.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\BusInventoryEligibility.cs" Link="Logistics\BusInventoryEligibility.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\BusTargetResolver.cs" Link="Logistics\BusTargetResolver.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\BusItemExtractionGuard.cs" Link="Logistics\BusItemExtractionGuard.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\BusTickManagerService.cs" Link="Logistics\BusTickManagerService.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\GridImportStrategy.cs" Link="Logistics\GridImportStrategy.cs" />
@@ -195,6 +196,7 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\DsStocking\DsStockingSourceRules.cs" Link="Compat\DsStockingSourceRules.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\DsStocking\DsStockingTargets.cs" Link="Compat\DsStockingTargets.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\NightRun\*.cs" Link="Compat\%(Filename)%(Extension)" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\ProbablyIndustrial\*.cs" Link="Compat\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

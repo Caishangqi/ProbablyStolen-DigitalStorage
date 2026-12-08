@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
-using ProbablyStolen.DigitalStorage.Platform.Localization;
 using ProbablyStolen.DigitalStorage.Platform.Integration;
+using ProbablyStolen.DigitalStorage.Platform.Localization;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Logistics;
 
@@ -30,6 +30,8 @@ internal sealed class BusTargetResolver
     /// <summary>Gets the live inventory registry backing this resolver.</summary>
     internal LiveInventoryRegistry Registry { get; }
 
+    internal long InventorySourceRevision => _sources?.Revision ?? 0;
+
     /// <summary>Rotates the session token before a save loads or a new game starts.</summary>
     internal void ResetSession() => Registry.ResetSession();
 
@@ -43,18 +45,17 @@ internal sealed class BusTargetResolver
     internal void RegisterInventory(GameInventory? grid) => Registry.RegisterInventory(grid);
 
     /// <summary>Gets whether <paramref name="key"/> currently resolves to a valid inventory.</summary>
-    internal bool CanResolve(BusTargetKey key, bool allowSourceInventory = false) =>
-        TryResolve(key, out var grid, out _, allowSourceInventory) && grid != null;
+    internal bool CanResolve(BusTargetKey key, IOBusKind kind) =>
+        TryResolve(key, kind, out var grid, out _) && grid != null;
 
     /// <summary>
     /// Creates the key of a grid the player dropped the target button on, or returns the localization key of why the
     /// grid cannot be a target.
     /// </summary>
-    internal bool TryCreateKey(GameInventory? grid, out BusTargetKey key, out string? refusalKey,
-        bool allowSourceInventory = false)
+    internal bool TryCreateKey(GameInventory? grid, IOBusKind kind, out BusTargetKey key, out string? refusalKey)
     {
         key = default;
-        if (!BusInventoryEligibility.TryValidate(grid, out refusalKey, out _, allowSourceInventory ? _sources : null)) return false;
+        if (!BusInventoryEligibility.TryValidate(grid, kind, _sources, out refusalKey, out _)) return false;
 
         var target = grid!;
         Registry.RegisterInventory(target);
@@ -69,7 +70,7 @@ internal sealed class BusTargetResolver
 
             if (!string.IsNullOrWhiteSpace(target.identifier))
             {
-                if (Registry.CountNamedOwnerless(target.identifier!, allowSourceInventory) > 1)
+                if (Registry.CountNamedOwnerless(target.identifier!, kind) > 1)
                 {
                     refusalKey = "bus_refuse_ambiguous_grid";
                     return false;
@@ -96,8 +97,7 @@ internal sealed class BusTargetResolver
     }
 
     /// <summary>Finds the grid of a key, or reports why it no longer resolves.</summary>
-    internal bool TryResolve(BusTargetKey key, out GameInventory? grid, out BusTargetLoss loss,
-        bool allowSourceInventory = false)
+    internal bool TryResolve(BusTargetKey key, IOBusKind kind, out GameInventory? grid, out BusTargetLoss loss)
     {
         grid = null;
         GameInventory? candidate;
@@ -138,7 +138,7 @@ internal sealed class BusTargetResolver
                 break;
 
             case BusTargetKind.NamedInventory:
-                if (!Registry.TryResolveNamed(key.InventoryId, out candidate, out loss, allowSourceInventory) || candidate == null) return false;
+                if (!Registry.TryResolveNamed(key.InventoryId, kind, out candidate, out loss) || candidate == null) return false;
                 break;
 
             case BusTargetKind.SessionInventory:
@@ -151,7 +151,7 @@ internal sealed class BusTargetResolver
                 return false;
         }
 
-        if (!BusInventoryEligibility.TryValidate(candidate, out _, out loss, allowSourceInventory ? _sources : null)) return false;
+        if (!BusInventoryEligibility.TryValidate(candidate, kind, _sources, out _, out loss)) return false;
         grid = candidate;
         loss = BusTargetLoss.None;
         return true;

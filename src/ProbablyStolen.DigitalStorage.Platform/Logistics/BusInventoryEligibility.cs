@@ -1,7 +1,7 @@
 using System;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
-using ProbablyStolen.DigitalStorage.Platform.Network;
 using ProbablyStolen.DigitalStorage.Platform.Integration;
+using ProbablyStolen.DigitalStorage.Platform.Network;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Logistics;
@@ -19,13 +19,14 @@ internal static class BusInventoryEligibility
     /// <summary>
     /// Validates whether <paramref name="grid"/> may be linked or resolved as a bus target.
     /// </summary>
-    internal static bool TryValidate(GameInventory? grid, out string? refusalKey, out BusTargetLoss loss, NativeInventorySources? sources = null)
+    internal static bool TryValidate(GameInventory? grid, IOBusKind kind, NativeInventorySources? sources,
+        out string? refusalKey, out BusTargetLoss loss)
     {
         if (!LiveInventoryRegistry.IsAlive(grid))
             return Fail("bus_refuse_not_grid", BusTargetLoss.NotGrid, out refusalKey, out loss);
 
         var target = grid!;
-        if (!IsSupportedInventory(target, sources))
+        if (!IsSupportedInventory(target, kind, sources))
             return Fail("bus_refuse_proxy_grid", BusTargetLoss.NotGrid, out refusalKey, out loss);
 
         var store = EmporiumEntry.Instance;
@@ -83,13 +84,14 @@ internal static class BusInventoryEligibility
     }
 
     /// <summary>Checks whether a linked target can receive automatic output even when its window is closed.</summary>
-    internal static bool CanReceiveExport(GameInventory target) => TryValidate(target, out _, out _) &&
+    internal static bool CanReceiveExport(GameInventory target, NativeInventorySources? sources) =>
+        TryValidate(target, IOBusKind.Export, sources, out _, out _) &&
         !target.IsInsertLocked() && GeneralHelper.MayPlayerInsertInto(target);
 
-    internal static bool IsSupportedInventory(GameInventory inventory, NativeInventorySources? sources = null) =>
-        IsSupportedInventoryType(inventory.GetType()) || inventory is GameGridInventory && sources?.AdmitsInventory(inventory) == true;
+    internal static bool IsSupportedInventory(GameInventory inventory, IOBusKind kind, NativeInventorySources? sources) =>
+        IsSupportedInventoryType(inventory.GetType()) || inventory is GameGridInventory && sources?.AdmitsInventory(inventory, kind) == true;
 
-    // Derived inventories remain excluded unless a live integration explicitly recognizes the instance for import.
+    // Derived grids need a live integration to recognize the instance for the bus direction.
     internal static bool IsSupportedInventoryType(Type? type) =>
         type == typeof(GameGridInventory) || type == typeof(GameSlotInventory);
 

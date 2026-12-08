@@ -12,6 +12,9 @@ internal sealed class EmporiumEntry
     internal readonly GameGridInventory invElement;
     internal readonly GameGridInventory afterhourInventory = new();
     internal readonly GameSlotInventory afterhourPocketSlotInvBackpack = new();
+    internal readonly GameSlotInventory afterhourPocketSlotInvLeft = new();
+    internal readonly GameSlotInventory afterhourPocketSlotInvRight = new();
+    internal GameInventory? hirelingInv => null;
     internal EmporiumEntry(GameGridInventory inventory, GameGridInventory? counter = null) =>
         (invElement, backInvinvElement) = (inventory, counter!);
     internal IEnumerable<GameItem> GetAllItems() => throw new InvalidOperationException("unexpected load audit");
@@ -20,7 +23,8 @@ internal sealed class EmporiumEntry
 #nullable restore annotations
     internal readonly GameGridInventory? frontInvinvElement = null;
     internal readonly GameSlotInventory? docInvElement = null;
-    internal GraphNodeStorage? showcaseElement = null;
+    internal GameInventory? showcaseElement;
+    internal GameInventory? hiddenElement => null;
     internal GameItem? selectedBackpack = null;
     internal GameSlotInventory? trashInvElement { get; set; }
     internal readonly GameSlotInventory? cassettePlayerElement = null;
@@ -32,7 +36,6 @@ internal sealed class EmporiumEntry
     internal readonly GameInventory? responseInventoryClosable = null;
     internal readonly GameInventory? drainInvElement = null;
     internal readonly GameInventory? faucetElement = null;
-    internal readonly GraphNodeStorage? hiddenElement = null;
     internal readonly GraphNodeStorage? afterhourWindow = null;
     internal readonly GraphNodeStorage? vendingFountainElement = null;
     internal readonly GraphNodeStorage? vendingMachineElement = null;

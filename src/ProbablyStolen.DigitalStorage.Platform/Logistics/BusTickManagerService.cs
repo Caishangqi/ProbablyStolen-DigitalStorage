@@ -40,7 +40,7 @@ internal sealed class BusTickManagerService : IDisposable
 
     private bool _postLoadPending;
     private bool _recheckLost;
-    private bool _recheckImports;
+    private bool _recheckSourceTargets;
     private bool _running;
     private bool _disposed;
 
@@ -60,7 +60,7 @@ internal sealed class BusTickManagerService : IDisposable
         _exportStrategy = new GridExportStrategy(power, resolver, events, transfers, Scope);
         _budgetTicks = (long)((frameBudget ?? TimeSpan.FromMilliseconds(1)).TotalSeconds * Stopwatch.Frequency);
         Subscriptions = new BusTargetSubscriptions(MarkDirty, Scope);
-        _storage = new StorageEvents(power.Storage, OnNetworkChanged, OnStored, () => _recheckImports = true);
+        _storage = new StorageEvents(power.Storage, OnNetworkChanged, OnStored, () => _recheckSourceTargets = true);
 
         _networkEvents = events.Subscribe(_ => RetryTransfers());
         _transferRetry = events.SubscribeTransferRetry(RetryTransfers);
@@ -139,7 +139,7 @@ internal sealed class BusTickManagerService : IDisposable
         _dirty.Clear();
         _changed.Clear();
         _recheckLost = false;
-        _recheckImports = false;
+        _recheckSourceTargets = false;
         _postLoadPending = false;
         Resolver.ResetSession();
     }
@@ -215,12 +215,12 @@ internal sealed class BusTickManagerService : IDisposable
                 if (!part.IsGone) MarkAll(part.Bus);
         }
         if (MapUIManager.Instance != null && MapUIManager.Instance.IsOutside) return;
-        if (_recheckImports)
+        if (_recheckSourceTargets)
         {
-            _recheckImports = false;
+            _recheckSourceTargets = false;
             Resolver.Invalidate();
             foreach (var part in _parts.Values.ToArray())
-                if (part.Kind == IOBusKind.Import && !part.IsGone) MarkAll(part.Bus);
+                if (!part.IsGone) MarkAll(part.Bus);
         }
         if (_recheckLost)
         {

@@ -5,12 +5,14 @@ using ProbablyStolen.DigitalStorage.Api.Integration;
 
 namespace ProbablyStolen.DigitalStorage.Compat.ProbablyIndustrial;
 
-internal sealed class IndustrialStockSource : INativeStockOfferSource
+internal sealed class IndustrialStockSource : INativeStockOfferSource, INativeExportInventorySource
 {
     private static readonly HashSet<GameItem> Reservations = new();
     [ThreadStatic] private static OfferQuery? _offerQuery;
     private readonly Type _stockGrid;
     private readonly Type _manualStock;
+    private readonly Type? _feedGrid;
+    private readonly Func<GameInventory, bool>? _isInput;
     private readonly Func<GameInventory, bool> _region;
     private readonly Func<GameInventory, bool> _pickup;
     private readonly Func<GameItem, GameItem> _create;
@@ -23,10 +25,12 @@ internal sealed class IndustrialStockSource : INativeStockOfferSource
     internal IndustrialStockSource(Type stockGrid, Type manualStock, Func<GameInventory, bool> region, Func<GameInventory, bool> pickup,
         Func<GameItem, GameItem> create, Func<GameItem, bool> held, Func<GameItem, bool> protectedItem,
         Func<GameItem, bool> offer, Func<GameInventory, GameItem, bool> canExpel,
-        ConditionalWeakTable<GameInventory, GameGridInventory[]> ports)
+        ConditionalWeakTable<GameInventory, GameGridInventory[]> ports, Type? feedGrid, Func<GameInventory, bool>? isInput)
     {
         _stockGrid = stockGrid;
         _manualStock = manualStock;
+        _feedGrid = feedGrid;
+        _isInput = isInput;
         _region = region;
         _pickup = pickup;
         _create = create;
@@ -40,8 +44,10 @@ internal sealed class IndustrialStockSource : INativeStockOfferSource
     public bool IsImportInventory(GameInventory inventory)
     {
         var type = inventory.GetType();
-        return (type == _stockGrid || type == _manualStock) && _pickup(inventory);
+        return (type == _stockGrid || type == _manualStock) ? _pickup(inventory) : IsExportInventory(inventory);
     }
+
+    public bool IsExportInventory(GameInventory inventory) => inventory.GetType() == _feedGrid && _isInput?.Invoke(inventory) == true;
 
     public NativeSourceTransfer GetTransfer(GameItem root, bool automated)
     {

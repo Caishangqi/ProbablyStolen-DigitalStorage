@@ -56,6 +56,13 @@ public interface INativeInventorySource
     GameItem? CreateUnit(GameItem root);
 }
 
+/// <summary>Optionally admits a native inventory subclass as an export bus target while the source is active.</summary>
+public interface INativeExportInventorySource : INativeInventorySource
+{
+    /// <summary>Recognizes an export target, subject to the host's other target and insertion checks.</summary>
+    bool IsExportInventory(GameInventory inventory);
+}
+
 /// <summary>Provides the native accounting evidence for inventories that publish a unit backed by a separate root.</summary>
 public interface INativeStockOfferSource : INativeInventorySource
 {

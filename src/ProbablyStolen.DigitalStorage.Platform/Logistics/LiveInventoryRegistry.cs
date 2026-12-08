@@ -34,8 +34,8 @@ internal sealed class LiveInventoryRegistry
         SessionToken = NewSessionToken();
     }
 
-    internal bool SupportsInventory(GameInventory grid, bool allowSourceInventory) =>
-        BusInventoryEligibility.IsSupportedInventory(grid, allowSourceInventory ? _sources : null);
+    internal bool SupportsInventory(GameInventory grid, IOBusKind kind) =>
+        BusInventoryEligibility.IsSupportedInventory(grid, kind, _sources);
 
     /// <summary>Gets the 16-hex token of the currently loaded game session.</summary>
     internal string SessionToken { get; private set; }
@@ -116,13 +116,13 @@ internal sealed class LiveInventoryRegistry
     }
 
     /// <summary>Counts live ownerless inventories bearing <paramref name="identifier"/>.</summary>
-    internal int CountNamedOwnerless(string identifier, bool allowSourceInventory)
+    internal int CountNamedOwnerless(string identifier, IOBusKind kind)
     {
         EnsureSeeded();
         var count = 0;
         foreach (var candidate in EnumerateLiveCore())
         {
-            if (!SupportsInventory(candidate, allowSourceInventory)) continue;
+            if (!SupportsInventory(candidate, kind)) continue;
             if (candidate.GetParentItem() != null) continue;
             if (string.Equals(candidate.identifier, identifier, StringComparison.Ordinal)) count++;
         }
@@ -131,8 +131,7 @@ internal sealed class LiveInventoryRegistry
     }
 
     /// <summary>Resolves a named ownerless inventory, rejecting missing or ambiguous matches.</summary>
-    internal bool TryResolveNamed(string? identifier, out GameInventory? grid, out BusTargetLoss loss,
-        bool allowSourceInventory)
+    internal bool TryResolveNamed(string? identifier, IOBusKind kind, out GameInventory? grid, out BusTargetLoss loss)
     {
         grid = null;
         if (string.IsNullOrWhiteSpace(identifier))
@@ -145,7 +144,7 @@ internal sealed class LiveInventoryRegistry
         GameInventory? match = null;
         foreach (var candidate in EnumerateLiveCore())
         {
-            if (!SupportsInventory(candidate, allowSourceInventory)) continue;
+            if (!SupportsInventory(candidate, kind)) continue;
             if (candidate.GetParentItem() != null) continue;
             if (!string.Equals(candidate.identifier, identifier, StringComparison.Ordinal)) continue;
             if (match != null && !ReferenceEquals(match, candidate))

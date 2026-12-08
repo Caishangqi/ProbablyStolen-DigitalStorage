@@ -15,20 +15,23 @@ internal sealed class BusTargetHighlighter : IDisposable
     private readonly IOBusWindow _owner;
     private readonly NativeHighlightView _view = new();
     private BusSlotConfig? _shown;
+    private long _sourceRevision;
 
     internal BusTargetHighlighter(IOBusWindow owner) => _owner = owner ?? throw new ArgumentNullException(nameof(owner));
 
     /// <summary>Highlights a slot's target, or hides the highlight for an empty, unlinked or lost slot.</summary>
     internal void ShowSlot(BusSlotConfig? slot)
     {
-        if (ReferenceEquals(slot, _shown))
+        var revision = _owner.Resolver.InventorySourceRevision;
+        if (ReferenceEquals(slot, _shown) && revision == _sourceRevision)
         {
             _view.RetryIncompleteHighlight();
             return;
         }
 
         _shown = slot;
-        if (slot?.Target is not { } key || !_owner.Resolver.TryResolve(key, out var grid, out _, _owner.Kind == IOBusKind.Import) || grid == null)
+        _sourceRevision = revision;
+        if (slot?.Target is not { } key || !_owner.Resolver.TryResolve(key, _owner.Kind, out var grid, out _) || grid == null)
         {
             _view.Hide();
             return;

@@ -8,11 +8,11 @@ using ProbablyStolen.DigitalStorage.Api.Integration;
 
 namespace ProbablyStolen.DigitalStorage.Compat.ProbablyIndustrial;
 
-/// <summary>Connects Probably Industrial's native stock and export offers to digital storage input.</summary>
+/// <summary>Connects Probably Industrial's native stock and furnace feed grid to digital storage.</summary>
 [IntegrationPlugin]
 public sealed class ProbablyIndustrialPlugin : IntegrationPlugin, IIntegrationVersionPolicy
 {
-    private const string BaselineVersion = "0.1.157";
+    private const string StaticBaselineVersion = "0.1.174";
 
     /// <inheritdoc />
     public override string PluginUid => "digital_storage:probably_industrial";
@@ -46,8 +46,9 @@ public sealed class ProbablyIndustrialPlugin : IntegrationPlugin, IIntegrationVe
             return;
         }
 
-        if (registration.DetectedModVersion != BaselineVersion)
-            registration.Log.Warning("industrial_version_unverified", "This Probably Industrial version differs from the static compatibility baseline.");
+        if (registration.DetectedModVersion != StaticBaselineVersion)
+            registration.Log.Warning("industrial_version_unverified",
+                $"This Probably Industrial version differs from the static compatibility baseline ({StaticBaselineVersion}).");
 
         try
         {
@@ -83,8 +84,9 @@ public sealed class ProbablyIndustrialPlugin : IntegrationPlugin, IIntegrationVe
                 return;
             }
 
+            var (feedGrid, input) = ProbeFeedGrid(registration.Log);
             sources.AddInventorySource(new IndustrialStockSource(stockGrid, manualStock, region, pickup, create, held,
-                protectedItem, offer, expel, ports));
+                protectedItem, offer, expel, ports, feedGrid, input));
             registration.Patch(reserve, postfix: AccessTools.DeclaredMethod(typeof(IndustrialStockSource), nameof(IndustrialStockSource.Reserved)));
             registration.Patch(canWithdraw, postfix: AccessTools.DeclaredMethod(typeof(IndustrialStockSource), nameof(IndustrialStockSource.ObserveOffer)));
         }
@@ -93,6 +95,29 @@ public sealed class ProbablyIndustrialPlugin : IntegrationPlugin, IIntegrationVe
             registration.Log.Warning("industrial_stock_probe_failed", $"Probably Industrial stock member probing failed ({error.GetType().Name}).");
             sources.FailInventorySource("industrial_stock_signature_mismatch");
         }
+    }
+
+    private static (Type? Grid, Func<GameInventory, bool>? IsInput) ProbeFeedGrid(IIntegrationLog log)
+    {
+        try
+        {
+            var grid = AccessTools.TypeByName("ProbablyIndustrial.ChainFurnace+FeedGrid");
+            if (grid == null) return default;
+            if (grid.IsSealed && grid.BaseType == typeof(GameGridInventory))
+            {
+                var input = Bind<Func<GameInventory, bool>>(
+                    AccessTools.Method("ProbablyIndustrial.FurnaceStacks:IsInput"), typeof(bool), typeof(GameInventory));
+                if (input != null) return (grid, input);
+            }
+        }
+        catch (Exception error)
+        {
+            log.Warning("industrial_feed_grid_unavailable", $"Probably Industrial furnace feed grid probing failed ({error.GetType().Name}).");
+            return default;
+        }
+
+        log.Warning("industrial_feed_grid_unavailable", "Probably Industrial furnace feed grid members do not match the expected signatures.");
+        return default;
     }
 
     private static bool IsField(FieldInfo? field, Type type, MethodInfo? owner) =>

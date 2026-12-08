@@ -71,7 +71,7 @@ internal sealed partial class StorageService
             while (pieces < maxPieces && units < maxUnits)
             {
                 var sink = new InventoryRootSink(target, wholeRootOnly: true, useNativeDragSearch: true, operation: _operation,
-                    exportUnitLimit: maxUnits - units);
+                    exportUnitLimit: maxUnits - units, inventorySources: _owner.InventorySources);
                 ExtractResult result;
                 try
                 {

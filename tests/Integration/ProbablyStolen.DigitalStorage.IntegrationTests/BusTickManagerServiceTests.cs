@@ -1,7 +1,6 @@
 using System;
 using System.Linq;
 using NUnit.Framework;
-using ProbablyStolen.DigitalStorage.Api.Integration;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Common.Application.Events;
@@ -11,6 +10,7 @@ using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 using ProbablyStolen.DigitalStorage.Platform.Content;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
+using ProbablyStolen.DigitalStorage.Platform.Localization;
 using ProbablyStolen.DigitalStorage.Platform.Logistics;
 using ProbablyStolen.DigitalStorage.Platform.Network;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
@@ -25,7 +25,7 @@ public sealed class BusTickManagerServiceTests
     public void ConfirmedTerminalOrOverflowStore_WakesItemsAndRoomOnlyInItsOwnNetwork(bool overflow)
     {
         using var fixture = new IoPortTransferFixture();
-        var targets = new BusTargetResolver();
+        var targets = CreateTargets();
         using var buses = Create(fixture, targets);
         using var hooks = IOBusHooks.Attach(buses);
         var terminal = fixture.AddTerminal();
@@ -46,7 +46,7 @@ public sealed class BusTickManagerServiceTests
         Assert.That(items.Results[0].Wait, Is.EqualTo(BusWait.Items));
         Assert.That(disconnected.Results[0].Wait, Is.EqualTo(BusWait.Items));
         var disconnectedRuns = 0;
-        targets.Resolving = key =>
+        targets.Registry.Resolving = key =>
         {
             if (key.Equals(BusTargetKey.NamedInventory("target-40"))) disconnectedRuns++;
         };
@@ -102,7 +102,7 @@ public sealed class BusTickManagerServiceTests
     public void ImportBus_LeavesItsNetworkMachineAndStoresDisconnectedMachineOnTheSameFloor()
     {
         using var fixture = new IoPortTransferFixture();
-        var targets = new BusTargetResolver();
+        var targets = CreateTargets();
         using var buses = Create(fixture, targets);
         var terminal = fixture.AddTerminal();
         terminal.RemovalProbe = () => true;
@@ -122,7 +122,7 @@ public sealed class BusTickManagerServiceTests
     public void LastNightWindow_ImportWakesRoomAndSendsTheNewSmallerItem()
     {
         using var fixture = new IoPortTransferFixture();
-        var targets = new BusTargetResolver();
+        var targets = CreateTargets();
         using var buses = Create(fixture, targets);
         var terminal = fixture.AddTerminal();
         var source = new GameGridInventory();
@@ -154,7 +154,7 @@ public sealed class BusTickManagerServiceTests
     public void DaytimeExport_WakesStuckImportsOnlyInItsOwnNetwork()
     {
         using var fixture = new IoPortTransferFixture();
-        var targets = new BusTargetResolver();
+        var targets = CreateTargets();
         using var buses = Create(fixture, targets);
         var terminal = fixture.AddTerminal();
         var stock = Put(terminal, fixture, "apple");
@@ -191,7 +191,7 @@ public sealed class BusTickManagerServiceTests
     public void OnFrame_LaterTransferRetryWakesTheSlotThatExportedItsLastItem()
     {
         using var fixture = new IoPortTransferFixture();
-        var targets = new BusTargetResolver();
+        var targets = CreateTargets();
         using var buses = Create(fixture, targets);
         var terminal = fixture.AddTerminal();
         var target = SmallItemTarget();
@@ -247,41 +247,52 @@ public sealed class BusTickManagerServiceTests
             BuiltinBusLayouts.Create(), new CategoryLog(logger, category), fixture.NetworkEvents, TimeSpan.FromMinutes(1));
     }
 
-    [Test]
-    public void InventorySourceChangeRevalidatesAnAlreadyRegisteredImportLink()
+    private static BusTargetResolver CreateTargets() => new(new ModText(), () => 0);
+
+    [TestCase(IOBusKind.Import, false)]
+    [TestCase(IOBusKind.Export, false)]
+    [TestCase(IOBusKind.Export, true)]
+    public void InventorySourceChange_RevalidatesRegisteredLinksByDirection(IOBusKind kind, bool emptyWhitelist)
     {
         using var fixture = new IoPortTransferFixture();
-        var targets = new BusTargetResolver();
+        var sources = fixture.Storage.InventorySources;
+        var targets = new BusTargetResolver(new ModText(), () => 0, sources);
         using var buses = Create(fixture, targets);
         var terminal = fixture.AddTerminal();
-        var stock = new GameGridInventory();
-        var part = Attach(buses, targets, fixture, IOBusDefinition.Import, 50, stock, terminal, "ore");
-        var key = BusTargetKey.NamedInventory("target-50");
-        targets.Targets.Remove(key);
-        buses.MarkAll(part.Bus);
+        var definition = kind == IOBusKind.Import ? IOBusDefinition.Import : IOBusDefinition.Export;
+        var grid = new DerivedGrid();
+        var rules = emptyWhitelist ? Array.Empty<string>() : new[] { "ore" };
+        var link = Attach(buses, targets, fixture, definition, 50, grid, terminal, rules);
+        var native = Attach(buses, targets, fixture, definition, 51, new GameGridInventory(), terminal, "ore");
+        var unknown = Attach(buses, targets, fixture, definition, 52, new DerivedGrid(), terminal, "ore");
+        buses.MarkAll(link.Bus);
+        buses.MarkAll(native.Bus);
+        buses.MarkAll(unknown.Bus);
         buses.OnFrame();
-        Assert.That(part.Targets[0], Is.EqualTo(BusTargetStatus.Lost));
+        Assert.That(link.Targets[0], Is.EqualTo(BusTargetStatus.Lost));
 
-        var provider = new InventorySource();
-        targets.Targets.Add(key, stock);
-        fixture.Storage.InventorySources.Activate("stock", provider);
+        sources.Activate("stock", new ImportInventorySource(grid));
         buses.OnFrame();
-        Assert.That(part.Targets[0], Is.EqualTo(BusTargetStatus.Connected));
+        Assert.That(link.Targets[0], Is.EqualTo(kind == IOBusKind.Import ? BusTargetStatus.Connected : BusTargetStatus.Lost));
 
-        targets.Targets.Remove(key);
-        fixture.Storage.InventorySources.Withdraw("stock");
+        sources.Withdraw("stock");
+        sources.Activate("feed", new ExportInventorySource(grid));
         buses.OnFrame();
-        Assert.That(part.Targets[0], Is.EqualTo(BusTargetStatus.Lost));
+        Assert.That(link.Targets[0], Is.EqualTo(BusTargetStatus.Connected));
+        Assert.That(unknown.Targets[0], Is.EqualTo(BusTargetStatus.Lost));
+        if (emptyWhitelist)
+        {
+            Assert.That(grid.onSlotRemoveItemEndFunc, Is.Null);
+            Assert.That(link.Results.ContainsKey(0), Is.False);
+        }
+
+        sources.Withdraw("feed");
+        buses.OnFrame();
+        Assert.That(link.Targets[0], Is.EqualTo(BusTargetStatus.Lost));
+        Assert.That(native.Targets[0], Is.EqualTo(BusTargetStatus.Connected));
     }
 
-    private sealed class InventorySource : INativeInventorySource
-    {
-        public bool IsImportInventory(GameInventory inventory) => true;
-        public NativeSourceTransfer GetTransfer(GameItem root, bool automated) => NativeSourceTransfer.NoMatch;
-        public int? GetImportStock(GameInventory inventory, string itemId) => null;
-        public IDisposable? Reserve(GameItem root) => null;
-        public GameItem? CreateUnit(GameItem root) => null;
-    }
+    private sealed class DerivedGrid : GameGridInventory { }
 
     private static IOBusPart Attach(BusTickManagerService buses, BusTargetResolver targets, IoPortTransferFixture fixture,
         IOBusDefinition definition, int id, GameInventory inventory, GameItem? adjacent, params string[] itemIds)
@@ -290,7 +301,7 @@ public sealed class BusTickManagerServiceTests
         fixture.Grid.Place(bus);
         if (adjacent != null) fixture.Grid.Touch(adjacent, bus);
         var target = BusTargetKey.NamedInventory($"target-{id}");
-        targets.Targets.Add(target, inventory);
+        targets.Registry.Targets.Add(target, inventory);
         var rules = itemIds.Select((item, position) => PartitionRule.ForSample(item, position, new ItemKey(item)));
         var slot = BusSlotConfig.New(0).With(target: target, itemRules: rules);
         var format = definition.Kind == IOBusKind.Import ? (IBusTagFormat)ImportBusTagFormat.Instance : ExportBusTagFormat.Instance;

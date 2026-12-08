@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Integration;
+using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Integration;
 
@@ -34,7 +35,7 @@ internal sealed class NativeInventorySources
         Changed?.Invoke();
     }
 
-    internal bool AdmitsInventory(GameInventory inventory)
+    internal bool AdmitsInventory(GameInventory inventory, IOBusKind kind)
     {
         if (_active.Count == 0) return false;
         foreach (var (id, activation) in _active.ToArray())
@@ -42,7 +43,13 @@ internal sealed class NativeInventorySources
             if (!IsCurrent(id, activation)) continue;
             try
             {
-                if (activation.Source.IsImportInventory(inventory) && IsCurrent(id, activation)) return true;
+                var admitted = kind switch
+                {
+                    IOBusKind.Import => activation.Source.IsImportInventory(inventory),
+                    IOBusKind.Export => activation.Source is INativeExportInventorySource export && export.IsExportInventory(inventory),
+                    _ => false
+                };
+                if (admitted && IsCurrent(id, activation)) return true;
             }
             catch (Exception error)
             {

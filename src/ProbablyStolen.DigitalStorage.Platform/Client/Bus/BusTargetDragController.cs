@@ -20,10 +20,11 @@ internal sealed class BusTargetDragController : IDisposable
     private readonly IOBusWindow _owner;
     private readonly Action<BusTargetKey, string> _link;
     private readonly Action<string> _refuse;
-    private readonly List<NativeHighlightView> _candidates = new();
+    private readonly Dictionary<GameInventory, NativeHighlightView> _candidates = new();
     private readonly NativeHighlightView _hover = new();
     private Image? _ghost;
     private GameInventory? _hovered;
+    private long _sourceRevision;
 
     internal BusTargetDragController(IOBusWindow owner, Action<BusTargetKey, string> link, Action<string> refuse)
     {
@@ -35,13 +36,12 @@ internal sealed class BusTargetDragController : IDisposable
     /// <summary>Gets whether a drag is in progress.</summary>
     internal bool IsDragging { get; private set; }
 
-    private bool AllowsSourceInventory => _owner.Kind == IOBusKind.Import;
-
     /// <summary>Starts a drag from the target button.</summary>
     internal void Begin()
     {
         if (IsDragging) return;
         IsDragging = true;
+        _sourceRevision = _owner.Resolver.InventorySourceRevision;
         ShowCandidates();
     }
 
@@ -55,16 +55,33 @@ internal sealed class BusTargetDragController : IDisposable
             return;
         }
 
+        var revision = _owner.Resolver.InventorySourceRevision;
+        var sourcesChanged = revision != _sourceRevision;
+
         var mouse = (Vector2)Input.mousePosition;
         var pointer = new PointerPoint(mouse.x, mouse.y);
         MoveGhost(mouse);
         var grid = BusDropClassifier.Classify(pointer, _owner.CustomWindow.root.transform, _ghost?.transform,
-            _owner.Resolver.Registry, AllowsSourceInventory);
-        if (!ReferenceEquals(grid, _hovered))
+            _owner.Resolver.Registry, _owner.Kind);
+        if (sourcesChanged || !ReferenceEquals(grid, _hovered))
         {
+            var previous = _hovered;
+            _hover.Hide();
             _hovered = grid;
-            if (grid == null) _hover.Hide();
-            else _hover.ShowWhole(grid, _owner.Resolver.TryCreateKey(grid, out _, out _, AllowsSourceInventory)
+            if (sourcesChanged)
+            {
+                _sourceRevision = revision;
+                ClearCandidates();
+                ShowCandidates();
+            }
+            else
+            {
+                if (previous != null && _candidates.TryGetValue(previous, out var blue))
+                    blue.ShowWhole(previous, RenderHandler.BackgroundColor.Blue);
+                if (grid != null && _candidates.TryGetValue(grid, out var candidate)) candidate.Hide();
+            }
+
+            if (grid != null) _hover.ShowWhole(grid, _owner.Resolver.TryCreateKey(grid, _owner.Kind, out _, out _)
                 ? RenderHandler.BackgroundColor.Green : RenderHandler.BackgroundColor.Red);
         }
         else _hover.RetryIncompleteHighlight();
@@ -77,7 +94,7 @@ internal sealed class BusTargetDragController : IDisposable
             return;
         }
 
-        if (_owner.Resolver.TryCreateKey(grid, out var key, out var refusal, AllowsSourceInventory)) _link(key, _owner.Resolver.Path(grid));
+        if (_owner.Resolver.TryCreateKey(grid, _owner.Kind, out var key, out var refusal)) _link(key, _owner.Resolver.Path(grid));
         else _refuse(refusal ?? "bus_refuse_not_grid");
     }
 
@@ -95,20 +112,25 @@ internal sealed class BusTargetDragController : IDisposable
         IsDragging = false;
         _hovered = null;
         _hover.Hide();
-        foreach (var view in _candidates) view.Dispose();
-        _candidates.Clear();
+        ClearCandidates();
         if (_ghost != null) UnityEngine.Object.Destroy(_ghost.gameObject);
         _ghost = null;
     }
 
+    private void ClearCandidates()
+    {
+        foreach (var view in _candidates.Values) view.Dispose();
+        _candidates.Clear();
+    }
+
     private void ShowCandidates()
     {
-        foreach (var grid in VisibleInventoryScanner.EnumerateVisible(_owner.Resolver.Registry, AllowsSourceInventory))
+        foreach (var grid in VisibleInventoryScanner.EnumerateVisible(_owner.Resolver.Registry, _owner.Kind))
         {
-            if (!_owner.Resolver.TryCreateKey(grid, out _, out _, AllowsSourceInventory)) continue;
+            if (!_owner.Resolver.TryCreateKey(grid, _owner.Kind, out _, out _)) continue;
             var view = new NativeHighlightView();
-            view.ShowWhole(grid, RenderHandler.BackgroundColor.Blue);
-            _candidates.Add(view);
+            if (!ReferenceEquals(grid, _hovered)) view.ShowWhole(grid, RenderHandler.BackgroundColor.Blue);
+            _candidates.Add(grid, view);
         }
     }
 

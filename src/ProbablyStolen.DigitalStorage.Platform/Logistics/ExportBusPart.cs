@@ -82,14 +82,7 @@ internal sealed class ExportBusPart : IOBusPart
         {
             if (!read.Config.TryGet(ordinal, out var config)) continue;
             var filter = Configs.Filter(Bus, config);
-            // A slot without a whitelist sends nothing, so it neither resolves nor watches its target.
-            if (filter.IsEmpty)
-            {
-                Service.Subscriptions.Release(Bus, ordinal);
-                continue;
-            }
-
-            if (!TryResolveSlot(ordinal, out var slot, out var grid)) continue;
+            if (!TryResolveSlot(ordinal, out var slot, out var grid, watchTarget: !filter.IsEmpty) || filter.IsEmpty) continue;
             inputs.Add(new ExportSlotInput(ordinal, filter, slot.Keep, CanonicalAttributeSource.Instance));
             targets[ordinal] = grid;
         }

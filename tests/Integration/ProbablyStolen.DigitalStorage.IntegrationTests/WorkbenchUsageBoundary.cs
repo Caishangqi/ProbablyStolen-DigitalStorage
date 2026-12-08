@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
 
-internal class PixelElement : GraphNodeStorage
+public class PixelElement : GraphNodeStorage
 {
     private GraphNodeStorage? _renderingParent;
     internal readonly PixelHandler handler = new();
@@ -18,6 +18,7 @@ internal sealed class PixelHandler
 {
     internal readonly object gameObject = new();
     internal readonly PixelRectTransform rectTransform = new();
+    internal PixelWindow? FindParentWindow() => null;
 }
 
 internal sealed class PixelRectTransform
@@ -35,6 +36,7 @@ internal sealed class PixelWindow : GraphNodeStorage
     internal readonly List<GameItem> parentItems = new();
     internal PixelElement? childElement;
     internal bool isLocked = false;
+    internal string titleString = string.Empty;
     internal void Validate() { }
 }
 

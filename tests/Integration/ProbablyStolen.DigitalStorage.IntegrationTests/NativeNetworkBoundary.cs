@@ -187,6 +187,8 @@ public class GameItem : GraphNodeStorage
     internal Action<GameItem>? onChangeAmountItemFunc = null;
     internal Action<GameItem, GameInventory, SlotMarker>? onSlotChangeAmountItemFunc = null;
     internal long NegotiatedValue { get; set; }
+    internal long unitValue { get; set; }
+    internal long unitBaseValue { get; set; }
     internal long GetNegociatedValue() => NegotiatedValue;
     internal bool MayStack(GameItem other) => mayStackItemFunc?.Invoke(this, other) == true && other.mayStackItemFunc?.Invoke(this, other) == true;
     internal int MaxNumAdd() => maxSlotAmountItemFunc?.Invoke(this, this, 999) ?? 0;
@@ -232,7 +234,7 @@ internal sealed class InventoryRoots : List<GameItem>
     }
 }
 
-public class GameInventory : GraphNodeStorage
+public class GameInventory : PixelElement
 {
     internal string identifier = string.Empty;
     internal GameItem? Owner;
@@ -316,7 +318,7 @@ public class GameInventory : GraphNodeStorage
     }
 }
 
-public sealed class GameGridInventory : GameInventory
+public class GameGridInventory : GameInventory
 {
     public GameGridInventory() { }
 
