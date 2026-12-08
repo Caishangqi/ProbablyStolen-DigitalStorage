@@ -77,6 +77,19 @@ internal sealed class GameBindingTests
     }
 
     [Test]
+    public void CellTooltipValuationPrunesPanelsAtTheNativeStorageCollectionBoundary()
+    {
+        var collectRow = AccessTools.Method(typeof(MachineryPanelRow), "CollectStorage", Type.EmptyTypes);
+        var collectPanel = AccessTools.Method(typeof(MachineryPanel), nameof(MachineryPanel.CollectStorage),
+            new[] { typeof(List<GraphNodeStorage>) });
+        var applier = new LookupOnly();
+        GamePatchInstaller.Install(new[] { CellTooltipValuationPatches.Group() }, applier);
+
+        Assert.That(applier.Prefixes, Does.Contain((collectPanel, nameof(CellTooltipValuationPatches.CollectStorage))));
+        Assert.That(PatchProcessor.GetOriginalInstructions(collectRow).Any(instruction => instruction.Calls(collectPanel)), Is.True);
+    }
+
+    [Test]
     public void ImportBusOverflow_UsesExactNativeMethodAndReentryGuard()
     {
         var group = GamePatchGroups.Create().Single(candidate => candidate.Feature == GameFeature.ImportBusOverflow);
@@ -187,9 +200,11 @@ internal sealed class GameBindingTests
     private sealed class LookupOnly : IGamePatchApplier
     {
         internal List<string> Unbound { get; } = new();
+        internal List<(MethodBase Target, string Prefix)> Prefixes { get; } = new();
 
         public void Apply(MethodBase target, GamePatch patch)
         {
+            if (patch.Prefix is { } prefix) Prefixes.Add((target, prefix.Name));
             foreach (var method in new[] { patch.Prefix, patch.Postfix, patch.Finalizer })
             {
                 if (method == null) continue;

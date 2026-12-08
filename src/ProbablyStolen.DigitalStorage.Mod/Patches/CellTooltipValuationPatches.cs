@@ -14,8 +14,8 @@ internal static class CellTooltipValuationPatches
         new GamePatch("GameItemElement.GetTooltipBasic",
             () => AccessTools.Method(typeof(GameItemElement), "GetTooltipBasic", Type.EmptyTypes),
             transpiler: AccessTools.Method(typeof(CellTooltipValuationPatches), nameof(RouteTooltipPrices))),
-        new GamePatch("MachineryTabs.CollectStorage",
-            () => AccessTools.Method(typeof(MachineryTabs), "CollectStorage", new[] { typeof(List<GraphNodeStorage>) }),
+        new GamePatch("MachineryPanel.CollectStorage",
+            () => AccessTools.Method(typeof(MachineryPanel), nameof(MachineryPanel.CollectStorage), new[] { typeof(List<GraphNodeStorage>) }),
             prefix: AccessTools.Method(typeof(CellTooltipValuationPatches), nameof(CollectStorage))),
         new GamePatch("GameItem.GetCurrentChildValue",
             () => AccessTools.Method(typeof(GameItem), "GetCurrentChildValue", new[] { typeof(bool), typeof(bool), typeof(bool), typeof(bool) }),
@@ -45,7 +45,7 @@ internal static class CellTooltipValuationPatches
         return code;
     }
 
-    internal static bool CollectStorage(MachineryTabs __instance) => CellTooltipValuation.CollectPages(__instance);
+    internal static bool CollectStorage(MachineryPanel __instance) => CellTooltipValuation.ShouldCollectPanel(__instance.role);
 
     internal static IEnumerable<CodeInstruction> RouteChildWalk(IEnumerable<CodeInstruction> instructions)
     {
