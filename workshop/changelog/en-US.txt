@@ -1,7 +1,8 @@
-1.0.4
+1.0.5
 
-You can now store Digital Storage equipment and components in your digital inventory.
+Storage cell tooltips now show cached usage totals without scanning every stored item on hover.
 
-- You can store machines from other networks with their contents intact. Disconnect machines from the destination network before storing them there.
-- You can store assembled cells even when they contain items. Take a cell out of its drive and place it in an inventory grid before dragging it into the terminal.
-- When the network layout changes, the controller tries to refill its energy buffer from the power source in its slot.
+- The tooltip shows Loading cell details... while those totals are being read. The displayed value now excludes stored items and still includes the installed storage component and modules.
+- Fixed compatibility with DS Stocking Helper 0.7.6.
+- Controllers retain their stored energy when moved, including when stored in and retrieved from the digital inventory.
+- Split GitHub Actions into separate workflows for core checks, tooling tests, and quality checks.
