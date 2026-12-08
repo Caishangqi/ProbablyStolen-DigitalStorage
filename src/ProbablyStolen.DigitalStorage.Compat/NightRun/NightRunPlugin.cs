@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Reflection;
-using System.Reflection.Emit;
 using HarmonyLib;
 using ProbablyStolen.DigitalStorage.Api;
 using ProbablyStolen.DigitalStorage.Api.Integration;
@@ -14,7 +12,8 @@ namespace ProbablyStolen.DigitalStorage.Compat.NightRun;
 public sealed class NightRunPlugin : IntegrationPlugin, IIntegrationVersionPolicy
 {
     internal const string ModId = "nightrun";
-    private const string TargetVersion = "0.1.8.1";
+    private const string PreviousVersion = "0.1.8.1";
+    private const string AuditedVersion = "0.2.2.3";
     private IIntegrationOption<bool>? _protect;
     private IIntegrationLog? _log;
     private Action<GameItem>? _forget;
@@ -37,10 +36,10 @@ public sealed class NightRunPlugin : IntegrationPlugin, IIntegrationVersionPolic
     /// <inheritdoc />
     public override string SettingTooltipKey => "integration_nightrun_tooltip";
 
-    bool IIntegrationVersionPolicy.SupportsVersion(string version) => string.Equals(version, TargetVersion, StringComparison.Ordinal);
+    bool IIntegrationVersionPolicy.SupportsVersion(string version) => true;
 
     /// <inheritdoc />
-    public override bool CanEnableByDefault() => NightRunTargets.Resolve(Read, out _) != null;
+    public override bool CanEnableByDefault() => true;
 
     /// <inheritdoc />
     public override void RegisterSettings(IIntegrationConfig config) =>
@@ -50,15 +49,14 @@ public sealed class NightRunPlugin : IntegrationPlugin, IIntegrationVersionPolic
     /// <inheritdoc />
     public override void Register(IIntegrationRegistration registration)
     {
-        if (!((IIntegrationVersionPolicy)this).SupportsVersion(registration.DetectedModVersion))
-        {
-            registration.Fail("unsupported_version");
-            return;
-        }
+        if (registration.DetectedModVersion is not (PreviousVersion or AuditedVersion))
+            registration.Log.Warning("nightrun_version_unverified", "This NightRun version has not been checked. Probing its return and ground-loss bindings.");
+
         var targets = NightRunTargets.Resolve(Read, out var failure);
         if (targets == null)
         {
-            registration.Fail(failure);
+            if (registration is IPatchBindingRegistration binding) binding.FailBinding(failure);
+            else registration.Fail(failure);
             return;
         }
         var forget = (Action<GameItem>)targets.Forget.CreateDelegate(typeof(Action<GameItem>));
@@ -67,7 +65,7 @@ public sealed class NightRunPlugin : IntegrationPlugin, IIntegrationVersionPolic
         var noteName = targets.NoteName.CreateDelegate(typeof(NightRunPatches.NoteNameCall<>).MakeGenericType(kind));
         NightRunPatches.SendToStore = fallback;
         NightRunPatches.NoteName = noteName;
-        NightRunPatches.Lost = Enum.ToObject(kind, NightRunTargets.LostReturnCode);
+        NightRunPatches.Lost = targets.Lost;
         _forget = forget;
         _log = registration.Log;
 
@@ -107,6 +105,5 @@ public sealed class NightRunPlugin : IntegrationPlugin, IIntegrationVersionPolic
         NightRunPatches.ForgetNativeOrigin = null;
     }
 
-    private static IReadOnlyList<(OpCode Opcode, object? Operand)> Read(MethodBase method) =>
-        PatchProcessor.ReadMethodBody(method).Select(code => (code.Key, (object?)code.Value)).ToArray();
+    private static IReadOnlyList<CodeInstruction> Read(MethodBase method) => PatchProcessor.GetOriginalInstructions(method);
 }

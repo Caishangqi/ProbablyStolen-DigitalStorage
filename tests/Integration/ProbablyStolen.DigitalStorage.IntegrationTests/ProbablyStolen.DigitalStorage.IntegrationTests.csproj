@@ -161,6 +161,7 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Integration\IntegrationHost.cs" Link="Integration\IntegrationHost.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Integration\IntegrationNotice.cs" Link="Integration\IntegrationNotice.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Integration\IIntegrationVersionPolicy.cs" Link="Api\IIntegrationVersionPolicy.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Integration\IPatchBindingRegistration.cs" Link="Api\IPatchBindingRegistration.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\ClientDemandHighlight\DemandClassifier.cs" Link="Compat\DemandClassifier.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Integration\IntegrationSettingsView.cs" Link="Integration\IntegrationSettingsView.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Integration\IntegrationPorts.cs" Link="Integration\IntegrationPorts.cs" />

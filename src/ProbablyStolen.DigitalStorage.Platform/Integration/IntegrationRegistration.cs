@@ -7,7 +7,7 @@ using ProbablyStolen.DigitalStorage.Api.Integration;
 namespace ProbablyStolen.DigitalStorage.Platform.Integration;
 
 /// <summary>Collects what one plugin requests in its register phase; the host applies it afterwards.</summary>
-internal sealed class IntegrationRegistration : ITerminalDecorationRegistration, INativeInventorySourceRegistration
+internal sealed class IntegrationRegistration : ITerminalDecorationRegistration, INativeInventorySourceRegistration, IPatchBindingRegistration
 {
     private static readonly System.Text.RegularExpressions.Regex DecorationId =
         new("^[a-z0-9_.-]+$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
@@ -43,6 +43,13 @@ internal sealed class IntegrationRegistration : ITerminalDecorationRegistration,
     internal string? Failure { get; private set; }
 
     internal bool SourceFailure { get; private set; }
+    internal bool BindingFailure { get; private set; }
+
+    void IPatchBindingRegistration.FailBinding(string reason)
+    {
+        BindingFailure = true;
+        Fail(reason);
+    }
 
     internal INativeInventorySource? InventorySource { get; private set; }
 

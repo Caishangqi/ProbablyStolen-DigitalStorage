@@ -644,6 +644,26 @@ public sealed class IntegrationHostTests
     }
 
     [Test]
+    public void PatchBindingMismatch_ReportsErrorWithoutApplyingPatches()
+    {
+        var plugin = new FakePlugin
+        {
+            Patch = registration =>
+            {
+                registration.Patch(Target, Prefix);
+                ((IPatchBindingRegistration)registration).FailBinding("target_field_mismatch");
+            }
+        };
+        using var host = Started(plugin);
+
+        Assert.That(host.StateOf(Uid), Is.EqualTo(IntegrationState.Incompatible));
+        Assert.That(_settings.UiLocked[Uid], Is.True);
+        Assert.That(_log.Single().Severity, Is.EqualTo(IntegrationSeverity.Error));
+        Assert.That(_log.Single().Reason, Is.EqualTo("target_field_mismatch"));
+        Assert.That(_patcher.Applied, Is.Empty);
+    }
+
+    [Test]
     public void DefaultOnRangeVersion_WithMissingTarget_RemainsInactive()
     {
         _environment.Versions["other_mod"] = "3.6.8.6";

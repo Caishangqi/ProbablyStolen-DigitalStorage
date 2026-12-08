@@ -2,6 +2,7 @@ using ProbablyStolen.DigitalStorage.Api.Networking.Energy;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection.Emit;
 using HarmonyLib;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Api;
@@ -361,7 +362,7 @@ internal sealed class NightRunReturnsTests
     [Test]
     public void PluginRegistersAllTargetsAndReadsTheCurrentSettingAcrossRuntimeScopes()
     {
-        PatchProcessor.MethodBody = global::NightRun.CallSites.Read;
+        PatchProcessor.OriginalInstructions = global::NightRun.CallSites.Read;
         try
         {
             var plugin = new NightRunPlugin();
@@ -392,28 +393,113 @@ internal sealed class NightRunReturnsTests
         }
         finally
         {
-            PatchProcessor.MethodBody = null;
+            PatchProcessor.OriginalInstructions = null;
         }
     }
 
-    [TestCase("0.1.8.0", "unsupported_version")]
-    [TestCase("0.1.8.1", "nightrun_fallback_calls")]
-    public void UnsupportedVersionOrMissingCallQueuesNoPartialPatches(string version, string reason)
+    [TestCase("0.1.8.1", false)]
+    [TestCase("0.2.2.3", false)]
+    [TestCase("9.0.1", true)]
+    [TestCase("", true)]
+    [TestCase("unparseable", true)]
+    public void VersionOnlyAffectsWarningsWhenTargetsMatch(string version, bool warns)
     {
-        PatchProcessor.MethodBody = method => method.Name == nameof(global::NightRun.GameBridge.ReturnStrays)
-            ? Array.Empty<KeyValuePair<System.Reflection.Emit.OpCode, object>>() : global::NightRun.CallSites.Read(method);
+        PatchProcessor.OriginalInstructions = global::NightRun.CallSites.Read;
         try
         {
             var plugin = new NightRunPlugin();
             var registration = new IntegrationRegistration(version, _runtime, plugin.PluginUid, _log);
-            Assert.That(plugin.CanEnableByDefault(), Is.False);
+            Assert.That(((IIntegrationVersionPolicy)plugin).SupportsVersion(version), Is.True);
             plugin.Register(registration);
-            Assert.That(registration.Failure, Is.EqualTo(reason));
+            Assert.That(registration.Failure, Is.Null);
+            Assert.That(registration.Patches, Has.Count.EqualTo(11));
+            Assert.That(_log.Warnings.Contains("nightrun_version_unverified"), Is.EqualTo(warns));
+        }
+        finally
+        {
+            PatchProcessor.OriginalInstructions = null;
+        }
+    }
+
+    [TestCase(typeof(global::NightRun.HomeReturn.Kind), 4)]
+    [TestCase(typeof(NewKind), 5)]
+    public void LostReturnCodeUsesTheNamedField(Type enumType, int expected)
+    {
+        var lost = NightRunTargets.FindLost(enumType);
+        Assert.That(lost, Is.EqualTo(Enum.ToObject(enumType, expected)));
+    }
+
+    [TestCase(typeof(MissingKind))]
+    [TestCase(typeof(AliasedKind))]
+    public void MissingOrAmbiguousLostFieldIsRejected(Type enumType) =>
+        Assert.That(NightRunTargets.FindLost(enumType), Is.Null);
+
+    private enum NewKind { Origin, Store, Stay, Crate, Counter, Lost }
+    private enum MissingKind { Origin, Store }
+    private enum AliasedKind { Origin, Store, Lost = Store }
+
+    [TestCase("0.1.8.1")]
+    [TestCase("9.0.1")]
+    public void MissingCallFailsBindingAndQueuesNoPartialPatches(string version)
+    {
+        PatchProcessor.OriginalInstructions = method => method.Name == nameof(global::NightRun.GameBridge.ReturnStrays)
+            ? new List<CodeInstruction>() : global::NightRun.CallSites.Read(method);
+        try
+        {
+            var plugin = new NightRunPlugin();
+            var registration = new IntegrationRegistration(version, _runtime, plugin.PluginUid, _log);
+            Assert.That(plugin.CanEnableByDefault(), Is.True);
+            plugin.Register(registration);
+            Assert.That(registration.Failure, Is.EqualTo("nightrun_fallback_calls"));
+            Assert.That(registration.BindingFailure, Is.True);
             Assert.That(registration.Patches, Is.Empty);
         }
         finally
         {
-            PatchProcessor.MethodBody = null;
+            PatchProcessor.OriginalInstructions = null;
+        }
+    }
+
+    [TestCase("<SweepToStore>b__0", "constant")]
+    [TestCase("<SweepToStore>b__0", "destination")]
+    [TestCase("<SweepToStore>b__0", "overwrite")]
+    [TestCase(nameof(global::NightRun.GameBridge.ReturnStrays), "constant")]
+    [TestCase(nameof(global::NightRun.GameBridge.ReturnStrays), "destination")]
+    [TestCase(nameof(global::NightRun.GameBridge.ReturnStrays), "overwrite")]
+    [TestCase(nameof(global::NightRun.StoreShelf.Restore), "bypass")]
+    public void InvalidFallbackFlowFailsBindingEvenWhenCallsMatch(string caller, string change)
+    {
+        PatchProcessor.OriginalInstructions = method =>
+        {
+            var codes = global::NightRun.CallSites.Read(method);
+            if (method.Name != caller) return codes;
+            if (change == "bypass")
+            {
+                var jump = new CodeInstruction(OpCodes.Br_S, codes[^1].labels.Single());
+                jump.labels.AddRange(codes[4].labels);
+                codes[4].labels.Clear();
+                codes.Insert(4, jump);
+                return codes;
+            }
+
+            var branch = codes.FindIndex(code => code.opcode == OpCodes.Beq_S);
+            if (change == "destination") codes[branch].operand = codes[1].operand;
+            else if (change == "constant") codes[branch - 1].opcode = OpCodes.Ldc_I4_5;
+            else codes.InsertRange(branch - 2, new[] { new CodeInstruction(OpCodes.Ldc_I4_0), new CodeInstruction(OpCodes.Stloc_0) });
+            return codes;
+        };
+        try
+        {
+            var plugin = new NightRunPlugin();
+            var registration = new IntegrationRegistration("9.0.1", _runtime, plugin.PluginUid, _log);
+            plugin.Register(registration);
+            Assert.That(registration.Failure, Is.EqualTo("nightrun_fallback_calls"));
+            Assert.That(registration.BindingFailure, Is.True);
+            Assert.That(registration.Patches, Is.Empty);
+        }
+        finally
+        {
+            PatchProcessor.OriginalInstructions = null;
         }
     }
 

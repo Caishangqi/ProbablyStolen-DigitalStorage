@@ -112,7 +112,7 @@ internal static class NightRunPatches
     private static IEnumerable<CodeInstruction> ReplaceCall(IEnumerable<CodeInstruction> instructions, MethodInfo? target, MethodInfo replacement)
     {
         var codes = instructions.Select(code => new CodeInstruction(code)).ToList();
-        var index = target == null ? -1 : NightRunTargets.SingleCall(codes.Select(code => (code.opcode, (object?)code.operand)).ToArray(), target);
+        var index = target == null ? -1 : NightRunTargets.SingleCall(codes, target);
         if (index < 0) throw new InvalidOperationException("A NightRun return call changed.");
         codes[index].operand = replacement;
         return codes;

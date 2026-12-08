@@ -305,10 +305,12 @@ internal sealed class IntegrationHost : IDisposable
             var reason = registration.Failure switch
             {
                 "a patch target was not found" => "patch_target_missing",
-                _ when (entry.HasVersionPolicy || registration.SourceFailure) && IsReasonCode(registration.Failure) => registration.Failure,
+                _ when (entry.HasVersionPolicy || registration.SourceFailure || registration.BindingFailure) &&
+                    IsReasonCode(registration.Failure) => registration.Failure,
                 _ => "registration_rejected"
             };
-            Report(entry, reason, registration.SourceFailure ? IntegrationSeverity.Error : IntegrationSeverity.Warning);
+            var severity = registration.SourceFailure || registration.BindingFailure ? IntegrationSeverity.Error : IntegrationSeverity.Warning;
+            Report(entry, reason, severity);
             return;
         }
 

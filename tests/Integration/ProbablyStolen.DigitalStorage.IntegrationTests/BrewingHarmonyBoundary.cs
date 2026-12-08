@@ -75,6 +75,19 @@ internal static class CodeInstructionExtensions
         return instruction;
     }
 
+    internal static bool IsStloc(this CodeInstruction code) => code.opcode == OpCodes.Stloc || code.opcode == OpCodes.Stloc_S ||
+        code.opcode == OpCodes.Stloc_0 || code.opcode == OpCodes.Stloc_1 || code.opcode == OpCodes.Stloc_2 || code.opcode == OpCodes.Stloc_3;
+
+    internal static bool IsLdloc(this CodeInstruction code) => code.opcode == OpCodes.Ldloc || code.opcode == OpCodes.Ldloc_S ||
+        code.opcode == OpCodes.Ldloc_0 || code.opcode == OpCodes.Ldloc_1 || code.opcode == OpCodes.Ldloc_2 || code.opcode == OpCodes.Ldloc_3;
+
+    internal static bool LoadsConstant(this CodeInstruction code, long value) => code.opcode.Value switch
+    {
+        >= 0x15 and <= 0x1e => code.opcode.Value - 0x16 == value,
+        0x1f or 0x20 => Convert.ToInt64(code.operand) == value,
+        _ => false
+    };
+
     internal static int LocalIndex(this CodeInstruction instruction)
     {
         if (instruction.opcode == OpCodes.Ldloc_0 || instruction.opcode == OpCodes.Stloc_0) return 0;
