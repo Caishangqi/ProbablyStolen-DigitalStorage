@@ -25,7 +25,6 @@ using UnityEngine;
 using UnityEngine.UI;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 using ProbablyStolen.DigitalStorage.Common.Diagnostics;
-using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Widgets;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client;
 
@@ -281,11 +280,7 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
     {
         _rows = CountRows();
         _scrollRow = Math.Max(0, Math.Min(MaxScroll, _scrollRow));
-        var wellWidth = BodyWidth + 2 * MachineryBox.RecessInset;
-        MachinerySection.BeginPanel(builder, _text.Get(_draft.Mode == PartitionMode.Whitelist
-            ? "partition_mode_whitelist" : "partition_mode_blacklist"), wellWidth);
-        MachinerySection.BeginIntake(builder, wellWidth, 0f);
-        builder.BeginRow(Gap);
+        builder.BeginRow(TerminalWindowMetrics.ScrollbarGap);
 
         var slot = SlotMetrics.SlotPixels;
         builder.BeginGrid(Columns, slot, slot, spacing: TerminalWindowMetrics.CellSpacing);
@@ -306,8 +301,6 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
                 _scrollRow = row;
                 FillGrid();
             });
-        builder.End();
-        builder.End();
         builder.End();
         _gridRange = _grid.CreateDropHighlight(GridWidth, TerminalWindowMetrics.GetGridHeight(SlotMetrics, VisibleRows));
         FillGrid();
