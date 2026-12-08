@@ -129,8 +129,14 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellHealth.cs" Link="Storage\CellHealth.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Diagnostics\CellLogFields.cs" Link="Diagnostics\CellLogFields.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredItemPresence.cs" Link="Storage\StoredItemPresence.cs" />
-    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredItemChanges.cs" Link="Storage\StoredItemChanges.cs" />
-    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredRootChecks.cs" Link="Storage\StoredRootChecks.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\ReferenceEquality.cs" Link="Storage\ReferenceEquality.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredItemLocator.cs" Link="Storage\StoredItemLocator.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredItemChangeQueue.cs" Link="Storage\StoredItemChangeQueue.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredRootReconciler.cs" Link="Storage\StoredRootReconciler.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredItemChangePipeline.cs" Link="Storage\StoredItemChangePipeline.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredItemReadScope.cs" Link="Storage\StoredItemReadScope.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\EnumTagChangeSignal.cs" Link="Storage\EnumTagChangeSignal.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredItemNightSettlement.cs" Link="Storage\StoredItemNightSettlement.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredRootKeys.cs" Link="Storage\StoredRootKeys.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellReadProfile.cs" Link="Storage\CellReadProfile.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellContentsTag.cs" Link="Storage\CellContentsTag.cs" />

@@ -182,8 +182,6 @@ internal sealed partial class StorageService
             for (var index = 0; index < _mounts.Count; index++)
                 if (BasicCellHandler.Version(_mounts[index].Cell) != _mounts[index].Version) changed.Add(index);
             if (changed.Count == 0) return true;
-            // A deferred identity check may still drop a changed cell's contents; sum it after the check.
-            if (changed.Any(index => StoredItemChanges.HasPendingCheck(_mounts[index].Cell))) return true;
 
             var before = new Dictionary<ItemKey, Total>();
             foreach (var index in changed)

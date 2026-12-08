@@ -16,5 +16,7 @@ internal static class StoredItemPresencePatch
         new GamePatch("PlayerStore.FindAllItem", () => AccessTools.Method(typeof(PlayerStore), nameof(PlayerStore.FindAllItem)),
             postfix: AccessTools.Method(typeof(StoredItemPresencePatch), nameof(Postfix))));
 
-    private static void Postfix(List<GameItem> __result) => StoredItemPresence.HideStored(__result);
+    // The night settlement's own walk hands the items it leaves out to the settlement.
+    private static void Postfix(List<GameItem> __result) =>
+        StoredItemPresence.HideStored(__result, NightSettlementHooks.LeftOutCollector());
 }

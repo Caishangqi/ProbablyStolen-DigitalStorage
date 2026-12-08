@@ -345,7 +345,7 @@ public sealed class SupplierStorageTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void TryDrain_StoredRootIdentityChanges_WaitsForTheDeferredCheckThenReportsBothTypes(bool inReadScope)
+    public void TryDrain_StoredRootIdentityChanges_ReportsBothTypesAtOnce(bool inReadScope)
     {
         using var fixture = new IoPortTransferFixture();
         var terminal = fixture.AddTerminal();
@@ -356,29 +356,28 @@ public sealed class SupplierStorageTests
         BasicCellHandler.InvalidateWithRoots(cell);
         var oldKey = StorageService.Identify(root)!;
         var scheduled = new Queue<Action>();
-        var evictions = 0;
-        using var watch = WatchChanges(scheduled, () => evictions++);
+        var announced = 0;
+        using var watch = WatchChanges(scheduled, () => announced++);
         using var read = Open(fixture, terminal);
         Assert.That(read.FindPreviewSample(oldKey), Is.SameAs(root));
 
         if (inReadScope)
         {
-            using (StoredItemChanges.Read(root)) ChangeTag(root, "updated");
+            using (StoredItemReadScope.Read(root)) ChangeTag(root, "updated");
         }
         else
         {
-            StoredItemChanges.Changing(root);
+            StoredItemReadScope.Changing(root);
             root.shortDescription = "updated";
-            StoredItemChanges.Changed(root, restorable: true);
+            StoredItemChangePipeline.Report(root, restorable: true);
         }
         var newKey = StorageService.Identify(root)!;
         Assert.That(newKey, Is.Not.EqualTo(oldKey));
-        Assert.That(Drain(read), Is.Empty, "The changed cell waits for its deferred check.");
 
-        scheduled.Dequeue()();
-        Assert.That(evictions, Is.EqualTo(1));
-        Assert.That(BasicCellHandler.IsLoaded(cell), Is.False);
         var changes = Drain(read);
+        Assert.That(BasicCellHandler.IsLoaded(cell), Is.True, "Only the changed slot was updated.");
+        scheduled.Dequeue()();
+        Assert.That(announced, Is.EqualTo(1));
         Assert.That(changes.Single(change => change.Entry.Key.Equals(oldKey)).Entry.Amount, Is.Zero);
         Assert.That(changes.Single(change => change.Entry.Key.Equals(newKey)).Entry.Amount, Is.EqualTo(1));
         Assert.That(read.FindPreviewSample(newKey), Is.SameAs(root));
@@ -443,27 +442,23 @@ public sealed class SupplierStorageTests
     private static void ChangeTag(GameItem item, string value)
     {
         item.ModifyTag("test_identity", tag => tag.Enable().SetString(value));
-        StoredItemChanges.Changed(item, restorable: false);
+        StoredItemChangePipeline.Report(item, restorable: false);
     }
 
     private static IDisposable WatchChanges(Queue<Action> scheduled, Action changed)
     {
-        var checks = new StoredRootChecks<GameItem, GameItem>(scheduled.Enqueue, StoredItemChanges.StillMatches,
-            BasicCellHandler.InvalidateWithRoots, changed);
-        StoredItemChanges.Activate(new StoredItemChanges(StoredItemChanges.Locate, () => false, checks));
-        return new ChangeWatch(checks);
+        var pipeline = new StoredItemChangePipeline(StoredItemLocator.Locate, () => false, scheduled.Enqueue,
+            StoredRootReconciler.ForCells(), CellPages.NotifyContentsChanged, changed);
+        StoredItemChangePipeline.Activate(pipeline);
+        return new ChangeWatch(pipeline);
     }
 
     private sealed class ChangeWatch : IDisposable
     {
-        private readonly StoredRootChecks<GameItem, GameItem> _checks;
+        private readonly StoredItemChangePipeline _pipeline;
 
-        internal ChangeWatch(StoredRootChecks<GameItem, GameItem> checks) => _checks = checks;
+        internal ChangeWatch(StoredItemChangePipeline pipeline) => _pipeline = pipeline;
 
-        public void Dispose()
-        {
-            StoredItemChanges.Activate(null);
-            _checks.Close();
-        }
+        public void Dispose() => _pipeline.Close();
     }
 }

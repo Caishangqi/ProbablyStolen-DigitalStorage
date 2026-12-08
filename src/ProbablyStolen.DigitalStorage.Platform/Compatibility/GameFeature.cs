@@ -15,6 +15,15 @@ public enum GameFeature
     /// <summary>Notices changes other code makes to stored items and undoes those made while this mod reads them.</summary>
     StoredItemChanges,
 
+    /// <summary>Notices enum-keyed tag changes, which the game makes through generic members, on stored items.</summary>
+    StoredEnumTagChanges,
+
+    /// <summary>Notices unit count changes on stored items.</summary>
+    StoredAmountChanges,
+
+    /// <summary>Cools stolen stored items each night and settles stored item changes before the last hopper window.</summary>
+    StoredNightSettlement,
+
     /// <summary>Module bay expansion stages on storage machines.</summary>
     ModuleBayExpansion,
 

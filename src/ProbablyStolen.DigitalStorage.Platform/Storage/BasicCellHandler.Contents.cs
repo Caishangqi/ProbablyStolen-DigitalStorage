@@ -10,7 +10,8 @@ namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 /// <summary>
 /// The loaded contents of each cell: the type in every strip slot and the usage per type. A cell's pages are read
 /// root by root once, the first time the cell is used; after that the contents are the record of what the cell holds,
-/// and this mod's verified moves update them in place.
+/// and this mod's verified moves update them in place. Changes to stored items are checked before the contents are
+/// used (<see cref="StoredItemChangePipeline"/>).
 /// <para>
 /// The native pages stay the saved form. Contents are dropped when the pages change in a way the contents did not
 /// follow: a page callback outside this mod's own moves, a layout write other than appending a page, a stored root
@@ -64,6 +65,7 @@ internal static partial class BasicCellHandler
     /// <exception cref="InvalidOperationException">The cell must be loaded and its pages cannot be read.</exception>
     internal static CellView LoadView(GameItem cell, CellWriteState writeState)
     {
+        StoredItemChangePipeline.EnsureCurrent(cell);
         if (!IsLoaded(cell) || !Loaded.TryGetValue(cell, out var contents))
         {
             var view = CellPages.Read(cell, StoredRootKeys.Identify, writeState);
@@ -85,6 +87,7 @@ internal static partial class BasicCellHandler
     /// <exception cref="InvalidOperationException">The pages cannot be read.</exception>
     internal static IEnumerable<int> LoadSteps(GameItem cell, bool trackRecord = true)
     {
+        StoredItemChangePipeline.EnsureCurrent(cell);
         if (Loaded.TryGetValue(cell, out _)) yield break;
         var version = Version(cell);
         IReadOnlyList<PageView>? pages = null;
@@ -134,6 +137,60 @@ internal static partial class BasicCellHandler
     {
         Loaded.Remove(cell);
         NoteChange(cell);
+    }
+
+    /// <summary>Takes the units a cell's contents count for a root now, with the contents they come from.</summary>
+    internal static CountedUnits Count(GameItem cell, int units) =>
+        new(units, Loaded.TryGetValue(cell, out var contents) ? contents.Usage : null);
+
+    /// <summary>
+    /// Gets whether a cell's contents still hold a count taken from them. A cell that is not loaded holds no count to
+    /// correct; contents loaded or changed since then counted the root as it was at that time.
+    /// </summary>
+    internal static bool StillCounted(GameItem cell, CountedUnits counted) =>
+        !Loaded.TryGetValue(cell, out var contents) ||
+        ReferenceEquals(contents.Usage, counted.Usage) && contents.Usage.Revision == counted.Revision;
+
+    /// <summary>
+    /// Brings the slot of one stored root in a loaded cell up to date with the live root: its type and unit count move
+    /// from what the slot recorded to what the root holds now, and nothing else in the contents is read again.
+    /// </summary>
+    /// <param name="cell">The cell.</param>
+    /// <param name="root">A root of the cell that changed.</param>
+    /// <param name="counted">The units the contents counted for the root, when its count changed since; otherwise
+    /// null, and the count is taken as unchanged. The caller has checked it with <see cref="StillCounted"/>.</param>
+    /// <returns><see cref="RootUpdate.Failed"/> when the slot cannot be updated safely; the caller drops the contents.</returns>
+    internal static RootUpdate UpdateRoot(GameItem cell, GameItem root, CountedUnits? counted)
+    {
+        if (!Loaded.TryGetValue(cell, out var contents)) return RootUpdate.Unchanged;
+        // A native removal drops the contents. A move by this mod changes the usage, so a count taken before it no
+        // longer passes StillCounted.
+        if (!ReferenceEquals(CellPages.CellOfStored(root, out var pageIndex), cell)) return RootUpdate.Unchanged;
+        if (pageIndex < 0 || pageIndex >= contents.Pages.Count) return RootUpdate.Failed;
+        var page = contents.Pages[pageIndex];
+        if (page.Kind != PageKind.Strip || page.IsProtected) return RootUpdate.Failed;
+        var slot = StripLayout.SlotIndexAt(page.Geometry, root.modifiedShape.minX, root.modifiedShape.minY);
+        if (page.KeyAt(slot) is not { } oldKey) return RootUpdate.Failed;
+        // The recorded area assumes the page's slot size; a root whose footprint changed no longer fits that record.
+        if (!CellPages.SizeOf(root).Equals(page.Geometry.SlotSize)) return RootUpdate.Failed;
+        var newUnits = root.unitCount;
+        var oldUnits = counted?.Units ?? newUnits;
+        if (newUnits <= 0 || oldUnits <= 0 || StoredRootKeys.Identify(root) is not { } newKey) return RootUpdate.Failed;
+        if (oldKey.Equals(newKey) && oldUnits == newUnits) return RootUpdate.Unchanged;
+
+        var size = page.Geometry.SlotSize;
+        var oldArea = CellUsage.AreaOf(size, oldUnits);
+        var recorded = contents.Usage.Get(oldKey);
+        if (recorded.Units < oldUnits || recorded.AreaUnits < oldArea) return RootUpdate.Failed;
+        // The type's only root carries all of its units.
+        if (recorded.Pieces == 1 && recorded.Units != oldUnits) return RootUpdate.Failed;
+        contents.Usage.Remove(oldKey, oldUnits, oldArea);
+        contents.Usage.Add(newKey, newUnits, CellUsage.AreaOf(size, newUnits));
+        page.Release(slot);
+        page.Occupy(slot, newKey);
+        contents.Samples = null;
+        NoteChange(cell);
+        return RootUpdate.Updated;
     }
 
     /// <summary>
@@ -202,6 +259,19 @@ internal static partial class BasicCellHandler
     }
 
     private static bool IsDestroyed(GameItem item) => item is GameItemElement element && element.IsDestroyed();
+
+    /// <summary>The outcome of bringing one root's slot up to date.</summary>
+    internal enum RootUpdate
+    {
+        /// <summary>The contents already matched the root, or do not hold it.</summary>
+        Unchanged,
+
+        /// <summary>The slot's type or the cell's totals changed.</summary>
+        Updated,
+
+        /// <summary>The slot could not be updated safely.</summary>
+        Failed
+    }
 
     private sealed class Counter
     {

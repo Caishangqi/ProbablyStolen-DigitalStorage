@@ -50,7 +50,7 @@ internal sealed class NativeItemMove : IItemMovePort
     // Callbacks of this mod's own moves can change the moved item; the move confirms that root itself.
     public bool Detach()
     {
-        using var quiet = StoredItemChanges.Silence();
+        using var quiet = StoredItemChangePipeline.Silence();
         try { return Mutate(_source, () => _source == null || _source.Expel(_item)); }
         finally { _checks.ObserveDetach?.Invoke(); }
     }
@@ -62,7 +62,7 @@ internal sealed class NativeItemMove : IItemMovePort
     public void Attach()
     {
         if (_target == null || _item.parentInventory != null || (_checkedShape ?? _targetShape) is not { } shape) return;
-        using var quiet = StoredItemChanges.Silence();
+        using var quiet = StoredItemChangePipeline.Silence();
         _item.modifiedShape = shape;
         Mutate(_target, () => _target.UncheckedAccept(_item));
     }
@@ -99,7 +99,7 @@ internal sealed class NativeItemMove : IItemMovePort
         else return;
         if (_checks.ApproveReturn?.Invoke() == false || _item.parentInventory != null ||
             !NetworkStoreAdmission.HasValidParent(_item, _source)) return;
-        using var quiet = StoredItemChanges.Silence();
+        using var quiet = StoredItemChangePipeline.Silence();
         _item.modifiedShape = shape;
         Mutate(_source, () => _source.UncheckedAccept(_item));
     }

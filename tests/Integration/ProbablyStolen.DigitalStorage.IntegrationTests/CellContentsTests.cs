@@ -104,32 +104,233 @@ internal sealed class CellContentsTests
 
     [TestCase(true)]
     [TestCase(false)]
-    public void StoredRootChange_LoadedCellWaitsForTheCheck_UnloadedCellStartsItsLoadOver(bool loaded)
+    public void StoredRootChange_MovesTheVersionAndKeepsContentsWhoseTypeHeld(bool loaded)
     {
         var root = Root("bread", 0);
         var scheduled = new Queue<Action>();
-        var checks = new StoredRootChecks<GameItem, GameItem>(scheduled.Enqueue, StoredItemChanges.StillMatches,
-            BasicCellHandler.InvalidateWithRoots, () => { });
-        StoredItemChanges.Activate(new StoredItemChanges(StoredItemChanges.Locate, () => false, checks));
-        try
-        {
-            if (loaded) BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
-            var version = BasicCellHandler.Version(_cell);
+        using var watch = Watch(scheduled.Enqueue);
+        if (loaded) BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+        var version = BasicCellHandler.Version(_cell);
 
-            StoredItemChanges.Changing(root);
-            root.shortDescription = "touched";
-            StoredItemChanges.Changed(root, restorable: true);
+        StoredItemReadScope.Changing(root);
+        root.shortDescription = "touched";
+        StoredItemChangePipeline.Report(root, restorable: true);
 
-            Assert.That(BasicCellHandler.Version(_cell) == version, Is.EqualTo(loaded));
-            Assert.That(scheduled, Has.Count.EqualTo(1));
-            scheduled.Dequeue()();
-            Assert.That(BasicCellHandler.IsLoaded(_cell), Is.EqualTo(loaded), "The type did not change.");
-        }
-        finally
+        Assert.That(BasicCellHandler.Version(_cell), Is.Not.EqualTo(version));
+        Assert.That(scheduled, Has.Count.EqualTo(1));
+        scheduled.Dequeue()();
+        Assert.That(BasicCellHandler.IsLoaded(_cell), Is.EqualTo(loaded), "The type did not change.");
+    }
+
+    [Test]
+    public void StoredRootTypeChange_UpdatesOnlyItsSlot()
+    {
+        var root = Root("bread", 0);
+        var other = Root("cheese", 1);
+        using var watch = Watch(_ => { });
+        var usage = BasicCellHandler.LoadView(_cell, CellWriteState.Writable).Usage;
+        var reads = _page.childItems.SnapshotReads;
+
+        root.identifier = "toast";
+        StoredItemChangePipeline.Report(root, restorable: false);
+        var view = BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+
+        Assert.That(view.Usage, Is.SameAs(usage), "The contents were kept.");
+        Assert.That(_page.childItems.SnapshotReads, Is.EqualTo(reads), "The page was not read again.");
+        Assert.That(view.Usage.Contains(new ItemKey("bread")), Is.False);
+        Assert.That(view.Usage.Get(new ItemKey("toast")).Pieces, Is.EqualTo(1));
+        Assert.That(view.Usage.Get(new ItemKey("cheese")).Pieces, Is.EqualTo(1));
+        Assert.That(view.Pages[1].KeyAt(0), Is.EqualTo(new ItemKey("toast")));
+        Assert.That(StoredRootKeys.TryGetKept(other, out _), Is.True);
+    }
+
+    [Test]
+    public void StoredRootAmountChange_MovesTheCountInPlace()
+    {
+        var root = Root("bread", 0);
+        using var watch = Watch(_ => { });
+        var usage = BasicCellHandler.LoadView(_cell, CellWriteState.Writable).Usage;
+        var before = usage.Get(new ItemKey("bread"));
+
+        root.unitCount = before.Units == 1 ? 3 : (int)before.Units + 2;
+        StoredItemChangePipeline.ReportUnitCount(root, (int)before.Units);
+        var view = BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+
+        Assert.That(view.Usage, Is.SameAs(usage));
+        var after = view.Usage.Get(new ItemKey("bread"));
+        Assert.That(after.Units, Is.EqualTo(root.unitCount));
+        Assert.That(after.AreaUnits, Is.EqualTo(before.AreaUnits / before.Units * root.unitCount));
+        Assert.That(after.Pieces, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void StoredRootAmountAndTypeChange_InOneBatch_MovesTheOriginalCount()
+    {
+        var root = Root("bread", 0);
+        using var watch = Watch(_ => { });
+        var usage = BasicCellHandler.LoadView(_cell, CellWriteState.Writable).Usage;
+        var units = (int)usage.Get(new ItemKey("bread")).Units;
+
+        root.unitCount = units + 1;
+        StoredItemChangePipeline.ReportUnitCount(root, units);
+        root.identifier = "toast";
+        StoredItemChangePipeline.Report(root, restorable: false);
+        var view = BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+
+        Assert.That(view.Usage, Is.SameAs(usage));
+        Assert.That(view.Usage.Contains(new ItemKey("bread")), Is.False);
+        Assert.That(view.Usage.Get(new ItemKey("toast")).Units, Is.EqualTo(units + 1));
+    }
+
+    [Test]
+    public void StoredRootChangeThatDoesNotMatchTheRecord_DropsTheContentsButKeepsOtherTypes()
+    {
+        var root = Root("bread", 0);
+        var other = Root("cheese", 1);
+        using var watch = Watch(_ => { });
+        BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+
+        // A count the contents never held cannot be moved out of them.
+        StoredItemChangePipeline.ReportUnitCount(root, previousUnits: 1000);
+        StoredItemChangePipeline.EnsureCurrent(_cell);
+
+        Assert.That(BasicCellHandler.IsLoaded(_cell), Is.False);
+        Assert.That(StoredRootKeys.TryGetKept(other, out _), Is.True);
+    }
+
+    [Test]
+    public void StoredRootTypeChange_OfOneOfSeveralRoots_KeepsThePieceCounts()
+    {
+        var first = Root("bread", 0);
+        Root("bread", 1);
+        using var watch = Watch(_ => { });
+        var before = BasicCellHandler.LoadView(_cell, CellWriteState.Writable).Usage.Get(new ItemKey("bread"));
+
+        first.identifier = "toast";
+        StoredItemChangePipeline.Report(first, restorable: false);
+        var usage = BasicCellHandler.LoadView(_cell, CellWriteState.Writable).Usage;
+
+        Assert.That(usage.Get(new ItemKey("bread")).Pieces, Is.EqualTo(1));
+        Assert.That(usage.Get(new ItemKey("bread")).Units, Is.EqualTo(before.Units - first.unitCount));
+        Assert.That(usage.Get(new ItemKey("toast")).Pieces, Is.EqualTo(1));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void StoredRootCountPending_WhenThisModMovesTheRoot_DropsTheContents(bool partly)
+    {
+        var root = Root("bread", 0);
+        root.unitCount = 5;
+        using var watch = Watch(_ => { });
+        var view = BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+        var size = new BoundingSize(1, 2);
+
+        root.unitCount = 3;
+        StoredItemChangePipeline.ReportUnitCount(root, previousUnits: 5);
+        // The move counts the root's live units, not the ones the contents still hold.
+        if (partly)
         {
-            StoredItemChanges.Activate(null);
-            checks.Close();
+            using (StoredItemChangePipeline.Silence()) root.unitCount = 2;
+            view.RecordUnitsRemoved(new ItemKey("bread"), 1, size);
         }
+        else
+        {
+            NativeItemMove.Mutate(_page, () => _page.Expel(root));
+            view.RecordRemoved(1, 0, new ItemKey("bread"), 3, size);
+        }
+        StoredItemChangePipeline.EnsureCurrent(_cell);
+
+        Assert.That(BasicCellHandler.IsLoaded(_cell), Is.False);
+        var reread = BasicCellHandler.LoadView(_cell, CellWriteState.Writable).Usage.Get(new ItemKey("bread"));
+        Assert.That(reread.Units, Is.EqualTo(partly ? 2 : 0), "The cell is read again from its pages.");
+    }
+
+    [Test]
+    public void StoredRootCountChangedByARead_AfterTheReadUpdatedTheCell_DropsTheContents()
+    {
+        var root = Root("bread", 0);
+        var other = Root("bread", 1);
+        root.unitCount = 5;
+        using var watch = Watch(_ => { });
+        BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+
+        root.unitCount = 4;
+        StoredItemChangePipeline.ReportUnitCount(root, previousUnits: 5);
+        using (StoredItemReadScope.Read(root))
+        {
+            root.unitCount = 3;
+            StoredItemChangePipeline.ReportUnitCount(root, previousUnits: 4);
+            // A read of the same cell inside the read already moves the count to 3.
+            BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+            Assert.That(BasicCellHandler.IsLoaded(_cell), Is.True);
+        }
+        StoredItemChangePipeline.EnsureCurrent(_cell);
+
+        Assert.That(BasicCellHandler.IsLoaded(_cell), Is.False);
+        var reread = BasicCellHandler.LoadView(_cell, CellWriteState.Writable).Usage.Get(new ItemKey("bread"));
+        Assert.That(reread.Units, Is.EqualTo(3 + other.unitCount));
+        Assert.That(reread.Pieces, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void StoredRootCountTheOnlyRootDoesNotCarry_DropsTheContents()
+    {
+        var root = Root("bread", 0);
+        root.unitCount = 5;
+        using var watch = Watch(_ => { });
+        BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+
+        root.unitCount = 6;
+        StoredItemChangePipeline.ReportUnitCount(root, previousUnits: 3);
+        StoredItemChangePipeline.EnsureCurrent(_cell);
+
+        Assert.That(BasicCellHandler.IsLoaded(_cell), Is.False);
+    }
+
+    [Test]
+    public void StoredRootFootprintChange_DropsTheContents()
+    {
+        var root = Root("bread", 0);
+        using var watch = Watch(_ => { });
+        BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+
+        root.modifiedShape = root.modifiedShape with { globalWidth = 2 };
+        StoredItemChangePipeline.Report(root, restorable: false);
+        StoredItemChangePipeline.EnsureCurrent(_cell);
+
+        Assert.That(BasicCellHandler.IsLoaded(_cell), Is.False);
+    }
+
+    [Test]
+    public void StoredRootEmptied_DropsTheContents()
+    {
+        var root = Root("bread", 0);
+        root.unitCount = 2;
+        using var watch = Watch(_ => { });
+        BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+
+        root.unitCount = 0;
+        StoredItemChangePipeline.ReportUnitCount(root, previousUnits: 2);
+        StoredItemChangePipeline.EnsureCurrent(_cell);
+
+        Assert.That(BasicCellHandler.IsLoaded(_cell), Is.False);
+    }
+
+    private static IDisposable Watch(Action<Action> schedule)
+    {
+        var pipeline = new StoredItemChangePipeline(StoredItemLocator.Locate, () => false, schedule,
+            StoredRootReconciler.ForCells(), CellPages.NotifyContentsChanged, () => { });
+        StoredItemChangePipeline.Activate(pipeline);
+        return new Closing(pipeline);
+    }
+
+    private sealed class Closing : IDisposable
+    {
+        private readonly StoredItemChangePipeline _pipeline;
+
+        internal Closing(StoredItemChangePipeline pipeline) => _pipeline = pipeline;
+
+        public void Dispose() => _pipeline.Close();
     }
 
     [Test]

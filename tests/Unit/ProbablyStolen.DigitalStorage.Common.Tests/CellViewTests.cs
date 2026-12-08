@@ -61,6 +61,21 @@ public sealed class CellViewTests
     }
 
     [Test]
+    public void Usage_RevisionChangesWithEveryChangeAndNotWithARejectedOne()
+    {
+        var usage = new CellUsage();
+        usage.Add(Apple, 3, 12);
+        var added = usage.Revision;
+        usage.RemoveUnits(Apple, 1, 4);
+        var reduced = usage.Revision;
+        Assert.Throws<InvalidOperationException>(new Action(() => usage.Remove(Apple, 5, 20)));
+        var rejected = usage.Revision;
+        usage.Remove(Apple, 2, 8);
+
+        Assert.That(new[] { added, reduced, rejected, usage.Revision }, Is.EqualTo(new long[] { 1, 2, 2, 3 }));
+    }
+
+    [Test]
     public void AreaOf_IsCheckedAndRejectsNegativeUnits()
     {
         Assert.That(CellUsage.AreaOf(new BoundingSize(12, 12), 3), Is.EqualTo(432));

@@ -130,19 +130,17 @@ internal sealed class StoredRootKeysTests
     public void NoticedChange_DropsTheKeptType(bool insideRead, bool restorable)
     {
         var root = Root("bread", 0);
-        var checks = new StoredRootChecks<GameItem, GameItem>(_ => { }, (_, _) => true, _ => { }, () => { });
-        StoredItemChanges.Activate(new StoredItemChanges(item => ReferenceEquals(item, root) ? (_cell, root) : null,
-            () => false, checks));
+        var pipeline = Watch(root);
         try
         {
             StoredRootKeys.Identify(root);
             if (insideRead)
             {
-                using (StoredItemChanges.Read(root)) StoredItemChanges.Changed(root, restorable);
+                using (StoredItemReadScope.Read(root)) StoredItemChangePipeline.Report(root, restorable);
             }
             else
             {
-                StoredItemChanges.Changed(root, restorable);
+                StoredItemChangePipeline.Report(root, restorable);
             }
 
             StoredRootKeys.Identify(root);
@@ -150,7 +148,7 @@ internal sealed class StoredRootKeysTests
         }
         finally
         {
-            StoredItemChanges.Activate(null);
+            pipeline.Close();
         }
     }
 
@@ -158,17 +156,15 @@ internal sealed class StoredRootKeysTests
     public void RestoredChangeInsideARead_KeepsTheType()
     {
         var root = Root("bread", 0);
-        var checks = new StoredRootChecks<GameItem, GameItem>(_ => { }, (_, _) => true, _ => { }, () => { });
-        StoredItemChanges.Activate(new StoredItemChanges(item => ReferenceEquals(item, root) ? (_cell, root) : null,
-            () => false, checks));
+        var pipeline = Watch(root);
         try
         {
             StoredRootKeys.Identify(root);
-            using (StoredItemChanges.Read(root))
+            using (StoredItemReadScope.Read(root))
             {
-                StoredItemChanges.Changing(root);
+                StoredItemReadScope.Changing(root);
                 root.shortDescription = "Wrapped";
-                StoredItemChanges.Changed(root, restorable: true);
+                StoredItemChangePipeline.Report(root, restorable: true);
             }
 
             StoredRootKeys.Identify(root);
@@ -176,8 +172,17 @@ internal sealed class StoredRootKeysTests
         }
         finally
         {
-            StoredItemChanges.Activate(null);
+            pipeline.Close();
         }
+    }
+
+    private StoredItemChangePipeline Watch(GameItem root)
+    {
+        var pipeline = new StoredItemChangePipeline(item => ReferenceEquals(item, root) ? (_cell, root) : null,
+            () => false, _ => { }, new StoredRootReconciler((_, _) => true, (_, _, _) => BasicCellHandler.RootUpdate.Unchanged, _ => { }),
+            _ => { }, () => { });
+        StoredItemChangePipeline.Activate(pipeline);
+        return pipeline;
     }
 
     [Test]

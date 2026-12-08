@@ -13,7 +13,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 /// <para>
 /// A kept type is used only while the root is still on the page it was read on and a few cheap fields (identifier,
 /// feature count, descriptions) are unchanged. It is dropped when the root leaves a page, when a change to it is
-/// noticed (<see cref="StoredItemChanges"/>), and for every root of a cell whose live type did not match its record.
+/// noticed (<see cref="StoredItemChangePipeline"/>), and for every root of a cell whose live type did not match its record.
 /// </para>
 /// </summary>
 internal static class StoredRootKeys

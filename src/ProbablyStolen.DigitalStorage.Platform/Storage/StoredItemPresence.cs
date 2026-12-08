@@ -7,14 +7,17 @@ namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 /// <summary>
 /// Keeps items stored in a network out of the game's view of the items the player has at hand. The game finds those
 /// through <c>PlayerStore.FindAllItem</c>, which walks into cell pages: without this, stored items would age every
-/// night (spoiling, stolen heat, cold expiry) and stored hoppers, alarms and current converters would still work.
-/// Stored items are still data: they keep the state they were stored with, and taking one out resumes it from there
-/// without making up for the nights that passed.
+/// night (spoiling, cold expiry) and stored hoppers, alarms and current converters would still work. Stored items keep
+/// the state they were stored with, and taking one out resumes it from there without making up for the nights that
+/// passed. Stolen heat is the exception: <see cref="StoredItemNightSettlement"/> cools the items the night's walk
+/// left out.
 /// </summary>
 public static class StoredItemPresence
 {
     /// <summary>Removes from <paramref name="items"/> every item lying on a cell page or inside such an item.</summary>
-    public static void HideStored(List<GameItem>? items)
+    /// <param name="items">The game's item list.</param>
+    /// <param name="leftOut">Receives the removed items, or null.</param>
+    public static void HideStored(List<GameItem>? items, List<GameItem>? leftOut = null)
     {
         if (items == null || items.Count == 0) return;
         var known = new Dictionary<GameInventory, bool>(InventoryComparer.Instance);
@@ -34,6 +37,7 @@ public static class StoredItemPresence
             for (var index = 0; index < items.Count; index++)
             {
                 if (!hidden[index]) items[kept++] = items[index];
+                else leftOut?.Add(items[index]);
             }
 
             items.RemoveRange(kept, items.Count - kept);

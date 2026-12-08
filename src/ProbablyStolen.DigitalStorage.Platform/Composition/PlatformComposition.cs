@@ -53,7 +53,8 @@ public sealed class PlatformComposition : IDisposable
     private readonly StorageEventBus _events;
     private readonly StoredItemEvents _storedItems;
     private readonly StoredItemWindows _storedItemWindows;
-    private StoredRootChecks<GameItem, GameItem>? _storedRootChecks;
+    private StoredItemChangePipeline? _storedChanges;
+    private IDisposable? _nightSettlementHooks;
     private readonly DigitalStorageSettings _settings;
     private readonly StorageVendors _vendors;
     private readonly StorageManualItem _manual;
@@ -419,11 +420,17 @@ public sealed class PlatformComposition : IDisposable
             _busFrames = BusFrameDriver.Create(_buses.OnFrame,
                 error => _logs.Transfer.Error("import_bus_frame_failed", $"Import bus frame step failed ({error.GetType().Name})."));
             _busHooks = IOBusHooks.Attach(_buses);
-            _storedRootChecks = new StoredRootChecks<GameItem, GameItem>(
-                check => ModHelper.RunOnMainThread(_modId, check), StoredItemChanges.StillMatches, BasicCellHandler.InvalidateWithRoots,
-                () => _events.Post(new TransferRetry()));
-            StoredItemChanges.Activate(new StoredItemChanges(StoredItemChanges.Locate, () => SaveManager.IsDecoding,
-                _storedRootChecks));
+            _storedChanges = new StoredItemChangePipeline(StoredItemLocator.Locate, () => SaveManager.IsDecoding,
+                check => ModHelper.RunOnMainThread(_modId, check), StoredRootReconciler.ForCells(),
+                CellPages.NotifyContentsChanged, () => _events.Post(new TransferRetry()));
+            StoredItemChangePipeline.Activate(_storedChanges);
+            ModHook.OnGameLoadedInit += _storedChanges.OnGameLoading;
+            ModHook.OnNewGameStarted += OnStoredChangesNewGameStarted;
+            _nightSettlementHooks = NightSettlementHooks.Attach(new StoredItemNightSettlement(
+                () => PlayerStore.Instance.FindAllItem(), StolenHelper.UpdateStolenItem,
+                item => StoredItemChangePipeline.Report(item, restorable: false), StoredItemChangePipeline.ReconcileAll,
+                error => _logs.Storage.Warning("night_settlement_failed",
+                    $"Stored items could not settle for the night ({error.GetType().Name}).")));
             ExposeRuntime(_runtime);
             ExposeTooltipService(_tooltip.Service);
             ExposeContent(_contentApi);
@@ -528,9 +535,15 @@ public sealed class PlatformComposition : IDisposable
         ExposeContent(null);
         _moduleBayHooks?.Dispose();
         _moduleBayHooks = null;
-        StoredItemChanges.Activate(null);
-        _storedRootChecks?.Close();
-        _storedRootChecks = null;
+        _nightSettlementHooks?.Dispose();
+        _nightSettlementHooks = null;
+        if (_storedChanges != null)
+        {
+            ModHook.OnGameLoadedInit -= _storedChanges.OnGameLoading;
+            ModHook.OnNewGameStarted -= OnStoredChangesNewGameStarted;
+            _storedChanges.Close();
+            _storedChanges = null;
+        }
         _contentApi.Dispose();
         VolatileFeatureRules.Reset();
         StoredRootKeys.Clear();
@@ -573,6 +586,8 @@ public sealed class PlatformComposition : IDisposable
         _storedItems.Reset();
         StartIoPortRun();
     }
+
+    private void OnStoredChangesNewGameStarted(string scenarioId) => _storedChanges?.OnGameLoading();
 
     private void OnBusNewGameStarted(string scenarioId) => _buses.ResetSession();
 

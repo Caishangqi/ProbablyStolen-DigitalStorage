@@ -82,7 +82,7 @@ internal sealed class TerminalItem
     // Tooltip code of the game and other mods may rewrite the item it describes; the stored root stays as stored.
     private static RichText RenderStoredTooltip(GameItemElement root)
     {
-        using var read = StoredItemChanges.Read(root);
+        using var read = StoredItemReadScope.Read(root);
         return root.GetTooltip();
     }
 

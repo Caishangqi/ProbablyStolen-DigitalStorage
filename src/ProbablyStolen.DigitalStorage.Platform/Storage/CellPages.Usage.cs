@@ -32,6 +32,13 @@ internal static partial class CellPages
         }
     }
 
+    /// <summary>Tells the cell's listeners that its contents and usage changed outside a page callback.</summary>
+    internal static void NotifyContentsChanged(GameItem cell)
+    {
+        QueueInventoryChange(cell);
+        NotifyUsageChanged(cell);
+    }
+
     private static void NotifyUsageChanged(GameItem cell)
     {
         if (UsageChanged is not { } handlers) return;

@@ -47,6 +47,12 @@ public sealed class CellUsage
     /// <summary>Gets the total area units of the cell.</summary>
     public long AreaUnits { get; private set; }
 
+    /// <summary>
+    /// Gets a number that changes with every change to the usage. A count taken from the usage still matches it only
+    /// while the number stays the same.
+    /// </summary>
+    public long Revision { get; private set; }
+
     /// <summary>Gets whether a type is stored.</summary>
     public bool Contains(ItemKey key) => key != null && _types.ContainsKey(key);
 
@@ -72,6 +78,7 @@ public sealed class CellUsage
         _types[key] = new TypeUsage(checked(current.Units + units), checked(current.AreaUnits + areaUnits),
             checked(current.Pieces + 1));
         AreaUnits = total;
+        Revision++;
     }
 
     /// <summary>Records one whole root leaving the cell; the type stops counting once its last units leave.</summary>
@@ -93,6 +100,7 @@ public sealed class CellUsage
         }
 
         AreaUnits -= areaUnits;
+        Revision++;
     }
 
     /// <summary>Records units leaving a root that stays stored, so the root count does not change.</summary>
@@ -103,6 +111,7 @@ public sealed class CellUsage
             throw new InvalidOperationException("A root that stays stored keeps at least one unit.");
         _types[key] = new TypeUsage(current.Units - units, current.AreaUnits - areaUnits, current.Pieces);
         AreaUnits -= areaUnits;
+        Revision++;
     }
 
     private TypeUsage Require(ItemKey key, long units, long areaUnits)
