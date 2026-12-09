@@ -52,7 +52,6 @@ public static class DriveTerminalFeature
         registry.AddAction(new TerminalAction(PriorityActionId, 1, TerminalActionPlacement.Rail(TerminalRailSide.Left),
             TerminalActionScope.AllViews, _ => true, _ => priority,
             context => context.Commands.PushScreen(createPriorityScreen(context.Window))));
-        ScreenBackButton.Register(registry, ModulesFeature.ScreenId, StorageTerminalFeature.RightDockTitleKey);
         ScreenBackButton.Register(registry, PriorityScreenId, StorageTerminalFeature.RightDockTitleKey);
         registry.Freeze();
         return registry;

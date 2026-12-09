@@ -32,9 +32,9 @@ public sealed class TerminalExtensionFlowTests
         _testView = true;
         _registry = new TerminalRegistry(_config, _log.Add);
         StorageTerminalFeature.Register(_registry, _ => "storage-view");
-        ModulesFeature.Register(_registry, _ => new NamedScreen("modules-screen"));
+        ModulesFeature.Register(_registry, _ => new NamedScreen(ModulesFeature.ScreenId));
         TerminalStyleFeature.Register(_registry);
-        DiagnosticsFeature.Register(_registry, _ => "diagnostics-view", _ => new NamedScreen("diagnostics-screen"), _log.Add);
+        DiagnosticsFeature.Register(_registry, _ => "diagnostics-view", _ => new NamedScreen(DiagnosticsFeature.ScreenId), _log.Add);
         _registry.Freeze();
     }
 
@@ -97,14 +97,41 @@ public sealed class TerminalExtensionFlowTests
         var host = Open(item, out var view);
 
         Left(host).Press(host.Context, ModulesFeature.ActionId, false);
-        Assert.That(host.TopScreen?.ScreenId, Is.EqualTo("modules-screen"));
-        Assert.That(host.HandleBack(), Is.True);
-        Assert.That(view.Calls, Does.Contain("close:modules-screen"));
+        Assert.That(host.TopScreen?.ScreenId, Is.EqualTo(ModulesFeature.ScreenId));
+        var backId = ScreenBackButton.ActionIdFor(ModulesFeature.ScreenId);
+        Assert.That(Ids(host), Is.EqualTo(new[] { backId }));
+        Assert.That(Left(host).TitleKey(host.Context), Is.EqualTo(StorageTerminalFeature.RightDockTitleKey));
+
+        Left(host).Press(host.Context, backId, false);
+
+        Assert.That(host.TopScreen, Is.Null);
+        Assert.That(Left(host).TitleKey(host.Context), Is.EqualTo(StorageTerminalFeature.LeftDockTitleKey));
+        Assert.That(view.Calls, Does.Contain("close:" + ModulesFeature.ScreenId));
         Assert.That(item.Written, Is.Empty, "Sub-screens do not write the stored view.");
 
         Left(host).Press(host.Context, StorageTerminalFeature.SortByName, false);
         Assert.That(_config.GetSetting(StorageTerminalFeature.SortBy), Is.EqualTo(TerminalSortOrder.Amount));
         Assert.That(view.Calls, Does.Contain("setting:" + StorageTerminalFeature.SortByName));
+    }
+
+    [Test]
+    public void DiagnosticsPage_LeftDockReturnsToDiagnosticsView()
+    {
+        var host = Open(new MemoryStore(), out _);
+        Choose(host, DiagnosticsFeature.TerminalName);
+        Left(host).Press(host.Context, DiagnosticsFeature.GroupId.ToString(), false);
+        Left(host).Select(host.Context, DiagnosticsFeature.PageActionId);
+
+        Assert.That(host.TopScreen?.ScreenId, Is.EqualTo(DiagnosticsFeature.ScreenId));
+        var backId = ScreenBackButton.ActionIdFor(DiagnosticsFeature.ScreenId);
+        Assert.That(Ids(host), Is.EqualTo(new[] { backId }));
+        Assert.That(Left(host).TitleKey(host.Context), Is.EqualTo(StorageTerminalFeature.RightDockTitleKey));
+
+        Left(host).Press(host.Context, backId, false);
+
+        Assert.That(host.TopScreen, Is.Null);
+        Assert.That(Left(host).TitleKey(host.Context), Is.EqualTo(StorageTerminalFeature.LeftDockTitleKey));
+        Assert.That(host.CurrentTerminal, Is.EqualTo(DiagnosticsFeature.TerminalName));
     }
 
     private TerminalHost Open(MemoryStore item, out MemoryHostView view)

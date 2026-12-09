@@ -1,6 +1,7 @@
 using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Api.Registries;
 using System;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.StorageTerminal;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
 
@@ -25,7 +26,10 @@ public static class DiagnosticsFeature
     /// <summary>The id of the group member that opens the placeholder page.</summary>
     public const string PageActionId = "diagnostics.page";
 
-    /// <summary>Registers the view and its two buttons.</summary>
+    /// <summary>The id of the placeholder page.</summary>
+    public const string ScreenId = "diagnostics.screen";
+
+    /// <summary>Registers the view, its buttons and the page's back button.</summary>
     /// <param name="registry">The registry.</param>
     /// <param name="createView">Creates the placeholder view for a platform window.</param>
     /// <param name="createScreen">Creates the placeholder sub-screen for a platform window.</param>
@@ -48,5 +52,6 @@ public static class DiagnosticsFeature
         registry.AddAction(new TerminalAction(PageActionId, 0, TerminalActionPlacement.Group(GroupId), TerminalActionScope.View(TerminalName),
             context => context.TestViewEnabled, _ => page,
             context => context.Commands.PushScreen(createScreen(context.Window))));
+        ScreenBackButton.Register(registry, ScreenId, StorageTerminalFeature.RightDockTitleKey);
     }
 }

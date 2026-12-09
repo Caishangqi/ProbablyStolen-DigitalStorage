@@ -32,9 +32,9 @@ public sealed class TerminalFeatureTests
         _log.Clear();
         _registry = new TerminalRegistry(new MemoryConfig(), _log.Add);
         StorageTerminalFeature.Register(_registry, window => "storage-view:" + window.GetHashCode());
-        ModulesFeature.Register(_registry, window => new TestScreen("modules-screen"));
+        ModulesFeature.Register(_registry, _ => new TestScreen(ModulesFeature.ScreenId));
         TerminalStyleFeature.Register(_registry);
-        DiagnosticsFeature.Register(_registry, _ => "diagnostics-view", _ => new TestScreen("diagnostics-screen"), _log.Add);
+        DiagnosticsFeature.Register(_registry, _ => "diagnostics-view", _ => new TestScreen(DiagnosticsFeature.ScreenId), _log.Add);
         _registry.Freeze();
         _bar = new TerminalDocks(_registry, new UniversalTerminalHandler(_registry, new MemoryStore(), _log.Add), _log.Add).Find(TerminalRailSide.Left)!;
     }
@@ -204,7 +204,7 @@ public sealed class TerminalFeatureTests
         Assert.That(modules.TooltipKey, Is.EqualTo("terminal_button_modules_tip"));
         _bar.Press(Context(commands: commands), ModulesFeature.ActionId, false);
 
-        Assert.That(commands.Calls, Is.EqualTo(new[] { "screen:modules-screen" }));
+        Assert.That(commands.Calls, Is.EqualTo(new[] { "screen:" + ModulesFeature.ScreenId }));
     }
 
     [Test]
@@ -218,7 +218,7 @@ public sealed class TerminalFeatureTests
         _bar.Select(context, DiagnosticsFeature.PageActionId);
 
         Assert.That(_log, Is.EqualTo(new[] { "diagnostics_rail pressed" }));
-        Assert.That(commands.Calls, Is.EqualTo(new[] { "screen:diagnostics-screen" }));
+        Assert.That(commands.Calls, Is.EqualTo(new[] { "screen:" + DiagnosticsFeature.ScreenId }));
     }
 
     [TestCase(null)]

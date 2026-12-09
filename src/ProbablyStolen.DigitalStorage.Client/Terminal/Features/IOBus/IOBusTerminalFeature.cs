@@ -107,7 +107,6 @@ public static class IOBusTerminalFeature
             context => platform.ReadMode(context).HasValue, _ => addGlobal, platform.AddGlobalRule));
         SlotDockActions.Register(registry, ListActionPrefix, slotPage, platform.List, offersClearLink: false);
 
-        ScreenBackButton.Register(registry, ModulesFeature.ScreenId, StorageTerminalFeature.RightDockTitleKey);
         ScreenBackButton.Register(registry, SlotScreenId, StorageTerminalFeature.RightDockTitleKey);
         ScreenBackButton.Register(registry, RuleScreenId, StorageTerminalFeature.RightDockTitleKey);
         registry.Freeze();

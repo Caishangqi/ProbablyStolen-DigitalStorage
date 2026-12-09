@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Diagnostics;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using TMPro;
 using UnityEngine;
@@ -79,6 +80,8 @@ internal sealed class DiagnosticScreen : SubScreen
     internal DiagnosticScreen(TerminalWindowHost window) : base(window)
     {
     }
+
+    public override string ScreenId => DiagnosticsFeature.ScreenId;
 
     /// <inheritdoc />
     protected override bool BuildContent(CustomUIBuilder builder)

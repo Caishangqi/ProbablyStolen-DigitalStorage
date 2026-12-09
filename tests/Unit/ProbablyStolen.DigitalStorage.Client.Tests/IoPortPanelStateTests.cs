@@ -62,10 +62,10 @@ public sealed class IoPortPanelStateTests
     }
 
     [Test]
-    public void CreateRegistry_RegistersModulesBeforeCompletionAction()
+    public void CreateRegistry_OutsideTheModulePage_RegistersModulesBeforeCompletionAction()
     {
         var mode = (IoPortCompletionMode?)IoPortCompletionMode.WorkComplete;
-        var registry = IoPortTerminalFeature.CreateRegistry(new MemoryConfig(), _ => { }, _ => new object(), _ => new TestScreen("modules"),
+        var registry = IoPortTerminalFeature.CreateRegistry(new MemoryConfig(), _ => { }, _ => new object(), _ => new TestScreen(ModulesFeature.ScreenId),
             _ => mode, (_, next) => mode = next);
 
         var rail = new TerminalDocks(registry,
@@ -73,10 +73,25 @@ public sealed class IoPortPanelStateTests
         var context = TerminalFixtures.Context(IoPortTerminalFeature.TerminalName);
 
         Assert.That(registry.DefaultTerminal.TerminalName, Is.EqualTo(IoPortTerminalFeature.TerminalName));
-        Assert.That(registry.Buttons.Select(button => button.Button.Id),
-            Is.EqualTo(new[] { ModulesFeature.ActionId, IoPortTerminalFeature.CompletionActionId }));
         Assert.That(rail.GetButtons(context).Select(button => button.Id),
             Is.EqualTo(new[] { ModulesFeature.ActionId, IoPortTerminalFeature.CompletionActionId }));
+    }
+
+    [Test]
+    public void CreateRegistry_ModulePage_ShowsOnlyBackOnTheLeftDock()
+    {
+        var registry = IoPortTerminalFeature.CreateRegistry(new MemoryConfig(), _ => { }, _ => new object(),
+            _ => new TestScreen(ModulesFeature.ScreenId), _ => IoPortCompletionMode.WorkComplete, (_, _) => { });
+        var rail = new TerminalDocks(registry,
+            new UniversalTerminalHandler(registry, new MemoryStore(), _ => { }), _ => { }).Find(TerminalRailSide.Left)!;
+        var commands = new RecordingCommands();
+        var context = new TerminalContext(Array.Empty<string>(), false, IoPortTerminalFeature.TerminalName, commands,
+            new object(), screenId: ModulesFeature.ScreenId, screenDepth: 1);
+        var backId = ScreenBackButton.ActionIdFor(ModulesFeature.ScreenId);
+
+        Assert.That(rail.GetButtons(context).Select(button => button.Id), Is.EqualTo(new[] { backId }));
+        rail.Press(context, backId, false);
+        Assert.That(commands.Calls, Is.EqualTo(new[] { "pop" }));
     }
 
     private static IoPortDisplaySnapshot Snapshot(IoPortSettings settings) =>

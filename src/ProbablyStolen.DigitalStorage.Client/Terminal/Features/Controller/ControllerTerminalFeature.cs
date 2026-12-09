@@ -35,7 +35,6 @@ public static class ControllerTerminalFeature
         registry.AddDock(TerminalRailSide.Left, StorageTerminalFeature.LeftDockTitleKey);
         registry.AddTerminal(new TerminalDefinition(TerminalName, 0, "controller_name", _ => true, createView));
         ModulesFeature.Register(registry, createModulesScreen);
-        ScreenBackButton.Register(registry, ModulesFeature.ScreenId, StorageTerminalFeature.RightDockTitleKey);
         registry.Freeze();
         return registry;
     }
