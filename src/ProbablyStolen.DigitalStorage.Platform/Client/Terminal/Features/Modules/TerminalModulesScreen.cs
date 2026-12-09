@@ -31,9 +31,9 @@ internal sealed class TerminalModulesScreen : SubScreen
         var holder = new GameObject("module_bay", typeof(RectTransform)).GetComponent<RectTransform>();
         holder.SetParent(builder.CurrentContainer, false);
         _holderLayout = holder.gameObject.AddComponent<LayoutElement>();
-        SetHolderSize();
         _bayHost = new ModuleBayHost(Window.WriteDiagnostic);
         if (!_bayHost.Show(panel, row, holder)) return false;
+        SetHolderSize();
         builder.AddLabel(Window.Text.Get(UnavailableKey));
         _unavailableMessage = builder.Last;
         RefreshAvailability();
@@ -61,6 +61,7 @@ internal sealed class TerminalModulesScreen : SubScreen
         var scale = 1f / TerminalWindowMetrics.NativeScale;
         _holderLayout.minWidth = _holderLayout.preferredWidth = _panel.widthPixels * scale;
         _holderLayout.minHeight = _holderLayout.preferredHeight = _panel.heightPixels * scale;
+        _bayHost?.FitBandSurface(_panel);
     }
 
     private void RefreshAvailability()

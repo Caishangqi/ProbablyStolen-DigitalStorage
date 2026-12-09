@@ -381,6 +381,22 @@ class ContentContractTests(unittest.TestCase):
         self.assertIn("TopHit((Vector2)arguments[4])", panel_input)
         self.assertIn("FindParentElement(), element)", panel_input)
 
+    def test_module_panel_backdrop_joins_borrowed_band_surface_and_tracks_layout(self):
+        original = REPOSITORY / "src" / self.platform.name
+        modules = original / "Client/Terminal/Features/Modules"
+        host = (modules / "ModuleBayHost.cs").read_text(encoding="utf-8")
+        screen = (modules / "TerminalModulesScreen.cs").read_text(encoding="utf-8")
+        panel_input = (original / "Client/BorrowedPanelInput.cs").read_text(encoding="utf-8")
+        self.assertIn("var image = _host.handler.image;", host)
+        self.assertIn("image.raycastTarget = true;", host)
+        self.assertIn("image.enabled = true;", host)
+        self.assertRegex(host, r"_host\.Validate\(\);\s*_host\.rectTransform\.sizeDelta = "
+                               r"new Vector2\(panel\.widthPixels, panel\.heightPixels\);")
+        self.assertRegex(screen, r"if \(!_bayHost\.Show\(panel, row, holder\)\) return false;\s*SetHolderSize\(\);")
+        self.assertRegex(screen, r"ResetNaturalSize\(panel\);\s*SetHolderSize\(\);")
+        self.assertIn("_bayHost?.FitBandSurface(_panel);", screen)
+        self.assertIn("MachineryPanelHost.IsInsideShownPanel(top.transform)", panel_input)
+
     def test_native_content_callbacks_use_the_tested_production_coordinators(self):
         original = REPOSITORY / "src" / self.platform.name
         cell = (original / "Client/CellContentWindow.cs").read_text(encoding="utf-8")

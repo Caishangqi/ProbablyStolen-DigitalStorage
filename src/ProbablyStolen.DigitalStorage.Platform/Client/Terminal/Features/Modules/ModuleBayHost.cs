@@ -38,8 +38,24 @@ internal sealed class ModuleBayHost
         return true;
     }
 
-    internal bool Show(MachineryPanel panel, MachineryPanelRow home, RectTransform container) =>
-        _host.Show(panel, home, container, 1f / TerminalWindowMetrics.NativeScale);
+    internal bool Show(MachineryPanel panel, MachineryPanelRow home, RectTransform container)
+    {
+        if (!_host.Show(panel, home, container, 1f / TerminalWindowMetrics.NativeScale)) return false;
+        // Panel plates ignore raycasts. The host catches these presses before they reach the window frame.
+        var image = _host.handler.image;
+        image.sprite = null;
+        image.color = new Color(0f, 0f, 0f, 0.004f);
+        image.raycastTarget = true;
+        image.enabled = true;
+        return true;
+    }
+
+    internal void FitBandSurface(MachineryPanel panel)
+    {
+        // Validating the machine's original window can move the borrowed panel within the host.
+        _host.Validate();
+        _host.rectTransform.sizeDelta = new Vector2(panel.widthPixels, panel.heightPixels);
+    }
 
     internal void Restore(string reason) => _host.Restore(reason);
 
