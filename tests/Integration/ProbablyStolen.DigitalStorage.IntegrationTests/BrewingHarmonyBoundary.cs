@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 
 namespace HarmonyLib;
 
@@ -13,6 +14,9 @@ internal static class AccessTools
     internal static Type? TypeByName(string name) => typeof(AccessTools).Assembly.GetType(name);
 
     internal static List<MethodInfo> GetDeclaredMethods(Type? type) => new(type?.GetMethods(DeclaredMembers) ?? Array.Empty<MethodInfo>());
+
+    internal static MethodInfo? EnumeratorMoveNext(MethodBase method) =>
+        method.GetCustomAttribute<IteratorStateMachineAttribute>()?.StateMachineType.GetMethod("MoveNext", DeclaredMembers);
 
     internal static ConstructorInfo? Constructor(Type? type, Type[]? arguments = null) =>
         type?.GetConstructor(DeclaredMembers, null, arguments ?? Type.EmptyTypes, null);

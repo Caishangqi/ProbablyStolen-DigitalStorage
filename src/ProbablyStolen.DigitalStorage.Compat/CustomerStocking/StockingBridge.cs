@@ -31,11 +31,10 @@ public static class StockingBridge
     private static readonly Dictionary<GameInventory, IGridNode> SourcePages = new();
     private static IDigitalStorageRuntime? _runtime;
     private static IDisposable? _batch;
-    private static bool _running;
-    private static bool _scanned;
+    private static object? _run;
 
     /// <summary>Gets whether a stocking run is active.</summary>
-    internal static bool IsRunning => _running;
+    internal static bool IsRunning => _run != null;
 
     /// <summary>Gets the compatibility log the bridge writes to, once the plugin registered.</summary>
     internal static IIntegrationLog? Log { get; private set; }
@@ -48,40 +47,30 @@ public static class StockingBridge
         if (log != null) Log = log;
     }
 
-    /// <summary>
-    /// Starts a run and returns the completion callback to hand to the coroutine: it ends the run, then calls the
-    /// original callback. While a run is active the coroutine refuses to start again (<c>AutoStocker.RunAsync</c> exits
-    /// at once and never completes), so a second start keeps the active run and its callback unchanged. A run ends when
-    /// it completes or when a game loads. A started coroutine scans in its first frame, so an active run that never
-    /// scanned belongs to a coroutine that never started (for example <c>StartCoroutine</c> failed); it is ended first.
-    /// </summary>
-    internal static Action<string>? StartRun(Action<string>? completed)
+    /// <summary>Opens the batch on the first step of the owning iterator.</summary>
+    internal static void StartRun(object iterator)
     {
-        if (_running && !_scanned) EndRun();
-        if (_running || _runtime == null) return completed;
+        if (_run != null || _runtime == null) return;
         try
         {
             _batch = _runtime.ExternalAccess.Batch(Source);
+            _run = iterator;
         }
         catch (Exception error)
         {
             Log?.Warning("stocking_run_failed", $"Customer Stocking run could not start ({error.GetType().Name}).");
-            return completed;
         }
+    }
 
-        _running = true;
-        return message =>
-        {
-            EndRun();
-            completed?.Invoke(message);
-        };
+    internal static void EndRun(object iterator)
+    {
+        if (ReferenceEquals(iterator, _run)) EndRun();
     }
 
     /// <summary>Ends the run: forgets source pages and ends the batch, which compacts the cells that changed.</summary>
     internal static void EndRun()
     {
-        _running = false;
-        _scanned = false;
+        _run = null;
         SourcePages.Clear();
         var batch = _batch;
         _batch = null;
@@ -98,8 +87,7 @@ public static class StockingBridge
     /// <summary>Opens the scan scope of a run; returns null outside a run or when the scope cannot open.</summary>
     internal static IDisposable? OpenScan()
     {
-        if (!_running || _runtime == null) return null;
-        _scanned = true;
+        if (_run == null || _runtime == null) return null;
         try
         {
             return _runtime.ExternalAccess.Open(Source);
@@ -132,7 +120,7 @@ public static class StockingBridge
     public static int TryAcceptAll(GraphNodeStorage currentNode, GameItem item, int amount)
     {
         var runtime = _runtime;
-        if (runtime == null || item == null || currentNode == null || !_running)
+        if (runtime == null || item == null || currentNode == null || _run == null)
             return GraphUtils.TryAcceptAll(currentNode, item, amount);
 
         var requested = amount < 0 ? item.unitCount : amount;

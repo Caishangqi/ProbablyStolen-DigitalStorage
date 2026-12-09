@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using HarmonyLib;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Api;
 using ProbablyStolen.DigitalStorage.Api.Integration;
@@ -9,6 +10,7 @@ using ProbablyStolen.DigitalStorage.Api.Networking;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Api.Storage;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
+using ProbablyStolen.DigitalStorage.Compat.CustomerStocking;
 using ProbablyStolen.DigitalStorage.Platform.Integration;
 
 namespace ProbablyStolen.DigitalStorage.IntegrationTests;
@@ -670,6 +672,116 @@ public sealed class IntegrationHostTests
         Assert.That(_log.Last().Verified, Is.False);
     }
 
+    [TestCase("1.6.4", null, "enabled", true)]
+    [TestCase("1.6.6", null, "enabled_unverified", true)]
+    [TestCase("", null, "enabled_unverified", true)]
+    [TestCase("unknown", null, "enabled_unverified", true)]
+    [TestCase("1.6.6", false, "disabled_in_settings", false)]
+    public void CustomerStocking_UsesSharedSwitchAndChecksBindings(string version, bool? savedSwitch, string reason, bool active)
+    {
+        var plugin = CustomerStocking(version, savedSwitch);
+        PatchProcessor.OriginalInstructions = global::CustomerStocking.AutoStocker.Read;
+        _patcher.OnApply = request =>
+        {
+            if (request.Transpiler != null)
+                _ = StockingPatches.RedirectTransfers(global::CustomerStocking.AutoStocker.Read(request.Target), request.Target).ToArray();
+        };
+        try
+        {
+            using var host = Started(plugin);
+
+            Assert.That(_settings.Verified[plugin.PluginUid], Is.True, "Use the shared switch for every version.");
+            Assert.That(_settings.Defaults[plugin.PluginUid], Is.True);
+            Assert.That(host.StateOf(plugin.PluginUid), Is.EqualTo(active ? IntegrationState.Active : IntegrationState.Disabled));
+            Assert.That(_patcher.Applied, Has.Count.EqualTo(active ? 4 : 0));
+            Assert.That(_log.Last().Reason, Is.EqualTo(reason));
+        }
+        finally
+        {
+            PatchProcessor.OriginalInstructions = null;
+            StockingBridge.Attach(null);
+        }
+    }
+
+    [TestCase("1.6.4", "RestoreBackCountDelta", "stocking_rollback_transfer_mismatch")]
+    [TestCase("1.6.6", "RestoreBackCountDelta", "stocking_rollback_transfer_mismatch")]
+    [TestCase("1.6.6", "RunAsync", "stocking_run_call_chain_mismatch")]
+    public void CustomerStocking_MissingRequiredCall_RejectsAllPatches(string version, string missingCall, string reason)
+    {
+        var plugin = CustomerStocking(version, null);
+        PatchProcessor.OriginalInstructions = method =>
+        {
+            var instructions = global::CustomerStocking.AutoStocker.Read(method);
+            if (missingCall == "RestoreBackCountDelta" && method.Name == missingCall) return new();
+            if (missingCall == "RunAsync") instructions.RemoveAll(code => code.operand is MethodInfo target && target.Name == "BuildPlan");
+            return instructions;
+        };
+        try
+        {
+            using var host = Started(plugin);
+
+            Assert.That(host.StateOf(plugin.PluginUid), Is.EqualTo(IntegrationState.Incompatible));
+            Assert.That(_patcher.Applied, Is.Empty);
+            Assert.That(_log.Last().Reason, Is.EqualTo(reason));
+        }
+        finally
+        {
+            PatchProcessor.OriginalInstructions = null;
+        }
+    }
+
+    [TestCase(0)]
+    [TestCase(2)]
+    public void CustomerStocking_RollbackTranspilerMismatch_RemovesEveryAppliedPatch(int matches)
+    {
+        var plugin = CustomerStocking("1.6.6", null);
+        PatchProcessor.OriginalInstructions = global::CustomerStocking.AutoStocker.Read;
+        _patcher.OnApply = request =>
+        {
+            if (request.Transpiler == null) return;
+            var instructions = global::CustomerStocking.AutoStocker.Read(request.Target);
+            if (request.Target.Name == "RestoreBackCountDelta")
+                instructions = Enumerable.Range(0, matches).Select(_ => new CodeInstruction(instructions.Single())).ToList();
+            _ = StockingPatches.RedirectTransfers(instructions, request.Target).ToArray();
+        };
+        try
+        {
+            using var host = Started(plugin);
+
+            Assert.That(host.StateOf(plugin.PluginUid), Is.EqualTo(IntegrationState.Incompatible));
+            Assert.That(_patcher.Applied, Is.Empty);
+            Assert.That(_patcher.Removed, Has.Count.EqualTo(4));
+            Assert.That(_log.Last().Reason, Is.EqualTo("patch_check_rejected"));
+        }
+        finally
+        {
+            PatchProcessor.OriginalInstructions = null;
+            StockingBridge.Attach(null);
+        }
+    }
+
+    [Test]
+    public void CustomerStocking_ChangedRunReturn_RejectsBinding()
+    {
+        var methods = AccessTools.GetDeclaredMethods(typeof(global::CustomerStocking.IncompatibleAutoStocker));
+
+        var targets = StockingTargets.Resolve(methods, out var reason);
+
+        Assert.That(targets, Is.Null);
+        Assert.That(reason, Is.EqualTo("stocking_run_signature_mismatch"));
+    }
+
+    private CustomerStockingPlugin CustomerStocking(string version, bool? savedSwitch)
+    {
+        var plugin = new CustomerStockingPlugin();
+        _environment.Installed.Add(plugin.RequiredModId);
+        _environment.Enabled.Add(plugin.RequiredModId);
+        _environment.Running.Add(plugin.RequiredModId);
+        _environment.Versions[plugin.RequiredModId] = version;
+        if (savedSwitch.HasValue) _settings.Values[plugin.PluginUid] = savedSwitch.Value;
+        return plugin;
+    }
+
     [Test]
     public void RangeVersionWithoutDefaultOptIn_StartsOffButCanBeTurnedOn()
     {
@@ -1082,6 +1194,8 @@ public sealed class IntegrationHostTests
 
         internal int FailOnCall { get; set; } = -1;
 
+        internal Action<PatchRequest>? OnApply { get; set; }
+
         internal List<PatchRequest> Applied { get; } = new();
 
         internal List<PatchRequest> Removed { get; } = new();
@@ -1089,6 +1203,7 @@ public sealed class IntegrationHostTests
         public void Apply(PatchRequest request)
         {
             if (++_calls == FailOnCall) throw new InvalidOperationException("Harmony refused");
+            OnApply?.Invoke(request);
             Applied.Add(request);
         }
 

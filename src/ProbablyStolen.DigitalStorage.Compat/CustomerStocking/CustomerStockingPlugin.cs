@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using ProbablyStolen.DigitalStorage.Api;
 using ProbablyStolen.DigitalStorage.Api.Integration;
 
@@ -10,7 +11,7 @@ namespace ProbablyStolen.DigitalStorage.Compat.CustomerStocking;
 /// scan during a stocking run, and every unit leaves or returns through the public storage API.
 /// </summary>
 [IntegrationPlugin]
-public sealed class CustomerStockingPlugin : IntegrationPlugin
+public sealed class CustomerStockingPlugin : IntegrationPlugin, IIntegrationVersionPolicy
 {
     /// <inheritdoc />
     public override string PluginUid => "digital_storage:customerstocking";
@@ -30,21 +31,31 @@ public sealed class CustomerStockingPlugin : IntegrationPlugin
     /// <inheritdoc />
     public override string SettingTooltipKey => "integration_customerstocking_tooltip";
 
+    bool IIntegrationVersionPolicy.SupportsVersion(string version) => true;
+
+    /// <inheritdoc />
+    public override bool CanEnableByDefault() => true;
+
     /// <inheritdoc />
     public override void Register(IIntegrationRegistration registration)
     {
-        var place = StockingTargets.ExecutePlanBody();
-        var restore = StockingTargets.RestoreBackCountDelta();
-        registration.Patch(StockingTargets.RunAsync(), prefix: StockingPatches.RunPrefixMethod);
-        registration.Patch(StockingTargets.BuildPlan(), prefix: StockingPatches.ScanPrefixMethod,
-            finalizer: StockingPatches.ScanFinalizerMethod);
-        registration.Patch(place, transpiler: StockingPatches.RedirectTransfersMethod);
-        registration.Patch(restore, transpiler: StockingPatches.RedirectTransfersMethod);
-        // Without a rewritten transfer the scan would see network goods that Customer Stocking then moves natively.
-        registration.Verify(() => place != null && StockingPatches.RewrittenIn(place) == 0
-            ? "the stocking transfer call was not found" : null);
-        registration.Verify(() => restore != null && StockingPatches.RewrittenIn(restore) == 0
-            ? "the budget rollback transfer call was not found" : null);
+        if (!VerifiedVersions.Contains(registration.DetectedModVersion))
+            registration.Log.Warning("customerstocking_version_unverified", "This Customer Stocking version has not been verified in game. Checking its stocking bindings.");
+
+        var targets = StockingTargets.Resolve(out var failure);
+        if (targets == null)
+        {
+            if (registration is IPatchBindingRegistration binding) binding.FailBinding(failure);
+            else registration.Fail(failure);
+            return;
+        }
+
+        registration.Patch(targets.Run, prefix: StockingPatches.RunPrefixMethod, finalizer: StockingPatches.RunFinalizerMethod);
+        registration.Patch(targets.Scan, prefix: StockingPatches.ScanPrefixMethod, finalizer: StockingPatches.ScanFinalizerMethod);
+        registration.Patch(targets.Place, transpiler: StockingPatches.RedirectTransfersMethod);
+        registration.Patch(targets.Restore, transpiler: StockingPatches.RedirectTransfersMethod);
+        var transfers = StockingPatches.TransferChecks(targets.Place, targets.Restore);
+        registration.Verify(transfers);
         StockingBridge.Attach(registration.Runtime, registration.Log);
     }
 

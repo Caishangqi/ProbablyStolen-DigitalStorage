@@ -11,12 +11,3 @@ namespace UnityEngine
         internal static void Destroy(object gameObject) { }
     }
 }
-
-// StockingTargets names Customer Stocking members through HarmonyLib, which the core test host does not load.
-namespace ProbablyStolen.DigitalStorage.Compat.CustomerStocking
-{
-    internal static class StockingTargets
-    {
-        internal const string ModId = "customerstocking";
-    }
-}

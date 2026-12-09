@@ -41,6 +41,8 @@ public sealed class StockingBridgeTests
     [TearDown]
     public void TearDown() => StockingBridge.Attach(null);
 
+    private System.Collections.IEnumerator Iterator() => global::CustomerStocking.AutoStocker.RunAsync(_ => { });
+
     private GameItem Stored(string id, int units)
     {
         var item = new GameItem(id) { unitCount = units };
@@ -70,9 +72,10 @@ public sealed class StockingBridgeTests
         var item = Stored("item.apple", 3);
         var before = Units;
 
-        var session = StockingBridge.StartRun(null);
+        var session = new object();
+        StockingBridge.StartRun(session);
         var remaining = StockingBridge.TryAcceptAll(_counter, item, -1);
-        session!("done");
+        StockingBridge.EndRun(session);
 
         Assert.That(remaining, Is.Zero, "TryAcceptAll returns the units that did not move.");
         Assert.That(_network.Calls, Is.EqualTo(new[] { "extract item.apple x3" }));
@@ -88,11 +91,12 @@ public sealed class StockingBridgeTests
     {
         var item = Stored("item.apple", 4);
         var before = Units;
-        var session = StockingBridge.StartRun(null);
+        var session = new object();
+        StockingBridge.StartRun(session);
         StockingBridge.TryAcceptAll(_counter, item, 4);
 
         var remaining = StockingBridge.TryAcceptAll(_page, item, 4);
-        session!("done");
+        StockingBridge.EndRun(session);
 
         Assert.That(remaining, Is.Zero);
         Assert.That(_network.Calls.Last(), Is.EqualTo("insert item.apple x4"));
@@ -104,11 +108,12 @@ public sealed class StockingBridgeTests
     public void PartialRollback_LeavesTheItemOnTheCounter()
     {
         var item = Stored("item.apple", 4);
-        var session = StockingBridge.StartRun(null);
+        var session = new object();
+        StockingBridge.StartRun(session);
         StockingBridge.TryAcceptAll(_counter, item, 4);
 
         var remaining = StockingBridge.TryAcceptAll(_page, item, 2);
-        session!("done");
+        StockingBridge.EndRun(session);
 
         Assert.That(remaining, Is.EqualTo(2), "Nothing moved, so Customer Stocking reports that it could not roll back.");
         Assert.That(item.parentInventory, Is.SameAs(_counter));
@@ -119,12 +124,13 @@ public sealed class StockingBridgeTests
     public void RefusedReturn_LeavesTheItemOnTheCounter()
     {
         var item = Stored("item.apple", 4);
-        var session = StockingBridge.StartRun(null);
+        var session = new object();
+        StockingBridge.StartRun(session);
         StockingBridge.TryAcceptAll(_counter, item, 4);
         _network.RefuseInsert = true;
 
         var remaining = StockingBridge.TryAcceptAll(_page, item, 4);
-        session!("done");
+        StockingBridge.EndRun(session);
 
         Assert.That(remaining, Is.EqualTo(4));
         Assert.That(item.parentInventory, Is.SameAs(_counter));
@@ -138,9 +144,10 @@ public sealed class StockingBridgeTests
         new GameGridInventory().Place(loose);
         GraphUtils.NativeRemaining = 0;
 
-        var session = StockingBridge.StartRun(null);
+        var session = new object();
+        StockingBridge.StartRun(session);
         var remaining = StockingBridge.TryAcceptAll(_counter, loose, 2);
-        session!("done");
+        StockingBridge.EndRun(session);
 
         Assert.That(remaining, Is.Zero);
         Assert.That(GraphUtils.NativeTransfers, Has.Count.EqualTo(1));
@@ -153,9 +160,10 @@ public sealed class StockingBridgeTests
         var item = Stored("item.apple", 3);
         _network.Offline = true;
 
-        var session = StockingBridge.StartRun(null);
+        var session = new object();
+        StockingBridge.StartRun(session);
         var remaining = StockingBridge.TryAcceptAll(_counter, item, 3);
-        session!("done");
+        StockingBridge.EndRun(session);
 
         Assert.That(remaining, Is.EqualTo(3));
         Assert.That(item.parentInventory, Is.SameAs(_page));
@@ -168,9 +176,10 @@ public sealed class StockingBridgeTests
         var item = Stored("item.apple", 3);
         _network.Throw = true;
 
-        var session = StockingBridge.StartRun(null);
+        var session = new object();
+        StockingBridge.StartRun(session);
         var remaining = StockingBridge.TryAcceptAll(_counter, item, 3);
-        session!("done");
+        StockingBridge.EndRun(session);
 
         Assert.That(remaining, Is.EqualTo(3));
         Assert.That(item.parentInventory, Is.SameAs(_page));
@@ -182,33 +191,42 @@ public sealed class StockingBridgeTests
     public void RollbackPages_DoNotOutliveTheSession()
     {
         var item = Stored("item.apple", 4);
-        var session = StockingBridge.StartRun(null);
+        var session = new object();
+        StockingBridge.StartRun(session);
         StockingBridge.TryAcceptAll(_counter, item, 4);
-        session!("done");
+        StockingBridge.EndRun(session);
         GraphUtils.NativeRemaining = 4;
 
-        var next = StockingBridge.StartRun(null);
+        var next = new object();
+        StockingBridge.StartRun(next);
         var remaining = StockingBridge.TryAcceptAll(_page, item, 4);
-        next!("done");
+        StockingBridge.EndRun(next);
 
         Assert.That(remaining, Is.EqualTo(4));
         Assert.That(GraphUtils.NativeTransfers, Has.Count.EqualTo(1), "A page from an earlier session is not ours to return to.");
     }
 
     [Test]
-    public void ARun_IsOneBatch_EndedByTheCompletionCallback_ThenTheOriginalCallback()
+    public void Iterator_YieldsAfterEarlyCompletionCallback_KeepsNetworkTransfersInTheBatch()
     {
-        string? shown = null;
+        var item = Stored("item.apple", 3);
+        var iterator = Iterator();
+        var shown = false;
+        Action callback = () => shown = true;
 
-        var complete = StockingBridge.StartRun(message => shown = message);
-        Assert.That(StockingBridge.IsRunning, Is.True);
-        Assert.That(_runtime.Access.IsBatching, Is.True);
+        StockingPatches.RunPrefix(iterator);
+        StockingBridge.CloseScan(StockingBridge.OpenScan());
+        callback();
+        StockingPatches.RunFinalizer(iterator, true, null);
 
-        complete!("stocked 3");
+        Assert.That(shown, Is.True);
+        StockingPatches.RunPrefix(iterator);
+        Assert.That(StockingBridge.TryAcceptAll(_counter, item, 3), Is.Zero);
+        StockingPatches.RunFinalizer(iterator, false, null);
 
-        Assert.That(StockingBridge.IsRunning, Is.False);
+        Assert.That(_runtime.Access.Batches, Is.EqualTo(1));
         Assert.That(_runtime.Access.IsBatching, Is.False);
-        Assert.That(shown, Is.EqualTo("stocked 3"));
+        Assert.That(GraphUtils.NativeTransfers, Is.Empty);
     }
 
     [Test]
@@ -216,25 +234,27 @@ public sealed class StockingBridgeTests
     {
         Assert.That(StockingBridge.OpenScan(), Is.Null, "Outside a run the scan sees nothing extra.");
 
-        var complete = StockingBridge.StartRun(null);
+        var iterator = new object();
+        StockingBridge.StartRun(iterator);
         var scan = StockingBridge.OpenScan();
         Assert.That(_runtime.Access.IsOpen, Is.True);
         StockingBridge.CloseScan(scan);
         Assert.That(_runtime.Access.IsOpen, Is.False);
         Assert.That(_runtime.Access.IsBatching, Is.True, "Placement on later frames still belongs to the run.");
 
-        complete!("done");
+        StockingBridge.EndRun(iterator);
     }
 
     [Test]
     public void MovesOnLaterFrames_StillGoThroughTheApi()
     {
         var item = Stored("item.apple", 2);
-        var complete = StockingBridge.StartRun(null);
+        var iterator = new object();
+        StockingBridge.StartRun(iterator);
         StockingBridge.CloseScan(StockingBridge.OpenScan());
 
         var remaining = StockingBridge.TryAcceptAll(_counter, item, 2);
-        complete!("done");
+        StockingBridge.EndRun(iterator);
 
         Assert.That(remaining, Is.Zero);
         Assert.That(_network.Calls, Is.EqualTo(new[] { "extract item.apple x2" }));
@@ -245,42 +265,41 @@ public sealed class StockingBridgeTests
     public void ASecondStartDuringARun_KeepsTheActiveRun()
     {
         var item = Stored("item.apple", 4);
-        var complete = StockingBridge.StartRun(null);
+        var first = Iterator();
+        var second = Iterator();
+        StockingPatches.RunPrefix(first);
         StockingBridge.CloseScan(StockingBridge.OpenScan());
-        StockingBridge.TryAcceptAll(_counter, item, 4);
-        Action<string> second = _ => { };
+        Assert.That(StockingBridge.TryAcceptAll(_counter, item, 4), Is.Zero);
+        StockingPatches.RunPrefix(second);
+        StockingPatches.RunFinalizer(second, false, null);
 
-        Assert.That(StockingBridge.StartRun(second), Is.SameAs(second), "The refused coroutine keeps its own callback.");
         Assert.That(_runtime.Access.Batches, Is.EqualTo(1));
 
         var remaining = StockingBridge.TryAcceptAll(_page, item, 4);
         Assert.That(remaining, Is.Zero, "The active run still knows where its goods came from.");
-        complete!("done");
+        Assert.That(_network.Calls, Is.EqualTo(new[] { "extract item.apple x4", "insert item.apple x4" }));
+        Assert.That(GraphUtils.NativeTransfers, Is.Empty);
+        StockingPatches.RunFinalizer(first, false, null);
         Assert.That(_runtime.Access.IsBatching, Is.False);
     }
 
     [Test]
-    public void ARunWhoseCoroutineNeverStarted_IsEndedByTheNextStart()
+    public void Iterator_Throws_ClosesTheBatchAndPreservesTheException()
     {
-        StockingBridge.StartRun(null);
+        var iterator = Iterator();
+        var error = new InvalidOperationException();
+        StockingPatches.RunPrefix(iterator);
 
-        var complete = StockingBridge.StartRun(null);
-
-        Assert.That(_runtime.Access.Batches, Is.EqualTo(2), "The run that never scanned ended and a new one started.");
-        StockingBridge.CloseScan(StockingBridge.OpenScan());
-        Action<string> refused = _ => { };
-        Assert.That(StockingBridge.StartRun(refused), Is.SameAs(refused), "A run that scanned is still running.");
-        complete!("done");
+        Assert.That(StockingPatches.RunFinalizer(iterator, true, error), Is.SameAs(error));
         Assert.That(_runtime.Access.IsBatching, Is.False);
     }
 
     [Test]
-    public void WithoutARuntime_TheOriginalCallbackIsKept()
+    public void WithoutARuntime_TheIteratorDoesNotOpenABatch()
     {
         StockingBridge.Attach(null);
-        Action<string> original = _ => { };
+        StockingPatches.RunPrefix(Iterator());
 
-        Assert.That(StockingBridge.StartRun(original), Is.SameAs(original));
         Assert.That(StockingBridge.IsRunning, Is.False);
     }
 

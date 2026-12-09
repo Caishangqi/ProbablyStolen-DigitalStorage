@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
@@ -12,15 +13,19 @@ namespace ProbablyStolen.DigitalStorage.Compat.CustomerStocking;
 /// </summary>
 public static class StockingPatches
 {
-    private static readonly MethodInfo Original = AccessTools.Method(typeof(GraphUtils), nameof(GraphUtils.TryAcceptAll));
+    private static readonly MethodInfo? Original = AccessTools.Method(typeof(GraphUtils), nameof(GraphUtils.TryAcceptAll),
+        new[] { typeof(GraphNodeStorage), typeof(GameItem), typeof(int) });
     private static readonly MethodInfo Replacement = AccessTools.Method(typeof(StockingBridge), nameof(StockingBridge.TryAcceptAll));
     private static readonly Dictionary<MethodBase, int> Rewritten = new();
 
-    /// <summary>
-    /// Starts a run when the stocking coroutine is created, and makes its completion callback end the run. The
-    /// coroutine calls that callback after its own deferred inventory callbacks were flushed.
-    /// </summary>
-    public static void RunPrefix(ref Action<string>? completed) => completed = StockingBridge.StartRun(completed);
+    /// <summary>Opens a transfer batch when the stocking iterator starts executing.</summary>
+    public static void RunPrefix(object __instance) => StockingBridge.StartRun(__instance);
+    /// <summary>Closes only the batch owned by the iterator that finished or threw.</summary>
+    public static Exception? RunFinalizer(object __instance, bool __result, Exception? __exception)
+    {
+        if (!__result || __exception != null) StockingBridge.EndRun(__instance);
+        return __exception;
+    }
 
     /// <summary>Lets the candidate scan see online network goods, for this synchronous call only.</summary>
     public static void ScanPrefix(out IDisposable? __state) => __state = StockingBridge.OpenScan();
@@ -38,7 +43,7 @@ public static class StockingPatches
         var count = 0;
         foreach (var instruction in instructions)
         {
-            if (instruction.Calls(Original))
+            if (IsTransferCall(instruction))
             {
                 instruction.operand = Replacement;
                 count++;
@@ -50,11 +55,23 @@ public static class StockingPatches
         Rewritten[original] = count;
     }
 
-    /// <summary>Gets how many transfer calls the transpiler rewrote in a method; 0 when it never ran.</summary>
-    internal static int RewrittenIn(MethodBase method) => Rewritten.TryGetValue(method, out var count) ? count : 0;
+    internal static bool IsTransferCall(CodeInstruction instruction) =>
+        Original is { IsStatic: true, IsGenericMethod: false } && Original.ReturnType == typeof(int) && instruction.Calls(Original);
 
-    // Literal type and member names at every lookup, so the mod scanner reads them as reflection on own types.
+    internal static Func<string?> TransferChecks(MethodBase place, MethodBase restore)
+    {
+        // A previous application must not count as a rewrite of the current patch set.
+        Rewritten.Remove(place);
+        Rewritten.Remove(restore);
+        return () => RewrittenIn(place) != 1 ? "stocking_transfer_mismatch" :
+            RewrittenIn(restore) != 1 ? "stocking_rollback_transfer_mismatch" : null;
+    }
+
+    private static int RewrittenIn(MethodBase method) => Rewritten.TryGetValue(method, out var count) ? count : 0;
+
     internal static MethodInfo RunPrefixMethod => AccessTools.Method(typeof(StockingPatches), nameof(RunPrefix));
+
+    internal static MethodInfo RunFinalizerMethod => AccessTools.Method(typeof(StockingPatches), nameof(RunFinalizer));
 
     internal static MethodInfo ScanPrefixMethod => AccessTools.Method(typeof(StockingPatches), nameof(ScanPrefix));
 
