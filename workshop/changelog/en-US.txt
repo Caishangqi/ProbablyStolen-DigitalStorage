@@ -1,6 +1,9 @@
-1.0.8
+1.0.9
 
-Drag an item from the storage terminal onto the partition grid to create a rule from it. The item stays in network storage.
+Import and Export Buses can now connect to supported scrollable inventories.
 
-- The partition overview now uses the same grid layout as the storage terminal.
-- Fixed the display of partition rule titles.
+- Digital Storage machine tooltips now show the power status of the network they're connected to.
+- The Back button is now on the left in module and diagnostics pages.
+- Added a mouse hit area between slots on borrowed module panels. Box selection still needs a fix.
+- The public API is now 3.0. Inventory integrations use registries to declare which inventories they support and how items move through them. Plugins that use the old inventory API need to migrate.
+- Added slides for the Workshop description.
