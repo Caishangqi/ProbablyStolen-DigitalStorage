@@ -213,6 +213,33 @@ public sealed class NativeTooltipDispatcherTests
         }));
     }
 
+    [TestCase(IOBusDefinition.ImportItemId)]
+    [TestCase(IOBusDefinition.ExportItemId)]
+    public void BusTooltip_SwitchesWithGridPowerEvenWithPositiveLocalDraw(string id)
+    {
+        var text = new ModText { Translation = key => key == "network_tooltip_state" ? "Network: {0}" : null };
+        var scanner = new NativeNetworkScanner(new Settings());
+        var power = new GridNetworkPowerCoordinator { Powered = true };
+        var presenter = new GridNetworkTooltipPresenter(power, text, Array.Empty<INetworkTooltipDetail>(),
+            (_, error) => Assert.Fail(error.ToString()));
+        var grid = new GameGridInventory();
+        var controller = new GameItem(ControllerItem.ItemId);
+        var bus = new GameItem(id);
+        bus.modifiedState.GetTag(MachineryHelper.MACHINERY_DRAWN_POWER).Enable().SetInt(1);
+        grid.Place(controller);
+        grid.Place(bus);
+        grid.Touch(controller, bus);
+
+        var online = new RichTextBuilder();
+        presenter.Append(new NativeTooltipContext(online, bus, scanner));
+        Assert.That(online.Lines[0], Is.EqualTo("Network: network_status_online"));
+
+        power.Powered = false;
+        var unpowered = new RichTextBuilder();
+        presenter.Append(new NativeTooltipContext(unpowered, bus, scanner));
+        Assert.That(unpowered.Lines[0], Is.EqualTo("Network: network_status_unpowered"));
+    }
+
     [Test]
     public void Composition_DisposalDuringDetailStopsRemainingDetailRowsAndPostlude()
     {

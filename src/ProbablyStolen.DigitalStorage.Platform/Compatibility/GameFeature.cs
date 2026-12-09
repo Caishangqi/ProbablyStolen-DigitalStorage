@@ -90,8 +90,8 @@ public enum GameFeature
     /// <summary>Writes each cell's contents record before the game encodes a save slot or a transit snapshot.</summary>
     CellContentsRecord,
 
-    /// <summary>Suppresses the native local battery warning on digital storage terminals.</summary>
-    TerminalPowerTooltip,
+    /// <summary>Suppresses native battery warnings for machines whose tooltip reads grid power.</summary>
+    GridPowerTooltip,
 
     /// <summary>Excludes stored items from the native valuation shown on cell tooltips.</summary>
     CellTooltipValuation

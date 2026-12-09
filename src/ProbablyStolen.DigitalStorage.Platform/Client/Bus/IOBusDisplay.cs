@@ -6,6 +6,7 @@ using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Common.Domain.Network;
+using ProbablyStolen.DigitalStorage.Platform.Client;
 using ProbablyStolen.DigitalStorage.Platform.Content;
 using ProbablyStolen.DigitalStorage.Platform.Logistics;
 using ProbablyStolen.DigitalStorage.Platform.Network;
@@ -112,14 +113,9 @@ internal sealed class IOBusDisplayReader
         {
             var snapshot = _scanner.Capture(bus);
             var grid = snapshot.FindGrid(bus);
-            return GridNetworkStatusPresenter.Resolve(grid.GetPathingService().GetControllerState(),
-                _power.IsPowered(snapshot, grid)) switch
-            {
-                GridNetworkDisplayStatus.Online => "network_status_online",
-                GridNetworkDisplayStatus.Unpowered => "network_status_unpowered",
-                GridNetworkDisplayStatus.ControllerConflict => "network_status_controller_conflict",
-                _ => "network_status_no_controller"
-            };
+            var status = GridNetworkStatusPresenter.Resolve(grid.GetPathingService().GetControllerState(),
+                _power.IsPowered(snapshot, grid));
+            return GridNetworkTooltipPresenter.GetStatusKey(status);
         }
         catch (Exception error) when (error is InvalidOperationException or ArgumentException)
         {

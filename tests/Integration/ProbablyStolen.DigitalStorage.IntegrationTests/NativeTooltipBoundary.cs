@@ -57,7 +57,12 @@ namespace ProbablyStolen.DigitalStorage.Platform.Localization
     internal sealed class ModText
     {
         internal Func<string, string?>? Translation;
-        internal string Get(string key, params object[] args) => Translation?.Invoke(key) ?? Default(key, args);
+        internal string Get(string key, params object[] args)
+        {
+            var format = Translation?.Invoke(key);
+            if (format == null) return Default(key, args);
+            return args.Length == 0 ? format : string.Format(format, args);
+        }
 
         private static string Default(string key, object[] args) => key == "workbench_info_count"
             ? $"{args[0]}/{args[1]}" : key is "network_tooltip_device_power" or "controller_energy_stored" or

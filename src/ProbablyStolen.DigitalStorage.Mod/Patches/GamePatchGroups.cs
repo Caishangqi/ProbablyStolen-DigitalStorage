@@ -16,7 +16,7 @@ internal static class GamePatchGroups
         NightSettlementPatches.Group(),
         ModuleBayExpansionPatches.Group(),
         TerminalOpenPatch.Group(),
-        TerminalPowerTooltipPatch.Group(),
+        GridPowerTooltipPatch.Group(),
         TerminalSingleDropPatches.Group(),
         TerminalGroupDropPatches.Group(),
         PartitionEditorClosePatches.Group(),
