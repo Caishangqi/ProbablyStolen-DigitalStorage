@@ -159,6 +159,29 @@ internal sealed class GameBindingTests
         Assert.That(field?.FieldType, Is.EqualTo(typeof(int)));
     }
 
+    [Test]
+    public void BusInventoryPlacement_BindsNativeSearchAndScrollableStackFlag()
+    {
+        Assert.That(AccessTools.Method(typeof(GameInventory), nameof(GameInventory.TryFindOneValidInventorySlot),
+            new[] { typeof(GameItem) })?.ReturnType, Is.EqualTo(typeof(SlotMarker)));
+        Assert.That(AccessTools.Field(typeof(GameGridScrollableInventory), nameof(GameGridScrollableInventory.alwaysStack))?.FieldType,
+            Is.EqualTo(typeof(bool)));
+    }
+
+    [Test]
+    public void ScrollableInventoryVirtualSearch_CallsTheOrientationOverload()
+    {
+        const string search = nameof(GameInventory.TryFindOneValidInventorySlot);
+        var scrollable = typeof(GameGridScrollableInventory);
+        var wrapper = AccessTools.DeclaredMethod(scrollable, search, new[] { typeof(GameItem) });
+        var overload = AccessTools.DeclaredMethod(scrollable, search, new[] { typeof(GameItem), typeof(bool) });
+        Assert.That(wrapper, Is.Not.Null);
+        Assert.That(overload, Is.Not.Null);
+        var instructions = PatchProcessor.GetOriginalInstructions(wrapper);
+        Assert.That(instructions.Any(instruction => instruction.Calls(overload)), Is.True);
+        Assert.That(instructions.Any(instruction => instruction.Calls(wrapper)), Is.False);
+    }
+
     [TestCase(typeof(ItemMouseDragHandler), "Drag", 3)]
     [TestCase(typeof(ItemMouseDragHandler), "EndDrag", 1)]
     [TestCase(typeof(ItemMultiSelectHandler), "UpdateDropTarget", 1)]

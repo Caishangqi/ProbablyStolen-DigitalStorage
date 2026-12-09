@@ -54,12 +54,12 @@ internal sealed partial class StorageService
     private bool? _restoreApplied;
 
     internal StorageService(NativeNetworkScanner scanner, Func<NativeGridSnapshot, Grid, bool> isPowered,
-        Action<string> nativeLog, Func<GameItem, bool> migrate, CellDiagnostics diagnostics, NativeInventorySources? inventorySources = null,
+        Action<string> nativeLog, Func<GameItem, bool> migrate, CellDiagnostics diagnostics, InventoryPolicies? inventoryPolicies = null,
         StoredItemEvents? storedItems = null)
     {
         _nativeLog = nativeLog;
         _storedItems = storedItems;
-        InventorySources = inventorySources ?? new NativeInventorySources();
+        InventoryPolicies = inventoryPolicies ?? new InventoryPolicies();
         _migrate = migrate ?? throw new ArgumentNullException(nameof(migrate));
         _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
         _isPowered = isPowered ?? throw new ArgumentNullException(nameof(isPowered));
@@ -74,7 +74,7 @@ internal sealed partial class StorageService
     private static readonly List<(string ItemId, FallbackReason Reason, bool Unverified)> UnreportedFallbacks = new();
     private static volatile bool _mergeUnreadable;
 
-    internal NativeInventorySources InventorySources { get; }
+    internal InventoryPolicies InventoryPolicies { get; }
 
     /// <summary>Raised after a confirmed store. Listeners may only queue work for its mounted component.</summary>
     internal event Action<NativeGridSnapshot, Grid>? Stored;
@@ -338,12 +338,12 @@ internal sealed partial class StorageService
     {
         if (_sourceTransferActive) return TerminalInsertionResult.Create(TerminalInsertionStatus.Rejected, 0, SourceLockedKey);
         if (SaveManager.IsDecoding) return TerminalInsertionResult.Create(TerminalInsertionStatus.Offline, 0, RestoreUnavailableKey);
-        var run = InventorySources.Run;
-        var sourceRevision = InventorySources.Revision;
-        NativeInventorySources.Match? singleMatch = null;
+        var run = InventoryPolicies.Run;
+        var sourceRevision = InventoryPolicies.Revision;
+        InventoryPolicies.Match? singleMatch = null;
         if (amount.HasValue && items.Count == 1 && items[0] is { } single)
         {
-            singleMatch = InventorySources.Inspect(single, automated: false);
+            singleMatch = InventoryPolicies.Inspect(single, automated: false);
             if (!singleMatch.Value.Claimed && amount < single.unitCount)
             {
                 if (operation == null)
@@ -375,7 +375,7 @@ internal sealed partial class StorageService
                 if (!SameRun(run)) return TerminalInsertionResult.Create(TerminalInsertionStatus.Failed, stored, SourceFailedKey);
                 candidates++;
                 var request = imports == null
-                    ? new ImportRequest(amount, singleMatch ?? InventorySources.Inspect(item, automated: false))
+                    ? new ImportRequest(amount, singleMatch ?? InventoryPolicies.Inspect(item, automated: false))
                     : imports[item];
                 if (_contentsUncertain || HasStaleView(mounted.Inventories) || mounted.Network.Revision != _scanner.TopologyRevision)
                 {
@@ -386,7 +386,7 @@ internal sealed partial class StorageService
                     mounted = GetInventory(terminal, migratePending: false, operation);
                 }
 
-                if (!SameRun(run) || imports == null && sourceRevision != InventorySources.Revision)
+                if (!SameRun(run) || imports == null && sourceRevision != InventoryPolicies.Revision)
                     return TerminalInsertionResult.Create(TerminalInsertionStatus.Failed, stored, SourceFailedKey);
                 var result = StoreInput(mounted, item, request, imports != null, keep, operation);
                 stored += result.Units;
@@ -463,14 +463,14 @@ internal sealed partial class StorageService
     {
         var network = Connect(terminal);
         var refusals = new string?[items.Count];
-        var matches = new NativeInventorySources.Match[items.Count];
+        var matches = new InventoryPolicies.Match[items.Count];
         var pending = false;
         for (var index = 0; index < items.Count; index++)
         {
             var item = items[index];
             refusals[index] = AdmissionRefusal(network, item);
             if (refusals[index] != null) continue;
-            matches[index] = InventorySources.Inspect(item, automated: false);
+            matches[index] = InventoryPolicies.Inspect(item, automated: false);
             refusals[index] = IsRestoreApplied() ? InputRefusal(item, matches[index], amount) : RestoreUnavailableKey;
             if (refusals[index] == null && checkCapacity && !matches[index].Claimed && !NetworkStoreAdmission.CanRemoveWhole(item))
                 refusals[index] = NetworkStoreAdmission.LockedSourceKey;
@@ -707,7 +707,7 @@ internal sealed partial class StorageService
         IActionSource source, out string? refusal, NativeItemMove.Checks checks = default)
     {
         refusal = AdmissionRefusal(mounted.Network, item);
-        var run = InventorySources.Run;
+        var run = InventoryPolicies.Run;
         var home = item.parentInventory;
         var units = item.unitCount;
         if (refusal == null && (!NetworkStoreAdmission.CanRemoveWhole(item) || !SameRun(run) || units != item.unitCount ||

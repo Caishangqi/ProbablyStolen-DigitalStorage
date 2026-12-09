@@ -32,9 +32,9 @@ internal sealed class StorageTerminalServices
         Func<GameItemElement, RichText> renderStoredTooltip,
         CategoryLog log, Func<bool> identityLogEnabled, CategoryLog identityLog,
         Func<Action<NetworkChanged>, IDisposable> subscribeNetwork, TerminalSearchService search, TransferDiagnostics transfers,
-        IntegrationDecorationCatalog decorations, string modId, Func<DragAmountBadgeStyle> readDragBadgeStyle, NativeInventorySources inventorySources)
+        IntegrationDecorationCatalog decorations, string modId, Func<DragAmountBadgeStyle> readDragBadgeStyle, InventoryPolicies inventoryPolicies)
     {
-        InventorySources = inventorySources ?? throw new ArgumentNullException(nameof(inventorySources));
+        InventoryPolicies = inventoryPolicies ?? throw new ArgumentNullException(nameof(inventoryPolicies));
         ReadDragBadgeStyle = readDragBadgeStyle ?? throw new ArgumentNullException(nameof(readDragBadgeStyle));
         ModId = modId;
         Transfers = transfers;
@@ -56,7 +56,7 @@ internal sealed class StorageTerminalServices
         Decorations = decorations ?? throw new ArgumentNullException(nameof(decorations));
     }
 
-    internal NativeInventorySources InventorySources { get; }
+    internal InventoryPolicies InventoryPolicies { get; }
     internal string ModId { get; }
     internal TransferDiagnostics Transfers { get; }
     internal ModText Text { get; }

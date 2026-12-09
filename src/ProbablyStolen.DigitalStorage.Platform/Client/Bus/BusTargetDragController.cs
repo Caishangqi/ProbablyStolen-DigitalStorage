@@ -41,7 +41,7 @@ internal sealed class BusTargetDragController : IDisposable
     {
         if (IsDragging) return;
         IsDragging = true;
-        _sourceRevision = _owner.Resolver.InventorySourceRevision;
+        _sourceRevision = _owner.Resolver.InventoryPolicyRevision;
         ShowCandidates();
     }
 
@@ -55,14 +55,13 @@ internal sealed class BusTargetDragController : IDisposable
             return;
         }
 
-        var revision = _owner.Resolver.InventorySourceRevision;
+        var revision = _owner.Resolver.InventoryPolicyRevision;
         var sourcesChanged = revision != _sourceRevision;
 
         var mouse = (Vector2)Input.mousePosition;
         var pointer = new PointerPoint(mouse.x, mouse.y);
         MoveGhost(mouse);
-        var grid = BusDropClassifier.Classify(pointer, _owner.CustomWindow.root.transform, _ghost?.transform,
-            _owner.Resolver.Registry, _owner.Kind);
+        var grid = BusDropClassifier.Classify(pointer, _owner.CustomWindow.root.transform, _ghost?.transform);
         if (sourcesChanged || !ReferenceEquals(grid, _hovered))
         {
             var previous = _hovered;
@@ -125,7 +124,7 @@ internal sealed class BusTargetDragController : IDisposable
 
     private void ShowCandidates()
     {
-        foreach (var grid in VisibleInventoryScanner.EnumerateVisible(_owner.Resolver.Registry, _owner.Kind))
+        foreach (var grid in VisibleInventoryScanner.EnumerateVisible(_owner.Resolver.Registry))
         {
             if (!_owner.Resolver.TryCreateKey(grid, _owner.Kind, out _, out _)) continue;
             var view = new NativeHighlightView();

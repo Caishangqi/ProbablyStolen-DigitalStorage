@@ -129,7 +129,7 @@ namespace DsStocking
     }
 }
 
-internal sealed class StoreClient
+public sealed class StoreClient
 {
     internal bool isRequireVariety = false;
     internal bool useClientBudget = false;

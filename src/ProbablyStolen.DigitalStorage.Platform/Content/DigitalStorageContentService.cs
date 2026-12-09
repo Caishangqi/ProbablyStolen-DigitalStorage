@@ -5,7 +5,9 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using ProbablyStolen.DigitalStorage.Api;
 using ProbablyStolen.DigitalStorage.Api.Content;
+using ProbablyStolen.DigitalStorage.Api.Integration;
 using ProbablyStolen.DigitalStorage.Api.Registries;
+using ProbablyStolen.DigitalStorage.Platform.Integration;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Content;
@@ -23,6 +25,7 @@ internal sealed partial class DigitalStorageContentService : IDigitalStorageCont
     private readonly List<Batch> _batches = new();
     private readonly HashSet<(Assembly Assembly, string Owner)> _failedSubmissions = new();
     private readonly List<Action> _bakeCallbacks = new();
+    private IReadOnlyList<KeyValuePair<Identifier, InventoryScope>> _inventoryProtection = Array.Empty<KeyValuePair<Identifier, InventoryScope>>();
     private bool _bootstrapStarted;
     private readonly HashSet<string> _invalidOwners = new(StringComparer.Ordinal);
     private readonly List<Action<GameItem, ModuleBayState>> _listeners = new();
@@ -70,14 +73,14 @@ internal sealed partial class DigitalStorageContentService : IDigitalStorageCont
         StageBatch(sourceModId, register, submitter ?? throw new ArgumentNullException(nameof(submitter)));
     }
 
-    private void StageBatch(string sourceModId, Action<IContentRegistrationBatch> register, Assembly? submitter)
+    private void StageBatch(string sourceModId, Action<IContentRegistrationBatch> register, Assembly? submitter, string? pluginUid = null)
     {
         EnsureOpen();
         ValidateOwner(sourceModId);
         if (_invalidOwners.Contains(sourceModId) || submitter != null && _failedSubmissions.Contains((submitter, sourceModId)))
             throw new InvalidOperationException("Content owner is invalid: " + sourceModId);
         if (register == null) throw new ArgumentNullException(nameof(register));
-        var batch = new Batch(sourceModId, submitter);
+        var batch = new Batch(sourceModId, submitter, pluginUid);
         try
         {
             register(batch);
@@ -104,6 +107,22 @@ internal sealed partial class DigitalStorageContentService : IDigitalStorageCont
         EnsureOpen();
         if (bake == null) throw new ArgumentNullException(nameof(bake));
         _bakeCallbacks.Add(() => bake(_manager.Get<T>(key.EntryId)));
+    }
+
+    internal void RegisterPluginBatch(string modId, string pluginUid, Action<IContentRegistrationBatch> register) =>
+        StageBatch(modId, register, submitter: null, pluginUid);
+
+    internal void FreezeInventoryPolicies(InventoryPolicies policies)
+    {
+        if (!_frozen)
+        {
+            policies.Freeze(_inventoryProtection);
+            return;
+        }
+        policies.Freeze(_inventoryProtection,
+            _manager.Get<InventoryTargetPolicy>(DigitalStorageRegistries.InventoryTargetPolicy.EntryId),
+            _manager.Get<InventoryTransferPolicy>(DigitalStorageRegistries.InventoryTransferPolicy.EntryId),
+            _manager.Get<InventoryLedger>(DigitalStorageRegistries.InventoryLedger.EntryId));
     }
 
     internal bool IsUnavailable => _unavailable;
@@ -150,7 +169,8 @@ internal sealed partial class DigitalStorageContentService : IDigitalStorageCont
     private static bool IsBuiltinRegistry(Identifier id) => id == Identifier.Parse(DefinitionRegistryId)
         || id == Identifier.Parse(BindingRegistryId) || id == Identifier.Parse(ProviderRegistryId)
         || id == Identifier.Parse(CustomerRegistryId) || id == Identifier.Parse(VolatileFeatureRegistryId)
-        || id == DigitalStorageRegistries.TerminalActionGroup.EntryId || id == DigitalStorageRegistries.TerminalAction.EntryId;
+        || id == DigitalStorageRegistries.TerminalActionGroup.EntryId || id == DigitalStorageRegistries.TerminalAction.EntryId
+        || IsInventoryRegistry(id);
     private void InvalidateOwner(string owner)
     {
         if (owner == "digital_storage")
@@ -211,15 +231,17 @@ internal sealed partial class DigitalStorageContentService : IDigitalStorageCont
         private bool _closed;
         private bool _disposed;
 
-        internal Batch(string owner, Assembly? submitter)
+        internal Batch(string owner, Assembly? submitter, string? pluginUid)
         {
             Owner = owner;
             Submitter = submitter;
+            PluginUid = pluginUid;
             Registries = new RegistryRegistration(new RegistryManager());
         }
 
         internal string Owner { get; }
         internal Assembly? Submitter { get; }
+        internal string? PluginUid { get; }
         internal RegistryRegistration Registries { get; }
         internal RegistryManager Manager => Registries.Manager;
         internal List<RegistryManager.Declaration> Declarations { get; } = new();

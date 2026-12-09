@@ -800,7 +800,7 @@ def check_content(project: Path, output: Path) -> None:
         "bus_refuse_not_grid",
         "bus_refuse_not_owned",
         "bus_refuse_pinned",
-        "bus_refuse_proxy_grid",
+        "bus_refuse_inventory_unavailable",
         "bus_run_failed",
         "bus_save_failed",
         "bus_icon_unsupported",

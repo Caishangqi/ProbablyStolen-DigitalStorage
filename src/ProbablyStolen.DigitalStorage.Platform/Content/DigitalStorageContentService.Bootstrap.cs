@@ -5,6 +5,7 @@ using System.Reflection;
 using ProbablyStolen.DigitalStorage.Api;
 using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Api.Content;
+using ProbablyStolen.DigitalStorage.Api.Integration;
 using ProbablyStolen.DigitalStorage.Api.Registries;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Content;
@@ -24,6 +25,10 @@ internal sealed partial class DigitalStorageContentService
             ValidateDeclarations(batches);
             var types = RegistryTypes(batches);
             RunOwners(batches, batch => batch.Entries.AddRange(batch.Manager.StageEntries(types)));
+            // Trusted declarations still protect their targets if validation rejects the owner's capabilities.
+            _inventoryProtection = Live(batches).SelectMany(batch => batch.Entries
+                .Where(entry => entry.RegistryId == DigitalStorageRegistries.InventoryScope.EntryId && InventoryEntryOwned(entry, batch))
+                .Select(entry => new KeyValuePair<Identifier, InventoryScope>(entry.EntryId, (InventoryScope)entry.Value))).ToArray();
             ValidateCandidates(batches);
             var accepted = Live(batches).ToArray();
             if (builtin) ValidateBuiltinContent(accepted);
@@ -113,6 +118,10 @@ internal sealed partial class DigitalStorageContentService
         yield return Declaration(DigitalStorageRegistries.VolatileItemFeature);
         yield return Declaration(DigitalStorageRegistries.TerminalActionGroup);
         yield return Declaration(DigitalStorageRegistries.TerminalAction);
+        yield return Declaration(DigitalStorageRegistries.InventoryScope);
+        yield return Declaration(DigitalStorageRegistries.InventoryTargetPolicy);
+        yield return Declaration(DigitalStorageRegistries.InventoryTransferPolicy);
+        yield return Declaration(DigitalStorageRegistries.InventoryLedger);
     }
 
     private Dictionary<Identifier, Type> RegistryTypes(IEnumerable<Batch> batches) => BuiltinDeclarations()
@@ -146,12 +155,18 @@ internal sealed partial class DigitalStorageContentService
                     !types.TryGetValue(entry.RegistryId, out var type) || type != entry.ValueType
                     || !keys.Add((entry.RegistryId, entry.EntryId)) || used.Contains((entry.RegistryId, entry.EntryId))
                     || !EntryIdentityMatches(entry, group.Key));
+                var invalidInventory = group.Any(batch => batch.Entries.Any(entry => IsInventoryRegistry(entry.RegistryId) &&
+                    (!InventoryEntryOwned(entry, batch) || entry.RegistryId != DigitalStorageRegistries.InventoryScope.EntryId &&
+                        !group.Any(other => other.PluginUid == batch.PluginUid && other.Entries.Any(scope =>
+                            scope.RegistryId == DigitalStorageRegistries.InventoryScope.EntryId && scope.EntryId == entry.EntryId)))));
                 var terminalIds = entries.Where(entry => entry.RegistryId == DigitalStorageRegistries.TerminalActionGroup.EntryId
                     || entry.RegistryId == DigitalStorageRegistries.TerminalAction.EntryId).Select(entry => entry.EntryId);
                 var invalidTerminalId = TerminalRegistrationValidator.InvalidId(terminalIds, group.Key);
                 // A native item has one module bay, and binding entry ids do not name the item, so check it directly.
                 var items = group.SelectMany(batch => batch.Values<ModuleBayBinding>(BindingRegistryId)).Select(binding => binding.NativeItemId).ToArray();
-                if (invalidTerminalId.HasValue)
+                if (invalidInventory)
+                    Exclude(group.Key, new InvalidOperationException("Inventory capabilities must match a scope registered by the same plugin."));
+                else if (invalidTerminalId.HasValue)
                     Exclude(group.Key, new InvalidOperationException("Terminal action and group ids must be unique and owned by the batch: " + invalidTerminalId));
                 else if (error == null && (items.Distinct(StringComparer.Ordinal).Count() != items.Length || items.Any(boundItems.Contains)))
                     Exclude(group.Key, new InvalidOperationException("A native item has more than one module bay binding."));
@@ -186,6 +201,13 @@ internal sealed partial class DigitalStorageContentService
             }
         } while (previous != _invalidOwners.Count);
     }
+
+    private static bool IsInventoryRegistry(Identifier id) => id == DigitalStorageRegistries.InventoryScope.EntryId ||
+        id == DigitalStorageRegistries.InventoryTargetPolicy.EntryId || id == DigitalStorageRegistries.InventoryTransferPolicy.EntryId ||
+        id == DigitalStorageRegistries.InventoryLedger.EntryId;
+
+    private static bool InventoryEntryOwned(RegisterEvent.PendingEntry entry, Batch batch) => batch.PluginUid != null &&
+        entry.EntryId.Namespace == batch.Owner && (entry.Value is not InventoryScope scope || scope.PluginUid == batch.PluginUid);
 
     /// <summary>
     /// Definitions and providers carry their own id, which must be their entry id. A customer becomes a game-wide

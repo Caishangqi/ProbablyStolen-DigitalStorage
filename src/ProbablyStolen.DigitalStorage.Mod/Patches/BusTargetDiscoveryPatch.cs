@@ -28,7 +28,7 @@ internal static class BusTargetDiscoveryPatch
 
     private static void InstantiateElementPostfix(PixelElement? element)
     {
-        if (element is GameGridInventory or GameSlotInventory)
-            IOBusHooks.OnInventoryCreated((GameInventory)element);
+        if (element is GameInventory inventory)
+            IOBusHooks.OnInventoryCreated(inventory);
     }
 }

@@ -1,5 +1,8 @@
 using System;
 using NUnit.Framework;
+using ProbablyStolen.DigitalStorage.Platform.Logistics;
+using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
+using ProbablyStolen.DigitalStorage.Api.Integration;
 using ProbablyStolen.DigitalStorage.Api.Config;
 using ProbablyStolen.DigitalStorage.Api.Networking.Security;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
@@ -150,8 +153,11 @@ public sealed class InventoryRootSinkTests
         var target = new FeedGrid { Owner = new GameItem("furnace") { uniqueId = 20 } };
         var stack = new GameItem("ore") { unitCount = 5 };
         target.Place(stack);
-        var sources = fixture.Storage.InventorySources;
-        sources.Activate("feed", new ExportInventorySource(target));
+        var sources = fixture.Storage.InventoryPolicies;
+        InventoryPolicyFixture.Freeze(sources, batch => InventoryPolicyFixture.Register(batch, "feed",
+            new InventoryScope("feed", inventoryTypeNames: new[] { typeof(FeedGrid).FullName! }),
+            () => new InventoryTarget(target, InventoryUse.BusExport)));
+        sources.Activate("feed", () => true);
         var searches = 0;
         target.Search = moving =>
         {
@@ -228,6 +234,51 @@ public sealed class InventoryRootSinkTests
         Assert.That(target.childItems, Is.EqualTo(moved ? new[] { item } : Array.Empty<GameItem>()));
         Assert.That(other.childItems, Is.Empty);
         if (!moved) Assert.That(item.modifiedShape, Is.EqualTo(originalShape));
+    }
+
+    [TestCase("native", TransferOutcome.Moved)]
+    [TestCase("scrollable", TransferOutcome.Moved)]
+    [TestCase("proxy", TransferOutcome.Rejected)]
+    [TestCase("always_stack", TransferOutcome.Rejected)]
+    public void Export_UsesNativeSlotOnlyAndSkipsAlwaysStackBeforeExpel(string scenario, TransferOutcome expected)
+    {
+        var page = new GameGridInventory();
+        var item = new GameItem(Root.Key.Identifier) { unitCount = 3 };
+        page.Place(item);
+        var source = new ItemListSource(new[] { item }, new[] { Root.Key });
+        Assert.That(source.TryPeekFirst(out var root), Is.True);
+        var other = new GameGridInventory();
+        GameInventory target;
+        if (scenario is "scrollable" or "always_stack")
+        {
+            var scrollable = new ScrollableMachineInput { alwaysStack = scenario == "always_stack" };
+            scrollable.Search = moving => new SlotMarker(scrollable, moving, capacity: 3);
+            target = scrollable;
+        }
+        else
+        {
+            var custom = new CustomInventory();
+            custom.Search = moving => new SlotMarker(scenario == "proxy" ? (GameInventory)other : custom, moving, capacity: 3);
+            target = custom;
+        }
+        var detached = 0;
+        page.BeforeExpel = _ => detached++;
+        var sink = new InventoryRootSink(target, wholeRootOnly: true, useNativeDragSearch: true, exportUnitLimit: 3);
+
+        Assert.That(BusInventoryEligibility.TryValidate(target, IOBusKind.Export, null, out _, out _), Is.True);
+        Assert.That(sink.Accept(root, Actionable.Modulate, Player).Outcome, Is.EqualTo(expected));
+        Assert.That(detached, Is.EqualTo(scenario == "always_stack" ? 0 : 1));
+        var moved = expected == TransferOutcome.Moved;
+        Assert.That(item.parentInventory, Is.SameAs(moved ? target : page));
+        Assert.That(sink.MovedUnits, Is.EqualTo(moved ? 3 : 0));
+        Assert.That(item.unitCount, Is.EqualTo(3));
+        Assert.That(other.childItems, Is.Empty);
+    }
+
+    private sealed class CustomInventory : GameInventory
+    {
+        internal Func<GameItem, SlotMarker?> Search { get; set; } = null!;
+        internal override SlotMarker? TryFindOneValidInventorySlot(GameItem item) => Search(item);
     }
 
     private sealed class FeedGrid : GameGridInventory

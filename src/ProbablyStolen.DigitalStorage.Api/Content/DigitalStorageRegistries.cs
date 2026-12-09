@@ -1,4 +1,5 @@
 using ProbablyStolen.DigitalStorage.Api.Client;
+using ProbablyStolen.DigitalStorage.Api.Integration;
 using ProbablyStolen.DigitalStorage.Api.Registries;
 
 namespace ProbablyStolen.DigitalStorage.Api.Content;
@@ -39,4 +40,20 @@ public static class DigitalStorageRegistries
     /// <summary>Gets the terminal action registry. The entry id names the action and belongs to the batch owner.</summary>
     public static readonly ResourceKey<Registry<TerminalActionDefinition>> TerminalAction =
         ResourceKey.CreateRegistryKey<TerminalActionDefinition>(Identifier.Parse("digital_storage:terminal_action"));
+
+    /// <summary>Gets the inventory scope registry.</summary>
+    public static readonly ResourceKey<Registry<InventoryScope>> InventoryScope =
+        ResourceKey.CreateRegistryKey<InventoryScope>(Identifier.Parse("digital_storage:inventory_scope"));
+
+    /// <summary>Gets the inventory target policy registry.</summary>
+    public static readonly ResourceKey<Registry<InventoryTargetPolicy>> InventoryTargetPolicy =
+        ResourceKey.CreateRegistryKey<InventoryTargetPolicy>(Identifier.Parse("digital_storage:inventory_target_policy"));
+
+    /// <summary>Gets the inventory transfer policy registry.</summary>
+    public static readonly ResourceKey<Registry<InventoryTransferPolicy>> InventoryTransferPolicy =
+        ResourceKey.CreateRegistryKey<InventoryTransferPolicy>(Identifier.Parse("digital_storage:inventory_transfer_policy"));
+
+    /// <summary>Gets the inventory ledger registry.</summary>
+    public static readonly ResourceKey<Registry<InventoryLedger>> InventoryLedger =
+        ResourceKey.CreateRegistryKey<InventoryLedger>(Identifier.Parse("digital_storage:inventory_ledger"));
 }

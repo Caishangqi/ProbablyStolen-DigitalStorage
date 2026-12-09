@@ -369,7 +369,7 @@ public class GameGridInventory : GameInventory
     }
 }
 
-internal class GameGridScrollableInventory : GameInventory { }
+internal class GameGridScrollableInventory : GameInventory { public bool alwaysStack; }
 
 internal sealed class GameSlotInventory : GameInventory
 {

@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Platform.Compatibility;
-using ProbablyStolen.DigitalStorage.Platform.Integration;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Logistics;
 
@@ -15,7 +14,6 @@ namespace ProbablyStolen.DigitalStorage.Platform.Logistics;
 internal sealed class LiveInventoryRegistry
 {
     private readonly Func<int> _frame;
-    private readonly NativeInventorySources? _sources;
     private readonly List<WeakReference<GameInventory>> _liveInventories = new();
     private readonly ConditionalWeakTable<GameInventory, object> _seenInventories = new();
     private readonly Dictionary<int, WeakReference<GameItem>> _decodedItems = new();
@@ -27,15 +25,11 @@ internal sealed class LiveInventoryRegistry
     private RenderHandler? _seededRenderer;
     private long _nextRuntimeId;
 
-    internal LiveInventoryRegistry(Func<int> frame, NativeInventorySources? sources = null)
+    internal LiveInventoryRegistry(Func<int> frame)
     {
         _frame = frame ?? throw new ArgumentNullException(nameof(frame));
-        _sources = sources;
         SessionToken = NewSessionToken();
     }
-
-    internal bool SupportsInventory(GameInventory grid, IOBusKind kind) =>
-        BusInventoryEligibility.IsSupportedInventory(grid, kind, _sources);
 
     /// <summary>Gets the 16-hex token of the currently loaded game session.</summary>
     internal string SessionToken { get; private set; }
@@ -63,7 +57,7 @@ internal sealed class LiveInventoryRegistry
     /// <summary>Registers a newly constructed or observed inventory.</summary>
     internal void RegisterInventory(GameInventory? grid)
     {
-        if (grid is not (GameGridInventory or GameSlotInventory)) return;
+        if (grid == null) return;
         if (_seenInventories.TryGetValue(grid, out _)) return;
         _seenInventories.Add(grid, _seenInventories);
         _liveInventories.Add(new WeakReference<GameInventory>(grid));
@@ -116,13 +110,12 @@ internal sealed class LiveInventoryRegistry
     }
 
     /// <summary>Counts live ownerless inventories bearing <paramref name="identifier"/>.</summary>
-    internal int CountNamedOwnerless(string identifier, IOBusKind kind)
+    internal int CountNamedOwnerless(string identifier)
     {
         EnsureSeeded();
         var count = 0;
         foreach (var candidate in EnumerateLiveCore())
         {
-            if (!SupportsInventory(candidate, kind)) continue;
             if (candidate.GetParentItem() != null) continue;
             if (string.Equals(candidate.identifier, identifier, StringComparison.Ordinal)) count++;
         }
@@ -131,7 +124,7 @@ internal sealed class LiveInventoryRegistry
     }
 
     /// <summary>Resolves a named ownerless inventory, rejecting missing or ambiguous matches.</summary>
-    internal bool TryResolveNamed(string? identifier, IOBusKind kind, out GameInventory? grid, out BusTargetLoss loss)
+    internal bool TryResolveNamed(string? identifier, out GameInventory? grid, out BusTargetLoss loss)
     {
         grid = null;
         if (string.IsNullOrWhiteSpace(identifier))
@@ -144,7 +137,6 @@ internal sealed class LiveInventoryRegistry
         GameInventory? match = null;
         foreach (var candidate in EnumerateLiveCore())
         {
-            if (!SupportsInventory(candidate, kind)) continue;
             if (candidate.GetParentItem() != null) continue;
             if (!string.Equals(candidate.identifier, identifier, StringComparison.Ordinal)) continue;
             if (match != null && !ReferenceEquals(match, candidate))
@@ -168,7 +160,7 @@ internal sealed class LiveInventoryRegistry
         return true;
     }
 
-    /// <summary>Enumerates all currently alive <see cref="GameGridInventory"/> and <see cref="GameSlotInventory"/> objects.</summary>
+    /// <summary>Enumerates all currently alive inventories.</summary>
     internal IEnumerable<GameInventory> EnumerateLiveInventories()
     {
         EnsureSeeded();
@@ -228,9 +220,9 @@ internal sealed class LiveInventoryRegistry
         return false;
     }
 
-    /// <summary>Gets whether an inventory is a supported grid or slot whose Unity node has not been destroyed.</summary>
+    /// <summary>Gets whether an inventory is an inventory whose Unity node has not been destroyed.</summary>
     internal static bool IsAlive(GameInventory? grid) =>
-        grid is (GameGridInventory or GameSlotInventory) and PixelElement { handler: var handler } && handler != null;
+        grid is PixelElement { handler: var handler } && handler != null;
 
     /// <summary>Gets whether an item still exists and has not been destroyed.</summary>
     internal static bool IsItemAlive(GameItem? item) =>

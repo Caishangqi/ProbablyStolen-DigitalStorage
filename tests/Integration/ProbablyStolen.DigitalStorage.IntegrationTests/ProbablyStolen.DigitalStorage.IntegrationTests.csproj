@@ -14,9 +14,13 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StorageService.NativeSources.cs" Link="Storage\StorageService.NativeSources.cs" />
-    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Integration\NativeInventorySources.cs" Link="Integration\NativeInventorySources.cs" />
-    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Integration\INativeInventorySource.cs" Link="Api\INativeInventorySource.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Content\DigitalStorageRegistries.cs" Link="Api\DigitalStorageRegistries.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Content\ContentApiContracts.cs" Link="Api\ContentApiContracts.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Content\CustomerDefinition.cs" Link="Api\CustomerDefinition.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Content\VolatileItemFeature.cs" Link="Api\VolatileItemFeature.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StorageService.InventoryPolicies.cs" Link="Storage\StorageService.InventoryPolicies.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Integration\InventoryPolicies.cs" Link="Integration\InventoryPolicies.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Integration\InventoryCapabilities.cs" Link="Api\InventoryCapabilities.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\ButtonIconImage.cs" Link="Client\ButtonIconImage.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\NativeTooltipDispatcher.cs" Link="Client\NativeTooltipDispatcher.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\NativeTooltipContext.cs" Link="Client\NativeTooltipContext.cs" />

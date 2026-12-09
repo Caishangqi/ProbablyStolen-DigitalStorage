@@ -352,7 +352,9 @@ internal sealed class InventoryRootSink : IRootSink
     private readonly GameInventory _destination;
     private readonly bool _wholeRootOnly;
     private readonly long? _exportUnitLimit;
-    private readonly NativeInventorySources? _inventorySources;
+    private readonly InventoryPolicies? _inventoryPolicies;
+    private readonly long _exportRun;
+    private readonly long _exportRevision;
     private readonly InventoryDropTarget? _pointPlacement;
     private readonly bool _useNativeDragSearch;
     private readonly GameItemElement? _containerTarget;
@@ -374,16 +376,18 @@ internal sealed class InventoryRootSink : IRootSink
     /// Caps an export to the units available above its keep amount. Only a merge into an existing stack can take
     /// fewer units than the entire root, because a merge creates no new item.
     /// </param>
-    /// <param name="inventorySources">The active inventory sources that can qualify derived export targets.</param>
+    /// <param name="inventoryPolicies">The active inventory sources that can qualify derived export targets.</param>
     internal InventoryRootSink(GameInventory destination, bool wholeRootOnly = false,
         InventoryDropTarget? pointPlacement = null, bool useNativeDragSearch = false,
         GameItemElement? containerTarget = null, IReadOnlyList<GameInventory>? itemInventories = null, TransferOperation? operation = null,
-        long? exportUnitLimit = null, NativeInventorySources? inventorySources = null)
+        long? exportUnitLimit = null, InventoryPolicies? inventoryPolicies = null)
     {
         _destination = destination ?? throw new ArgumentNullException(nameof(destination));
         _wholeRootOnly = wholeRootOnly;
         _exportUnitLimit = exportUnitLimit;
-        _inventorySources = inventorySources;
+        _inventoryPolicies = inventoryPolicies;
+        _exportRun = inventoryPolicies?.Run ?? 0;
+        _exportRevision = inventoryPolicies?.Revision ?? 0;
         _pointPlacement = pointPlacement;
         _useNativeDragSearch = useNativeDragSearch;
         _containerTarget = containerTarget;
@@ -465,7 +469,7 @@ internal sealed class InventoryRootSink : IRootSink
                     else
                         slot = FindUnanchoredSlot(item, requested, shape);
                     // Native search may offer a slot inside a child item instead of the linked or hovered inventory.
-                    if (slot != null && (!_useNativeDragSearch || ReferenceEquals(slot.inventory, _destination)) &&
+                    if (slot != null && (!_useNativeDragSearch && !_exportUnitLimit.HasValue || ReferenceEquals(slot.inventory, _destination)) &&
                         (!_exportUnitLimit.HasValue || IsTargetUsable()) &&
                         (!_useNativeDragSearch || _exportUnitLimit.HasValue ||
                             IsTargetUsable() && IsDragSlotReady(slot, item, requested)))
@@ -508,7 +512,8 @@ internal sealed class InventoryRootSink : IRootSink
         }
         finally
         {
-            recovery = ItemMove.Recover(NativeItemMove.ReturnTo(item, page, original), error);
+            recovery = ItemMove.Recover(NativeItemMove.ReturnTo(item, page, original,
+                new NativeItemMove.Checks(approveReturn: ExportRunIsCurrent)), error);
             NativeItemMove.Report(recovery, item, "extract", _operation);
         }
 
@@ -565,7 +570,7 @@ internal sealed class InventoryRootSink : IRootSink
 
     private SlotMarker? FindUnanchoredSlot(GameItem item, int requested, GridShape shape)
     {
-        if (_useNativeDragSearch && _destination is GameGridInventory or GameGridScrollableInventory)
+        if (_exportUnitLimit.HasValue || _useNativeDragSearch && _destination is GameGridInventory or GameGridScrollableInventory)
             return _destination.TryFindOneValidInventorySlot(item);
         if (_destination is GameGridInventory grid)
             return grid.TryFindOneValidInventorySlot(item, keepOrientation: true);
@@ -605,11 +610,16 @@ internal sealed class InventoryRootSink : IRootSink
 
     private bool IsTargetUsable()
     {
-        if (_exportUnitLimit.HasValue) return BusInventoryEligibility.CanReceiveExport(_destination, _inventorySources);
+        if (_exportUnitLimit.HasValue) return ExportRunIsCurrent() && _exportRevision == (_inventoryPolicies?.Revision ?? 0) &&
+            BusInventoryEligibility.CanReceiveExport(_destination, _inventoryPolicies) &&
+            ExportRunIsCurrent() && _exportRevision == (_inventoryPolicies?.Revision ?? 0);
         return _containerTarget == null
             ? InventoryDropTarget.IsUsable(_destination, null)
             : InventoryDropTarget.IsItemTargetUsable(_containerTarget, _itemInventories);
     }
+
+    private bool ExportRunIsCurrent() => !_exportUnitLimit.HasValue ||
+        !SaveManager.IsDecoding && _exportRun == (_inventoryPolicies?.Run ?? 0);
 
     private static SlotMarker? FindOccupiedSlotMerge(GameSlotInventory slot, GameItem stack, GameItem item)
     {

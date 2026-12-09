@@ -5,7 +5,7 @@ using ProbablyStolen.DigitalStorage.Api.Integration;
 
 namespace ProbablyStolen.DigitalStorage.Compat.ProbablyIndustrial;
 
-internal sealed class IndustrialStockSource : INativeStockOfferSource, INativeExportInventorySource
+internal sealed class IndustrialInventoryRules : IInventoryTargetPolicy, IInventoryTransferPolicy, IInventoryLedger
 {
     private static readonly HashSet<GameItem> Reservations = new();
     [ThreadStatic] private static OfferQuery? _offerQuery;
@@ -22,7 +22,7 @@ internal sealed class IndustrialStockSource : INativeStockOfferSource, INativeEx
     private readonly Func<GameInventory, GameItem, bool> _canExpel;
     private readonly ConditionalWeakTable<GameInventory, GameGridInventory[]> _ports;
 
-    internal IndustrialStockSource(Type stockGrid, Type manualStock, Func<GameInventory, bool> region, Func<GameInventory, bool> pickup,
+    internal IndustrialInventoryRules(Type stockGrid, Type manualStock, Func<GameInventory, bool> region, Func<GameInventory, bool> pickup,
         Func<GameItem, GameItem> create, Func<GameItem, bool> held, Func<GameItem, bool> protectedItem,
         Func<GameItem, bool> offer, Func<GameInventory, GameItem, bool> canExpel,
         ConditionalWeakTable<GameInventory, GameGridInventory[]> ports, Type? feedGrid, Func<GameInventory, bool>? isInput)
@@ -41,41 +41,48 @@ internal sealed class IndustrialStockSource : INativeStockOfferSource, INativeEx
         _ports = ports;
     }
 
-    public bool IsImportInventory(GameInventory inventory)
+    public InventoryTargetDecision Classify(GameInventory inventory, InventoryUse use)
     {
         var type = inventory.GetType();
-        return (type == _stockGrid || type == _manualStock) ? _pickup(inventory) : IsExportInventory(inventory);
+        if (_ports.TryGetValue(inventory, out _))
+            return use == InventoryUse.BusExport ? InventoryTargetDecision.Denied : InventoryTargetDecision.Managed;
+        if (type == _feedGrid)
+            return _isInput?.Invoke(inventory) == true ? InventoryTargetDecision.Managed : InventoryTargetDecision.Denied;
+        if (type == _stockGrid || type == _manualStock || _region(inventory))
+            return use != InventoryUse.BusExport && _pickup(inventory) ? InventoryTargetDecision.Managed : InventoryTargetDecision.Denied;
+        return type == typeof(GameGridInventory) || type == typeof(GameSlotInventory)
+            ? InventoryTargetDecision.Native : InventoryTargetDecision.Denied;
     }
 
-    public bool IsExportInventory(GameInventory inventory) => inventory.GetType() == _feedGrid && _isInput?.Invoke(inventory) == true;
-
-    public NativeSourceTransfer GetTransfer(GameItem root, bool automated)
+    public InventoryTransferMode GetTransfer(GameItem root, bool automated)
     {
         var grid = root.parentInventory;
-        if (grid == null) return NativeSourceTransfer.NoMatch;
+        if (grid == null) return InventoryTransferMode.Refused;
         if (_ports.TryGetValue(grid, out _))
         {
             // Offers debit through SharedStock.Withdraw from the native removal callback. A plain published root
             // has no backing debit, but must still respect the port's protection for intakes and held items.
             if (root.unitCount != 1 || HopperHelper.IsIntake(root) || !_canExpel(grid, root) ||
-                (_protectedItem(root) && (automated || !_held(root)))) return NativeSourceTransfer.Refused;
-            return NativeSourceTransfer.Whole;
+                (_protectedItem(root) && (automated || !_held(root)))) return InventoryTransferMode.Refused;
+            return InventoryTransferMode.Whole;
         }
-        if (!_region(grid)) return NativeSourceTransfer.NoMatch;
+        if (!_region(grid)) return InventoryTransferMode.Refused;
         if ((automated && _held(root)) || Reservations.Contains(root) || (_pickup(grid) && HasHeldOffer(grid, root.identifier)))
-            return NativeSourceTransfer.Refused;
-        return root.unitCount == 1 ? NativeSourceTransfer.Whole : NativeSourceTransfer.Singles;
+            return InventoryTransferMode.Refused;
+        return root.unitCount == 1 ? InventoryTransferMode.Whole : InventoryTransferMode.Singles;
     }
 
     public int? GetImportStock(GameInventory inventory, string itemId)
     {
         if (!_ports.TryGetValue(inventory, out var stocks)) return _region(inventory) ? Count(inventory, itemId, skipOffers: false) : null;
         var units = Count(inventory, itemId, skipOffers: true);
-        foreach (var stock in stocks) units = checked(units + Count(stock, itemId, skipOffers: false));
+        var counted = new HashSet<GameInventory> { inventory };
+        foreach (var stock in stocks)
+            if (counted.Add(stock)) units = checked(units + Count(stock, itemId, skipOffers: false));
         return units;
     }
 
-    public bool TryReadOffer(GameItem item, out INativeStockOffer? offer)
+    public bool TryReadOffer(GameItem item, out IInventoryOffer? offer)
     {
         offer = null;
         if (!_offer(item)) return true;
@@ -150,7 +157,7 @@ internal sealed class IndustrialStockSource : INativeStockOfferSource, INativeEx
         internal StockOffer? Result { get; set; }
     }
 
-    private sealed class StockOffer : INativeStockOffer
+    private sealed class StockOffer : IInventoryOffer
     {
         private readonly GameItem _item;
         private readonly Dictionary<GameItem, GameItem> _offers;

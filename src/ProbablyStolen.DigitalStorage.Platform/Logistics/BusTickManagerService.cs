@@ -419,14 +419,14 @@ internal sealed class BusTickManagerService : IDisposable
         internal StorageEvents(StorageService storage, Action handler, Action<NativeGridSnapshot, Grid> stored, Action sourcesChanged)
         {
             (_storage, _handler, _stored, _sourcesChanged) = (storage, handler, stored, sourcesChanged);
-            _storage.InventorySources.Changed += _sourcesChanged;
+            _storage.InventoryPolicies.Changed += _sourcesChanged;
             _storage.Extracted += _handler;
             _storage.Stored += _stored;
         }
 
         public void Dispose()
         {
-            _storage.InventorySources.Changed -= _sourcesChanged;
+            _storage.InventoryPolicies.Changed -= _sourcesChanged;
             _storage.Extracted -= _handler;
             _storage.Stored -= _stored;
         }

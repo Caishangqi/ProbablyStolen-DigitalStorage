@@ -4,7 +4,10 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
+using ProbablyStolen.DigitalStorage.Api;
+using ProbablyStolen.DigitalStorage.Api.Content;
 using ProbablyStolen.DigitalStorage.Api.Integration;
+using ProbablyStolen.DigitalStorage.Api.Registries;
 
 namespace ProbablyStolen.DigitalStorage.Compat.ProbablyIndustrial;
 
@@ -12,13 +15,16 @@ namespace ProbablyStolen.DigitalStorage.Compat.ProbablyIndustrial;
 [IntegrationPlugin]
 public sealed class ProbablyIndustrialPlugin : IntegrationPlugin, IIntegrationVersionPolicy
 {
+    private const string ModId = "taotie.probably_industrial";
+    private const string ScopePath = "stock";
+    private Func<IndustrialInventoryRules>? _bindRules;
     private const string StaticBaselineVersion = "0.1.174";
 
     /// <inheritdoc />
     public override string PluginUid => "digital_storage:probably_industrial";
 
     /// <inheritdoc />
-    public override string RequiredModId => "taotie.probably_industrial";
+    public override string RequiredModId => ModId;
 
     /// <inheritdoc />
     public override IReadOnlyCollection<string> VerifiedVersions => Array.Empty<string>();
@@ -38,14 +44,27 @@ public sealed class ProbablyIndustrialPlugin : IntegrationPlugin, IIntegrationVe
     bool IIntegrationVersionPolicy.SupportsVersion(string version) => true;
 
     /// <inheritdoc />
+    public override void RegisterContent(IContentRegistrationBatch batch)
+    {
+        DeferredRegister<InventoryScope>.Create(batch.Registries, DigitalStorageRegistries.InventoryScope, ModId)
+            .Register(ScopePath, () => new InventoryScope(PluginUid, owningItemIds: new[]
+            {
+                ModId + ".chain_furnace", ModId + ".robot_unloader"
+            }, requiresLedger: true));
+        DeferredRegister<InventoryTargetPolicy>.Create(batch.Registries, DigitalStorageRegistries.InventoryTargetPolicy, ModId)
+            .Register(ScopePath, () => new InventoryTargetPolicy(CreateRules));
+        DeferredRegister<InventoryTransferPolicy>.Create(batch.Registries, DigitalStorageRegistries.InventoryTransferPolicy, ModId)
+            .Register(ScopePath, () => new InventoryTransferPolicy(CreateRules));
+        DeferredRegister<InventoryLedger>.Create(batch.Registries, DigitalStorageRegistries.InventoryLedger, ModId)
+            .Register(ScopePath, () => new InventoryLedger(CreateRules));
+    }
+
+    private IndustrialInventoryRules CreateRules() => (_bindRules ?? throw new InvalidOperationException("Industrial stock members are unavailable."))();
+
+    /// <inheritdoc />
     public override void Register(IIntegrationRegistration registration)
     {
-        if (registration is not INativeInventorySourceRegistration sources)
-        {
-            registration.Fail("inventory_source_registration_unavailable");
-            return;
-        }
-
+        _bindRules = null;
         if (registration.DetectedModVersion != StaticBaselineVersion)
             registration.Log.Warning("industrial_version_unverified",
                 $"This Probably Industrial version differs from the static compatibility baseline ({StaticBaselineVersion}).");
@@ -78,22 +97,22 @@ public sealed class ProbablyIndustrialPlugin : IntegrationPlugin, IIntegrationVe
                 !IsField(returnedOffers, typeof(ConditionalWeakTable<GameItem, GameItem>), canWithdraw) ||
                 !IsField(stock, typeof(GameGridInventory), canWithdraw) || !IsField(port, typeof(GameGridInventory), canWithdraw) ||
                 portOwners is not { IsStatic: true } || portOwners.FieldType != typeof(ConditionalWeakTable<GameInventory, GameGridInventory[]>) ||
-                portOwners.GetValue(null) is not ConditionalWeakTable<GameInventory, GameGridInventory[]> ports)
+                portOwners.GetValue(null) is not ConditionalWeakTable<GameInventory, GameGridInventory[]>)
             {
-                sources.FailInventorySource("industrial_stock_signature_mismatch");
+                ((IPatchBindingRegistration)registration).FailBinding("industrial_stock_signature_mismatch");
                 return;
             }
 
             var (feedGrid, input) = ProbeFeedGrid(registration.Log);
-            sources.AddInventorySource(new IndustrialStockSource(stockGrid, manualStock, region, pickup, create, held,
-                protectedItem, offer, expel, ports, feedGrid, input));
-            registration.Patch(reserve, postfix: AccessTools.DeclaredMethod(typeof(IndustrialStockSource), nameof(IndustrialStockSource.Reserved)));
-            registration.Patch(canWithdraw, postfix: AccessTools.DeclaredMethod(typeof(IndustrialStockSource), nameof(IndustrialStockSource.ObserveOffer)));
+            _bindRules = () => new IndustrialInventoryRules(stockGrid, manualStock, region, pickup, create, held,
+                protectedItem, offer, expel, (ConditionalWeakTable<GameInventory, GameGridInventory[]>)portOwners.GetValue(null)!, feedGrid, input);
+            registration.Patch(reserve, postfix: AccessTools.DeclaredMethod(typeof(IndustrialInventoryRules), nameof(IndustrialInventoryRules.Reserved)));
+            registration.Patch(canWithdraw, postfix: AccessTools.DeclaredMethod(typeof(IndustrialInventoryRules), nameof(IndustrialInventoryRules.ObserveOffer)));
         }
         catch (Exception error)
         {
             registration.Log.Warning("industrial_stock_probe_failed", $"Probably Industrial stock member probing failed ({error.GetType().Name}).");
-            sources.FailInventorySource("industrial_stock_signature_mismatch");
+            ((IPatchBindingRegistration)registration).FailBinding("industrial_stock_signature_mismatch");
         }
     }
 

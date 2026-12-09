@@ -692,7 +692,7 @@ bus_refuse_no_grid,There is no grid under the pointer
 bus_refuse_not_grid,This place cannot be linked
 bus_refuse_not_owned,Not your item
 bus_refuse_pinned,Item is pinned
-bus_refuse_proxy_grid,Drop-forwarding slots do not hold items and cannot be linked
+bus_refuse_inventory_unavailable,The target inventory integration is unavailable
 bus_run_failed,The run failed and the items stayed where they were
 bus_save_failed,The configuration was not saved
 bus_icon_unsupported,This item picture cannot be saved as a slot icon

@@ -257,7 +257,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
         _dropInput = Window.root.AddComponent<TerminalDropInputHandler>();
         _dropInput.Initialize(Window, AcceptsContentInput, StoreSelection, StoreSingle,
             (items, amount) => _services.StoreRefusals(items, amount, amount.HasValue),
-            () => _services.InventorySources.Revision, Diagnostics, ShowDragHint, SetDropHighlight, IsPointerOverSlots,
+            () => _services.InventoryPolicies.Revision, Diagnostics, ShowDragHint, SetDropHighlight, IsPointerOverSlots,
             IsLoadingContent, BlocksIdleContentInput);
         var dragLayer = Window.root.transform as RectTransform ?? throw new InvalidOperationException(
             "The terminal window root must be a RectTransform.");

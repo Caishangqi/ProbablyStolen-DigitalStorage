@@ -54,7 +54,7 @@ namespace ProbablyIndustrial
 
 internal static class HopperHelper
 {
-    internal static bool IsIntake(GameItem item) => throw new InvalidOperationException();
+    internal static bool IsIntake(GameItem item) => false;
 }
 
 internal sealed class ItemMouseDragHandler

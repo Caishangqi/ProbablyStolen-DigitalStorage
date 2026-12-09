@@ -22,34 +22,35 @@ internal sealed partial class StorageService
 
     internal readonly struct ImportRequest
     {
-        internal ImportRequest(int? amount, NativeInventorySources.Match match, GameInventory? grid = null,
+        internal ImportRequest(int? amount, InventoryPolicies.Match match, GameInventory? grid = null,
             ItemKey? key = null, Func<bool>? links = null) => (Amount, Match, Grid, Key, Links) = (amount, match, grid, key, links);
         internal int? Amount { get; }
-        internal NativeInventorySources.Match Match { get; }
+        internal InventoryPolicies.Match Match { get; }
         internal GameInventory? Grid { get; }
         internal ItemKey? Key { get; }
         internal Func<bool>? Links { get; }
     }
 
-    private string? InputRefusal(GameItem root, NativeInventorySources.Match match, int? amount)
+    private string? InputRefusal(GameItem root, InventoryPolicies.Match match, int? amount)
     {
-        if (!match.Claimed)
-            return amount < root.unitCount ? WholeStackOnlyKey : null;
-        if (SaveManager.IsDecoding || match.Transfer == NativeSourceTransfer.Refused || !InventorySources.IsActive(match))
+        if (SaveManager.IsDecoding || match.Decision == InventoryTargetDecision.Denied || !InventoryPolicies.IsCurrent(match))
+            return SourceLockedKey;
+        if (!match.Claimed) return amount < root.unitCount ? WholeStackOnlyKey : null;
+        if (match.Transfer == InventoryTransferMode.Refused)
             return SourceLockedKey;
         if (BusItemExtractionGuard.SourceRefusal(root) is { } refusal) return refusal;
         var available = Math.Min(root.unitCount, root.MaxNumRemove());
-        if (amount <= 0 || available <= 0 || match.Transfer == NativeSourceTransfer.Whole && available < root.unitCount)
+        if (amount <= 0 || available <= 0 || match.Transfer == InventoryTransferMode.Whole && available < root.unitCount)
             return SourceLockedKey;
-        if (match.Transfer == NativeSourceTransfer.Whole && amount < root.unitCount) return WholeStackOnlyKey;
+        if (match.Transfer == InventoryTransferMode.Whole && amount < root.unitCount) return WholeStackOnlyKey;
         return null;
     }
 
-    private string? PreviewInput(MountedNetwork mounted, GameItem root, NativeInventorySources.Match match)
+    private string? PreviewInput(MountedNetwork mounted, GameItem root, InventoryPolicies.Match match)
     {
         if (!match.Claimed) return TryStore(mounted, root, Actionable.Simulate);
-        if (!InventorySources.IsActive(match)) return SourceLockedKey;
-        if (match.Transfer == NativeSourceTransfer.Whole)
+        if (!InventoryPolicies.IsCurrent(match)) return SourceLockedKey;
+        if (match.Transfer == InventoryTransferMode.Whole)
         {
             var key = NativeItemIdentityReader.ReadFromSource(root, root.parentInventory, exact: false).Identity;
             return key == null ? SourceIdentityKey : TryStore(mounted, root, Actionable.Simulate, sourceKey: key);
@@ -60,19 +61,19 @@ internal sealed partial class StorageService
         {
             var identity = NativeItemIdentityReader.ReadFromSource(root, root.parentInventory, exact: true).Identity;
             if (identity == null || root.contentWindow != null) return SourceIdentityKey;
-            unit = match.Source!.CreateUnit(root);
+            unit = match.Policy!.CreateUnit(root);
             if (InvalidDraft(root, unit))
             {
-                InventorySources.Fault(match, "inventory_source_invalid_draft");
+                InventoryPolicies.Fault(match, "inventory_source_invalid_draft");
                 return SourceFailedKey;
             }
-            if (!IsExactUnit(root, unit, identity) || DetachedOverflowRoot.ReadIdentity(unit!) is not { } key)
+            if (!InventoryPolicies.IsCurrent(match) || !IsExactUnit(root, unit, identity) || DetachedOverflowRoot.ReadIdentity(unit!) is not { } key)
                 return SourceIdentityKey;
             return TryStore(mounted, unit!, Actionable.Simulate, sourceKey: key);
         }
         catch (Exception error)
         {
-            InventorySources.Fault(match, "inventory_source_preview_failed", error);
+            InventoryPolicies.Fault(match, "inventory_source_preview_failed", error);
             return SourceFailedKey;
         }
         finally { DestroyDraft(root, unit); }
@@ -83,11 +84,13 @@ internal sealed partial class StorageService
     {
         if (AdmissionRefusal(mounted.Network, root) is { } rejected) return (0, rejected, false);
         var expected = request.Match;
-        var inspectedRevision = InventorySources.Revision;
-        var match = automated || expected.Claimed ? InventorySources.Inspect(root, automated) : expected;
-        if (InventorySources.Revision != inspectedRevision || match.Transfer == NativeSourceTransfer.Refused ||
+        if (!InventoryPolicies.IsCurrent(expected)) return (0, SourceLockedKey, expected.Claimed);
+        var match = InventoryPolicies.Inspect(root, automated);
+        var inspectedRevision = match.Revision;
+        if (!InventoryPolicies.IsCurrent(match) || match.Decision == InventoryTargetDecision.Denied ||
+            match.Transfer == InventoryTransferMode.Refused || match.Decision != expected.Decision ||
             !ReferenceEquals(match.Registration, expected.Registration))
-            return (0, SourceLockedKey, expected.Claimed && !InventorySources.IsActive(expected));
+            return (0, SourceLockedKey, !InventoryPolicies.IsCurrent(expected) && expected.Claimed);
         if (automated && !ImportSourceStillMatches(root, request)) return (0, SourceLockedKey, false);
 
         if (!match.Claimed)
@@ -98,46 +101,55 @@ internal sealed partial class StorageService
             if (automated)
             {
                 if (BusItemExtractionGuard.Refusal(root) is { } blocked) return (0, blocked, false);
-                var importRun = InventorySources.Run;
-                var revision = InventorySources.Revision;
+                var importRun = InventoryPolicies.Run;
+                var revision = InventoryPolicies.Revision;
                 bool BeforeDetach()
                 {
                     if (!SameRun(importRun) || BusItemExtractionGuard.Refusal(root) != null ||
                         !ImportSourceStillMatches(root, request) || !UnclaimedImportStillMatches(root, request, units)) return false;
-                    revision = InventorySources.Revision;
+                    revision = InventoryPolicies.Revision;
                     return true;
                 }
                 bool ApproveAttach() => request.Links?.Invoke() != false && SameRun(importRun) &&
-                    InventorySources.Revision == revision && root.unitCount == units && root.parentInventory == null &&
-                    request.Key!.Equals(Identify(root));
+                    InventoryPolicies.Revision == revision && root.unitCount == units && root.parentInventory == null &&
+                    request.Key!.Equals(Identify(root)) && PolicyStillMatches(request.Grid, InventoryUse.BusImport, match);
                 refusal = TryStore(mounted, root, Actionable.Modulate, operation, request.Key,
                     new NativeItemMove.Checks(BeforeDetach, approveAttach: ApproveAttach, approveReturn: () => SameRun(importRun)));
             }
-            else refusal = TryStore(mounted, root, Actionable.Modulate, operation);
+            else
+            {
+                var sourceInventory = root.parentInventory;
+                bool BeforeDetach() => ReferenceEquals(root.parentInventory, sourceInventory) &&
+                    (sourceInventory == null || HasRoot(sourceInventory, root)) &&
+                    PolicyStillMatches(sourceInventory, InventoryUse.TerminalStore, match);
+                refusal = TryStore(mounted, root, Actionable.Modulate, operation, checks: new NativeItemMove.Checks(
+                    BeforeDetach, approveAttach: () => PolicyStillMatches(sourceInventory, InventoryUse.TerminalStore, match), approveReturn: () => SameRun(match.Run)));
+            }
             return (refusal == null ? units : 0, refusal, refusal != null && _contentsUncertain);
         }
 
-        if (!InventorySources.IsActive(match)) return (0, SourceFailedKey, true);
+        if (!InventoryPolicies.IsCurrent(match)) return (0, SourceFailedKey, true);
         if (InputRefusal(root, match, request.Amount) is { } refusalKey) return (0, refusalKey, false);
         if (root.parentInventory is not { } source || !HasRoot(source, root)) return (0, SourceLockedKey, false);
 
         var moved = 0;
-        var run = InventorySources.Run;
-        Func<bool>? approveImport = automated ? () => ImportSourceStillMatches(root, request) : null;
+        var run = InventoryPolicies.Run;
+        bool ApproveManagedSource() => (!automated || ImportSourceStillMatches(root, request)) &&
+            HasRoot(source, root) && PolicyStillMatches(source, automated ? InventoryUse.BusImport : InventoryUse.TerminalStore, match);
         _sourceTransferActive = true;
         try
         {
-            using var reservation = match.Source!.Reserve(root);
-            if (reservation == null) return (0, SourceLockedKey, false);
+            using var reservation = match.Policy!.Reserve(root);
+            if (reservation == null || !InventoryPolicies.IsCurrent(match)) return (0, SourceLockedKey, false);
             var requested = Math.Min(request.Amount ?? root.unitCount, root.unitCount);
             var limit = Math.Min(requested, root.MaxNumRemove());
-            var logical = match.Source.GetImportStock(source, root.identifier);
+            var logical = match.Ledger?.GetImportStock(source, root.identifier);
             if (automated) limit = Math.Min(limit, StockAboveKeep(source, root.identifier, logical, keep));
             if (limit <= 0) return (0, SourceLockedKey, false);
-            if (match.Transfer == NativeSourceTransfer.Whole)
+            if (match.Transfer == InventoryTransferMode.Whole)
             {
                 if (limit < root.unitCount) return (0, SourceLockedKey, false);
-                return StoreNativeWhole(mounted, root, source, match, operation, approveImport, request.Links,
+                return StoreNativeWhole(mounted, root, source, match, operation, ApproveManagedSource, request.Links,
                     automated ? keep : 0, run, inspectedRevision);
             }
 
@@ -145,17 +157,17 @@ internal sealed partial class StorageService
                 return (0, SourceIdentityKey, false);
             while (moved < limit)
             {
-                if (!InventorySources.IsActive(match)) return (moved, SourceFailedKey, true);
-                if (InventorySources.Revision != inspectedRevision || !HasRoot(source, root))
+                if (!InventoryPolicies.IsCurrent(match)) return (moved, SourceFailedKey, true);
+                if (InventoryPolicies.Revision != inspectedRevision || !HasRoot(source, root))
                     return (moved, SourceLockedKey, false);
                 if (root.unitCount == 1)
                 {
-                    var last = StoreNativeWhole(mounted, root, source, match, operation, approveImport, request.Links,
+                    var last = StoreNativeWhole(mounted, root, source, match, operation, ApproveManagedSource, request.Links,
                         automated ? keep : 0, run, inspectedRevision);
                     return (moved + last.Units, last.Refusal, last.Stopped);
                 }
                 var unit = StoreSplitUnit(mounted, root, source, identity, match, automated ? keep : 0, operation,
-                    inspectedRevision, approveImport, request.Links);
+                    inspectedRevision, ApproveManagedSource, request.Links);
                 moved += unit.Units;
                 if (unit.Refusal != null || unit.Stopped) return (moved, unit.Refusal, unit.Stopped);
             }
@@ -168,25 +180,33 @@ internal sealed partial class StorageService
         finally { _sourceTransferActive = false; }
     }
 
+    private bool PolicyStillMatches(GameInventory? inventory, InventoryUse use, InventoryPolicies.Match expected)
+    {
+        if (!InventoryPolicies.IsCurrent(expected)) return false;
+        var actual = InventoryPolicies.Classify(inventory, use);
+        return actual.Decision == expected.Decision && ReferenceEquals(actual.Registration, expected.Registration) &&
+            InventoryPolicies.IsCurrent(expected);
+    }
+
     private bool ImportSourceStillMatches(GameItem root, ImportRequest request)
     {
         if (request.Links?.Invoke() == false || SaveManager.IsDecoding || request.Grid is not { } grid ||
-            request.Key == null || request.Match.Claimed && !InventorySources.IsActive(request.Match) || !HasRoot(grid, root)) return false;
+            request.Key == null || request.Match.Claimed && !InventoryPolicies.IsCurrent(request.Match) || !HasRoot(grid, root)) return false;
         return request.Key.Equals(ImportIdentity(root, grid, request.Match));
     }
 
     private bool UnclaimedImportStillMatches(GameItem root, ImportRequest request, int units)
     {
-        var revision = InventorySources.Revision;
-        return !InventorySources.Inspect(root, automated: true).Claimed && InventorySources.Revision == revision &&
+        var revision = InventoryPolicies.Revision;
+        return !InventoryPolicies.Inspect(root, automated: true).Claimed && InventoryPolicies.Revision == revision &&
             !SaveManager.IsDecoding && HasRoot(request.Grid!, root) && root.unitCount == units && request.Key!.Equals(Identify(root));
     }
 
-    internal static ItemKey? ImportIdentity(GameItem root, GameInventory grid, NativeInventorySources.Match match) =>
+    internal static ItemKey? ImportIdentity(GameItem root, GameInventory grid, InventoryPolicies.Match match) =>
         match.Claimed ? NativeItemIdentityReader.ReadFromSource(root, grid, exact: false).Identity : Identify(root);
 
     private (int Units, string? Refusal, bool Stopped) StoreNativeWhole(MountedNetwork mounted, GameItem root,
-        GameInventory source, NativeInventorySources.Match match, TransferOperation? operation, Func<bool>? approveImport,
+        GameInventory source, InventoryPolicies.Match match, TransferOperation? operation, Func<bool>? approveImport,
         Func<bool>? linked, int keep, long run, long inspectedRevision)
     {
         var units = root.unitCount;
@@ -200,10 +220,10 @@ internal sealed partial class StorageService
         bool BeforeDetach()
         {
             debit = null;
-            if (!root.MayRemove() || root.MaxNumRemove() < units ||
-                keep > 0 && StockAboveKeep(source, root.identifier, match.Source!.GetImportStock(source, root.identifier), keep) < units)
+            if (!InventoryPolicies.IsCurrent(match) || !root.MayRemove() || root.MaxNumRemove() < units ||
+                keep > 0 && StockAboveKeep(source, root.identifier, match.Ledger?.GetImportStock(source, root.identifier), keep) < units)
                 return false;
-            if (match.Source is INativeStockOfferSource offers)
+            if (match.Ledger is { } offers)
             {
                 if (!offers.TryReadOffer(root, out var offer)) return false;
                 if (offer != null)
@@ -213,10 +233,10 @@ internal sealed partial class StorageService
                         return false;
                 }
             }
-            return approveImport?.Invoke() != false && SameRun(run) && InventorySources.IsActive(match) &&
+            return approveImport?.Invoke() != false && SameRun(run) && InventoryPolicies.IsCurrent(match) &&
                 HasRoot(source, root) && root.unitCount == units &&
                 root.uniqueId == uniqueId && key.Equals(NativeItemIdentityReader.ReadFromSource(root, source, exact: false).Identity) &&
-                (debit == null || debit.IsLinkedAndUnchanged()) && InventorySources.Revision == inspectedRevision;
+                (debit == null || debit.IsLinkedAndUnchanged()) && InventoryPolicies.Revision == inspectedRevision;
         }
 
         void ObserveDetach()
@@ -229,9 +249,9 @@ internal sealed partial class StorageService
             uncertain = !paid && (!HasRoot(source, root) || !debit.IsLinkedAndUnchanged());
         }
 
-        bool ApproveAttach() => linked?.Invoke() != false && SameRun(run) && InventorySources.IsActive(match) && (debit == null || paid) &&
+        bool ApproveAttach() => linked?.Invoke() != false && SameRun(run) && InventoryPolicies.IsCurrent(match) && (debit == null || paid) &&
             root.parentInventory == null && DetachedOverflowRoot.IsLive(root) && root.unitCount == units && root.uniqueId == uniqueId &&
-            key.Equals(NativeItemIdentityReader.Read(root).Identity) && InventorySources.Revision == inspectedRevision;
+            key.Equals(NativeItemIdentityReader.Read(root).Identity) && InventoryPolicies.Revision == inspectedRevision;
 
         bool ApproveReturn() => SameRun(run) && root.unitCount == units && root.uniqueId == uniqueId &&
             (debit == null || paid || debit.IsLinkedAndUnchanged());
@@ -240,7 +260,7 @@ internal sealed partial class StorageService
         var refusal = TryStore(mounted, root, Actionable.Modulate, operation, key, checks);
         if (uncertain || _contentsUncertain && refusal != null) return (0, FailSource(match, operation), true);
         if (HasStoredRoot(mounted, root) && root.unitCount == units && (debit == null || paid))
-            return SameRun(run) && InventorySources.IsActive(match) ? (units, null, false) : (units, SourceFailedKey, true);
+            return SameRun(run) && InventoryPolicies.IsCurrent(match) ? (units, null, false) : (units, SourceFailedKey, true);
 
         // A paid offer returned by native recovery stays a real unit until its provider reconciles that exact pair.
         if (refusal != null && SameRun(run) && HasRoot(source, root) && root.unitCount == units) return (0, refusal, false);
@@ -249,17 +269,17 @@ internal sealed partial class StorageService
 
     private sealed class WholeOfferDebit
     {
-        private readonly INativeStockOffer _offer;
+        private readonly IInventoryOffer _offer;
         private readonly GameItem _root;
         private readonly GameInventory _inventory;
         private readonly ItemKey _identity;
         private readonly int _count;
         private readonly int _uniqueId;
 
-        private WholeOfferDebit(INativeStockOffer offer, GameItem root, GameInventory inventory, ItemKey identity) =>
+        private WholeOfferDebit(IInventoryOffer offer, GameItem root, GameInventory inventory, ItemKey identity) =>
             (_offer, _root, _inventory, _identity, _count, _uniqueId) = (offer, root, inventory, identity, root.unitCount, root.uniqueId);
 
-        internal static WholeOfferDebit? Read(INativeStockOffer offer)
+        internal static WholeOfferDebit? Read(IInventoryOffer offer)
         {
             var root = offer.BackingRoot;
             var inventory = offer.BackingInventory;
@@ -280,39 +300,40 @@ internal sealed partial class StorageService
     }
 
     private (int Units, string? Refusal, bool Stopped) StoreSplitUnit(MountedNetwork mounted, GameItem root,
-        GameInventory source, ItemKey identity, NativeInventorySources.Match match, int keep, TransferOperation? operation,
+        GameInventory source, ItemKey identity, InventoryPolicies.Match match, int keep, TransferOperation? operation,
         long inspectedRevision, Func<bool>? approveImport = null, Func<bool>? linked = null)
     {
         var before = root.unitCount;
         var uniqueId = root.uniqueId;
-        var run = InventorySources.Run;
+        var run = InventoryPolicies.Run;
         GameItem? unit = null;
         var paid = false;
         DetachedOverflowRoot? draft = null;
         try
         {
             if (!SourceUnchanged(root, source, before, uniqueId, identity)) return (0, SourceLockedKey, false);
-            unit = match.Source!.CreateUnit(root);
+            unit = match.Policy!.CreateUnit(root);
             if (InvalidDraft(root, unit)) return (0, FailSource(match, operation), true);
             if (!IsExactUnit(root, unit, identity)) return (0, SourceIdentityKey, false);
 
             draft = new DetachedOverflowRoot(unit!, DetachedOverflowRoot.ReadIdentity, () => linked?.Invoke() != false &&
-                SameRun(run) && InventorySources.IsActive(match) && SourceUnchanged(root, source, before - 1, uniqueId, identity) &&
-                InventorySources.Revision == inspectedRevision);
+                SameRun(run) && InventoryPolicies.IsCurrent(match) && SourceUnchanged(root, source, before - 1, uniqueId, identity) &&
+                InventoryPolicies.Revision == inspectedRevision);
             if (draft.Identify() == null) return (0, SourceIdentityKey, false);
             if (mounted.Cells.Count == 0) return (0, "terminal_storage_reject_no_cell", false);
             if (!root.MayRemove() || root.MaxNumRemove() < 1 ||
-                keep > 0 && StockAboveKeep(source, root.identifier, match.Source.GetImportStock(source, root.identifier), keep) == 0 ||
+                keep > 0 && StockAboveKeep(source, root.identifier, match.Ledger?.GetImportStock(source, root.identifier), keep) == 0 ||
                 approveImport?.Invoke() == false)
                 return (0, SourceLockedKey, false);
 
             // The native count setter is an auto-property on both builds. Its SetUnitCount helper additionally
             // runs Validate callbacks, so refresh after the debit and settlement have both been observed.
-            if (!SameRun(run) || !InventorySources.IsActive(match) || before <= 1 ||
+            if (!SameRun(run) || !InventoryPolicies.IsCurrent(match) || before <= 1 ||
                 !SourceUnchanged(root, source, before, uniqueId, identity) || !draft.IsExactDraft(identity, null) ||
-                InventorySources.Revision != inspectedRevision)
+                InventoryPolicies.Revision != inspectedRevision)
                 return (0, SourceLockedKey, false);
-            if (AdmissionRefusal(mounted.Network, root) != null) return (0, SourceLockedKey, false);
+            if (AdmissionRefusal(mounted.Network, root) != null || !InventoryPolicies.IsCurrent(match))
+                return (0, SourceLockedKey, false);
             root.unitCount = before - 1;
             paid = true;
 
@@ -334,7 +355,7 @@ internal sealed partial class StorageService
                 error = RefreshSource(root, source, error);
                 if (SameRun(run) && draft.Observe() == OverflowOutcome.Stored && draft.IsExactDraft(identity, unit.parentInventory))
                 {
-                    var changed = !InventorySources.IsActive(match) || !SourceUnchanged(root, source, before - 1, uniqueId, identity);
+                    var changed = !InventoryPolicies.IsCurrent(match) || !SourceUnchanged(root, source, before - 1, uniqueId, identity);
                     return error == null && !changed ? (1, null, false) : (1, FailSource(match, operation, error), true);
                 }
                 error ??= new InvalidOperationException("Confirmed draft ownership changed during source refresh.");
@@ -359,7 +380,7 @@ internal sealed partial class StorageService
     }
 
     private bool RefundSplit(GameItem root, GameInventory source, ItemKey identity, int before, int uniqueId, long run,
-        NativeInventorySources.Match match, DetachedOverflowRoot draft)
+        InventoryPolicies.Match match, DetachedOverflowRoot draft)
     {
         if (!SameRun(run)) return false;
         var item = draft.Item;
@@ -368,9 +389,9 @@ internal sealed partial class StorageService
         var originalShape = item.modifiedShape;
         if (owner != null && !draft.IsPlacementInventory(owner))
         {
-            var revision = InventorySources.Revision;
-            if (!InventorySources.IsActive(match) || InventorySources.Inspect(item, automated: false).Claimed ||
-                InventorySources.Revision != revision) return false;
+            var revision = InventoryPolicies.Revision;
+            if (!InventoryPolicies.IsCurrent(match) || InventoryPolicies.Inspect(item, automated: false).Claimed ||
+                InventoryPolicies.Revision != revision) return false;
         }
         var sourceCount = owner == null ? root.unitCount : before - 1;
         if (!SameRun(run) || sourceCount == int.MaxValue || !draft.IsExactDraft(identity, owner) ||
@@ -398,7 +419,7 @@ internal sealed partial class StorageService
         return true;
     }
 
-    private bool SameRun(long run) => !SaveManager.IsDecoding && InventorySources.Run == run;
+    private bool SameRun(long run) => !SaveManager.IsDecoding && InventoryPolicies.Run == run;
 
     private static Exception? RefreshSource(GameItem root, GameInventory source, Exception? error)
     {
@@ -407,11 +428,11 @@ internal sealed partial class StorageService
         return error;
     }
 
-    private string FailSource(NativeInventorySources.Match match, TransferOperation? operation, Exception? error = null)
+    private string FailSource(InventoryPolicies.Match match, TransferOperation? operation, Exception? error = null)
     {
         _contentsUncertain = true;
         if (error != null) operation?.Record(error);
-        InventorySources.Fault(match, "inventory_source_transfer_stopped", error);
+        InventoryPolicies.Fault(match, "inventory_source_transfer_stopped", error);
         return SourceFailedKey;
     }
 

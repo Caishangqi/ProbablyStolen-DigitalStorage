@@ -4,6 +4,7 @@ using System.Linq;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Api;
 using ProbablyStolen.DigitalStorage.Api.Content;
+using ProbablyStolen.DigitalStorage.Api.Integration;
 using ProbablyStolen.DigitalStorage.Api.Registries;
 using ProbablyStolen.DigitalStorage.Platform.Content;
 
@@ -33,6 +34,42 @@ public sealed class ModuleBayContentBootstrapTests
         int? maximum = null, string? path = null) =>
         DeferredRegister<ModuleBayBinding>.Create(batch.Registries, DigitalStorageRegistries.ModuleBayBinding, owner)
             .Register(path ?? item, () => new ModuleBayBinding(item, definition, provider, maximum));
+
+    [TestCase("valid", true)]
+    [TestCase("wrong_uid", false)]
+    [TestCase("wrong_owner", false)]
+    [TestCase("missing_scope", false)]
+    [TestCase("duplicate", false)]
+    public void Bootstrap_MatchesInventoryCapabilitiesToTheActualPluginAndItsScope(string scenario, bool published)
+    {
+        var logs = new List<string>();
+        using var service = new DigitalStorageContentService(logs.Add);
+        service.RegisterBatch("other", batch => Definition(batch, "other:bay"));
+        var uid = "digital_storage:plugin";
+        service.RegisterPluginBatch("test", uid, batch =>
+        {
+            if (scenario != "missing_scope")
+            {
+                var scope = new InventoryScope(scenario == "wrong_uid" ? "digital_storage:other" : uid,
+                    owningItemIds: new[] { "test.machine" });
+                DeferredRegister<InventoryScope>.Create(batch.Registries, DigitalStorageRegistries.InventoryScope,
+                    scenario == "wrong_owner" ? "other" : "test").Register("stock", () => scope);
+            }
+            AddPolicy(batch);
+            if (scenario == "duplicate") AddPolicy(batch);
+        });
+        service.Bootstrap(false);
+
+        Assert.That(service.GetRegistry<InventoryTargetPolicy>(DigitalStorageRegistries.InventoryTargetPolicy.EntryId).Entries,
+            Has.Count.EqualTo(published ? 1 : 0));
+        Assert.That(service.GetRegistry<InventoryScope>(DigitalStorageRegistries.InventoryScope.EntryId).Entries,
+            Has.Count.EqualTo(published ? 1 : 0));
+        Assert.That(logs, Has.Count.EqualTo(published ? 0 : 1));
+
+        static void AddPolicy(IContentRegistrationBatch batch) =>
+            DeferredRegister<InventoryTargetPolicy>.Create(batch.Registries, DigitalStorageRegistries.InventoryTargetPolicy, "test")
+                .Register("stock", () => new InventoryTargetPolicy(() => throw new InvalidOperationException("Factory ran at freeze.")));
+    }
 
     [Test]
     public void Bootstrap_MissingBuiltinContentFailsClosed()

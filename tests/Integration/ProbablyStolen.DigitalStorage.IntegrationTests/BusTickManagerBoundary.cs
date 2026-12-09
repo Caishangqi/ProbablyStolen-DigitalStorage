@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using ProbablyStolen.DigitalStorage.Api.Integration;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
-using ProbablyStolen.DigitalStorage.Platform.Integration;
 
 // Native inventory discovery is replaced by in-memory lookups. Target keys and eligibility use production code.
 namespace ProbablyStolen.DigitalStorage.Platform.Logistics
@@ -11,7 +10,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Logistics
     {
         private readonly Dictionary<int, GameItem> _owners = new();
 
-        internal LiveInventoryRegistry(Func<int> frame, NativeInventorySources? sources) { }
+        internal LiveInventoryRegistry(Func<int> frame) { }
 
         internal Dictionary<BusTargetKey, GameInventory> Targets { get; } = new();
         internal Action<BusTargetKey>? Resolving { get; set; }
@@ -28,14 +27,14 @@ namespace ProbablyStolen.DigitalStorage.Platform.Logistics
         }
 
         internal void RegisterInventory(GameInventory? grid) { }
-        internal int CountNamedOwnerless(string identifier, IOBusKind kind) => throw new InvalidOperationException("unexpected named inventory scan");
+        internal int CountNamedOwnerless(string identifier) => throw new InvalidOperationException("unexpected named inventory scan");
         internal BusTargetKey GetOrAssignSessionKey(GameInventory grid) => throw new InvalidOperationException("unexpected session key");
         internal bool TryResolveSession(string? token, long id, out GameInventory? grid, out BusTargetLoss loss) =>
             throw new InvalidOperationException("unexpected session key");
 
         internal bool TryFindItem(int id, out GameItem? owner) => _owners.TryGetValue(id, out owner);
 
-        internal bool TryResolveNamed(string? identifier, IOBusKind kind, out GameInventory? grid, out BusTargetLoss loss)
+        internal bool TryResolveNamed(string? identifier, out GameInventory? grid, out BusTargetLoss loss)
         {
             var key = BusTargetKey.NamedInventory(identifier!);
             Resolving?.Invoke(key);
@@ -51,24 +50,18 @@ namespace ProbablyStolen.DigitalStorage.Platform.Logistics
 
 namespace ProbablyStolen.DigitalStorage.IntegrationTests
 {
-    internal class ImportInventorySource : INativeInventorySource
+    internal sealed class InventoryTarget : IInventoryTargetPolicy, IInventoryTransferPolicy
     {
-        protected GameInventory Inventory { get; }
+        private readonly GameInventory _inventory;
+        private readonly InventoryUse _use;
 
-        internal ImportInventorySource(GameInventory inventory) => Inventory = inventory;
+        internal InventoryTarget(GameInventory inventory, InventoryUse use) => (_inventory, _use) = (inventory, use);
 
-        public bool IsImportInventory(GameInventory inventory) => ReferenceEquals(Inventory, inventory);
-        public NativeSourceTransfer GetTransfer(GameItem root, bool automated) => NativeSourceTransfer.NoMatch;
-        public int? GetImportStock(GameInventory inventory, string itemId) => null;
+        public InventoryTargetDecision Classify(GameInventory inventory, InventoryUse use) => !ReferenceEquals(inventory, _inventory)
+            ? InventoryTargetDecision.Native : use == _use ? InventoryTargetDecision.Managed : InventoryTargetDecision.Denied;
+        public InventoryTransferMode GetTransfer(GameItem root, bool automated) => InventoryTransferMode.Whole;
         public IDisposable? Reserve(GameItem root) => null;
         public GameItem? CreateUnit(GameItem root) => null;
-    }
-
-    internal sealed class ExportInventorySource : ImportInventorySource, INativeExportInventorySource
-    {
-        internal ExportInventorySource(GameInventory inventory) : base(inventory) { }
-
-        public bool IsExportInventory(GameInventory inventory) => ReferenceEquals(Inventory, inventory);
     }
 }
 

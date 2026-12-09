@@ -22,7 +22,7 @@ internal sealed class BusTargetHighlighter : IDisposable
     /// <summary>Highlights a slot's target, or hides the highlight for an empty, unlinked or lost slot.</summary>
     internal void ShowSlot(BusSlotConfig? slot)
     {
-        var revision = _owner.Resolver.InventorySourceRevision;
+        var revision = _owner.Resolver.InventoryPolicyRevision;
         if (ReferenceEquals(slot, _shown) && revision == _sourceRevision)
         {
             _view.RetryIncompleteHighlight();

@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using NUnit.Framework;
+using ProbablyStolen.DigitalStorage.Api.Integration;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Common.Application.Events;
@@ -252,15 +253,18 @@ public sealed class BusTickManagerServiceTests
     [TestCase(IOBusKind.Import, false)]
     [TestCase(IOBusKind.Export, false)]
     [TestCase(IOBusKind.Export, true)]
-    public void InventorySourceChange_RevalidatesRegisteredLinksByDirection(IOBusKind kind, bool emptyWhitelist)
+    public void InventoryPolicyChange_RevalidatesRegisteredLinksByDirection(IOBusKind kind, bool emptyWhitelist)
     {
         using var fixture = new IoPortTransferFixture();
-        var sources = fixture.Storage.InventorySources;
+        var sources = fixture.Storage.InventoryPolicies;
         var targets = new BusTargetResolver(new ModText(), () => 0, sources);
         using var buses = Create(fixture, targets);
         var terminal = fixture.AddTerminal();
         var definition = kind == IOBusKind.Import ? IOBusDefinition.Import : IOBusDefinition.Export;
-        var grid = new DerivedGrid();
+        var grid = new ProtectedGrid();
+        var target = new InventoryTarget(grid, kind == IOBusKind.Import ? InventoryUse.BusImport : InventoryUse.BusExport);
+        InventoryPolicyFixture.Freeze(sources, batch => InventoryPolicyFixture.Register(batch, "stock", new InventoryScope("stock",
+            inventoryTypeNames: new[] { typeof(ProtectedGrid).FullName! }), () => target, () => target));
         var rules = emptyWhitelist ? Array.Empty<string>() : new[] { "ore" };
         var link = Attach(buses, targets, fixture, definition, 50, grid, terminal, rules);
         var native = Attach(buses, targets, fixture, definition, 51, new GameGridInventory(), terminal, "ore");
@@ -271,27 +275,23 @@ public sealed class BusTickManagerServiceTests
         buses.OnFrame();
         Assert.That(link.Targets[0], Is.EqualTo(BusTargetStatus.Lost));
 
-        sources.Activate("stock", new ImportInventorySource(grid));
-        buses.OnFrame();
-        Assert.That(link.Targets[0], Is.EqualTo(kind == IOBusKind.Import ? BusTargetStatus.Connected : BusTargetStatus.Lost));
-
-        sources.Withdraw("stock");
-        sources.Activate("feed", new ExportInventorySource(grid));
+        sources.Activate("stock", () => true);
         buses.OnFrame();
         Assert.That(link.Targets[0], Is.EqualTo(BusTargetStatus.Connected));
-        Assert.That(unknown.Targets[0], Is.EqualTo(BusTargetStatus.Lost));
+        Assert.That(unknown.Targets[0], Is.EqualTo(BusTargetStatus.Connected));
         if (emptyWhitelist)
         {
             Assert.That(grid.onSlotRemoveItemEndFunc, Is.Null);
             Assert.That(link.Results.ContainsKey(0), Is.False);
         }
 
-        sources.Withdraw("feed");
+        sources.Withdraw("stock");
         buses.OnFrame();
         Assert.That(link.Targets[0], Is.EqualTo(BusTargetStatus.Lost));
         Assert.That(native.Targets[0], Is.EqualTo(BusTargetStatus.Connected));
     }
 
+    private sealed class ProtectedGrid : GameGridInventory { }
     private sealed class DerivedGrid : GameGridInventory { }
 
     private static IOBusPart Attach(BusTickManagerService buses, BusTargetResolver targets, IoPortTransferFixture fixture,

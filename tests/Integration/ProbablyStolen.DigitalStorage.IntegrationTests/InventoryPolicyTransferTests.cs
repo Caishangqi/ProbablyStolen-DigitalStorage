@@ -6,13 +6,35 @@ using ProbablyStolen.DigitalStorage.Api.Integration;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Platform.Client;
+using ProbablyStolen.DigitalStorage.Platform.Integration;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
 
 namespace ProbablyStolen.DigitalStorage.IntegrationTests;
 
 [TestFixture]
-public sealed class NativeInventorySourceTransferTests
+public sealed class InventoryPolicyTransferTests
 {
+    [Test]
+    public void Import_UsesWholeRootFromAnUnclaimedInventorySubclass()
+    {
+        using var fixture = new IoPortTransferFixture();
+        var terminal = fixture.AddTerminal();
+        var home = new CustomInventory();
+        var item = new GameItemElement("ore") { unitCount = 3, uniqueId = 51 };
+        home.Place(item);
+        var match = fixture.Storage.InventoryPolicies.Inspect(item, automated: true);
+        var requests = new Dictionary<GameItem, StorageService.ImportRequest>
+        {
+            [item] = new(3, match, home, StorageService.ImportIdentity(item, home, match))
+        };
+
+        Assert.That(fixture.Storage.Store(terminal, new[] { item }, operation: null, imports: requests).StoredAmount, Is.EqualTo(3));
+        Assert.That(home.childItems, Is.Empty);
+        Assert.That(fixture.Roots(fixture.DriveCell!), Is.EqualTo(new[] { item }));
+    }
+
+    private sealed class CustomInventory : GameInventory { }
+
     [Test]
     public void PreviewAndMixedCommit_LeaveTheSourceUntouchedUntilExactUnitsAreStored()
     {
@@ -23,7 +45,7 @@ public sealed class NativeInventorySourceTransferTests
         var ordinary = new GameItem("other.material") { uniqueId = 51 };
         source.Place(ordinary);
         var adapter = new Source(root);
-        fixture.Storage.InventorySources.Activate("stock", adapter);
+        ActivateStock(fixture.Storage.InventoryPolicies, adapter);
 
         var preview = fixture.Storage.StoreRefusals(terminal, new[] { root }, amount: 2);
 
@@ -49,7 +71,7 @@ public sealed class NativeInventorySourceTransferTests
         var terminal = fixture.AddTerminal();
         var home = new GameGridInventory();
         var root = Stock(home, 5);
-        fixture.Storage.InventorySources.Activate("stock", new Source(root));
+        ActivateStock(fixture.Storage.InventoryPolicies, new Source(root));
 
         var result = fixture.Storage.Store(terminal, new[] { root }, operation: null, amount: 2);
 
@@ -66,7 +88,7 @@ public sealed class NativeInventorySourceTransferTests
         var home = new GameGridInventory();
         var root = Stock(home, 5);
         root.RemovalLimit = 2;
-        fixture.Storage.InventorySources.Activate("stock", new Source(root));
+        ActivateStock(fixture.Storage.InventoryPolicies, new Source(root));
 
         var result = fixture.Storage.Store(terminal, new[] { root }, operation: null);
 
@@ -86,7 +108,7 @@ public sealed class NativeInventorySourceTransferTests
         var existing = fixture.AddRoot(fixture.DriveCell!, 52);
         existing.unitCount = 4087;
         var adapter = new Source(root);
-        fixture.Storage.InventorySources.Activate("stock", adapter);
+        ActivateStock(fixture.Storage.InventoryPolicies, adapter);
 
         var result = fixture.Storage.Store(terminal, new[] { root }, operation: null);
 
@@ -113,7 +135,7 @@ public sealed class NativeInventorySourceTransferTests
             if (throws) throw new InvalidOperationException("injected removal callback failure");
             return true;
         };
-        fixture.Storage.InventorySources.Activate("stock", adapter);
+        ActivateStock(fixture.Storage.InventoryPolicies, adapter);
 
         var result = fixture.Storage.Store(terminal, new[] { root }, operation: null);
 
@@ -147,7 +169,7 @@ public sealed class NativeInventorySourceTransferTests
         if (placementProbe)
             ((GameGridInventory)existing.parentInventory).PlacementProbe = draft => { Relocate(draft); return true; };
         else existing.parentInventory.AfterAccept = Relocate;
-        fixture.Storage.InventorySources.Activate("stock", adapter);
+        ActivateStock(fixture.Storage.InventoryPolicies, adapter);
 
         var result = fixture.Storage.Store(terminal, new[] { root }, operation: null, amount: 1);
 
@@ -173,7 +195,7 @@ public sealed class NativeInventorySourceTransferTests
             draft.unitCount = 0;
             draft.parentInventory.Expel(draft);
         };
-        fixture.Storage.InventorySources.Activate("stock", new Source(root));
+        ActivateStock(fixture.Storage.InventoryPolicies, new Source(root));
 
         var result = fixture.Storage.Store(terminal, new[] { root }, operation: null, amount: 1);
 
@@ -193,7 +215,7 @@ public sealed class NativeInventorySourceTransferTests
         var existing = fixture.AddRoot(fixture.DriveCell!, 52);
         existing.parentInventory.AfterAccept = alternate.Place;
         alternate.AfterExpel = _ => root.unitCount--;
-        fixture.Storage.InventorySources.Activate("stock", new Source(root));
+        ActivateStock(fixture.Storage.InventoryPolicies, new Source(root));
 
         var result = fixture.Storage.Store(terminal, new[] { root }, operation: null, amount: 1);
 
@@ -213,9 +235,9 @@ public sealed class NativeInventorySourceTransferTests
         existing.parentInventory.AfterAccept = draft =>
         {
             alternate.Place(draft);
-            fixture.Storage.InventorySources.AdvanceRun();
+            fixture.Storage.InventoryPolicies.AdvanceRun();
         };
-        fixture.Storage.InventorySources.Activate("stock", new Source(root));
+        ActivateStock(fixture.Storage.InventoryPolicies, new Source(root));
 
         var result = fixture.Storage.Store(terminal, new[] { root }, operation: null, amount: 1);
 
@@ -239,7 +261,7 @@ public sealed class NativeInventorySourceTransferTests
             Stock(elsewhere, 1);
             return true;
         };
-        fixture.Storage.InventorySources.Activate("stock", source);
+        ActivateStock(fixture.Storage.InventoryPolicies, source);
 
         var result = fixture.Storage.Store(terminal, new[] { root }, operation: null, amount: 1);
 
@@ -260,7 +282,7 @@ public sealed class NativeInventorySourceTransferTests
         var existing = fixture.AddRoot(cell, 52);
         var observedOnline = new List<bool>();
         existing.parentInventory.AfterAccept = _ => observedOnline.Add(fixture.Storage.Mount(terminal).Network.Online);
-        fixture.Storage.InventorySources.Activate("stock", new Source(root));
+        ActivateStock(fixture.Storage.InventoryPolicies, new Source(root));
 
         var result = fixture.Storage.Store(terminal, new[] { root }, operation: null, amount: 1);
 
@@ -276,7 +298,7 @@ public sealed class NativeInventorySourceTransferTests
         var terminal = fixture.AddTerminal();
         var root = Stock(new GameGridInventory(), 3);
         root.OnValidate = () => throw new InvalidOperationException("after debit and placement");
-        fixture.Storage.InventorySources.Activate("stock", new Source(root));
+        ActivateStock(fixture.Storage.InventoryPolicies, new Source(root));
 
         var result = fixture.Storage.Store(terminal, new[] { root }, operation: null, amount: 1);
 
@@ -296,7 +318,7 @@ public sealed class NativeInventorySourceTransferTests
         existing.unitCount = 4088;
         root.OnValidate = () => throw new InvalidOperationException("after refund");
         var adapter = new Source(root);
-        fixture.Storage.InventorySources.Activate("stock", adapter);
+        ActivateStock(fixture.Storage.InventoryPolicies, adapter);
 
         var result = fixture.Storage.Store(terminal, new[] { root }, operation: null, amount: 1);
 
@@ -315,7 +337,7 @@ public sealed class NativeInventorySourceTransferTests
         var home = new GameGridInventory();
         var root = Stock(home, 3);
         var adapter = new Source(root) { Mismatch = true };
-        fixture.Storage.InventorySources.Activate("stock", adapter);
+        ActivateStock(fixture.Storage.InventoryPolicies, adapter);
 
         var result = fixture.Storage.Store(terminal, new[] { root }, operation: null);
 
@@ -357,7 +379,7 @@ public sealed class NativeInventorySourceTransferTests
             else backing.unitCount--;
             if (outcome == "throws_after_debit") throw new InvalidOperationException("after debit");
         };
-        fixture.Storage.InventorySources.Activate("stock", adapter);
+        ActivateStock(fixture.Storage.InventoryPolicies, adapter);
 
         var result = fixture.Storage.Store(terminal, new[] { offer }, operation: null);
 
@@ -393,8 +415,8 @@ public sealed class NativeInventorySourceTransferTests
         var later = Stock(home, 1);
         later.uniqueId++;
         var source = new Source(later);
-        var catalog = fixture.Storage.InventorySources;
-        if (originallyClaimed) catalog.Activate("stock", source);
+        var catalog = fixture.Storage.InventoryPolicies;
+        if (originallyClaimed) ActivateStock(catalog, source);
         var linked = true;
         var existing = fixture.AddRoot(fixture.DriveCell!, 55);
         existing.parentInventory.AfterAccept = item =>
@@ -406,7 +428,7 @@ public sealed class NativeInventorySourceTransferTests
                 case "identity": later.CanonicalIdentity = ItemKey.Of(later.identifier, "quality", "changed"); break;
                 case "provider":
                     if (originallyClaimed) catalog.Withdraw("stock");
-                    else catalog.Activate("stock", source);
+                    else ActivateStock(catalog, source);
                     break;
                 case "link": linked = false; break;
             }
@@ -438,7 +460,7 @@ public sealed class NativeInventorySourceTransferTests
         home.AfterExpel = _ => linked = false;
         var requests = new Dictionary<GameItem, StorageService.ImportRequest>
         {
-            [root] = new(1, default, home, new ItemKey(root.identifier), () => linked)
+            [root] = new(1, fixture.Storage.InventoryPolicies.Inspect(root, automated: true), home, new ItemKey(root.identifier), () => linked)
         };
 
         var result = fixture.Storage.Store(terminal, new[] { root }, operation: null, imports: requests);
@@ -451,20 +473,20 @@ public sealed class NativeInventorySourceTransferTests
     [TestCase(1, false)]
     [TestCase(1, true)]
     [TestCase(5, false)]
-    public void ConcurrentProviderClaimStopsImportAtPlacementOrAttachment(int count, bool duringDetach)
+    public void PolicyWithdrawalStopsImportAtPlacementOrAttachment(int count, bool duringDetach)
     {
         using var fixture = new IoPortTransferFixture();
         var terminal = fixture.AddTerminal();
         var home = new GameGridInventory();
         var root = Stock(home, count);
         var existing = fixture.AddRoot(fixture.DriveCell!, 52);
-        var catalog = fixture.Storage.InventorySources;
+        var catalog = fixture.Storage.InventoryPolicies;
         var source = new Source(root);
-        catalog.Activate("stock", source);
+        ActivateStock(catalog, source);
         var claim = catalog.Inspect(root, automated: true);
-        void AddClaim() => catalog.Activate("other", new Source(root));
-        if (duringDetach) home.AfterExpel = _ => AddClaim();
-        else ((GameGridInventory)existing.parentInventory).PlacementProbe = _ => { AddClaim(); return true; };
+        void WithdrawPolicy() => catalog.Withdraw("stock");
+        if (duringDetach) home.AfterExpel = _ => WithdrawPolicy();
+        else ((GameGridInventory)existing.parentInventory).PlacementProbe = _ => { WithdrawPolicy(); return true; };
         var requests = new Dictionary<GameItem, StorageService.ImportRequest>
         {
             [root] = new(1, claim, home, StorageService.ImportIdentity(root, home, claim))
@@ -486,11 +508,11 @@ public sealed class NativeInventorySourceTransferTests
         var terminal = fixture.AddTerminal();
         var item = Stock(new GameGridInventory(), 1);
         var destination = fixture.DriveCell!;
-        var catalog = fixture.Storage.InventorySources;
+        var catalog = fixture.Storage.InventoryPolicies;
         var adapter = new Source(item);
         var faults = new List<string>();
         catalog.Bind((_, reason, _) => faults.Add(reason));
-        catalog.Activate("stock", adapter);
+        ActivateStock(catalog, adapter);
         item.onSlotAddItemFunc = (_, _, _) => destination.parentInventory.Expel(destination);
 
         var result = fixture.Storage.Store(terminal, new[] { item }, operation: null);
@@ -507,25 +529,33 @@ public sealed class NativeInventorySourceTransferTests
     {
         using var fixture = new IoPortTransferFixture();
         var root = Stock(new GameGridInventory(), 3);
-        var catalog = fixture.Storage.InventorySources;
+        var catalog = fixture.Storage.InventoryPolicies;
         var source = new Source(root);
         var faults = new List<string>();
         catalog.Bind((_, reason, _) => faults.Add(reason));
-        catalog.Activate("stock", source);
+        ActivateStock(catalog, source);
         source.Inspecting = () =>
         {
             source.Inspecting = null;
             catalog.Withdraw("stock");
-            catalog.Activate("stock", source);
+            catalog.Activate("stock", () => true);
             throw new InvalidOperationException("from superseded activation");
         };
 
         var stopped = catalog.Inspect(root, automated: false);
-        Assert.That(stopped.Transfer, Is.EqualTo(NativeSourceTransfer.Refused));
-        Assert.That(catalog.IsActive(stopped), Is.False);
+        Assert.That(stopped.Transfer, Is.EqualTo(InventoryTransferMode.Refused));
+        Assert.That(catalog.IsCurrent(stopped), Is.False);
         Assert.That(faults, Is.Empty);
         var current = catalog.Inspect(root, automated: false);
-        Assert.That(current.Claimed && catalog.IsActive(current), Is.True);
+        Assert.That(current.Claimed && catalog.IsCurrent(current), Is.True);
+    }
+
+    private static void ActivateStock(InventoryPolicies catalog, Source source)
+    {
+        InventoryPolicyFixture.Freeze(catalog, batch => InventoryPolicyFixture.Register(batch, "stock",
+            new InventoryScope("stock", inventoryTypeNames: new[] { source.Home.GetType().FullName! }),
+            () => source, () => source, () => source));
+        catalog.Activate("stock", () => true);
     }
 
     private static GameItem Stock(GameGridInventory home, int units)
@@ -535,7 +565,7 @@ public sealed class NativeInventorySourceTransferTests
         return root;
     }
 
-    private sealed class Offer : INativeStockOffer
+    private sealed class Offer : IInventoryOffer
     {
         internal Offer(GameItem backing, GameInventory stock) => (BackingRoot, BackingInventory) = (backing, stock);
         public GameItem BackingRoot { get; }
@@ -544,26 +574,28 @@ public sealed class NativeInventorySourceTransferTests
         public bool WasWithdrawn { get; set; }
     }
 
-    private sealed class Source : INativeStockOfferSource
+    private sealed class Source : IInventoryTargetPolicy, IInventoryTransferPolicy, IInventoryLedger
     {
         private readonly GameItem _root;
-        internal Source(GameItem root) => _root = root;
+        internal Source(GameItem root) => (_root, Home) = (root, root.parentInventory);
         internal List<GameItemElement> Drafts { get; } = new();
         internal bool Mismatch { get; set; }
-        internal INativeStockOffer? Offer { get; set; }
+        internal IInventoryOffer? Offer { get; set; }
         internal bool OfferReadable { get; set; } = true;
         internal Action? Inspecting { get; set; }
-        public bool IsImportInventory(GameInventory inventory) => false;
-        public NativeSourceTransfer GetTransfer(GameItem root, bool automated)
+        internal GameInventory Home { get; }
+        public InventoryTargetDecision Classify(GameInventory inventory, InventoryUse use) =>
+            ReferenceEquals(inventory, Home) ? InventoryTargetDecision.Managed : InventoryTargetDecision.Native;
+        public InventoryTransferMode GetTransfer(GameItem root, bool automated)
         {
-            if (!ReferenceEquals(root, _root)) return NativeSourceTransfer.NoMatch;
+            if (!ReferenceEquals(root, _root)) return InventoryTransferMode.Whole;
             Inspecting?.Invoke();
-            return root.unitCount > 1 ? NativeSourceTransfer.Singles : NativeSourceTransfer.Whole;
+            return root.unitCount > 1 ? InventoryTransferMode.Singles : InventoryTransferMode.Whole;
         }
         public int? GetImportStock(GameInventory inventory, string itemId) => null;
-        public bool TryReadOffer(GameItem item, out INativeStockOffer? offer)
+        public bool TryReadOffer(GameItem item, out IInventoryOffer? offer)
         {
-            offer = Offer;
+            offer = ReferenceEquals(item, _root) ? Offer : null;
             return OfferReadable;
         }
         public IDisposable Reserve(GameItem root) => new Reservation();

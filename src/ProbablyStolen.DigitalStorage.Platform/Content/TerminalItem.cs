@@ -105,7 +105,7 @@ internal sealed class TerminalItem
                 (sources, amount, checkCapacity) => _networkPower.StoreRefusals(item, sources, amount, checkCapacity),
                 RenderStoredTooltip,
                 _logs.Ui, _identityLogEnabled, _logs.Storage, _events.Subscribe, _search, _transfers,
-                _decorations, _modId, _readDragBadgeStyle, _networkPower.Storage.InventorySources);
+                _decorations, _modId, _readDragBadgeStyle, _networkPower.Storage.InventoryPolicies);
             new TerminalWindow(_registry, storage, _view, _testViewEnabled, _icons, _slotMetrics).Attach(item);
             new TerminalItemDrop(item, (sources, amount) => _networkPower.StoreRefusals(item, sources, amount, amount.HasValue),
                 (source, amount) => _networkPower.StoreSingle(item, source, amount), _text,

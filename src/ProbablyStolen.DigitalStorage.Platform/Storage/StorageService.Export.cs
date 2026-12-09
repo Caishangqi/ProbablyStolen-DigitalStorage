@@ -22,7 +22,8 @@ internal sealed partial class StorageService
         if (bus == null) throw new ArgumentNullException(nameof(bus));
         if (operation == null) throw new ArgumentNullException(nameof(operation));
         _contentsUncertain = false;
-        return new ExportSession(this, GetInventory(bus, migratePending: false, operation), operation);
+        var run = InventoryPolicies.Run;
+        return new ExportSession(this, GetInventory(bus, migratePending: false, operation), operation, run);
     }
 
     /// <summary>One export run over a mounted network.</summary>
@@ -32,18 +33,20 @@ internal sealed partial class StorageService
         private readonly MountedNetwork _mounted;
         private readonly TransferOperation _operation;
         private readonly IReadOnlyList<BasicCellInventory> _sources;
+        private readonly long _run;
         private long _moved;
         private bool _failed;
         private bool _disposed;
 
-        internal ExportSession(StorageService owner, MountedNetwork mounted, TransferOperation operation)
+        internal ExportSession(StorageService owner, MountedNetwork mounted, TransferOperation operation, long run)
         {
             (_owner, _mounted, _operation) = (owner, mounted, operation);
+            _run = run;
             _sources = mounted.Inventories.Select(pair => pair.Inventory).OrderBy(inventory => inventory.View.Priority).ToArray();
         }
 
         /// <summary>Gets whether the network is online.</summary>
-        internal bool Online => _mounted.Network.Online;
+        internal bool Online => _owner.SameRun(_run) && _mounted.Network.Online;
 
         /// <summary>Reads the units of every key in the network.</summary>
         internal KeyCounter ReadStock()
@@ -70,8 +73,9 @@ internal sealed partial class StorageService
             long units = 0;
             while (pieces < maxPieces && units < maxUnits)
             {
+                if (!_owner.SameRun(_run)) return Fail(pieces, units);
                 var sink = new InventoryRootSink(target, wholeRootOnly: true, useNativeDragSearch: true, operation: _operation,
-                    exportUnitLimit: maxUnits - units, inventorySources: _owner.InventorySources);
+                    exportUnitLimit: maxUnits - units, inventoryPolicies: _owner.InventoryPolicies);
                 ExtractResult result;
                 try
                 {
@@ -129,6 +133,7 @@ internal sealed partial class StorageService
         {
             if (_disposed) return;
             _disposed = true;
+            if (!_owner.SameRun(_run)) return;
             _owner.Settle(_mounted);
             foreach (var cell in _mounted.Cells) CellPages.Compact(cell, _owner._diagnostics);
             if (_moved > 0) _owner.Extracted?.Invoke();

@@ -1,4 +1,5 @@
 using System;
+using ProbablyStolen.DigitalStorage.Api.Integration;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Platform.Integration;
 using ProbablyStolen.DigitalStorage.Platform.Network;
@@ -8,7 +9,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Logistics;
 
 /// <summary>
 /// Decides whether a <see cref="GameInventory"/> is a genuine player-accessible storage target rather than a transient
-/// buffer, a drop-routing proxy, a storage cell page, or a network machine's own bay.
+/// buffer, a storage cell page, or a network machine's own bay.
 /// </summary>
 internal static class BusInventoryEligibility
 {
@@ -19,16 +20,13 @@ internal static class BusInventoryEligibility
     /// <summary>
     /// Validates whether <paramref name="grid"/> may be linked or resolved as a bus target.
     /// </summary>
-    internal static bool TryValidate(GameInventory? grid, IOBusKind kind, NativeInventorySources? sources,
+    internal static bool TryValidate(GameInventory? grid, IOBusKind kind, InventoryPolicies? sources,
         out string? refusalKey, out BusTargetLoss loss)
     {
         if (!LiveInventoryRegistry.IsAlive(grid))
             return Fail("bus_refuse_not_grid", BusTargetLoss.NotGrid, out refusalKey, out loss);
 
         var target = grid!;
-        if (!IsSupportedInventory(target, kind, sources))
-            return Fail("bus_refuse_proxy_grid", BusTargetLoss.NotGrid, out refusalKey, out loss);
-
         var store = EmporiumEntry.Instance;
         if (store != null)
         {
@@ -78,22 +76,20 @@ internal static class BusInventoryEligibility
             }
         }
 
+        if (sources?.Classify(target, kind == IOBusKind.Export ? InventoryUse.BusExport : InventoryUse.BusImport).Decision ==
+            InventoryTargetDecision.Denied)
+            return Fail("bus_refuse_inventory_unavailable", BusTargetLoss.TargetInaccessible, out refusalKey, out loss);
+
         refusalKey = null;
         loss = BusTargetLoss.None;
         return true;
     }
 
     /// <summary>Checks whether a linked target can receive automatic output even when its window is closed.</summary>
-    internal static bool CanReceiveExport(GameInventory target, NativeInventorySources? sources) =>
+    internal static bool CanReceiveExport(GameInventory target, InventoryPolicies? sources) =>
         TryValidate(target, IOBusKind.Export, sources, out _, out _) &&
+        target is not GameGridScrollableInventory { alwaysStack: true } &&
         !target.IsInsertLocked() && GeneralHelper.MayPlayerInsertInto(target);
-
-    internal static bool IsSupportedInventory(GameInventory inventory, IOBusKind kind, NativeInventorySources? sources) =>
-        IsSupportedInventoryType(inventory.GetType()) || inventory is GameGridInventory && sources?.AdmitsInventory(inventory, kind) == true;
-
-    // Derived grids need a live integration to recognize the instance for the bus direction.
-    internal static bool IsSupportedInventoryType(Type? type) =>
-        type == typeof(GameGridInventory) || type == typeof(GameSlotInventory);
 
     private static bool IsForbiddenNativeSlot(EmporiumEntry store, GameInventory grid) =>
         ReferenceEquals(grid, store.swapBufferElement) ||

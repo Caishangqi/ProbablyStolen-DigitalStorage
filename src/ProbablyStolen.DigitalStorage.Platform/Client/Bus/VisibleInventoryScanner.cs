@@ -1,19 +1,18 @@
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
-using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Platform.Logistics;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client.Bus;
 
 /// <summary>
-/// Finds visible <see cref="GameGridInventory"/> and <see cref="GameSlotInventory"/> instances across shop windows,
+/// Finds visible <see cref="GameInventory"/> instances across shop windows,
 /// item content windows, and custom/borrowed UI hierarchies so drag candidates and single-grid window frame drops work
 /// uniformly for native and third-party inventories.
 /// </summary>
 internal static class VisibleInventoryScanner
 {
     /// <summary>Enumerates distinct visible inventories currently active on screen.</summary>
-    internal static IEnumerable<GameInventory> EnumerateVisible(LiveInventoryRegistry registry, IOBusKind kind)
+    internal static IEnumerable<GameInventory> EnumerateVisible(LiveInventoryRegistry registry)
     {
         var seen = new HashSet<GameInventory>(ReferenceComparer.Instance);
 
@@ -33,7 +32,7 @@ internal static class VisibleInventoryScanner
                          store.afterhourPocketSlotInvRight,
                      })
             {
-                if (grid == null || !IsVisible(grid) || !registry.SupportsInventory(grid, kind) || !seen.Add(grid)) continue;
+                if (grid == null || !IsVisible(grid) || !seen.Add(grid)) continue;
                 registry.RegisterInventory(grid);
                 yield return grid;
             }
@@ -46,7 +45,7 @@ internal static class VisibleInventoryScanner
                 if (item?.contentWindow == null || !item.contentWindow.IsVisible()) continue;
                 foreach (var grid in BusTargetResolver.OwnGrids(item))
                 {
-                    if (!IsVisible(grid) || !registry.SupportsInventory(grid, kind) || !seen.Add(grid)) continue;
+                    if (!IsVisible(grid) || !seen.Add(grid)) continue;
                     registry.RegisterInventory(grid);
                     yield return grid;
                 }
@@ -63,7 +62,7 @@ internal static class VisibleInventoryScanner
                 if (nodes == null) continue;
                 foreach (var node in nodes)
                 {
-                    if (node?.element is not GameInventory grid || !IsVisible(grid) || !registry.SupportsInventory(grid, kind) || !seen.Add(grid)) continue;
+                    if (node?.element is not GameInventory grid || !IsVisible(grid) || !seen.Add(grid)) continue;
                     registry.RegisterInventory(grid);
                     yield return grid;
                 }
@@ -72,7 +71,7 @@ internal static class VisibleInventoryScanner
 
         foreach (var grid in registry.EnumerateLiveInventories())
         {
-            if (!IsVisible(grid) || !registry.SupportsInventory(grid, kind) || !seen.Add(grid)) continue;
+            if (!IsVisible(grid) || !seen.Add(grid)) continue;
             yield return grid;
         }
     }
@@ -81,8 +80,7 @@ internal static class VisibleInventoryScanner
     /// Returns the sole visible inventory rendered inside <paramref name="window"/> (including borrowed nodes), or null
     /// when none or more than one is visible.
     /// </summary>
-    internal static GameInventory? SingleVisibleGrid(PixelWindow? window,
-        LiveInventoryRegistry registry, IOBusKind kind)
+    internal static GameInventory? SingleVisibleGrid(PixelWindow? window)
     {
         if (window?.handler == null || !window.handler.gameObject.activeInHierarchy) return null;
         var nodes = window.handler.GetComponentsInChildren<TreeNodeRender>(includeInactive: false);
@@ -92,7 +90,6 @@ internal static class VisibleInventoryScanner
         foreach (var node in nodes)
         {
             if (node?.element is not GameInventory grid || !IsVisible(grid)) continue;
-            if (!registry.SupportsInventory(grid, kind)) continue;
             if (sole != null && !ReferenceEquals(sole, grid)) return null;
             sole = grid;
         }

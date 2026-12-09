@@ -51,11 +51,85 @@ public sealed class IntegrationHostTests
 
     private IntegrationHost HostWithContent(List<string> owners, params IIntegrationPlugin[] plugins) =>
         new(plugins, _environment, _patcher, _settings, new FakeRuntime(), _log.Add,
-            registerContent: (owner, register) =>
+            registerContent: (owner, _, register) =>
             {
                 owners.Add(owner);
                 register(null!);
             });
+
+    [Test]
+    public void InventoryPolicies_CreateOnlyInActiveRuntimeAndRevokeOnSwitchReloadAndDependencyLoss()
+    {
+        var policies = new InventoryPolicies();
+        var target = new GameGridInventory();
+        var factoryCalls = 0;
+        var plugin = new FakePlugin
+        {
+            InventoryContent = batch => InventoryPolicyFixture.Register(batch, "stock", new InventoryScope(Uid,
+                inventoryTypeNames: new[] { typeof(GameGridInventory).FullName! }), () =>
+                {
+                    factoryCalls++;
+                    return new InventoryTarget(target, InventoryUse.BusExport);
+                })
+        };
+        using var host = new IntegrationHost(new[] { plugin }, _environment, _patcher, _settings, new FakeRuntime(), _log.Add,
+            registerContent: (_, uid, register) =>
+            {
+                Assert.That(uid, Is.EqualTo(Uid));
+                InventoryPolicyFixture.Freeze(policies, register);
+            }, inventoryPolicies: policies);
+        host.Initialize();
+        host.Enable();
+        host.OnModsLoaded();
+        InventoryPolicies.Match Classify() => policies.Classify(target, InventoryUse.BusExport);
+        Assert.That(factoryCalls, Is.Zero);
+        Assert.That(Classify().Decision, Is.EqualTo(InventoryTargetDecision.Denied));
+
+        host.OnGameLoaded();
+        var first = Classify();
+        Assert.That(first.Decision, Is.EqualTo(InventoryTargetDecision.Managed));
+        Assert.That(factoryCalls, Is.EqualTo(1));
+        host.OnGameLoaded();
+        Assert.That(policies.IsCurrent(first), Is.False);
+        Assert.That(factoryCalls, Is.EqualTo(2));
+        _settings.Values[Uid] = false;
+        host.OnSettingsApplied();
+        Assert.That(Classify().Decision, Is.EqualTo(InventoryTargetDecision.Denied));
+        _settings.Values[Uid] = true;
+        host.OnSettingsApplied();
+        Assert.That(Classify().Decision, Is.EqualTo(InventoryTargetDecision.Managed));
+        Assert.That(factoryCalls, Is.EqualTo(3));
+        _environment.Running.Clear();
+        Assert.That(Classify().Decision, Is.EqualTo(InventoryTargetDecision.Denied));
+        host.OnDependenciesChanged();
+        Assert.That(host.StateOf(Uid), Is.EqualTo(IntegrationState.NotRunning));
+        host.OnGameUnloaded();
+        Assert.That(factoryCalls, Is.EqualTo(3));
+    }
+
+    [Test]
+    public void InventoryFactoryFailure_FaultsThePluginAndKeepsTheScopeProtected()
+    {
+        var policies = new InventoryPolicies();
+        var plugin = new FakePlugin
+        {
+            Patch = registration => registration.Patch(Target, Prefix),
+            InventoryContent = batch => InventoryPolicyFixture.Register(batch, "stock", new InventoryScope(Uid,
+                inventoryTypeNames: new[] { typeof(GameGridInventory).FullName! }), () => throw new InvalidOperationException())
+        };
+        using var host = new IntegrationHost(new[] { plugin }, _environment, _patcher, _settings, new FakeRuntime(), _log.Add,
+            registerContent: (_, _, register) => InventoryPolicyFixture.Freeze(policies, register), inventoryPolicies: policies);
+        host.Initialize();
+        host.Enable();
+        host.OnModsLoaded();
+        host.OnGameLoaded();
+
+        Assert.That(host.StateOf(Uid), Is.EqualTo(IntegrationState.Faulted));
+        Assert.That(_log.Last().Reason, Is.EqualTo("inventory_activation_failed"));
+        Assert.That(_patcher.Applied, Is.Empty);
+        Assert.That(policies.Classify(new GameGridInventory(), InventoryUse.BusImport).Decision, Is.EqualTo(InventoryTargetDecision.Denied));
+        Assert.That(policies.Classify(new GameInventory(), InventoryUse.BusImport).Decision, Is.EqualTo(InventoryTargetDecision.Native));
+    }
 
     [Test]
     public void Content_IsRegisteredForTheRequiredModBeforeRegisterEvenWhenSwitchedOff()
@@ -623,26 +697,6 @@ public sealed class IntegrationHostTests
         Assert.That(plugin.Calls, Is.EqualTo(new[] { "settings" }));
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public void InventorySourceSignatureMismatch_ReportsErrorWithoutApplyingPatches(bool versionPolicy)
-    {
-        var plugin = versionPolicy ? new RangePlugin() : new FakePlugin();
-        if (versionPolicy) _environment.Versions["other_mod"] = "3.6.8.6";
-        _settings.Values[Uid] = true;
-        plugin.Patch = registration =>
-        {
-            registration.Patch(Target, Prefix);
-            ((INativeInventorySourceRegistration)registration).FailInventorySource("stock_signature_mismatch");
-        };
-        using var host = Started(plugin);
-
-        Assert.That(host.StateOf(Uid), Is.EqualTo(IntegrationState.Incompatible));
-        Assert.That(_log.Single().Severity, Is.EqualTo(IntegrationSeverity.Error));
-        Assert.That(_log.Single().Reason, Is.EqualTo("stock_signature_mismatch"));
-        Assert.That(_patcher.Applied, Is.Empty);
-    }
-
     [Test]
     public void PatchBindingMismatch_ReportsErrorWithoutApplyingPatches()
     {
@@ -945,6 +999,7 @@ public sealed class IntegrationHostTests
         internal Action? RuntimeAttach { get; set; }
 
         internal Action? Content { get; set; }
+        internal Action<IContentRegistrationBatch>? InventoryContent { get; set; }
 
         internal List<string> Calls { get; } = new();
 
@@ -972,6 +1027,7 @@ public sealed class IntegrationHostTests
         {
             Calls.Add("content");
             Content?.Invoke();
+            InventoryContent?.Invoke(batch);
         }
 
         public override void Register(IIntegrationRegistration registration)

@@ -18,19 +18,19 @@ internal sealed class BusTargetResolver
         typeof(GameSlotInventory).GetField("tooltipName", BindingFlags.Instance | BindingFlags.NonPublic);
 
     private readonly ModText _text;
-    private readonly NativeInventorySources? _sources;
+    private readonly InventoryPolicies? _sources;
 
-    internal BusTargetResolver(ModText text, Func<int> frame, NativeInventorySources? sources = null)
+    internal BusTargetResolver(ModText text, Func<int> frame, InventoryPolicies? sources = null)
     {
         _text = text ?? throw new ArgumentNullException(nameof(text));
         _sources = sources;
-        Registry = new LiveInventoryRegistry(frame ?? throw new ArgumentNullException(nameof(frame)), sources);
+        Registry = new LiveInventoryRegistry(frame ?? throw new ArgumentNullException(nameof(frame)));
     }
 
     /// <summary>Gets the live inventory registry backing this resolver.</summary>
     internal LiveInventoryRegistry Registry { get; }
 
-    internal long InventorySourceRevision => _sources?.Revision ?? 0;
+    internal long InventoryPolicyRevision => _sources?.Revision ?? 0;
 
     /// <summary>Rotates the session token before a save loads or a new game starts.</summary>
     internal void ResetSession() => Registry.ResetSession();
@@ -70,7 +70,7 @@ internal sealed class BusTargetResolver
 
             if (!string.IsNullOrWhiteSpace(target.identifier))
             {
-                if (Registry.CountNamedOwnerless(target.identifier!, kind) > 1)
+                if (Registry.CountNamedOwnerless(target.identifier!) > 1)
                 {
                     refusalKey = "bus_refuse_ambiguous_grid";
                     return false;
@@ -138,7 +138,7 @@ internal sealed class BusTargetResolver
                 break;
 
             case BusTargetKind.NamedInventory:
-                if (!Registry.TryResolveNamed(key.InventoryId, kind, out candidate, out loss) || candidate == null) return false;
+                if (!Registry.TryResolveNamed(key.InventoryId, out candidate, out loss) || candidate == null) return false;
                 break;
 
             case BusTargetKind.SessionInventory:
@@ -193,7 +193,9 @@ internal sealed class BusTargetResolver
     internal static IReadOnlyList<GameInventory> OwnGrids(GameItem owner)
     {
         var grids = new List<GameInventory>();
-        foreach (var child in owner.children) Collect(child, grids, 0);
+        var additional = new List<GameInventory>();
+        foreach (var child in owner.children) Collect(child, grids, additional, 0);
+        grids.AddRange(additional);
         return grids;
     }
 
@@ -226,18 +228,18 @@ internal sealed class BusTargetResolver
         return string.IsNullOrEmpty(title) ? null : title;
     }
 
-    private static void Collect(GraphNodeStorage node, List<GameInventory> grids, int depth)
+    private static void Collect(GraphNodeStorage node, List<GameInventory> grids, List<GameInventory> additional, int depth)
     {
         // Native windows nest a few panels deep; the bound only protects against a malformed cycle.
         if (node == null || depth > 64) return;
-        if (node is GameGridInventory or GameSlotInventory)
+        if (node is GameInventory inventory)
         {
-            grids.Add((GameInventory)node);
+            (inventory is GameGridInventory or GameSlotInventory ? grids : additional).Add(inventory);
             return;
         }
 
-        if (node is GameInventory or GameItem) return;
-        foreach (var child in node.children) Collect(child, grids, depth + 1);
+        if (node is GameItem) return;
+        foreach (var child in node.children) Collect(child, grids, additional, depth + 1);
     }
 
     private static int GridOrdinal(GameItem owner, GameInventory grid) => IndexOf(OwnGrids(owner), grid);

@@ -77,7 +77,7 @@ public sealed class PlatformComposition : IDisposable
     private IDisposable? _chargeHooks;
     private readonly CompatibilityDiagnostics _compatibility;
     private readonly IntegrationDecorationCatalog _decorations;
-    private readonly NativeInventorySources _inventorySources;
+    private readonly InventoryPolicies _inventoryPolicies;
     private IntegrationHost? _integrations;
     private IDisposable? _moduleBayHooks;
     private bool _runtimeExposed;
@@ -98,12 +98,12 @@ public sealed class PlatformComposition : IDisposable
         DigitalStorageContentService contentApi, TerminalRegistry terminalRegistry, DigitalStorageRuntime runtime,
         GridNetworkPowerCoordinator networkPower, IoPortCoordinator ioPortCoordinator,
         BusTickManagerService buses, ButtonIcons buttonIcons, SlotMetricsService slotMetrics, CompatibilityDiagnostics compatibility,
-        IntegrationDecorationCatalog decorations, NativeInventorySources inventorySources, StoredItemEvents storedItems)
+        IntegrationDecorationCatalog decorations, InventoryPolicies inventoryPolicies, StoredItemEvents storedItems)
     {
         _slotMetrics = slotMetrics ?? throw new ArgumentNullException(nameof(slotMetrics));
         _compatibility = compatibility;
         _decorations = decorations ?? throw new ArgumentNullException(nameof(decorations));
-        _inventorySources = inventorySources;
+        _inventoryPolicies = inventoryPolicies;
         _buttonIcons = buttonIcons;
         _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
         _networkPower = networkPower ?? throw new ArgumentNullException(nameof(networkPower));
@@ -158,7 +158,7 @@ public sealed class PlatformComposition : IDisposable
         var plugins = IntegrationHost.Discover(pluginTypes ?? throw new ArgumentNullException(nameof(pluginTypes)), _compatibility.Report);
         _integrations = new IntegrationHost(plugins, new NativeIntegrationEnvironment(),
             new HarmonyIntegrationPatcher(_modId), _settings, _runtime, _compatibility.Report, _decorations,
-            _buttonIcons.HasOverlay, _contentApi.RegisterBatch, _compatibility.PluginLog, _inventorySources);
+            _buttonIcons.HasOverlay, _contentApi.RegisterPluginBatch, _compatibility.PluginLog, _inventoryPolicies);
         _integrations.Initialize();
     }
 
@@ -223,7 +223,7 @@ public sealed class PlatformComposition : IDisposable
         {
             new ShapeRecoveryStrategy(cellDiagnostics)
         });
-        var inventorySources = new NativeInventorySources();
+        var inventoryPolicies = new InventoryPolicies();
         var transferDiagnostics = new TransferDiagnostics(diagnosticLogger, categories.Transfer);
         var eventBus = new StorageEventBus(logs.Network.Sink(LogVerbosity.Error, "event_handler_failed"));
         var networkEvents = new NativeNetworkEvents(eventBus);
@@ -240,7 +240,7 @@ public sealed class PlatformComposition : IDisposable
             return migrated;
         }, cellDiagnostics, networkPowerSettings.GetControllerEnergyCapacity,
             logs.Network.Sink(LogVerbosity.Error, "energy_ledger_failed"), networkEvents,
-            Schedule, inventorySources, storedItems);
+            Schedule, inventoryPolicies, storedItems);
         var cellLore = new CellLoreCache(routine => ModHelper.StartCoroutine(identity.Id, routine) != null,
             () => UnityEngine.Time.frameCount,
             error => logs.Ui.Warning("cell_lore_refresh_failed", $"Cell tooltip summary could not be refreshed ({error.GetType().Name})."));
@@ -298,7 +298,7 @@ public sealed class PlatformComposition : IDisposable
         var ioPort = new IoPortItem(appearance, windows,
             _ => IoPortWindow.Create(text, networkPowerSettings, buttonIcons, slotMetrics, coordinator, logs.Ui),
             coordinator, text);
-        var busTargets = new BusTargetResolver(text, () => UnityEngine.Time.frameCount, inventorySources);
+        var busTargets = new BusTargetResolver(text, () => UnityEngine.Time.frameCount, inventoryPolicies);
         networkPower.Storage.InventorySourceTransferred += () =>
         {
             busTargets.Invalidate();
@@ -336,7 +336,7 @@ public sealed class PlatformComposition : IDisposable
             new DigitalStorageRuntime(networkPower, networkScanner, slotMetrics, logs.Comp.Sink(LogVerbosity.Warning, "public_api"),
                 () => eventBus.Post(new TransferRetry())), networkPower, coordinator, buses,
             buttonIcons,
-            slotMetrics, compatibility, decorations, inventorySources, storedItems);
+            slotMetrics, compatibility, decorations, inventoryPolicies, storedItems);
         composition._energyHooks = EnergyCycleHooks.Attach(networkPower.OnServicePricing, () =>
         {
             coordinator.SuspendForNight();
@@ -714,6 +714,7 @@ public sealed class PlatformComposition : IDisposable
         {
             _logs.Content.Error("registries_unavailable", $"content registries are unavailable ({error.GetType().Name}: {error.Message}).");
         }
+        _contentApi.FreezeInventoryPolicies(_inventoryPolicies);
     }
 
     private void ExposeTooltipService(ITooltipService? service)

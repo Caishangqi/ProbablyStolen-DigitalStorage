@@ -36,13 +36,13 @@ internal sealed class GridNetworkPowerCoordinator
 
     internal GridNetworkPowerCoordinator(NativeNetworkScanner scanner, Action<string> nativeLog, Func<GameItem, bool> migrate,
         CellDiagnostics diagnostics, Func<long> bufferCapacity, Action<string> energyLog, NativeNetworkEvents events,
-        Action<Action> schedule, NativeInventorySources? inventorySources = null, StoredItemEvents? storedItems = null)
+        Action<Action> schedule, InventoryPolicies? inventoryPolicies = null, StoredItemEvents? storedItems = null)
     {
         _events = events ?? throw new ArgumentNullException(nameof(events));
         _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
         _bufferCapacity = bufferCapacity ?? throw new ArgumentNullException(nameof(bufferCapacity));
         _energyLog = energyLog ?? throw new ArgumentNullException(nameof(energyLog));
-        _storage = new StorageService(scanner, IsPowered, nativeLog, migrate, diagnostics, inventorySources, storedItems);
+        _storage = new StorageService(scanner, IsPowered, nativeLog, migrate, diagnostics, inventoryPolicies, storedItems);
         _refill = new ControllerCacheRefill(schedule, _bufferCapacity, ReadRefillEnergy, RecordRefill, _events, _energyLog);
     }
 
