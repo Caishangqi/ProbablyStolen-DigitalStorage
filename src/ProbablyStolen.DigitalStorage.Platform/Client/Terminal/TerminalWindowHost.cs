@@ -47,6 +47,7 @@ internal partial class TerminalWindowHost : ITerminalPagePresenter, ITerminalVie
     private PlayerStore? _session;
     private RectTransform? _viewHost;
     private RectTransform? _subHost;
+    private DockRailCache? _dockRails;
     private DockPresentation? _docks;
     private readonly List<ScreenPage> _pages = new();
     private TerminalHost? _host;
@@ -164,6 +165,7 @@ internal partial class TerminalWindowHost : ITerminalPagePresenter, ITerminalVie
         if (!IsLayoutSessionCurrent || _window == null || !IsOpen || _candidateLayout != null ||
             Input.GetMouseButton(0) || Input.GetMouseButton(1) || Input.GetMouseButton(2) ||
             ItemMouseDragHandler.current?.IsDraggingItem == true || ItemMultiSelectHandler.current?.IsGroupDragging == true ||
+            _currentView is StorageTerminalView { IsBuildingBody: true } ||
             _currentView?.HasLayoutGesture == true || TopPage?.Screen.HasLayoutGesture == true ||
             TopPage?.Screen.HasTransientInteraction == true) return false;
         var selected = EventSystem.current?.currentSelectedGameObject;
@@ -361,6 +363,7 @@ internal partial class TerminalWindowHost : ITerminalPagePresenter, ITerminalVie
 
         window.Hide();
         _window = window;
+        _dockRails = new DockRailCache();
         _subHost.gameObject.AddComponent<SubScreenFitWatcher>().Initialize(_subHost, FitSubScreen, TryRefreshScreenContent);
         UiPointerPress.Attach(window.root);
         _subHost.gameObject.SetActive(false);
@@ -701,6 +704,8 @@ internal partial class TerminalWindowHost : ITerminalPagePresenter, ITerminalVie
         {
             _slotMetrics.Unregister(this);
             _host?.Close();
+            _dockRails?.Dispose();
+            _dockRails = null;
             if (_nativePage is { } native) TryRun(() => RetireNative(native), "native_close");
             _nativePage = null;
             for (var index = _pages.Count - 1; index >= 0; index--) RemovePage(_pages[index]);

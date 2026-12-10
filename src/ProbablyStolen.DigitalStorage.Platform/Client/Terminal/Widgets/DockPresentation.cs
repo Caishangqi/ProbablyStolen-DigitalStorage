@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
@@ -10,67 +11,61 @@ using UnityEngine.EventSystems;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Widgets;
 
-/// <summary>Owns both projected rails and replaces them together for the current page.</summary>
+/// <summary>Binds the window's rails and optional flyout to a single published page.</summary>
 internal sealed class DockPresentation : MonoBehaviour
 {
     private readonly List<RaycastResult> _hits = new();
-    private List<DockRenderer> _views = new();
+    private List<DockRenderer> _rails = new();
+    private DockRailCache _cache = null!;
     private UiSurface _window = null!;
     private TerminalHost _host = null!;
     private ModText _text = null!;
     private ButtonIcons _icons = null!;
     private UiMetricsSnapshot _slots = null!;
     private UiPageSnapshot _page = null!;
-    private IReadOnlyList<UiDockSnapshot> _models = null!;
     private Func<bool> _visible = null!;
     private Action<string> _diagnostic = null!;
     private Action? _nativeBack;
     private Action? _retryLayout;
-    private DockPresentation? _previous;
+    private FlyoutRenderer? _flyout;
+    private string _locale = string.Empty;
     private bool _dirty;
     private float _nextContentRefresh;
-    private UiFlyoutIdentity? _pagedFlyout;
-    private int _requestedFlyoutPage;
+    private (UiFlyoutIdentity Identity, int Page)? _requestedFlyout;
 
-    internal static DockPresentation Stage(UiSurface window, TerminalHost host, UiPageSnapshot page,
-        IReadOnlyList<UiDockSnapshot> models, ModText text, ButtonIcons icons, UiMetricsSnapshot slots,
-        Func<bool> visible, Action<string> diagnostic, Action? nativeBack = null, DockPresentation? previous = null,
+    internal static DockPresentation Stage(UiBuildTransaction transaction, DockRailCache cache, UiSurface window,
+        TerminalHost host, UiPageSnapshot page, IReadOnlyList<UiDockSnapshot> models, ModText text, ButtonIcons icons,
+        UiMetricsSnapshot slots, Func<bool> visible, Action<string> diagnostic, Action? nativeBack = null,
         Action? retryLayout = null)
     {
         var root = new GameObject("terminal_dock_presentation");
-        try
-        {
-            root.transform.SetParent(window.Rect, false);
-            var docks = root.AddComponent<DockPresentation>();
-            docks.enabled = false;
-            (docks._window, docks._host, docks._page, docks._models) = (window, host, page, models);
-            (docks._text, docks._icons, docks._slots) = (text, icons, slots);
-            (docks._visible, docks._diagnostic, docks._nativeBack) = (visible, diagnostic, nativeBack);
-            (docks._previous, docks._retryLayout) = (previous, retryLayout);
-            return docks;
-        }
-        catch
-        {
-            UiStaging.Destroy(root);
-            throw;
-        }
+        transaction.Own(() => UiStaging.Destroy(root));
+        root.transform.SetParent(window.Rect, false);
+        var docks = root.AddComponent<DockPresentation>();
+        docks.enabled = false;
+        (docks._cache, docks._window, docks._host, docks._page) = (cache, window, host, page);
+        (docks._text, docks._icons, docks._slots) = (text, icons, slots);
+        (docks._visible, docks._diagnostic, docks._nativeBack, docks._retryLayout) = (visible, diagnostic, nativeBack, retryLayout);
+        transaction.Own(docks.Release);
+        transaction.OnPublished(docks.KeepRails);
+        docks._locale = LocHelper.GetCurrentLocaleCode();
+        foreach (var model in models) docks._rails.Add(docks.Rent(model, docks._locale));
+        return docks;
     }
 
-    internal static IUiPreparedPage StageLayout(UiSurface window, TerminalHost host, UiPageSnapshot page, ModText text,
-        ButtonIcons icons, UiMetricsSnapshot metrics, Func<bool> visible, Action<string> diagnostic, Action? nativeBack,
-        DockPresentation? previous, Action retry, Action<DockPresentation> complete)
+    internal static IUiPreparedPage StageLayout(DockRailCache cache, UiSurface window, TerminalHost host, UiPageSnapshot page,
+        ModText text, ButtonIcons icons, UiMetricsSnapshot metrics, Func<bool> visible, Action<string> diagnostic,
+        Action? nativeBack, DockPresentation? previous, Action retry, Action<DockPresentation> complete)
     {
         var transaction = new UiBuildTransaction(page.Identity, diagnostic);
         try
         {
-            var docks = Stage(window, host, page, page.ProjectDocks(host.Docks, preserveFlyout: true), text, icons,
-                metrics, visible, diagnostic, nativeBack, previous, retry);
-            transaction.Own(docks.Release);
-            docks.Prepare();
+            var models = page.ProjectDocks(host.Docks, preserveFlyout: true);
+            var docks = Stage(transaction, cache, window, host, page, models, text, icons, metrics, visible, diagnostic, nativeBack, retry);
             transaction.Ready(() =>
             {
                 var position = window.Rect.localPosition;
-                transaction.Apply(docks.Measure, () => { if (window.Rect != null) window.Rect.localPosition = position; });
+                transaction.Apply(() => docks.Measure(models, previous), () => { if (window.Rect != null) window.Rect.localPosition = position; });
                 if (previous != null) transaction.Apply(previous.Hide, previous.Publish);
                 transaction.Apply(docks.Publish, docks.Hide);
             }, () => complete(docks));
@@ -83,31 +78,38 @@ internal sealed class DockPresentation : MonoBehaviour
         }
     }
 
-    internal void Prepare() => _views = CreateViews(_models);
-
-    internal void Measure()
+    internal void Measure(IReadOnlyList<UiDockSnapshot> models, DockPresentation? previous = null)
     {
-        Measure(_views);
+        foreach (var rail in _rails) rail.Layout(fit: !rail.Cacheable);
+        var model = OpenFlyout(models);
+        if (model != null) _flyout = PrepareFlyout(_rails, model, previous?.FlyoutPage(model.Identity) ?? 0);
     }
 
     internal void Publish()
     {
-        foreach (var view in _views) view.Publish();
+        foreach (var rail in _rails) PublishRail(rail);
+        _flyout?.Publish();
         enabled = true;
     }
 
     internal void Hide()
     {
         enabled = false;
-        foreach (var view in _views) view.Hide();
+        foreach (var rail in _rails) rail.Hide();
+        _flyout?.Conceal();
     }
 
-    internal void Release()
+    private void KeepRails()
+    {
+        foreach (var rail in _rails) rail.Cacheable = true;
+    }
+
+    private void Release()
     {
         enabled = false;
-        Release(_views);
-        _views.Clear();
-        UiStaging.Destroy(gameObject);
+        CloseFlyout();
+        foreach (var rail in _rails) _cache.Return(rail);
+        _rails.Clear();
     }
 
     internal void MarkDirty() => _dirty = true;
@@ -121,9 +123,9 @@ internal sealed class DockPresentation : MonoBehaviour
         _hits.Clear();
         EventSystem.current.RaycastAll(new PointerEventData(EventSystem.current) { position = Input.mousePosition }, _hits);
         var target = _hits.Count > 0 ? _hits[0].gameObject.transform : null;
-        if (_views.Exists(view => ReferenceEquals(view.Model.Flyout?.Identity, open) && view.ContainsFlyoutOrTrigger(target))) return;
+        if (ReferenceEquals(_flyout?.Identity, open) && _flyout!.ContainsOrTrigger(target)) return;
         _host.Docks.CloseFlyout();
-        foreach (var view in _views) view.CloseFlyout();
+        CloseFlyout();
         _dirty = true;
     }
 
@@ -134,99 +136,132 @@ internal sealed class DockPresentation : MonoBehaviour
         if (!CanInteract()) return;
         if (!DockRefreshPolicy.CanRefresh(Input.GetMouseButton(0) || Input.GetMouseButton(1)))
         {
-            foreach (var view in _views) view.Anchor();
+            foreach (var rail in _rails) rail.Anchor();
             return;
         }
-        foreach (var view in _views) view.Layout(fit: false);
+        foreach (var rail in _rails) rail.Layout(fit: false);
         var periodic = _host.Docks.HasContentActions && Time.unscaledTime >= _nextContentRefresh;
-        var moved = _views.Exists(view => view.ViewportChanged);
-        var missingFlyout = _host.Docks.OpenFlyout != null && !_views.Exists(view => view.HasFlyout);
-        if (!_dirty && !periodic && !moved && !missingFlyout) return;
+        var locale = LocHelper.GetCurrentLocaleCode();
+        var flyoutChanged = _flyout?.ViewportChanged == true || !ReferenceEquals(_flyout?.Identity, _host.Docks.OpenFlyout);
+        if (!_dirty && !periodic && !flyoutChanged && locale == _locale) return;
         _dirty = false;
         _nextContentRefresh = Time.unscaledTime + 0.2f;
-        var previousLayout = _previous;
-        _previous = null;
         try
         {
             var page = _host.ReadPage();
             if (page == null || !page.Identity.Equals(_page.Identity)) return;
-            var models = page.ProjectDocks(_host.Docks, preserveFlyout: true);
-            if (!moved && _pagedFlyout == null && SamePresentation(_models, models))
-            {
-                CloseUnavailableFlyout();
-                return;
-            }
-            _previous = previousLayout;
-            var candidates = CreateViews(models);
-            var previousPosition = _window.Rect.localPosition;
-            try
-            {
-                Measure(candidates);
-                if (!CanInteract()) { Release(candidates); return; }
-                foreach (var candidate in candidates) candidate.Publish();
-            }
-            catch
-            {
-                if (_window.Rect != null) _window.Rect.localPosition = previousPosition;
-                Release(candidates);
-                throw;
-            }
-            Release(_views);
-            (_models, _views) = (models, candidates);
-            _pagedFlyout = null;
-            CloseUnavailableFlyout();
+            Refresh(page.ProjectDocks(_host.Docks, preserveFlyout: true), locale);
         }
         catch (Exception error)
         {
-            _previous = previousLayout;
             _diagnostic($"terminal_dock refresh=failed error={error.GetType().Name}: {error.Message}");
         }
     }
 
-    private List<DockRenderer> CreateViews(IReadOnlyList<UiDockSnapshot> models)
+    private void Refresh(IReadOnlyList<UiDockSnapshot> models, string locale)
     {
-        var candidates = new List<DockRenderer>();
+        var previousPosition = _window.Rect.localPosition;
+        var nextRails = new List<DockRenderer>(models.Count);
+        FlyoutRenderer? nextFlyout = null;
+        var published = false;
         try
         {
             foreach (var model in models)
-                candidates.Add(new DockRenderer(_window, _text, _icons, _slots, model, id => Press(model, id)));
-            return candidates;
+            {
+                var current = _rails.Find(rail => rail.Matches(_window, _slots, model, locale));
+                nextRails.Add(current ?? Rent(model, locale));
+            }
+            var railsChanged = !nextRails.SequenceEqual(_rails);
+            if (railsChanged)
+                foreach (var rail in nextRails) rail.Layout(fit: !rail.Cacheable);
+
+            if (OpenFlyout(models) is { } modelToOpen)
+            {
+                var rail = nextRails.Find(rail => rail.Side == modelToOpen.Identity.Side);
+                var requestedPage = FlyoutPage(modelToOpen.Identity);
+                var trigger = rail?.Button(modelToOpen.Identity.TriggerId);
+                nextFlyout = trigger != null && locale == _locale && _flyout is { } shown && shown.Page == requestedPage &&
+                    shown.Matches(modelToOpen, trigger) ? shown : PrepareFlyout(nextRails, modelToOpen, requestedPage);
+            }
+            if (!CanInteract()) return;
+            foreach (var rail in nextRails)
+                if (!_rails.Contains(rail)) PublishRail(rail);
+            if (railsChanged || !ReferenceEquals(nextFlyout, _flyout)) nextFlyout?.Publish();
+            published = true;
+        }
+        finally
+        {
+            if (!published)
+            {
+                if (CanInteract()) _window.Rect.localPosition = previousPosition;
+                if (!ReferenceEquals(nextFlyout, _flyout)) nextFlyout?.Release();
+                foreach (var rail in nextRails)
+                    if (!_rails.Contains(rail)) _cache.Return(rail);
+            }
+        }
+        if (!ReferenceEquals(_flyout, nextFlyout)) _flyout?.Release();
+        foreach (var rail in _rails)
+            if (!nextRails.Contains(rail)) _cache.Return(rail);
+        (_rails, _flyout, _locale) = (nextRails, nextFlyout, locale);
+        KeepRails();
+        _requestedFlyout = null;
+        if (_flyout == null && _host.Docks.OpenFlyout != null)
+        {
+            _host.Docks.CloseFlyout();
+            _dirty = true;
+        }
+    }
+
+    private static UiFlyoutSnapshot? OpenFlyout(IReadOnlyList<UiDockSnapshot> models) =>
+        models.FirstOrDefault(model => model.Flyout != null)?.Flyout;
+
+    private FlyoutRenderer? PrepareFlyout(List<DockRenderer> rails, UiFlyoutSnapshot model, int page)
+    {
+        var identity = model.Identity;
+        var rail = rails.Find(rail => rail.Side == identity.Side);
+        if (rail?.Panel is not { } panel || rail.Button(identity.TriggerId) is not { } trigger) return null;
+        var candidate = new FlyoutRenderer(_window, _text, _icons, _slots, model, trigger);
+        try
+        {
+            if (candidate.Prepare(panel, page, id => Select(identity, id), requested =>
+            {
+                if (!CanInteract() || !ReferenceEquals(identity, _host.Docks.OpenFlyout)) return;
+                _requestedFlyout = (identity, requested);
+                _dirty = true;
+            })) return candidate;
         }
         catch
         {
-            Release(candidates);
+            candidate.Release();
             throw;
         }
+        candidate.Release();
+        return null;
     }
 
-    private void Measure(List<DockRenderer> candidates)
+    private int FlyoutPage(UiFlyoutIdentity identity)
     {
-        foreach (var candidate in candidates) candidate.Layout(fit: true);
-        foreach (var candidate in candidates)
-        {
-            var model = candidate.Model;
-            if (model.Flyout is not { } flyout) continue;
-            var identity = flyout.Identity;
-            var page = (_previous ?? this).FlyoutPage(identity);
-            candidate.PrepareFlyout(page, id => Select(identity, id), requested =>
-            {
-                if (!CanInteract() || !ReferenceEquals(identity, _host.Docks.OpenFlyout)) return;
-                _pagedFlyout = identity;
-                _requestedFlyoutPage = requested;
-                _dirty = true;
-            });
-        }
+        if (_requestedFlyout is { } requested && ReferenceEquals(identity, requested.Identity)) return requested.Page;
+        return _flyout is { } shown && ReferenceEquals(identity, shown.Identity) ? shown.Page : 0;
     }
 
-    private int FlyoutPage(UiFlyoutIdentity identity) => ReferenceEquals(identity, _pagedFlyout) ? _requestedFlyoutPage :
-        _views.Find(view => ReferenceEquals(view.Model.Flyout?.Identity, identity))?.FlyoutPage ?? 0;
+    private DockRenderer Rent(UiDockSnapshot model, string locale) => _cache.Rent(_window, _text, _icons, _slots, model, locale);
 
-    private void Press(UiDockSnapshot model, string id)
+    private void CloseFlyout()
+    {
+        _flyout?.Release();
+        _flyout = null;
+        _requestedFlyout = null;
+    }
+
+    private void PublishRail(DockRenderer rail) => rail.Publish(id => Press(rail.Side, id));
+
+    private void Press(TerminalRailSide side, string id)
     {
         if (!CanInteract()) return;
         var context = _host.Context;
         var nativeBack = context.ScreenId != null && id == ScreenBackButton.ActionIdFor(context.ScreenId) ? _nativeBack : null;
-        _host.Docks.Press(model.Side, context, id, false, nativeBack);
+        _host.Docks.Press(side, context, id, false, nativeBack);
         _dirty = true;
     }
 
@@ -235,25 +270,5 @@ internal sealed class DockPresentation : MonoBehaviour
         if (!CanInteract()) return;
         _host.Docks.Select(_host.Context, flyout, id);
         _dirty = true;
-    }
-
-    private void CloseUnavailableFlyout()
-    {
-        if (_host.Docks.OpenFlyout == null || _views.Exists(view => view.HasFlyout)) return;
-        _host.Docks.CloseFlyout();
-        _dirty = true;
-    }
-
-    private static bool SamePresentation(IReadOnlyList<UiDockSnapshot> old, IReadOnlyList<UiDockSnapshot> next)
-    {
-        if (old.Count != next.Count) return false;
-        for (var index = 0; index < old.Count; index++)
-            if (!old[index].SamePresentation(next[index])) return false;
-        return true;
-    }
-
-    private static void Release(List<DockRenderer> views)
-    {
-        foreach (var view in views) view.Release();
     }
 }

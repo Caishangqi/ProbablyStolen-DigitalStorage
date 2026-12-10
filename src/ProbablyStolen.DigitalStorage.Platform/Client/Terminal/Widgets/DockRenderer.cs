@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
@@ -9,27 +10,29 @@ using UnityEngine.UI;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Widgets;
 
+/// <summary>Draws one rail. Its buttons dispatch through the presentation that currently owns it.</summary>
 internal sealed class DockRenderer
 {
     private readonly UiSurface _window;
     private readonly UiDockSnapshot _model;
     private readonly RectTransform _root;
-    private readonly RectTransform _rail;
     private readonly UiStaging _staging;
-    private readonly FlyoutRenderer _flyout;
     private readonly bool _left;
-    private RectTransform? _panel;
-    private RectTransform? _trigger;
+    private readonly (int Button, int Icon) _size;
+    private readonly string _locale;
+    private readonly Dictionary<string, RectTransform> _buttons = new(StringComparer.Ordinal);
+    private Action<string>? _press;
 
     internal DockRenderer(UiSurface window, ModText text, ButtonIcons icons, UiMetricsSnapshot slots,
-        UiDockSnapshot model, Action<string> press)
+        UiDockSnapshot model, string locale)
     {
         _window = window;
         _model = model;
         _left = model.Side == TerminalRailSide.Left;
+        _size = (slots.DockButtonPixels, slots.DockIconPixels);
+        _locale = locale;
         _root = UiComponentFactory.CreateRect(_left ? "dock_left" : "dock_right");
         _staging = new UiStaging(_root.gameObject);
-        _flyout = new FlyoutRenderer(window, text, icons, slots, model.Side);
         try
         {
             _root.SetParent(window.Rect, false);
@@ -39,15 +42,17 @@ internal sealed class DockRenderer
             var fitter = _root.gameObject.AddComponent<ContentSizeFitter>();
             fitter.horizontalFit = fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
             window.Shield(_root, _left ? "dock_input_shield" : "dock_right_input_shield");
-            _rail = UiComponentFactory.CreateRect("rail");
-            _rail.SetParent(_root, false);
-            AddColumn(_rail);
-            _root.gameObject.SetActive(model.Entries.Count > 0);
-            if (model.Entries.Count == 0) return;
+            if (model.Entries.Count == 0)
+            {
+                _root.gameObject.SetActive(false);
+                return;
+            }
 
-            _panel = window.Panel(_rail, TerminalWindowMetrics.GetDockWidth(slots), -1f, TextAnchor.UpperCenter,
+            var rail = UiComponentFactory.CreateRect("rail", _root);
+            AddColumn(rail);
+            Panel = window.Panel(rail, TerminalWindowMetrics.GetDockWidth(slots), -1f, TextAnchor.UpperCenter,
                 TerminalWindowMetrics.DockPadding, TerminalWindowMetrics.DockSpacing).Rect;
-            var header = window.Header(_panel, text.Get(model.TitleKey));
+            var header = window.Header(Panel, text.Get(model.TitleKey));
             TerminalControls.SetSize(header, TerminalWindowMetrics.GetDockButton(slots), 18f);
             if (header.Text != null)
             {
@@ -57,8 +62,8 @@ internal sealed class DockRenderer
             }
             foreach (var state in model.Entries)
             {
-                var button = UiIconButton.Add(window, _panel, text, icons, slots, state, () => press(state.Id));
-                if (state.Id == model.Flyout?.Identity.TriggerId) _trigger = button.Rect;
+                var button = UiIconButton.Add(window, Panel, text, icons, slots, state, () => _press?.Invoke(state.Id));
+                _buttons.Add(state.Id, button.Rect);
             }
         }
         catch
@@ -68,53 +73,59 @@ internal sealed class DockRenderer
         }
     }
 
-    internal UiDockSnapshot Model => _model;
-    internal int FlyoutPage => _flyout.Page;
-    internal bool HasFlyout => _flyout.IsShown;
-    internal bool ViewportChanged => _trigger != null && _flyout.ViewportChanged;
+    internal TerminalRailSide Side => _model.Side;
+    internal RectTransform? Panel { get; }
+    internal bool Cacheable { get; set; }
+    internal bool IsAlive => _root != null;
 
-    internal bool ContainsFlyoutOrTrigger(Transform? target) => target != null &&
-        (_flyout.Contains(target) || _trigger != null && target.IsChildOf(_trigger));
+    internal bool Matches(UiSurface window, UiMetricsSnapshot slots, UiDockSnapshot model, string locale) =>
+        IsAlive && _window.Rect == window.Rect && _size == (slots.DockButtonPixels, slots.DockIconPixels) &&
+        _locale == locale && _model.SameRail(model);
+
+    internal RectTransform? Button(string id) => _buttons.TryGetValue(id, out var button) ? button : null;
 
     internal void Anchor() => _window.AnchorDock(_root, _left);
 
     internal void Layout(bool fit)
     {
         Anchor();
-        if (_panel == null) return;
+        if (Panel == null) return;
         if (fit) LayoutRebuilder.ForceRebuildLayoutImmediate(_root);
         _window.KeepDockVisible(_root, _left);
     }
 
-    internal void PrepareFlyout(int page, Action<string> select, Action<int> changePage)
+    internal void Stage()
     {
-        if (_trigger == null || _panel == null || _model.Flyout is not { } flyout) return;
-        _flyout.Show(_trigger, _panel, flyout.Layout, flyout.Entries, page, select, changePage);
+        if (Panel != null) _root.gameObject.SetActive(true);
     }
 
-    internal void Publish()
+    internal void Publish(Action<string> press)
     {
+        _press = press;
         _staging.Show();
-        _flyout.Publish();
     }
 
     internal void Hide()
     {
+        _press = null;
         _staging.Hide();
-        _flyout.Conceal();
     }
 
-    internal void CloseFlyout() => _flyout.Hide();
+    internal void Park()
+    {
+        Hide();
+        _root.gameObject.SetActive(false);
+    }
 
     internal void Release()
     {
-        _flyout.Hide();
-        if (_root != null) UiStaging.Destroy(_root.gameObject);
+        _press = null;
+        if (IsAlive) UiStaging.Destroy(_root.gameObject);
     }
 
-    private static void AddColumn(RectTransform root)
+    private static void AddColumn(RectTransform rect)
     {
-        var layout = root.gameObject.AddComponent<VerticalLayoutGroup>();
+        var layout = rect.gameObject.AddComponent<VerticalLayoutGroup>();
         layout.childControlWidth = layout.childControlHeight = true;
         layout.childForceExpandWidth = layout.childForceExpandHeight = false;
     }

@@ -185,8 +185,7 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
             MachinerySection.BeginIntake(builder, wellWidth, 0f);
             builder.BeginGrid(pattern.Width, metrics.SlotPixels, metrics.SlotPixels, spacing: TerminalWindowMetrics.CellSpacing);
             var grid = new UiItemGrid(_owner.Pictures, showBadge: false, metrics);
-            grid.Build(builder, pattern.Width * pattern.Height, _ => { });
-            grid.DisableClickTint();
+            grid.Build(builder, pattern.Width * pattern.Height, _ => { }, clickTint: false);
             builder.End();
             builder.End();
             builder.End();

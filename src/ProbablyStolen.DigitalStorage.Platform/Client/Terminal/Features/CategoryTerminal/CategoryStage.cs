@@ -65,7 +65,7 @@ internal sealed class CategoryStage : IEntryFilterStage, IStorageSidePanel, ISto
         return _column;
     }
 
-    public object? StoreState() => new State(_selection.Selected.ToArray(), _column?.ScrollRow ?? _restoredScroll);
+    public object? StoreState() => new State(_restoredSelection ?? _selection.Selected.ToArray(), _column?.ScrollRow ?? _restoredScroll);
 
     public void RestoreState(object? state)
     {

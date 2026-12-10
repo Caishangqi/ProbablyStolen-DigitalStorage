@@ -18,4 +18,7 @@ public sealed class UiFlyoutSnapshot
 
     /// <summary>Gets the entries in display order.</summary>
     public IReadOnlyList<UiDockEntry> Entries { get; }
+
+    internal bool SamePresentation(UiFlyoutSnapshot other) => ReferenceEquals(Identity, other.Identity) &&
+        Layout == other.Layout && UiDockEntry.SamePresentation(Entries, other.Entries);
 }

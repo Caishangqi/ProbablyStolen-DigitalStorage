@@ -15,7 +15,7 @@ internal sealed class TerminalLoadOverlay
     private readonly ModText _text;
     private TerminalLoadProgress? _lastProgress;
 
-    internal TerminalLoadOverlay(RectTransform content, CustomUIWindow window, ModText text)
+    internal TerminalLoadOverlay(RectTransform content, ModText text)
     {
         _text = text;
         _backdrop = AddImage(content, "terminal_load", new Color32(35, 32, 45, 255), raycast: true);
@@ -36,11 +36,11 @@ internal sealed class TerminalLoadOverlay
         _phase.Text.alignment = TextAlignmentOptions.Center;
     }
 
-    internal void Show()
+    internal void Show(TerminalLoadProgress progress = default)
     {
         _lastProgress = null;
         _backdrop.gameObject.SetActive(true);
-        Present(default);
+        Present(progress);
     }
 
     internal void Present(TerminalLoadProgress progress)
@@ -50,6 +50,7 @@ internal sealed class TerminalLoadOverlay
         _lastProgress = progress;
         var key = progress.Stage switch
         {
+            TerminalLoadStage.Slots => "terminal_load_slots",
             TerminalLoadStage.Cells => "terminal_load_cells",
             TerminalLoadStage.Entries => "terminal_load_entries",
             TerminalLoadStage.Keys => "terminal_load_keys",
@@ -63,14 +64,16 @@ internal sealed class TerminalLoadOverlay
         _phase.Text.text = progress.Total > 0 ? _text.Get("terminal_load_count", phase, progress.Completed, progress.Total) : phase;
     }
 
-    internal void Failed()
+    internal void Failed(string key = "terminal_load_failed")
     {
         _fill.anchorMax = new Vector2(0f, 1f);
-        _phase.Text.text = _text.Get("terminal_load_failed");
+        _phase.Text.text = _text.Get(key);
     }
 
     internal bool Covers(Vector2 point, Camera? camera) =>
         _backdrop.isActiveAndEnabled && RectTransformUtility.RectangleContainsScreenPoint(_backdrop.rectTransform, point, camera);
+
+    internal void BringToFront() => _backdrop.rectTransform.SetAsLastSibling();
 
     internal void Hide() => _backdrop.gameObject.SetActive(false);
 

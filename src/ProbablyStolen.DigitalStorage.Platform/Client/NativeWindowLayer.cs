@@ -200,7 +200,7 @@ internal static class NativeWindowLayer
         internal void Rebind()
         {
             if (_window == null || _shield == null) return;
-            foreach (var graphic in _window.root.GetComponentsInChildren<Graphic>(true))
+            foreach (var graphic in _window.root.GetComponentsInChildren<Graphic>(false))
             {
                 var node = graphic.transform;
                 if (node == transform || node == _shield.transform || node.IsChildOf(_shield.transform)) continue;

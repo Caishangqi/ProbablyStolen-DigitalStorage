@@ -14,7 +14,7 @@ public sealed class StorageTerminalViewTests
     {
         var view = ReadSource("StorageTerminalView.cs");
         var firstLoad = ReadSource("StorageTerminalView.FirstLoad.cs");
-        var resume = Method(view, "public void Resume");
+        var resume = Method(view, "private void StartInventory");
         var poll = Method(view, "private void PollInventory");
         var check = Method(firstLoad, "private void CheckNetwork");
 

@@ -59,6 +59,8 @@ terminal_search_identifiers_desc,搜索物品标识符.
 terminal_search_highlighting_name,搜索语法高亮
 terminal_search_highlighting_desc,为搜索语法着色，输入内容保持原样。
 terminal_storage_loading,正在加载库存...
+terminal_load_slots,正在构建终端槽位
+terminal_load_slots_failed,无法构建终端槽位。请重新打开终端重试。
 terminal_load_connect,正在检查网络
 terminal_load_cells,正在读取存储元件
 terminal_load_entries,正在整理库存条目

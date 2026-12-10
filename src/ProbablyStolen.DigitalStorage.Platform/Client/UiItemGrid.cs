@@ -59,7 +59,13 @@ internal sealed class UiItemGrid
     /// <summary>
     /// Adds <paramref name="count"/> slots to the builder's current container; the caller opens and closes the grid.
     /// </summary>
-    internal void Build(UiComposition builder, int count, Action<int> click, Action<int>? secondaryClick = null)
+    internal void Build(UiComposition builder, int count, Action<int> click, Action<int>? secondaryClick = null, bool clickTint = true)
+    {
+        foreach (var _ in BuildSlots(builder, count, click, secondaryClick, clickTint)) { }
+    }
+
+    internal IEnumerable<int> BuildSlots(UiComposition builder, int count, Action<int> click,
+        Action<int>? secondaryClick = null, bool clickTint = true)
     {
         if (builder == null) throw new ArgumentNullException(nameof(builder));
         if (click == null) throw new ArgumentNullException(nameof(click));
@@ -82,7 +88,7 @@ internal sealed class UiItemGrid
             if (secondaryClick != null)
                 button.Root.AddComponent<TerminalSlotClick>().Initialize(() => secondaryClick(slotIndex));
             _buttons[index] = button;
-            _icons[index] = ConfigureButton(button, _slots.IconInset);
+            _icons[index] = ConfigureButton(button, _slots.IconInset, clickTint);
             _views[index] = CreateItemView(button, _slots.IconInset);
             _layers[index] = new List<Image>();
             if (_showBadge)
@@ -93,6 +99,7 @@ internal sealed class UiItemGrid
             }
 
             builder.End();
+            yield return index + 1;
         }
     }
 
@@ -230,16 +237,6 @@ internal sealed class UiItemGrid
         RenderHandler.current.SetHighlightColor(highlight, color, RenderHandler.BackgroundType.Border);
     }
 
-    /// <summary>
-    /// Removes the press tint of every slot, for a grid that reads the pointer itself and shows its state through
-    /// <see cref="SetTone"/>.
-    /// </summary>
-    internal void DisableClickTint()
-    {
-        foreach (var button in _buttons)
-            if (button?.Button != null) button.Button.transition = Selectable.Transition.None;
-    }
-
     /// <summary>Sets a slot's hover text.</summary>
     internal void SetTooltip(int index, string text) => TerminalTooltipPresenter.SetText(Button(index), text);
 
@@ -291,11 +288,11 @@ internal sealed class UiItemGrid
         slot.Image.raycastTarget = false;
     }
 
-    private static Image ConfigureButton(UiButton button, float inset)
+    private static Image ConfigureButton(UiButton button, float inset, bool clickTint)
     {
         button.Image.sprite = null;
         button.Image.color = UiItemPreview.BackgroundColor;
-        button.Button.transition = Selectable.Transition.ColorTint;
+        button.Button.transition = clickTint ? Selectable.Transition.ColorTint : Selectable.Transition.None;
         var icon = UiComponentFactory.CreateImage("terminal_icon").Image;
         icon.transform.SetParent(button.Root.transform, false);
         var rect = (RectTransform)icon.transform;

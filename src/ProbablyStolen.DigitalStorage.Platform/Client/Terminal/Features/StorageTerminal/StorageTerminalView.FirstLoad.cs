@@ -58,7 +58,8 @@ internal sealed partial class StorageTerminalView
 
     private bool AcceptsContentCommit() => !_checkNetwork && AcceptsContentInput();
 
-    private bool IsLoadingContent() => !_ready && !_suspended && _container != null && Window.IsVisible && _host.IsCurrentSession();
+    private bool IsLoadingContent() => !_ready && !_suspended && _bodyShownFrame.HasValue && _shell != null &&
+        Window.IsVisible && _host.IsCurrentSession();
 
     private bool BlocksIdleContentInput() => IsLoadingContent() &&
         _loadOverlay?.Covers(Input.mousePosition, EventCamera()) == true && _host.Shield is { } shield &&

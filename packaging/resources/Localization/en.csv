@@ -59,6 +59,8 @@ terminal_search_identifiers_desc,Search item identifiers.
 terminal_search_highlighting_name,Search syntax highlighting
 terminal_search_highlighting_desc,Color search syntax while keeping your input unchanged.
 terminal_storage_loading,Loading inventory...
+terminal_load_slots,Building terminal slots
+terminal_load_slots_failed,Could not build terminal slots. Reopen the terminal to retry.
 terminal_load_connect,Checking network
 terminal_load_cells,Reading storage cells
 terminal_load_entries,Preparing inventory entries

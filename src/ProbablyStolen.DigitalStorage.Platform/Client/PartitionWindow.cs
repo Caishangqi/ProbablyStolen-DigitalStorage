@@ -288,12 +288,10 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
         var grid = new UiItemGrid(_pictures, showBadge: false, Metrics);
         controls.Grid = grid;
         // Presses, drags and releases are read every frame (Tick); a button click alone cannot tell a drag apart.
-        grid.Build(builder, visible, _ => { });
-        // Slot drags must not reach the window's drag handler. Disable the button's press tint because slot tones
-        // already show selection and drop targets.
+        grid.Build(builder, visible, _ => { }, clickTint: false);
+        // Slot drags must not reach the window's drag handler.
         for (var index = 0; index < visible; index++)
             if (grid.Button(index) is { } button) NativeWindowLayer.BlockWindowDrag(button.Root);
-        grid.DisableClickTint();
         builder.End();
         controls.Scrollbar = TerminalScrollbar.Create(builder.CurrentContainer, TerminalWindowMetrics.ScrollbarWidth,
             TerminalWindowMetrics.GetGridHeight(Metrics, controls.Rows), TerminalWindowMetrics.ScrollbarHandle, row =>

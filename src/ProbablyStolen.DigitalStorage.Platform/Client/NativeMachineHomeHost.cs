@@ -27,6 +27,7 @@ internal sealed class NativeMachineHomeHost : ITerminalPagePresenter, IUiLayoutW
     private readonly Action<UiBuildTransaction, bool>? _prepareHome;
     private readonly Action? _hidden;
     private readonly TerminalInventoryRefreshHandler _lifetime;
+    private DockRailCache? _dockRails;
     private DockPresentation? _docks;
     private NativeMachinePageHost? _page;
     private bool _open;
@@ -63,6 +64,7 @@ internal sealed class NativeMachineHomeHost : ITerminalPagePresenter, IUiLayoutW
     {
         if (_open || !IsSessionCurrent || !_icons.Ready) return;
         _open = true;
+        _dockRails = new DockRailCache();
         if (_host.Open())
         {
             _metrics.Register(this);
@@ -71,6 +73,8 @@ internal sealed class NativeMachineHomeHost : ITerminalPagePresenter, IUiLayoutW
         // The failed transaction has already restored the visible native surface.
         _open = false;
         _host.Close();
+        _dockRails?.Dispose();
+        _dockRails = null;
     }
 
     private void OnHidden()
@@ -84,6 +88,8 @@ internal sealed class NativeMachineHomeHost : ITerminalPagePresenter, IUiLayoutW
         _open = false;
         _metrics.Unregister(this);
         _host.Close();
+        _dockRails?.Dispose();
+        _dockRails = null;
         _docks = null;
         _page?.Dispose();
         _page = null;
@@ -93,9 +99,9 @@ internal sealed class NativeMachineHomeHost : ITerminalPagePresenter, IUiLayoutW
 
     public IUiPreparedPage? Prepare(UiPageSnapshot? current, UiPageSnapshot proposed, object? state)
     {
-        if (proposed.Screens.Count > 1 || !_icons.Ready || !IsSessionCurrent) return null;
+        if (proposed.Screens.Count > 1 || !_icons.Ready || !IsSessionCurrent || _dockRails is not { } cache) return null;
         if (proposed.LayoutMetrics is { } metrics)
-            return DockPresentation.StageLayout(new NativeWindowSurface(_window), _host, proposed, _text, _icons, metrics,
+            return DockPresentation.StageLayout(cache, new NativeWindowSurface(_window), _host, proposed, _text, _icons, metrics,
                 () => _open && IsSessionCurrent && _window.IsVisible(), _diagnostic, _page == null ? null : _page.RequestBack, _docks,
                 _metrics.RetryPending, docks => (_docks, _layout) = (docks, (proposed.Context.ViewSize ?? _layout.Size, metrics)));
         var previous = _page;
@@ -115,11 +121,10 @@ internal sealed class NativeMachineHomeHost : ITerminalPagePresenter, IUiLayoutW
             if (page != null) transaction.Abandon(page.Dispose);
             var layout = _layout.Metrics;
             if (current == null) layout = _metrics.Refresh();
-            var docks = DockPresentation.Stage(new NativeWindowSurface(_window), _host, proposed, proposed.ProjectDocks(_host.Docks),
-                _text, _icons, layout, () => _open && IsSessionCurrent && _window.IsVisible(), _diagnostic,
+            var models = proposed.ProjectDocks(_host.Docks);
+            var docks = DockPresentation.Stage(transaction, cache, new NativeWindowSurface(_window), _host, proposed,
+                models, _text, _icons, layout, () => _open && IsSessionCurrent && _window.IsVisible(), _diagnostic,
                 page == null ? null : page.RequestBack, retryLayout: _metrics.RetryPending);
-            transaction.Own(docks.Release);
-            docks.Prepare();
             UiStaging? windowStaging = null;
             transaction.Ready(() =>
             {
@@ -143,7 +148,7 @@ internal sealed class NativeMachineHomeHost : ITerminalPagePresenter, IUiLayoutW
                     }, () => { if (IsSessionCurrent && _window.IsVisible()) _window.HidePresentation(); });
                 }
                 if (page == null) _prepareHome?.Invoke(transaction, current == null);
-                docks.Measure();
+                docks.Measure(models);
                 if (previousDocks != null) transaction.Apply(previousDocks.Hide, previousDocks.Publish);
                 transaction.Apply(docks.Publish, docks.Hide);
                 transaction.Apply(windowStaging.Show, windowStaging.Hide);

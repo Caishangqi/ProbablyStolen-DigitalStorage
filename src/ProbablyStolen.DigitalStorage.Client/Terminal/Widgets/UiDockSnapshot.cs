@@ -22,8 +22,6 @@ public sealed class UiDockSnapshot
     /// <summary>Gets the flyout on this side, if available in the proposed context.</summary>
     public UiFlyoutSnapshot? Flyout { get; }
 
-    internal bool SamePresentation(UiDockSnapshot other) =>
-        Side == other.Side && TitleKey == other.TitleKey && UiDockEntry.SamePresentation(Entries, other.Entries) &&
-        (Flyout == null ? other.Flyout == null : other.Flyout != null && Flyout.Identity.Equals(other.Flyout.Identity) &&
-            Flyout.Layout == other.Flyout.Layout && UiDockEntry.SamePresentation(Flyout.Entries, other.Flyout.Entries));
+    internal bool SameRail(UiDockSnapshot other) =>
+        Side == other.Side && TitleKey == other.TitleKey && UiDockEntry.SamePresentation(Entries, other.Entries);
 }

@@ -113,7 +113,6 @@ internal sealed partial class StorageTerminalView : ITerminalView
     {
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _host = host ?? throw new ArgumentNullException(nameof(host));
-        _hoverTooltip = TerminalTooltipPresenter.Service?.CreateSupplementalTooltip(this);
         _screen = new StorageScreen(Columns, TerminalWindowMetrics.Rows, services.Search);
         _pictureCapture = new ItemPictureCapture(new PictureSourceChain<GameItem>(FindPresentationSample),
             message => services.WriteWarning(message), "terminal");
@@ -159,132 +158,27 @@ internal sealed partial class StorageTerminalView : ITerminalView
         }
     }
 
-    /// <inheritdoc />
-    public void Build(RectTransform container)
+    private void InstallDropInput()
     {
-        if (_container != null) throw new InvalidOperationException("The storage view is already built.");
-        _container = container ?? throw new ArgumentNullException(nameof(container));
-        var rows = _host.Rows;
-        _screen.SetRows(rows);
-        var text = _services.Text;
-        var slots = _host.Metrics;
-        var gridWidth = TerminalWindowMetrics.GetGridWidth(slots);
-        var gridHeight = TerminalWindowMetrics.GetGridHeight(slots, rows);
-        var bodyWidth = gridWidth + Gap + TerminalWindowMetrics.ScrollbarWidth;
-        var searchHeight = TerminalWindowMetrics.GetSearchHeight(slots);
-        var builder = new UiComposition(Window, container);
-        builder.BeginColumn(spacing: RowGap);
-
-        _screen.SetSearchText(_services.SearchText);
-        // Side panels are read once per build; showing another view builds a new storage view. They stand beside both
-        // the search box and the grid, so no space is left empty above them.
-        var sidePanels = StorageSidePanels.Active(_host.Pipeline, _host.Context);
-        var sideSpan = StorageSidePanels.Span(sidePanels, slots);
-        if (sideSpan > 0)
-        {
-            builder.BeginRow(spacing: StorageSidePanels.Gap);
-            var layout = new StorageSidePanelLayout(searchHeight, searchHeight + RowGap, gridHeight);
-            foreach (var panel in sidePanels) BuildSidePanel(panel, builder, layout);
-            builder.BeginColumn(spacing: RowGap);
-        }
-
-        // As wide as the grid, not over the scrollbar, so the search box and the grid share their edges.
-        var searchField = builder.AddInput(text.Get("terminal_storage_search_placeholder"), _services.SearchText,
-            onTyping: query =>
-            {
-                if (!AcceptsContentInput()) return;
-                _services.SearchText = query ?? string.Empty;
-                CancelDrag();
-                _screen.SetSearchText(query);
-                Refresh();
-            });
-        SearchInputs.Attach(searchField, text, "terminal_search_tip_title", _services.Search, syntax: true);
-        _searchInput = searchField.Input;
-        _inputHighlighter = _searchInput == null ? null : new TerminalInputHighlighter(_searchInput, _services.Search,
-            query => _ready && _screen.HasSearchResults(query));
-        TerminalControls.SetSize(searchField, gridWidth, searchHeight);
-        TerminalControls.GrowText(searchField, TerminalWindowMetrics.TextStep(slots));
-
-        builder.BeginRow(spacing: Gap);
-        builder.BeginGrid(Columns, slots.SlotPixels, slots.SlotPixels, spacing: TerminalWindowMetrics.CellSpacing);
-        // New slot panels hold no overlays yet, whatever the layer drew on the previous ones.
-        _decorations.Reset();
-        _grid.Build(builder, Columns * rows,
-            index =>
-            {
-                Extract(index, IsShiftHeld() ? TerminalClick.All : TerminalClick.Stack);
-            },
-            index =>
-            {
-                if (_dropInput?.SuppressesViewInput == true) return;
-                Extract(index, TerminalClick.Half);
-            });
-        _grid.DisableClickTint();
-        builder.End();
-        _scrollbar = TerminalScrollbar.Create(builder.CurrentContainer, TerminalWindowMetrics.ScrollbarWidth,
-            gridHeight, TerminalWindowMetrics.ScrollbarHandle, row =>
-            {
-                if (!AcceptsContentInput()) return;
-                // A band in progress and a kept selection both span rows, so scrolling keeps them.
-                if (_dragController?.Phase is not (TerminalDragPhase.Selecting or TerminalDragPhase.Selected)) CancelDrag();
-                _screen.SetScroll(row);
-                Refresh();
-                FollowBandScroll();
-            });
-        builder.End();
-        if (sideSpan > 0)
-        {
-            builder.End();
-            builder.End();
-        }
-
-        _status = builder.AddLabel(string.Empty);
-        // One line; the full text stays in the tooltip. Part of TerminalWindowMetrics.GetChrome.
-        TerminalControls.SetSize(_status, bodyWidth + sideSpan, TerminalWindowMetrics.GetStatusHeight(slots));
-        if (_status.Text != null)
-        {
-            _status.Text.fontSize = TerminalWindowMetrics.GetStatusFontSize(slots);
-            _status.Text.overflowMode = TextOverflowModes.Ellipsis;
-        }
-
-        builder.End();
-
-        _loadOverlay = new TerminalLoadOverlay(container, Window, text);
-        _offlineOverlay = _grid.Root is { } slotArea ? new TerminalOfflineOverlay(slotArea, Window) : null;
-        SetContentInput(false);
-        _dropHighlight = _grid.CreateDropHighlight(gridWidth, gridHeight);
-        // The drop handler sits on the window root: its raycast treats every hit under that root as the terminal or
-        // its frame. It answers only while this view is shown.
         _dropInput = Window.root.AddComponent<TerminalDropInputHandler>();
         _dropInput.Initialize(Window, AcceptsContentInput, StoreSelection, StoreSingle,
             (items, amount) => _services.StoreRefusals(items, amount, amount.HasValue),
             () => _services.InventoryPolicies.Revision, Diagnostics, ShowDragHint, SetDropHighlight, IsPointerOverSlots,
             IsLoadingContent, BlocksIdleContentInput);
-        var dragLayer = Window.root.transform as RectTransform ?? throw new InvalidOperationException(
-            "The terminal window root must be a RectTransform.");
-        _dragGhost = new DragGhostView(dragLayer, _pictureCapture, slots);
-        _dragAmountBadge = new DragAmountBadgeView(dragLayer, slots, _services.ReadDragBadgeStyle);
-        _selectionBand = new TerminalSelectionBandView(dragLayer);
-        _dragTargetResolver = new TerminalDragTargetResolver(Window, AcceptsContentInput,
-            _dragGhostTransform(), _selectionBandTransform(), Diagnostics);
-        _dragController = new TerminalDragController(() => IsDragSessionCurrent(),
-            CurrentDragPage, () => _host.Pipeline.Revision,
-            (shown, current, ids, revision, amount) => _menu.CreateDragBatch(shown, current, ids, revision, amount),
-            ResolveDragTarget, ExtractDragBatch, CompleteDragBatch, HighlightGroups,
-            ShowSelectionBand, ShowDragGhost, HideDragGhost, SetDragTargetFeedback, IsDragPointCurrent);
-        _dropInput.SetGestureHandler(HandleDragGesture, () => _dragController?.AllowsPrimaryClick == true);
-        // On the root as well, so the per-frame session check keeps running while the view is hidden.
-        _refreshHandler = Window.root.AddComponent<TerminalInventoryRefreshHandler>();
-        _refreshHandler.Initialize(PollInventory, ContentShown, ContentHidden);
     }
 
     /// <inheritdoc />
     public void Resume()
     {
-        if (_container == null) return;
+        _suspended = false;
+        if (_bodyReady) StartInventory();
+    }
+
+    private void StartInventory()
+    {
         CancelDrag();
         if (_ready) _loadScrollRow = _screen.ScrollRow;
-        _suspended = false;
+        _hoverTooltip ??= TerminalTooltipPresenter.Service?.CreateSupplementalTooltip(this);
         ForEachSidePanel(panel => panel.Resume(), "resume");
         _networkSubscription?.Dispose();
         _networkSubscription = _services.SubscribeNetwork(change =>
@@ -304,6 +198,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
     public void Suspend()
     {
         _suspended = true;
+        if (CancelBodyBuild()) ReleaseBodyControls();
         ForEachSidePanel(panel => panel.Suspend(), "suspend");
         ContentHidden();
         CancelDrag();
@@ -362,6 +257,11 @@ internal sealed partial class StorageTerminalView : ITerminalView
 
     public void Publish()
     {
+        if (!_suspended)
+        {
+            _bodyShownFrame = Time.frameCount;
+            _dropInput?.EnsureRegistered();
+        }
         if (_preparedSearch == null) return;
         _services.SearchText = _preparedSearch;
         _preparedSearch = null;
@@ -401,10 +301,30 @@ internal sealed partial class StorageTerminalView : ITerminalView
     public void Dispose()
     {
         _suspended = true;
-        ForEachSidePanel(panel => panel.Dispose(), "dispose");
-        _sidePanels.Clear();
+        CancelBodyBuild();
+        ReleaseBodyControls();
+        if (_dropInput != null)
+        {
+            _dropInput.enabled = false;
+            UnityEngine.Object.Destroy(_dropInput);
+            _dropInput = null;
+        }
+        if (_refreshHandler != null)
+        {
+            _refreshHandler.Detach();
+            UnityEngine.Object.Destroy(_refreshHandler);
+            _refreshHandler = null;
+        }
+        _loadOverlay = null;
+        _shell = null;
+    }
+
+    private void ReleaseBodyControls()
+    {
         ContentHidden();
         CancelDrag();
+        ForEachSidePanel(panel => panel.Dispose(), "dispose");
+        _sidePanels.Clear();
         _hoverTooltip?.Dispose();
         _hoverTooltip = null;
         _submittedPanels = null;
@@ -412,16 +332,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
         HideHoverTooltip();
         _networkSubscription?.Dispose();
         _networkSubscription = null;
-        if (_dropInput != null)
-        {
-            _dropInput.SetGestureHandler(null);
-            UnityEngine.Object.Destroy(_dropInput);
-        }
-        if (_refreshHandler != null)
-        {
-            _refreshHandler.Detach();
-            UnityEngine.Object.Destroy(_refreshHandler);
-        }
+        _dropInput?.SetGestureHandler(null);
         _dragGhost?.Dispose();
         _dragAmountBadge?.Dispose();
         _selectionBand?.Dispose();
@@ -432,12 +343,9 @@ internal sealed partial class StorageTerminalView : ITerminalView
         _dragGhost = null;
         _dragAmountBadge = null;
         _selectionBand = null;
-        _dropInput = null;
-        _refreshHandler = null;
         _inputHighlighter?.Dispose();
         _inputHighlighter = null;
         _searchInput = null;
-        _loadOverlay = null;
         _offlineOverlay = null;
         _pictures.Clear();
         _pictureCapture.ResetDiagnostics();
@@ -451,8 +359,9 @@ internal sealed partial class StorageTerminalView : ITerminalView
         _messageKey = null;
         _hintPanels = null;
         _hoverPanels = null;
-        if (_container != null) UiComposition.Clear(_container);
+        if (_container != null) UiStaging.Destroy(_container.gameObject);
         _container = null;
+        _bodyReady = false;
     }
 
     private void ApplySort()
@@ -1026,7 +935,12 @@ internal sealed partial class StorageTerminalView : ITerminalView
 
     private void PollInventory()
     {
-        if (_container == null || !_host.IsCurrentSession() || _suspended || !Window.IsVisible) return;
+        if (_shell == null || !_host.IsCurrentSession() || _suspended || !Window.IsVisible) return;
+        if (!_bodyReady)
+        {
+            AdvanceBodyBuild();
+            return;
+        }
         CheckNetwork();
         if (_resetInventory)
         {

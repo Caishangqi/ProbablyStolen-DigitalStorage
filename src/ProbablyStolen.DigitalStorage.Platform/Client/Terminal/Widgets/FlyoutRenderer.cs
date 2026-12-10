@@ -20,7 +20,8 @@ internal sealed class FlyoutRenderer
     private readonly UiSurface _window;
     private readonly ButtonIcons _icons;
     private readonly ModText _text;
-    private readonly TerminalRailSide _side;
+    private readonly UiFlyoutSnapshot _model;
+    private readonly RectTransform _trigger;
     private readonly UiMetricsSnapshot _slots;
     private readonly Vector3[] _corners = new Vector3[4];
     private RectTransform? _root;
@@ -28,43 +29,48 @@ internal sealed class FlyoutRenderer
     private int _page;
     private UiStaging? _staging;
 
-    internal FlyoutRenderer(UiSurface window, ModText text, ButtonIcons icons, UiMetricsSnapshot slots, TerminalRailSide side)
+    internal FlyoutRenderer(UiSurface window, ModText text, ButtonIcons icons, UiMetricsSnapshot slots,
+        UiFlyoutSnapshot model, RectTransform trigger)
     {
-        _side = side;
+        (_model, _trigger) = (model, trigger);
         _slots = slots ?? throw new ArgumentNullException(nameof(slots));
         _window = window ?? throw new ArgumentNullException(nameof(window));
         _icons = icons ?? throw new ArgumentNullException(nameof(icons));
         _text = text ?? throw new ArgumentNullException(nameof(text));
     }
 
-    /// <summary>Whether <paramref name="target"/> lies in the shown panel.</summary>
-    internal bool Contains(Transform target) => _root != null && target.IsChildOf(_root);
-
+    internal UiFlyoutIdentity Identity => _model.Identity;
     internal int Page => _page;
 
-    internal bool IsShown => _root != null;
-
-    internal void Publish() => _staging?.Show();
-
-    internal void Conceal() => _staging?.Hide();
+    internal bool ContainsOrTrigger(Transform? target) => target != null &&
+        (target.IsChildOf(_trigger) || _root != null && target.IsChildOf(_root));
 
     internal bool ViewportChanged => _viewport != ViewportBounds(_window.Rect);
 
-    /// <summary>Shows <paramref name="entries"/> next to <paramref name="trigger"/>, replacing any shown panel.</summary>
-    internal bool Show(RectTransform trigger, RectTransform dockPanel, UiActionGroupLayout layout,
-        IReadOnlyList<UiDockEntry> entries, int page, Action<string> select, Action<int> changePage)
+    internal bool Matches(UiFlyoutSnapshot model, RectTransform trigger) => _trigger == trigger &&
+        _model.SamePresentation(model) && !ViewportChanged;
+
+    internal void Publish()
     {
-        ClearRoot();
+        if (_root != null) _root.SetAsLastSibling();
+        _staging?.Show();
+    }
+
+    internal void Conceal() => _staging?.Hide();
+
+    internal bool Prepare(RectTransform dockPanel, int page, Action<string> select, Action<int> changePage)
+    {
+        var entries = _model.Entries;
         if (entries.Count == 0) return false;
         var windowRoot = _window.Rect;
         var side = TerminalWindowMetrics.GetDockButton(_slots);
-        trigger.GetWorldCorners(_corners);
+        _trigger.GetWorldCorners(_corners);
         var triggerTop = -windowRoot.InverseTransformPoint(_corners[1]).y / _window.Scale;
         _viewport = ViewportBounds(windowRoot);
         dockPanel.GetWorldCorners(_corners);
         var dockLeft = windowRoot.InverseTransformPoint(_corners[1]).x / _window.Scale;
         var dockRight = windowRoot.InverseTransformPoint(_corners[2]).x / _window.Scale;
-        var placed = SelectionPanelLayout.PlaceGroup(entries.Count, _side, layout, side, TerminalWindowMetrics.DockSpacing,
+        var placed = SelectionPanelLayout.PlaceGroup(entries.Count, Identity.Side, _model.Layout, side, TerminalWindowMetrics.DockSpacing,
             Padding, dockLeft, dockRight, triggerTop, _viewport.x, _viewport.y, _viewport.z, _viewport.w, PanelGap);
         if (placed == null) return false;
         var (geometry, placement) = placed.Value;
@@ -72,7 +78,6 @@ internal sealed class FlyoutRenderer
         _root = UiComponentFactory.CreateRect("terminal_flyout");
         _staging = new UiStaging(_root.gameObject);
         _root.SetParent(windowRoot, false);
-        _root.SetAsLastSibling();
         _root.anchorMin = _root.anchorMax = new Vector2(0.5f, 0.5f);
         _root.pivot = new Vector2(0f, 1f);
         _root.sizeDelta = new Vector2(geometry.Width, geometry.Height);
@@ -127,21 +132,9 @@ internal sealed class FlyoutRenderer
         rect.anchoredPosition = new Vector2(x, -y);
     }
 
-    /// <summary>Removes the panel and resets its page.</summary>
-    internal void Hide()
+    internal void Release()
     {
-        ClearRoot();
-        _page = 0;
-    }
-
-    private void ClearRoot()
-    {
-        if (_root != null)
-        {
-            _root.gameObject.SetActive(false);
-            UnityEngine.Object.Destroy(_root.gameObject);
-        }
-
+        if (_root != null) UiStaging.Destroy(_root.gameObject);
         _root = null;
         _staging = null;
     }

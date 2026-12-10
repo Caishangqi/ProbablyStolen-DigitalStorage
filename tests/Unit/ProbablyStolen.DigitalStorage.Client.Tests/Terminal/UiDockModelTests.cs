@@ -69,6 +69,27 @@ public sealed class UiDockModelTests
     }
 
     [Test]
+    public void RailReuse_DependsOnVisibleButtonsAndTitleIndependentlyOfFlyoutMembers()
+    {
+        var side = TerminalRailSide.Right;
+        var group = new UiFlyoutIdentity(side, "group");
+        var button = new UiDockEntry("group", new UiActionAppearance("icon", "group.tip"), selected: true);
+        var before = new UiFlyoutSnapshot(group, UiActionGroupLayout.Default,
+            new() { new UiDockEntry("one", new UiActionAppearance("icon", "one.tip"), selected: false) });
+        var after = new UiFlyoutSnapshot(group, UiActionGroupLayout.Default,
+            new() { new UiDockEntry("two", new UiActionAppearance("icon", "two.tip"), selected: false) });
+        var rail = new UiDockSnapshot(side, "title", new() { button }, before);
+
+        using var assertions = Assert.EnterMultipleScope();
+        Assert.That(rail.SameRail(new UiDockSnapshot(side, "title", new() { button }, after)), Is.True);
+        Assert.That(rail.SameRail(new UiDockSnapshot(side, "new.title", new() { button }, before)), Is.False);
+        Assert.That(rail.SameRail(new UiDockSnapshot(side, "title", new(), before)), Is.False);
+        Assert.That(before.SamePresentation(after), Is.False);
+        Assert.That(before.SamePresentation(new UiFlyoutSnapshot(group, before.Layout, before.Entries.ToList())), Is.True);
+        Assert.That(before.SamePresentation(new UiFlyoutSnapshot(new(side, "group"), before.Layout, before.Entries.ToList())), Is.False);
+    }
+
+    [Test]
     public void ActionGroup_AppearsOnlyWithAMemberForTheShownView()
     {
         _registry.AddAction(Group("g"));

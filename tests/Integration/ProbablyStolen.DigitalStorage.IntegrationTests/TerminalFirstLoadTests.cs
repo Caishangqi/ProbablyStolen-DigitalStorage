@@ -9,13 +9,15 @@ namespace ProbablyStolen.DigitalStorage.IntegrationTests;
 [TestFixture]
 internal sealed class TerminalFirstLoadTests
 {
-    [Test]
-    public void Advance_BudgetExhausted_ReportsOnlyCompletedStepsAndCommitsOnce()
+    [TestCase(TerminalLoadStage.Icons)]
+    [TestCase(TerminalLoadStage.Slots)]
+    public void Advance_BudgetExhausted_ReportsOnlyCompletedStepsAndCommitsOnce(TerminalLoadStage stage)
     {
         long tick = 0;
         var commits = 0;
         using var load = new TerminalFirstLoad(Steps(), () => { commits++; return true; }, () => tick, () => 2);
         load.Advance(() => true);
+        Assert.That(load.Progress.Stage, Is.EqualTo(stage));
         Assert.That(load.Progress.Completed, Is.EqualTo(2));
         Assert.That(load.State, Is.EqualTo(TerminalLoadState.Pending));
         Assert.That(commits, Is.Zero);
@@ -25,7 +27,7 @@ internal sealed class TerminalFirstLoadTests
         Assert.That(load.State, Is.EqualTo(TerminalLoadState.Complete));
         Assert.That(commits, Is.EqualTo(1));
         Assert.That(load.LongestSlice, Is.EqualTo(2));
-        Assert.That(load.TicksFor(TerminalLoadStage.Icons), Is.EqualTo(3));
+        Assert.That(load.TicksFor(stage), Is.EqualTo(3));
         Assert.That(load.Slices, Is.EqualTo(2));
         Assert.That(load.BusyTicks, Is.EqualTo(3));
         Assert.That(load.ElapsedTicks, Is.EqualTo(3));
@@ -35,9 +37,26 @@ internal sealed class TerminalFirstLoadTests
             for (var i = 1; i <= 3; i++)
             {
                 tick++;
-                yield return new TerminalLoadProgress(TerminalLoadStage.Icons, i, 3);
+                yield return new TerminalLoadProgress(stage, i, 3);
             }
         }
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Advance_LastSlotYieldsBeforeLayoutAndCanStillBeCancelled(bool current)
+    {
+        var commits = 0;
+        using var load = new TerminalFirstLoad(new[] { new TerminalLoadProgress(TerminalLoadStage.Slots, 1, 1, yieldFrame: true) },
+            () => { commits++; return true; }, () => 0, () => 100);
+        load.Advance(() => true);
+        Assert.That(load.Progress.Completed, Is.EqualTo(load.Progress.Total));
+        Assert.That(load.State, Is.EqualTo(TerminalLoadState.Pending));
+        Assert.That(commits, Is.Zero);
+
+        load.Advance(() => current);
+        Assert.That(load.State, Is.EqualTo(current ? TerminalLoadState.Complete : TerminalLoadState.Cancelled));
+        Assert.That(commits, Is.EqualTo(current ? 1 : 0));
     }
 
     [Test]

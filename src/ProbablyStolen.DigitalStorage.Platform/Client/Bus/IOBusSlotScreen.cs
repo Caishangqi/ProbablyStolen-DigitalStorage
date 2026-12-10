@@ -144,10 +144,9 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         builder.BeginGrid(BusDraft.ListColumns, _owner.Metrics.SlotPixels, _owner.Metrics.SlotPixels,
             spacing: TerminalWindowMetrics.CellSpacing);
         _list = new UiItemGrid(_owner.Pictures, showBadge: false, _owner.Metrics);
-        _list.Build(builder, ListCapacity, _ => { });
+        _list.Build(builder, ListCapacity, _ => { }, clickTint: false);
         for (var index = 0; index < ListCapacity; index++)
             if (_list.Button(index) is { } button) NativeWindowLayer.BlockWindowDrag(button.Root);
-        _list.DisableClickTint();
         builder.End();
         builder.End();
         builder.End();

@@ -168,7 +168,7 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
 
     private void Start() => EnsureRegistered();
 
-    private void EnsureRegistered()
+    internal void EnsureRegistered()
     {
         var manager = InputActionManager.current;
         if (manager == null) return;
@@ -391,7 +391,7 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
             }
 
             _hitDetails = $"module:{hit.module?.GetType().Name},order:{hit.sortingOrder},layer:{hit.sortingLayer},depth:{hit.depth},ghosts:{skippedGhosts}";
-            if (!ReferenceEquals(hit.gameObject.GetComponentInParent<TerminalDropInputHandler>(), this)) return "blocked";
+            if (!hit.gameObject.transform.IsChildOf(_window.root.transform)) return "blocked";
             if (TerminalContentInputShield.Blocks(hit.gameObject.transform)) return "blocked";
             // A native inventory drawn inside the window (the embedded module bay) takes its own drops, resolved the
             // way RenderHandler.RaycastFindParentElement does: the first hit node's element chain. A native inventory

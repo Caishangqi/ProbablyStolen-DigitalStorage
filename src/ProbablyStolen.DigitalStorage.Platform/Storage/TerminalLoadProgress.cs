@@ -1,6 +1,6 @@
 namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 
-internal enum TerminalLoadStage { Connect, Cells, Entries, Keys, Layout, Icons, Validate }
+internal enum TerminalLoadStage { Connect, Cells, Entries, Keys, Layout, Icons, Validate, Slots }
 
 internal readonly struct TerminalLoadProgress
 {

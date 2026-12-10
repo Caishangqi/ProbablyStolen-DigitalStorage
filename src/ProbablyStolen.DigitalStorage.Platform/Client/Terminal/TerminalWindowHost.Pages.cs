@@ -15,7 +15,7 @@ internal partial class TerminalWindowHost
 {
     public IUiPreparedPage? Prepare(UiPageSnapshot? current, UiPageSnapshot proposed, object? state)
     {
-        if (_window == null || _host == null || _viewHost == null || _subHost == null) return null;
+        if (_window == null || _host == null || _viewHost == null || _subHost == null || _dockRails == null) return null;
         if (proposed.TopScreen is NativeMachinePage native)
             return proposed.RefreshLayout ? PrepareNativeLayout(proposed) : PrepareNative(proposed, native);
         return PrepareCustom(current, proposed, state);
@@ -24,6 +24,7 @@ internal partial class TerminalWindowHost
     private IUiPreparedPage? PrepareCustom(UiPageSnapshot? current, UiPageSnapshot proposed, object? state)
     {
         var window = CustomWindow;
+        var cache = _dockRails!;
         var transaction = new UiBuildTransaction(proposed.Identity, WriteWarning);
         var previousView = _currentView;
         var previousContainer = _viewContainer;
@@ -67,6 +68,7 @@ internal partial class TerminalWindowHost
             var returnedView = changedView ? null : returning && logicalScreen == null
                 ? previousView?.CreateReturnView() : staleView ? previousView?.CreateLayoutView() : null;
             var replaceView = changedView || staleView || returnedView != null;
+            int? preparedSpan = null;
             if (replaceView)
             {
                 if (returnedView != null) transaction.Abandon(() => TryDispose(returnedView));
@@ -93,7 +95,12 @@ internal partial class TerminalWindowHost
                 }
                 if (candidate is PartitionTerminalView) candidate.RestoreState(viewState);
                 candidate.Build(container);
-                if (candidate is StorageTerminalView storage) storage.PrepareState(viewState);
+                if (candidate is StorageTerminalView storage)
+                {
+                    preparedSpan = storage.SideSpan;
+                    if (proposed.RefreshLayout) storage.PrepareLayoutBody();
+                    storage.PrepareState(viewState);
+                }
                 else if (candidate is not PartitionTerminalView) candidate.RestoreState(viewState);
                 if (logicalScreen == null) candidate.Resume();
                 bodyToFit = _bodyToFit;
@@ -132,13 +139,11 @@ internal partial class TerminalWindowHost
                 LayoutRebuilder.ForceRebuildLayoutImmediate(entry.Container);
             }
 
-            var span = pipeline == null ? 0 : StorageSidePanels.Span(StorageSidePanels.Active(pipeline, proposed.Context), layout.Metrics);
+            var span = preparedSpan ?? StorageSpan(pipeline, proposed, layout.Metrics);
             var model = proposed.ProjectDocks(_host!.Docks, preserveFlyout: proposed.RefreshLayout);
-            var docks = DockPresentation.Stage(new CustomWindowSurface(window), _host, proposed, model, Text, Icons, layout.Metrics,
-                () => !_closing && ReferenceEquals(window, _window) && window.IsVisible, WriteWarning,
-                previous: proposed.RefreshLayout ? previousDocks : null, retryLayout: _slotMetrics.RetryPending);
-            transaction.Own(docks.Release);
-            docks.Prepare();
+            var docks = DockPresentation.Stage(transaction, cache, new CustomWindowSurface(window), _host, proposed,
+                model, Text, Icons, layout.Metrics, () => !_closing && ReferenceEquals(window, _window) && window.IsVisible,
+                WriteWarning, retryLayout: _slotMetrics.RetryPending);
             transaction.Ready(() =>
             {
                 transaction.Apply(() =>
@@ -184,7 +189,7 @@ internal partial class TerminalWindowHost
                             DockExtent(TerminalRailSide.Left, _viewLayout.Metrics),
                             DockExtent(TerminalRailSide.Right, _viewLayout.Metrics)));
                     NativeWindowLayer.FitTerminalWindow(window);
-                    docks.Measure();
+                    docks.Measure(model, proposed.RefreshLayout ? previousDocks : null);
                     NativeWindowLayer.RebindTerminalDrag(window);
                     if (oldBody != nextBody && previousStaging != null && previousNative == null)
                         transaction.Apply(previousStaging.Hide, previousStaging.Show);
@@ -248,12 +253,15 @@ internal partial class TerminalWindowHost
         }
     }
 
+    private static int StorageSpan(StoragePresentationPipeline? pipeline, UiPageSnapshot page, UiMetricsSnapshot metrics) =>
+        pipeline == null ? 0 : StorageSidePanels.Span(StorageSidePanels.Active(pipeline, page.Context), metrics);
+
     private IUiPreparedPage? PrepareNativeLayout(UiPageSnapshot proposed)
     {
         if (_nativePage is not { } page || !page.Window.CanUse(Terminal)) return null;
         var window = page.Window;
         var layout = Layout;
-        return DockPresentation.StageLayout(new NativeWindowSurface(window), _host!, proposed, Text, Icons, layout.Metrics,
+        return DockPresentation.StageLayout(_dockRails!, new NativeWindowSurface(window), _host!, proposed, Text, Icons, layout.Metrics,
             () => !_closing && ReferenceEquals(_nativePage, page) && window.CanUse(Terminal) && window.IsVisible(),
             WriteWarning, page.RequestBack, _docks, _slotMetrics.RetryPending, docks => (_layout, _docks) = (layout, docks));
     }
@@ -277,12 +285,10 @@ internal partial class TerminalWindowHost
             var native = page.Window;
             var restoreFocus = UiStaging.CaptureFocus(window.Rect, native.rectTransform);
             transaction.Abandon(restoreFocus);
-            var docks = DockPresentation.Stage(new NativeWindowSurface(native), _host!, proposed,
-                proposed.ProjectDocks(_host!.Docks), Text, Icons, Metrics,
-                () => !_closing && ReferenceEquals(_nativePage, page) && native.CanUse(Terminal) && native.IsVisible(),
+            var models = proposed.ProjectDocks(_host!.Docks);
+            var docks = DockPresentation.Stage(transaction, _dockRails!, new NativeWindowSurface(native), _host!, proposed,
+                models, Text, Icons, Metrics, () => !_closing && ReferenceEquals(_nativePage, page) && native.CanUse(Terminal) && native.IsVisible(),
                 WriteWarning, page.RequestBack, retryLayout: _slotMetrics.RetryPending);
-            transaction.Own(docks.Release);
-            docks.Prepare();
             UiStaging? staging = null;
             transaction.Ready(() =>
             {
@@ -294,7 +300,7 @@ internal partial class TerminalWindowHost
                 {
                     page.Apply();
                     page.Show();
-                    docks.Measure();
+                    docks.Measure(models);
                 }, () =>
                 {
                     if (native.handler == null || !native.IsCurrentSession) return;
