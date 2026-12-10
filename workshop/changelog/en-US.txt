@@ -1,9 +1,7 @@
-1.0.9
+1.1.0
 
-Import and Export Buses can now connect to supported scrollable inventories.
+The terminal and machine windows have been rebuilt around native game panels.
 
-- Digital Storage machine tooltips now show the power status of the network they're connected to.
-- The Back button is now on the left in module and diagnostics pages.
-- Added a mouse hit area between slots on borrowed module panels. Box selection still needs a fix.
-- The public API is now 3.0. Inventory integrations use registries to declare which inventories they support and how items move through them. Plugins that use the old inventory API need to migrate.
-- Added slides for the Workshop description.
+- Machine inventories stay in their native windows. Page, dock, and flyout changes update together, while local changes redraw only the affected section.
+- The UI extension API is now v4. Plugins using the previous UI extension API need to migrate.
+- Improved Customer Stocking compatibility across versions.

@@ -692,7 +692,7 @@ bus_refuse_no_grid,松手处没有格区
 bus_refuse_not_grid,这里不能连接
 bus_refuse_not_owned,不是你的物品
 bus_refuse_pinned,物品已钉住
-bus_refuse_inventory_unavailable,此库存的模组联动不可用
+bus_refuse_inventory_unavailable,此库存对应的模组联动当前不可用
 bus_run_failed,搬运出错，物品留在原处
 bus_save_failed,配置未保存
 bus_icon_unsupported,此物品外观无法保存为槽位图标
