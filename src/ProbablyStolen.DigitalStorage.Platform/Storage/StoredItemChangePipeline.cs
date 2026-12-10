@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ProbablyStolen.DigitalStorage.Platform.Events;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 
@@ -54,14 +55,12 @@ public sealed class StoredItemChangePipeline
     internal static bool IsActive => _current is { } current && !current._closed && !current._paused();
 
     /// <summary>Gets whether changes are noticed: active, and not inside this mod's own move or restore.</summary>
-    internal static bool IsWatching => _quiet == 0 && !StoredItemReadScope.IsRestoring && IsActive;
+    internal static bool IsWatching => !IsSilenced && IsActive;
+
+    internal static bool IsSilenced => _quiet != 0 || StoredItemReadScope.IsRestoring;
 
     /// <summary>Starts or, with null, stops noticing changes.</summary>
-    internal static void Activate(StoredItemChangePipeline? pipeline)
-    {
-        _current = pipeline;
-        EnumTagChangeSignal.Reset();
-    }
+    internal static void Activate(StoredItemChangePipeline? pipeline) => _current = pipeline;
 
     /// <summary>Finds the cell and stored root of an item through the active pipeline.</summary>
     internal static (GameItem Cell, GameItem Root)? Locate(GameItem item) => _current?._locate(item);
@@ -69,11 +68,16 @@ public sealed class StoredItemChangePipeline
     /// <summary>Called after native code changed an item's type. Does nothing for an item that is not stored.</summary>
     /// <param name="item">The changed item.</param>
     /// <param name="restorable">Whether a read of the item can undo the change (features and lore, not tags).</param>
-    public static void Report(GameItem? item, bool restorable)
+    internal static void Report(GameItem? item, bool restorable)
     {
         if (item == null || !IsWatching || _current!._locate(item) is not { } located) return;
         if (StoredItemReadScope.Absorb(located.Root, restorable)) return;
         _current.Mark(located.Cell, located.Root, counted: null);
+    }
+
+    internal void OnItemTagsChanged(ItemTagsChanged change)
+    {
+        if (ReferenceEquals(_current, this)) Report(change.Item, restorable: false);
     }
 
     /// <summary>Called after native code changed an item's unit count. Does nothing for an item that is not stored.</summary>
@@ -129,7 +133,6 @@ public sealed class StoredItemChangePipeline
     {
         _queue.Clear();
         _changed.Clear();
-        EnumTagChangeSignal.Reset();
     }
 
     /// <summary>Stops checking; marks after this are ignored and a scheduled check does nothing.</summary>

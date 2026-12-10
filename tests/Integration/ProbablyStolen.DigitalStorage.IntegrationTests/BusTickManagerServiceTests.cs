@@ -11,6 +11,7 @@ using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 using ProbablyStolen.DigitalStorage.Platform.Content;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
+using ProbablyStolen.DigitalStorage.Platform.Events;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
 using ProbablyStolen.DigitalStorage.Platform.Logistics;
 using ProbablyStolen.DigitalStorage.Platform.Network;
@@ -97,6 +98,74 @@ public sealed class BusTickManagerServiceTests
                     Is.EqualTo(accepted ? TerminalInsertionStatus.Success : TerminalInsertionStatus.Rejected));
             }
         }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void TagChanges_OnlyRetryTheLinkedImportOnceUsingFinalLegality(bool rolledBack)
+    {
+        using var fixture = new IoPortTransferFixture();
+        var targets = CreateTargets();
+        using var buses = Create(fixture, targets);
+        using var hooks = NativeItemTagHooks.Attach(fixture.Events, () => SaveManager.IsDecoding);
+        var terminal = fixture.AddTerminal();
+        var source = new GameGridInventory();
+        var part = Attach(buses, targets, fixture, IOBusDefinition.Import, 50, source, terminal, "medicine");
+        var export = Attach(buses, targets, fixture, IOBusDefinition.Export, 51, source, terminal, "unrelated_stock");
+        var unrelated = Attach(buses, targets, fixture, IOBusDefinition.Import, 52, new GameGridInventory(), terminal, "medicine");
+        var slot = BusSlotConfig.New(0).With(target: BusTargetKey.NamedInventory("target-50"), itemRules: new[]
+        {
+            new PartitionRule("legal", 0, null, null, new[]
+            {
+                new PartitionCondition(PartitionFieldRegistry.Item, PartitionOperator.Is, PartitionValue.Of("medicine")),
+                new PartitionCondition(PartitionFieldRegistry.Legality, PartitionOperator.Is, PartitionValue.Of("none"))
+            })
+        });
+        var format = ImportBusTagFormat.Instance;
+        part.Bus.ModifyTag(format.DataTag, tag => tag.SetString(format.Encode(BusConfig.Of(new[] { slot }))).Enable());
+        var medicine = new GameItem("medicine") { uniqueId = 100, RemovalProbe = () => true, CanonicalIdentity = Identity(true) };
+        source.Place(medicine);
+        buses.MarkAll(part.Bus);
+        buses.MarkAll(export.Bus);
+        buses.MarkAll(unrelated.Bus);
+        buses.OnFrame();
+        Assert.That(part.Results[0].HasStuck, Is.False);
+        Assert.That(medicine.parentInventory, Is.SameAs(source));
+
+        var reads = 0;
+        var exportReads = 0;
+        targets.Registry.Resolving = key =>
+        {
+            if (key.Equals(slot.Target)) reads++;
+            else if (key.Equals(BusTargetKey.NamedInventory("target-51"))) exportReads++;
+            else Assert.Fail($"Unexpected target lookup: {key}");
+        };
+        medicine.CanonicalIdentity = Identity(false);
+        NativeItemTagHooks.TagWritten(medicine);
+        NativeItemTagHooks.TagWritten(medicine);
+        if (rolledBack) medicine.CanonicalIdentity = Identity(true);
+        Assert.That(reads + exportReads, Is.Zero);
+        Assert.That(medicine.parentInventory, Is.SameAs(source));
+
+        buses.OnFrame();
+        Assert.That(part.Results[0].MovedUnits, Is.EqualTo(rolledBack ? 0 : 1));
+        Assert.That(fixture.Roots(fixture.DriveCell!), Is.EqualTo(rolledBack ? Array.Empty<GameItem>() : new[] { medicine }));
+        Assert.That(source.childItems, Is.EqualTo(rolledBack ? new[] { medicine } : Array.Empty<GameItem>()));
+        if (rolledBack)
+        {
+            Assert.That(reads, Is.EqualTo(1));
+            Assert.That(exportReads, Is.Zero);
+        }
+        var settledReads = reads + exportReads;
+        buses.OnFrame();
+        Assert.That(reads + exportReads, Is.EqualTo(settledReads));
+
+        static ItemKey Identity(bool contraband) => CanonicalIdentityEncoder.Encode(new CanonicalIdentityInput("medicine",
+            Array.Empty<string>(), contraband ? new[]
+            {
+                new CanonicalIdentityTag("CONTRABAND_ITEM_TAG", enabled: true),
+                new CanonicalIdentityTag("CONTRABAND_LEVEL", valueString: "CONTRABAND_LEVEL_HIGH")
+            } : Array.Empty<CanonicalIdentityTag>(), Array.Empty<CanonicalIdentityFeature>()));
     }
 
     [Test]
@@ -245,7 +314,7 @@ public sealed class BusTickManagerServiceTests
         var logger = new DiagnosticLogger(categories,
             _ => new LogCategorySettings(true, LogVerbosity.Warning), (_, line) => Assert.Fail(line));
         return new BusTickManagerService(new GridNetworkPowerCoordinator { Storage = fixture.Storage }, fixture.Scanner, targets,
-            BuiltinBusLayouts.Create(), new CategoryLog(logger, category), fixture.NetworkEvents, TimeSpan.FromMinutes(1));
+            BuiltinBusLayouts.Create(), new CategoryLog(logger, category), fixture.NetworkEvents, fixture.Events, TimeSpan.FromMinutes(1));
     }
 
     private static BusTargetResolver CreateTargets() => new(new ModText(), () => 0);

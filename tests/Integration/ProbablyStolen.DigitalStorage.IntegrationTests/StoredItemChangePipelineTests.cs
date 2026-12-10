@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
+using ProbablyStolen.DigitalStorage.Common.Application.Events;
+using ProbablyStolen.DigitalStorage.Platform.Events;
 using ProbablyStolen.DigitalStorage.Platform.Identity;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
 
@@ -460,61 +462,25 @@ internal sealed class StoredItemChangePipelineTests
         Assert.That(_checked, Is.Empty);
     }
 
-    [Test]
-    public void EnumTagTouched_ThenValidated_ReportsTheRootOnce()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void TagEvent_ReconcilesTheStoredRootEvenIfReportedDuringARead(bool duringRead)
     {
-        EnumTagChangeSignal.TagTouched(_root.state);
-        EnumTagChangeSignal.ShapeStateValidated(_root);
-        RunScheduled();
-        Assert.That(_checked, Is.EqualTo(new[] { (_cell, _root) }));
-
-        EnumTagChangeSignal.ShapeStateValidated(_root);
-        Assert.That(_scheduled, Is.Empty);
-    }
-
-    [Test]
-    public void ShapeStateValidated_WithoutAnEnumTag_IsIgnored()
-    {
-        EnumTagChangeSignal.ShapeStateValidated(_root);
-
-        Assert.That(_scheduled, Is.Empty);
-    }
-
-    [Test]
-    public void EnumTagTouched_OnAnotherTagSet_DoesNotReportTheValidatedItem()
-    {
-        EnumTagChangeSignal.TagTouched(_root.modifiedState);
-        EnumTagChangeSignal.TagTouched(new GameItem("loose").state);
-        EnumTagChangeSignal.ShapeStateValidated(_root);
-
-        Assert.That(_scheduled, Is.Empty);
-    }
-
-    [Test]
-    public void EnumTagTouched_InsideARead_ChecksTheRootAfterTheRead()
-    {
-        using (StoredItemReadScope.Read(_root))
+        using var events = new StorageEventBus(error => Assert.Fail(error));
+        using var subscription = events.Subscribe<ItemTagsChanged>(_pipeline.OnItemTagsChanged);
+        using var hooks = NativeItemTagHooks.Attach(events, () => StoredItemChangePipeline.IsSilenced);
+        if (duringRead)
         {
-            EnumTagChangeSignal.TagTouched(_root.state);
-            EnumTagChangeSignal.ShapeStateValidated(_root);
-            Assert.That(_scheduled, Is.Empty);
+            using (StoredItemReadScope.Read(_root))
+            {
+                NativeItemTagHooks.TagWritten(_root);
+                Assert.That(_scheduled, Is.Empty);
+            }
         }
+        else NativeItemTagHooks.TagWritten(_root);
 
         RunScheduled();
         Assert.That(_checked, Is.EqualTo(new[] { (_cell, _root) }));
-    }
-
-    [Test]
-    public void EnumTagTouched_WhileSilencedOrInactive_IsIgnored()
-    {
-        using (StoredItemChangePipeline.Silence()) EnumTagChangeSignal.TagTouched(_root.state);
-        EnumTagChangeSignal.ShapeStateValidated(_root);
-        Assert.That(_scheduled, Is.Empty);
-
-        EnumTagChangeSignal.TagTouched(_root.state);
-        StoredItemChangePipeline.Activate(null);
-        EnumTagChangeSignal.ShapeStateValidated(_root);
-        Assert.That(_scheduled, Is.Empty);
     }
 
     private GameItem Stored(string id)

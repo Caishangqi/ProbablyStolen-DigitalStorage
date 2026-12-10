@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using ProbablyStolen.DigitalStorage.Common.Application.Events;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Common.Domain.Network;
 using ProbablyStolen.DigitalStorage.Platform.Content;
@@ -33,6 +34,7 @@ internal sealed class BusTickManagerService : IDisposable
     private readonly StorageEvents _storage;
     private readonly IDisposable _networkEvents;
     private readonly IDisposable _transferRetry;
+    private readonly IDisposable _itemTagsChanged;
     private readonly long _budgetTicks;
     private readonly Dictionary<GameItem, IOBusPart> _parts = new();
     private readonly BusWorkQueue<IOBusPart> _dirty = new();
@@ -45,10 +47,11 @@ internal sealed class BusTickManagerService : IDisposable
     private bool _disposed;
 
     internal BusTickManagerService(GridNetworkPowerCoordinator power, NativeNetworkScanner scanner, BusTargetResolver resolver,
-        BusLayoutRegistry layouts, CategoryLog transfers, NativeNetworkEvents events, TimeSpan? frameBudget = null)
+        BusLayoutRegistry layouts, CategoryLog transfers, NativeNetworkEvents events, StorageEventBus eventBus, TimeSpan? frameBudget = null)
     {
         if (power == null) throw new ArgumentNullException(nameof(power));
         if (events == null) throw new ArgumentNullException(nameof(events));
+        if (eventBus == null) throw new ArgumentNullException(nameof(eventBus));
         _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
         Resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
         if (layouts == null) throw new ArgumentNullException(nameof(layouts));
@@ -64,6 +67,7 @@ internal sealed class BusTickManagerService : IDisposable
 
         _networkEvents = events.Subscribe(_ => RetryTransfers());
         _transferRetry = events.SubscribeTransferRetry(RetryTransfers);
+        _itemTagsChanged = eventBus.Subscribe<ItemTagsChanged>(OnItemTagsChanged);
     }
 
     /// <summary>
@@ -175,6 +179,7 @@ internal sealed class BusTickManagerService : IDisposable
         _disposed = true;
         _networkEvents.Dispose();
         _transferRetry.Dispose();
+        _itemTagsChanged.Dispose();
         _storage.Dispose();
         Clear();
     }
@@ -354,6 +359,13 @@ internal sealed class BusTickManagerService : IDisposable
         // Queue only: an in-flight import can wake exports without running them inside the store or overflow call.
         foreach (var part in PartsIn(snapshot, grid))
             if (part is ExportBusPart export) export.OnStockAdded();
+    }
+
+    private void OnItemTagsChanged(ItemTagsChanged change)
+    {
+        // Identity reads and native transfers can call tag hooks while a slot is running. Do not feed them back.
+        if (!_disposed && !_running && !SaveManager.IsDecoding && change.Item.parentInventory is { } inventory)
+            Subscriptions.MarkImports(inventory);
     }
 
     private void RetryTransfers()

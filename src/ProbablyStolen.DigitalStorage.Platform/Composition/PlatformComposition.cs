@@ -56,6 +56,8 @@ public sealed class PlatformComposition : IDisposable
     private readonly StoredItemEvents _storedItems;
     private readonly StoredItemWindows _storedItemWindows;
     private StoredItemChangePipeline? _storedChanges;
+    private IDisposable? _storedTagChanges;
+    private NativeItemTagHooks? _itemTagHooks;
     private IDisposable? _nightPassHooks;
     private StoredCycleRunner? _cycleRunner;
     private IDisposable? _busNightWindows;
@@ -319,7 +321,7 @@ public sealed class PlatformComposition : IDisposable
             networkEvents.Post(NetworkChangeReason.ContentsChanged);
         };
         var buses = new BusTickManagerService(networkPower, networkScanner, busTargets, BuiltinBusLayouts.Create(),
-            logs.Transfer, networkEvents);
+            logs.Transfer, networkEvents, eventBus);
         var busDisplay = new IOBusDisplayReader(buses, networkPower, networkScanner);
         var importBus = new IOBusItem(IOBusDefinition.Import, appearance, windows, text, buses,
             _ => IOBusWindow.Create(IOBusDefinition.Import, text, networkPowerSettings, buttonIcons, slotMetrics, buses, busDisplay, busTargets,
@@ -474,7 +476,10 @@ public sealed class PlatformComposition : IDisposable
                 check => ModHelper.RunOnMainThread(_modId, check), StoredRootReconciler.ForCells(),
                 CellPages.NotifyContentsChanged, () => _events.Post(new TransferRetry()));
             StoredItemChangePipeline.Activate(_storedChanges);
+            _storedTagChanges = _events.Subscribe<ItemTagsChanged>(_storedChanges.OnItemTagsChanged);
+            _itemTagHooks = NativeItemTagHooks.Attach(_events, () => SaveManager.IsDecoding || StoredItemChangePipeline.IsSilenced);
             ModHook.OnGameLoadedInit += _storedChanges.OnGameLoading;
+            ModHook.OnGameLoadedInit += _itemTagHooks.Reset;
             ModHook.OnNewGameStarted += OnStoredChangesNewGameStarted;
             _nightPassHooks = NightPassHooks.Attach(_events);
             _cycleRunner = new StoredCycleRunner(_events, () => StoredScans.FrozenOwned(PlayerStore.Instance),
@@ -596,6 +601,14 @@ public sealed class PlatformComposition : IDisposable
         _cycleRunner = null;
         _nightPassHooks?.Dispose();
         _nightPassHooks = null;
+        if (_itemTagHooks != null)
+        {
+            ModHook.OnGameLoadedInit -= _itemTagHooks.Reset;
+            _itemTagHooks.Dispose();
+            _itemTagHooks = null;
+        }
+        _storedTagChanges?.Dispose();
+        _storedTagChanges = null;
         if (_storedChanges != null)
         {
             ModHook.OnGameLoadedInit -= _storedChanges.OnGameLoading;
@@ -649,7 +662,11 @@ public sealed class PlatformComposition : IDisposable
         StartIoPortRun();
     }
 
-    private void OnStoredChangesNewGameStarted(string scenarioId) => _storedChanges?.OnGameLoading();
+    private void OnStoredChangesNewGameStarted(string scenarioId)
+    {
+        _storedChanges?.OnGameLoading();
+        _itemTagHooks?.Reset();
+    }
 
     private void OnBusNewGameStarted(string scenarioId) => _buses.ResetSession();
 

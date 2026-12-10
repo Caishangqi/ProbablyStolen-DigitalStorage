@@ -107,6 +107,8 @@ internal sealed class IoPortTransferFixture : IDisposable
     }
     internal StorageService Storage => _storage;
 
+    internal StorageEventBus Events => _events;
+
     internal NativeNetworkEvents NetworkEvents => new(_events);
 
     internal IDisposable OnItemStored(Action<ItemStored> handler) => _events.Subscribe(handler);

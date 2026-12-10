@@ -149,7 +149,8 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredRootReconciler.cs" Link="Storage\StoredRootReconciler.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredItemChangePipeline.cs" Link="Storage\StoredItemChangePipeline.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredItemReadScope.cs" Link="Storage\StoredItemReadScope.cs" />
-    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\EnumTagChangeSignal.cs" Link="Storage\EnumTagChangeSignal.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Events\ItemTagsChanged.cs" Link="Events\ItemTagsChanged.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Events\NativeItemTagHooks.cs" Link="Events\NativeItemTagHooks.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\NightPassHooks.cs" Link="Storage\NightPassHooks.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredCycleRunner.cs" Link="Storage\StoredCycleRunner.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Events\NightPassEvents.cs" Link="Events\NightPassEvents.cs" />

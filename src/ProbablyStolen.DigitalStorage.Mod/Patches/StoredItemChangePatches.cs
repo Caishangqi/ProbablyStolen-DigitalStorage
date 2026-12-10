@@ -1,11 +1,12 @@
 using HarmonyLib;
 using ProbablyStolen.DigitalStorage.Platform.Compatibility;
+using ProbablyStolen.DigitalStorage.Platform.Events;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
 
 namespace ProbablyStolen.DigitalStorage.Mod.Patches;
 
 /// <summary>
-/// Reports native changes to items to <see cref="StoredItemChangePipeline"/>. Each signal is its own group, so a build
+/// Observes native item mutations. Each signal is its own group, so a build
 /// missing one member loses only that signal. Without a signal, a change to a stored item is still found when the root
 /// is about to leave storage, at the cost of one failed transfer.
 /// </summary>
@@ -78,18 +79,19 @@ internal static class StoredItemChangePatches
             StoredItemChangePipeline.Report(__instance, restorable: true);
     }
 
-    // The action can change anything in the tag, so every call counts as a change.
-    private static void TagModified(GameItem __instance) =>
-        StoredItemChangePipeline.Report(__instance, restorable: false);
+    private static void TagModified(GameItem __instance, System.Action<TagState>? action)
+    {
+        if (action != null) NativeItemTagHooks.TagWritten(__instance);
+    }
 
     private static void TagToggled(GameItem __instance, bool __result)
     {
-        if (__result) StoredItemChangePipeline.Report(__instance, restorable: false);
+        if (__result) NativeItemTagHooks.TagWritten(__instance);
     }
 
-    private static void EnumTagTouched(TagSystem __instance) => EnumTagChangeSignal.TagTouched(__instance);
+    private static void EnumTagTouched(TagSystem __instance) => NativeItemTagHooks.EnumTagTouched(__instance);
 
-    private static void ShapeStateValidated(GameItem __instance) => EnumTagChangeSignal.ShapeStateValidated(__instance);
+    private static void ShapeStateValidated(GameItem __instance) => NativeItemTagHooks.ShapeStateValidated(__instance);
 
     // Every item in the game writes its count through here; an unchanged value is dropped before any lookup.
     private static void UnitCountBefore(GameItem __instance, out int __state) => __state = __instance.unitCount;
