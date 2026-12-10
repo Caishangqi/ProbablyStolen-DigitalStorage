@@ -447,13 +447,13 @@ integration_proficiency_label,Proficiency System compatibility
 integration_proficiency_tooltip,"Proficiency System rewrites price lines on an item whenever its price is read. Items that differ only in those lines count as one type in storage, so they stay stacked and keep matching partition rules. This applies whenever Proficiency System is running, whether or not this option is on."
 integration_brewing_expansion_section,Brewing Expansion
 integration_brewing_expansion_label,Brewing Expansion compatibility
-integration_brewing_expansion_tooltip,"Brewing Expansion's transfer cable and machine connections skip machines in frozen storage cells. This applies whenever Brewing Expansion is running, whether or not this option is on."
+integration_brewing_expansion_tooltip,"While Brewing Expansion is running, its transfer cables and machine connections skip machines in frozen storage cells. Turning this option off doesn't change that."
 integration_agri_expansion_section,Agri Expansion
 integration_agri_expansion_label,Agri Expansion compatibility
-integration_agri_expansion_tooltip,"Agri Expansion's machines, terminals, farm lookups and load-time item repairs skip items in frozen storage cells, so stored items keep their shape and pages stay intact. This applies whenever Agri Expansion is running, whether or not this option is on."
+integration_agri_expansion_tooltip,"While Agri Expansion is running, its machine, terminal and farm searches skip items in frozen storage cells. Its item repairs on load also skip them, leaving their shapes and storage pages intact. Turning this option off doesn't change that."
 integration_bigger_module_space_section,BiggerModuleSpace
 integration_bigger_module_space_label,BiggerModuleSpace compatibility
-integration_bigger_module_space_tooltip,"When BiggerModuleSpace applies a new module bay size, it skips machines in frozen storage cells. This applies whenever BiggerModuleSpace is running, whether or not this option is on."
+integration_bigger_module_space_tooltip,"When BiggerModuleSpace resizes module bays, it skips machines in frozen storage cells. Turning this option off doesn't change that."
 integration_customerstocking_label,Take goods from the digital network
 integration_customerstocking_tooltip,"One-click stocking can also take goods from online digital networks within Customer Stocking's scan range, including the store, after-hours area and ship. Offline networks and loose cells are skipped. Goods leave and return through the network as they do in terminal transfers. Drives count as machines, so enabling Skip machine contents in Customer Stocking also skips goods in the network."
 terminal_dock_title,Functions

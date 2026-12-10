@@ -1,6 +1,10 @@
-1.1.1
+1.2.1
 
-Fixed duplicate Brewing Expansion manuals when you already have a copy in digital storage.
+Items in frozen storage cells sit out routine simulation. The game still counts them when checking what you own.
 
-- Brewing Expansion checks your storage cells before handing out a replacement or restoring a copy on the counter. This includes standalone cells and cells in offline networks.
-- The integration covers the brewing manual and hydroponics guide. It's on by default and can be turned off in the mod settings.
+- Nightly simulation, machines, hoppers, and store effects skip items in frozen cells. Stolen goods still lose heat overnight.
+- Brewing Expansion's cables and machine connections, Agri Expansion's item searches and repairs on load, and BiggerModuleSpace's module bay resizing now skip the relevant items in frozen cells. The old Brewing Expansion manual-check option has been removed.
+- On game version 1.0.1.4 (Steam build 27276218), cross-window box selection now includes items in visible workbench module bays.
+- The mod manifest now lists game versions 1.0.0 and 1.0.1 for open_beta. It still lists 0.46 for the public branch.
+- Localize mod names and item source tooltips.
+- API 4.1 lets other mods register scan purposes, nightly actions for stored items, and rules for when cells follow the game's normal cycles.
