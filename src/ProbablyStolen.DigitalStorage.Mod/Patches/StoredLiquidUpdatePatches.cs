@@ -15,5 +15,5 @@ internal static class StoredLiquidUpdatePatches
             () => AccessTools.Method(typeof(ChemicalHelper), nameof(ChemicalHelper.HandleTemperatureReaction)),
             prefix: AccessTools.Method(typeof(StoredLiquidUpdatePatches), nameof(Prefix))));
 
-    private static bool Prefix(GameItem container) => StoredItemPresence.ShouldUpdateLiquid(container);
+    private static bool Prefix(GameItem container) => StoredItemVisibility.ShouldUpdateLiquid(container);
 }

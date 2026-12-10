@@ -29,7 +29,7 @@ internal abstract class NativeItemPixelWindow : PixelWindow
         (!_opened || ReferenceEquals(_session, PlayerStore.Instance));
 
     internal bool CanUse(GameItem owner) => ModUiEnabled && IsCurrentSession && owner is GameItemElement item &&
-        !item.IsDestroyed() && ReferenceEquals(owner.contentWindow, this) && !StoredItemPresence.IsStoredInventory(owner.parentInventory);
+        !item.IsDestroyed() && ReferenceEquals(owner.contentWindow, this) && !StoredItemVisibility.IsStoredInventory(owner.parentInventory);
 
     internal event Action? ModUiDisabled;
 

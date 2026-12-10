@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Client.Interaction.Drag;
+using ProbablyStolen.DigitalStorage.Platform.Storage;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using GestureButton = ProbablyStolen.DigitalStorage.Client.Interaction.Drag.PointerButton;
@@ -220,7 +221,8 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
             if (selection.Count == 0 || !selection.SequenceEqual(_groupSelection))
             {
                 _groupSelection = selection.ToArray();
-                var inShop = EmporiumEntry.Instance?.GetAllItems().Where(group!.IsGroupDraggingItem) ?? Enumerable.Empty<GameItem>();
+                var inShop = EmporiumEntry.Instance is { } store
+                    ? StoredScans.Everything(store).Where(group!.IsGroupDraggingItem) : Enumerable.Empty<GameItem>();
                 _groupItems = inShop.Concat(_groupSelection).Distinct().ToArray();
             }
 

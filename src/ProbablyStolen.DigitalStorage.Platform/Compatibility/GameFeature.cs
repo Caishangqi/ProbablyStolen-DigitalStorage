@@ -6,8 +6,11 @@ public enum GameFeature
     /// <summary>Rebuilds storage cell pages while a save decodes.</summary>
     CellPageRestore,
 
-    /// <summary>Keeps stored items out of the store's item scan.</summary>
-    StoredPresence,
+    /// <summary>Leaves items in frozen cells out of the store's item scans while code simulates the store.</summary>
+    StoredScanFilter,
+
+    /// <summary>Runs the store's night pass as a simulation and marks its start and end.</summary>
+    StoredNightPass,
 
     /// <summary>Keeps liquids in storage from cooling and reacting.</summary>
     StoredLiquid,
@@ -20,9 +23,6 @@ public enum GameFeature
 
     /// <summary>Notices unit count changes on stored items.</summary>
     StoredAmountChanges,
-
-    /// <summary>Cools stolen stored items each night and settles stored item changes before the last hopper window.</summary>
-    StoredNightSettlement,
 
     /// <summary>Module bay expansion stages on storage machines.</summary>
     ModuleBayExpansion,
@@ -75,8 +75,8 @@ public enum GameFeature
     /// <summary>Tints native grid highlights with an import bus slot color.</summary>
     HighlightTint,
 
-    /// <summary>Runs buses at the native hopper windows of the night.</summary>
-    BusNightWindow,
+    /// <summary>Marks native hopper windows, at which buses and nightly stored item changes run.</summary>
+    HopperWindowEvents,
 
     /// <summary>Settles network energy once per night pass; without it every machine cycle callback settles.</summary>
     EnergyNightCycle,

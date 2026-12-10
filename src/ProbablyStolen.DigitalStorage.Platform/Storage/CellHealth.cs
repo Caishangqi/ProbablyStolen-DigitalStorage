@@ -39,7 +39,7 @@ internal sealed class CellHealth
     internal void Run()
     {
         States.Clear();
-        foreach (var item in EmporiumEntry.Instance.GetAllItems())
+        foreach (var item in StoredScans.Everything(EmporiumEntry.Instance))
         {
             if (CellPages.Tabs(item) == null) continue;
             if (!BasicCellHandler.IsAssemblyConsistent(item))

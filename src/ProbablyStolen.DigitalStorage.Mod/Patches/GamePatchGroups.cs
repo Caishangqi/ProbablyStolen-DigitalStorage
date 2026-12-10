@@ -8,12 +8,12 @@ internal static class GamePatchGroups
     internal static GamePatchGroup[] Create() => new[]
     {
         CellPageRestorePatch.Group(),
-        StoredItemPresencePatch.Group(),
+        StoredScanFilterPatch.Group(),
+        StoredNightPassPatch.Group(),
         StoredLiquidUpdatePatches.Group(),
         StoredItemChangePatches.Group(),
         StoredItemChangePatches.EnumTagGroup(),
         StoredItemChangePatches.AmountGroup(),
-        NightSettlementPatches.Group(),
         ModuleBayExpansionPatches.Group(),
         TerminalOpenPatch.Group(),
         GridPowerTooltipPatch.Group(),
@@ -32,7 +32,7 @@ internal static class GamePatchGroups
         CellTooltipValuationPatches.Group(),
         WorkbenchModuleHighlightPatch.Group(),
         HighlightTintPatch.Group(),
-        BusNightWindowPatch.Group(),
+        HopperWindowEventsPatch.Group(),
         EnergyNightCyclePatch.Group(),
         ControllerChargePatch.Group(),
         ImportBusOverflowPatch.Group(),

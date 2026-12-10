@@ -116,6 +116,9 @@ internal sealed partial class DigitalStorageContentService
         yield return Declaration(DigitalStorageRegistries.ModuleBayProvider);
         yield return Declaration(DigitalStorageRegistries.Customer);
         yield return Declaration(DigitalStorageRegistries.VolatileItemFeature);
+        yield return Declaration(DigitalStorageRegistries.StoredScanScope);
+        yield return Declaration(DigitalStorageRegistries.StoredCycleAction);
+        yield return Declaration(DigitalStorageRegistries.StoredCycleFlowRule);
         yield return Declaration(DigitalStorageRegistries.UiTerminalActionGroup);
         yield return Declaration(DigitalStorageRegistries.UiTerminalAction);
         yield return Declaration(DigitalStorageRegistries.InventoryScope);
@@ -211,12 +214,16 @@ internal sealed partial class DigitalStorageContentService
 
     /// <summary>
     /// Definitions and providers carry their own id, which must be their entry id. A customer becomes a game-wide
-    /// catalog id, so one mod cannot register customers in another's namespace.
+    /// catalog id, so one mod cannot register customers in another's namespace. Rules that change how every stored item
+    /// behaves belong to the mod that contributes them, so one mod cannot speak for another.
     /// </summary>
     private static bool EntryIdentityMatches(RegisterEvent.PendingEntry entry, string owner) =>
         entry.RegistryId == Identifier.Parse(DefinitionRegistryId) ? entry.Value is ModuleBayDefinition definition && entry.EntryId == definition.Id
         : entry.RegistryId == Identifier.Parse(ProviderRegistryId) ? entry.Value is IModuleBayProvider provider && entry.EntryId == provider.Id
         : entry.RegistryId == Identifier.Parse(CustomerRegistryId) ? entry.Value is CustomerDefinition && entry.EntryId.Namespace == owner
         : entry.RegistryId == Identifier.Parse(VolatileFeatureRegistryId) ? entry.Value is VolatileItemFeature && entry.EntryId.Namespace == owner
+        : entry.RegistryId == DigitalStorageRegistries.StoredScanScope.EntryId ? entry.Value is StoredScanScope && entry.EntryId.Namespace == owner
+        : entry.RegistryId == DigitalStorageRegistries.StoredCycleAction.EntryId ? entry.Value is StoredCycleAction && entry.EntryId.Namespace == owner
+        : entry.RegistryId == DigitalStorageRegistries.StoredCycleFlowRule.EntryId ? entry.Value is StoredCycleFlowRule && entry.EntryId.Namespace == owner
         : entry.RegistryId != Identifier.Parse(BindingRegistryId) || entry.Value is ModuleBayBinding;
 }

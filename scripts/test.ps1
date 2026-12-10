@@ -124,7 +124,7 @@ try {
             'IoPortNativeStateTests.cs', 'ItemContentSynchronizationTests.cs',
             'LogSettingTests.cs', 'LogSettingsRowEditTests.cs', 'ModuleBayContentBootstrapTests.cs',
             'NativeItemIdentityReaderTests.cs', 'NativeItemViewTests.cs',
-            'SampleDropTargetTests.cs', 'TerminalDragControllerTests.cs', 'TerminalDragTargetResolverTests.cs',
+            'SampleDropTargetTests.cs', 'StoredScanScopeInstallerTests.cs', 'TerminalDragControllerTests.cs', 'TerminalDragTargetResolverTests.cs',
             'TerminalDropPreviewTests.cs', 'TransferDiagnosticsTests.cs'
         )
         $platformSources = @(Get-ChildItem -LiteralPath $platformDirectory -File -Filter '*.cs' -Recurse |

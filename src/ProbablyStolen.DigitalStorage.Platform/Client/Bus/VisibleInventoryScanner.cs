@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using ProbablyStolen.DigitalStorage.Platform.Logistics;
+using ProbablyStolen.DigitalStorage.Platform.Storage;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client.Bus;
 
@@ -40,7 +41,7 @@ internal static class VisibleInventoryScanner
 
         if (PlayerStore.HasInstance)
         {
-            foreach (var item in PlayerStore.Instance.FindAllItem())
+            foreach (var item in StoredScans.Placed(PlayerStore.Instance))
             {
                 if (item?.contentWindow == null || !item.contentWindow.IsVisible()) continue;
                 foreach (var grid in BusTargetResolver.OwnGrids(item))

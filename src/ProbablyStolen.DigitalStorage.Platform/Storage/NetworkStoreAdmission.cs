@@ -15,7 +15,7 @@ internal static class NetworkStoreAdmission
     internal static string? SourceRefusal(GameItem item)
     {
         if (NativeCellResolver.IsInDriveBay(item)) return DriveBayKey;
-        if (StoredItemPresence.IsStoredInventory(item.parentInventory)) return UnsupportedKey;
+        if (StoredItemVisibility.IsStoredInventory(item.parentInventory)) return UnsupportedKey;
         return GeneralHelper.IsItemOwned(item) ? null : NotOwnedKey;
     }
 

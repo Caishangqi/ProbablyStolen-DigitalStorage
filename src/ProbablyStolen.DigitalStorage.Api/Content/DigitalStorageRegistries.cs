@@ -33,6 +33,18 @@ public static class DigitalStorageRegistries
     public static readonly ResourceKey<Registry<VolatileItemFeature>> VolatileItemFeature =
         ResourceKey.CreateRegistryKey<VolatileItemFeature>(Identifier.Parse("digital_storage:volatile_item_feature"));
 
+    /// <summary>Gets the registry of methods that scan the store's items for one scan kind; see <see cref="Content.StoredScanScope"/>.</summary>
+    public static readonly ResourceKey<Registry<StoredScanScope>> StoredScanScope =
+        ResourceKey.CreateRegistryKey<StoredScanScope>(Identifier.Parse("digital_storage:stored_scan_scope"));
+
+    /// <summary>Gets the registry of nightly changes items in frozen cells still go through; see <see cref="Content.StoredCycleAction"/>.</summary>
+    public static readonly ResourceKey<Registry<StoredCycleAction>> StoredCycleAction =
+        ResourceKey.CreateRegistryKey<StoredCycleAction>(Identifier.Parse("digital_storage:stored_cycle_action"));
+
+    /// <summary>Gets the registry of rules that let a cell's items follow the game's cycles; see <see cref="Content.StoredCycleFlowRule"/>.</summary>
+    public static readonly ResourceKey<Registry<StoredCycleFlowRule>> StoredCycleFlowRule =
+        ResourceKey.CreateRegistryKey<StoredCycleFlowRule>(Identifier.Parse("digital_storage:stored_cycle_flow_rule"));
+
     /// <summary>Gets the named terminal group registry. The entry id names the group and belongs to the batch owner.</summary>
     public static readonly ResourceKey<Registry<UiActionGroupDefinition>> UiTerminalActionGroup =
         ResourceKey.CreateRegistryKey<UiActionGroupDefinition>(Identifier.Parse("digital_storage:ui_terminal_action_group"));

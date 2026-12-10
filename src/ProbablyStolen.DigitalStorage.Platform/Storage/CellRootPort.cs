@@ -111,7 +111,7 @@ internal sealed class CellRootPort : ICellPagesPort
         var placement = new NativeItemMove.Checks(observeDetach: checks.ObserveDetach,
             approveAttach: () => checks.ApproveAttach?.Invoke() != false && CanPlace(), approveReturn: checks.ApproveReturn);
         var source = item.parentInventory;
-        var enteringStorage = _itemStored != null && !StoredItemPresence.IsStoredInventory(source);
+        var enteringStorage = _itemStored != null && !StoredItemVisibility.IsStoredInventory(source);
         var units = item.unitCount;
 
         var moveMark = TransferProfile.Mark();

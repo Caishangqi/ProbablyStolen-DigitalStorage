@@ -41,7 +41,7 @@ public static class TerminalOpenRouter
     public static bool TryOpen(GameItem? item)
     {
         if (item == null || !Windows.TryGetValue(item, out var window)) return false;
-        if (StoredItemPresence.IsStoredInventory(item.parentInventory)) return true;
+        if (StoredItemVisibility.IsStoredInventory(item.parentInventory)) return true;
         try
         {
             window.Toggle();

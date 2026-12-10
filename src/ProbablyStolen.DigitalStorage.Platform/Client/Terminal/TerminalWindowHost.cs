@@ -289,7 +289,7 @@ internal partial class TerminalWindowHost : ITerminalPagePresenter, ITerminalVie
 
     internal virtual void Open()
     {
-        if (_closing || CustomUIManager.Instance == null || StoredItemPresence.IsStoredInventory(PositionOwner?.parentInventory)) return;
+        if (_closing || CustomUIManager.Instance == null || StoredItemVisibility.IsStoredInventory(PositionOwner?.parentInventory)) return;
         if (!Icons.Ready || !_registry.IsFrozen)
         {
             Icons.ShowUnavailable(Text);

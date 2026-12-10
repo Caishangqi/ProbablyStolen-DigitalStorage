@@ -4,11 +4,13 @@ using System.Linq;
 using System.Reflection;
 using HarmonyLib;
 using NUnit.Framework;
+using ProbablyStolen.DigitalStorage.Api.Content;
 using ProbablyStolen.DigitalStorage.Compat.ShopAssist;
 using ProbablyStolen.DigitalStorage.Mod.Patches;
 using ProbablyStolen.DigitalStorage.Platform.Client;
 using ProbablyStolen.DigitalStorage.Platform.Compatibility;
 using ProbablyStolen.DigitalStorage.Platform.Composition;
+using ProbablyStolen.DigitalStorage.Platform.Storage;
 using UnityEngine;
 
 namespace ProbablyStolen.DigitalStorage.GameBindingTests;
@@ -40,6 +42,18 @@ internal sealed class GameBindingTests
 
         Assert.That(results.Where(result => result.State != GamePatchState.Applied).Select(result => result.Describe()),
             Is.Empty);
+        Assert.That(applier.Unbound, Is.Empty);
+    }
+
+    [Test]
+    public void EveryNativeScanScopeResolvesOnThisBuild()
+    {
+        var applier = new LookupOnly();
+        var results = StoredScanScopeInstaller.Install(BuiltinStoredItemCycle.NativeScopes
+            .Select(scope => new KeyValuePair<string, StoredScanScope>(scope.Id, scope.Scope)), applier);
+        foreach (var result in results) TestContext.Out.WriteLine($"{result.Id}: {(result.Applied ? "applied" : "missing")}");
+
+        Assert.That(results.Where(result => !result.Applied).Select(result => result.Id), Is.Empty);
         Assert.That(applier.Unbound, Is.Empty);
     }
 

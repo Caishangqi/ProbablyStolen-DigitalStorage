@@ -26,8 +26,10 @@ public sealed class IntegrationBoundaryTests
         ("hollow.clientdemandhighlight", "ClientDemandHighlight.", "ClientDemandHighlight"),
         ("ds_stocking", "DsStocking.", "DsStocking"),
         ("nightrun", "NightRun.", "NightRun"),
+        ("taotie.probably_industrial", "ProbablyIndustrial.", "ProbablyIndustrial"),
         ("brewing_expansion", "BrewingExpansion.", "BrewingExpansion"),
-        ("taotie.probably_industrial", "ProbablyIndustrial.", "ProbablyIndustrial")
+        ("agri_expansion", "AgriExpansion.", "AgriExpansion"),
+        ("sdjybn.biggermodulespace", "BiggerModuleSpace.", "BiggerModuleSpace")
     };
 
     private static string RepositoryRoot => typeof(IntegrationBoundaryTests).Assembly

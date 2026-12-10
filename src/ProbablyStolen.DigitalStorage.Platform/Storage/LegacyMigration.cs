@@ -35,7 +35,7 @@ internal sealed class LegacyMigration
     internal void Run()
     {
         int pending = 0, failed = 0;
-        foreach (var cell in EmporiumEntry.Instance.GetAllItems().Where(item => CellPages.Tabs(item) != null).ToArray())
+        foreach (var cell in StoredScans.Everything(EmporiumEntry.Instance).Where(item => CellPages.Tabs(item) != null).ToArray())
         {
             if (StorageCellTier.FromCellId(cell.identifier) == null || !IsPending(cell)) continue;
             pending++;

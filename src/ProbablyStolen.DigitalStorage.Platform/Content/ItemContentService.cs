@@ -58,7 +58,7 @@ internal sealed class ItemContentService : IDisposable
         _loading = false;
         if (EmporiumEntry.Instance != null)
         {
-            foreach (var item in EmporiumEntry.Instance.GetAllItems())
+            foreach (var item in StoredScans.Everything(EmporiumEntry.Instance))
                 if (IsDiscoverable(item)) _coordinator.Track(item);
         }
     }
@@ -103,7 +103,7 @@ internal sealed class ItemContentService : IDisposable
         try
         {
             IEnumerable<GameItem> items = EmporiumEntry.Instance == null
-                ? Array.Empty<GameItem>() : EmporiumEntry.Instance.GetAllItems().Where(IsDiscoverable);
+                ? Array.Empty<GameItem>() : StoredScans.Everything(EmporiumEntry.Instance).Where(IsDiscoverable);
             Report(_coordinator.ApplyTracked(false, items));
         }
         finally

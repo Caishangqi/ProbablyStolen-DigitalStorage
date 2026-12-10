@@ -47,7 +47,7 @@ internal sealed class NativeNetworkScanner
         machine.onSlotAddItemFunc += (item, inventory, _) =>
         {
             TopologyRevision++;
-            if (inventory is GameGridInventory grid && !StoredItemPresence.IsStoredInventory(grid))
+            if (inventory is GameGridInventory grid && !StoredItemVisibility.IsStoredInventory(grid))
                 _layouts.GetValue(grid, key => new NativeMachineLayout(key)).MarkPlaced(item);
         };
         machine.onSlotRemoveItemFunc += (item, inventory, _) =>
@@ -138,7 +138,7 @@ internal sealed class NativeNetworkScanner
         IsStoreGrid(grid, entry);
 
     internal static bool CanAccessGrid(GameItem machine) => IsLiveMachine(machine) &&
-        !StoredItemPresence.IsStoredInventory(machine.parentInventory);
+        !StoredItemVisibility.IsStoredInventory(machine.parentInventory);
 
     internal static bool IsLiveMachine(GameItem machine) => machine.unitCount > 0 &&
         (machine is not GameItemElement element || !element.IsDestroyed());

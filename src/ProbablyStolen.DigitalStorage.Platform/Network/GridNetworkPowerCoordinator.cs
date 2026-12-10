@@ -267,7 +267,7 @@ internal sealed class GridNetworkPowerCoordinator
     internal void FunnelAll()
     {
         if (SaveManager.IsDecoding || !PlayerStore.HasInstance) return;
-        foreach (var item in PlayerStore.Instance.FindAllItem())
+        foreach (var item in StoredScans.Placed(PlayerStore.Instance))
             if (item.identifier == ControllerItem.ItemId) Funnel(item);
     }
 
@@ -325,7 +325,7 @@ internal sealed class GridNetworkPowerCoordinator
     {
         if (SaveManager.IsDecoding || !PlayerStore.HasInstance) return;
         var priced = new HashSet<GameItem>();
-        foreach (var controller in PlayerStore.Instance.FindAllItem())
+        foreach (var controller in StoredScans.Placed(PlayerStore.Instance))
         {
             if (controller.identifier != ControllerItem.ItemId || NativeControllerSlot.Item(controller) is not { } item ||
                 !NativeControllerSlot.IsConverter(item)) continue;

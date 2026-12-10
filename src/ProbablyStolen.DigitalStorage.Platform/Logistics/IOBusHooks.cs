@@ -23,9 +23,6 @@ public static class IOBusHooks
         return ImportBusOverflowRouter.StopsFallback(_service.RouteOverflow(grid, item));
     }
 
-    /// <summary>Called after each native hopper window of the night.</summary>
-    public static void OnNightWindow(int window) => _service?.OnNightWindow(window);
-
     /// <summary>Called after native or third-party code decodes a saved item tree.</summary>
     public static void OnItemTreeDecoded(GameItem root) => _service?.OnItemTreeDecoded(root);
 

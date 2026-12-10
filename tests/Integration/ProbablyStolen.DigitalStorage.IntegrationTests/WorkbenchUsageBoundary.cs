@@ -63,8 +63,11 @@ internal sealed class MachineryPanelRow : PixelElement
         }
     }
 
+    internal bool RejectPanelReads { get; set; }
+
     internal MachineryPanel? GetPanel(string role)
     {
+        if (RejectPanelReads) throw new InvalidOperationException("unexpected panel read");
         if (role == CellPages.PanelRole)
         {
             PagesPanelReads++;

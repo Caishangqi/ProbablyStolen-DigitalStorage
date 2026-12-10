@@ -36,7 +36,7 @@ internal static class BusInventoryEligibility
                 return Fail("bus_refuse_not_grid", BusTargetLoss.NotGrid, out refusalKey, out loss);
         }
 
-        if (StoredItemPresence.IsStoredInventory(target))
+        if (StoredItemVisibility.IsStoredInventory(target))
             return Fail("bus_refuse_network_machine", BusTargetLoss.TargetInaccessible, out refusalKey, out loss);
 
         var owner = target.GetParentItem();
@@ -52,7 +52,7 @@ internal static class BusInventoryEligibility
                 root = current;
             }
 
-            if (StoredItemPresence.IsStoredInventory(root.parentInventory))
+            if (StoredItemVisibility.IsStoredInventory(root.parentInventory))
                 return Fail("bus_refuse_network_machine", BusTargetLoss.TargetInaccessible, out refusalKey, out loss);
 
             var ownerId = owner.GetUniqueID();

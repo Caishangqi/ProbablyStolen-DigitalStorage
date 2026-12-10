@@ -2,6 +2,7 @@ using System;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Common.Domain.Recipes;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
+using ProbablyStolen.DigitalStorage.Platform.Storage;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Content;
 
@@ -23,7 +24,7 @@ internal sealed class ItemTypeBackfill
     internal void Run()
     {
         var updated = 0;
-        foreach (var item in EmporiumEntry.Instance.GetAllItems())
+        foreach (var item in StoredScans.Everything(EmporiumEntry.Instance))
         {
             if (item != null && Apply(item)) updated++;
         }

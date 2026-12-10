@@ -17,6 +17,7 @@ using ProbablyStolen.DigitalStorage.Platform.Api;
 using ProbablyStolen.DigitalStorage.Platform.Client;
 using ProbablyStolen.DigitalStorage.Platform.Client.Bus;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
+using ProbablyStolen.DigitalStorage.Platform.Compatibility;
 using ProbablyStolen.DigitalStorage.Platform.Content;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Energy;
@@ -55,7 +56,11 @@ public sealed class PlatformComposition : IDisposable
     private readonly StoredItemEvents _storedItems;
     private readonly StoredItemWindows _storedItemWindows;
     private StoredItemChangePipeline? _storedChanges;
-    private IDisposable? _nightSettlementHooks;
+    private IDisposable? _nightPassHooks;
+    private StoredCycleRunner? _cycleRunner;
+    private IDisposable? _busNightWindows;
+    private KeyValuePair<string, StoredCycleAction>[] _cycleActions = Array.Empty<KeyValuePair<string, StoredCycleAction>>();
+    private IReadOnlyList<StoredScanScopeResult> _scanScopes = Array.Empty<StoredScanScopeResult>();
     private readonly DigitalStorageSettings _settings;
     private readonly StorageVendors _vendors;
     private readonly StorageManualItem _manual;
@@ -355,6 +360,23 @@ public sealed class PlatformComposition : IDisposable
         return composition;
     }
 
+    // Runs once the registries freeze, before any game loads, so every scan of the session sees the same scopes.
+    private void InstallScanScopes(global::ProbablyStolen.DigitalStorage.Api.Registries.IReadOnlyRegistry<StoredScanScope> registry)
+    {
+        // The game's own scopes come first, so another mod's declaration on the same method cannot change their kind.
+        var results = StoredScanScopeInstaller.Install(registry.Entries
+            .OrderBy(entry => entry.Key.Namespace == _modId ? 0 : 1)
+            .Select(entry => new KeyValuePair<string, StoredScanScope>(entry.Key.ToString(), entry.Value)), new HarmonyGamePatchApplier(_modId));
+        _scanScopes = results;
+        foreach (var result in results.Where(result => result.Conflicts))
+            _logs.Comp.Warning("stored_scan_scope_conflict",
+                $"Scan scope {result.Id} on {result.Scope.Target} asks for {result.Scope.Kind}; {result.DuplicateOf!.Id} already puts {result.DuplicateOf.Scope.Kind} on it.");
+        foreach (var result in results.Where(result => !result.Applied && result.DuplicateOf == null))
+            _logs.Comp.Warning("stored_scan_scope_unbound", result.Found
+                ? $"Scan scope {result.Id} on {result.Scope.Target} could not be applied ({result.Error?.GetType().Name}); stored items stay visible to it."
+                : $"Scan scope {result.Id} found no method {result.Scope.Target}; stored items stay visible to it.");
+    }
+
     /// <summary>Groups this mod's logging controls in an already constructed native settings window.</summary>
     public void GroupLogSettings(LoadedMod? mod, CustomUIWindow? window)
     {
@@ -375,12 +397,22 @@ public sealed class PlatformComposition : IDisposable
         _contentApi.RegisterBuiltinBatch(batch =>
         {
             BuiltinModuleBays.Register(batch.Registries);
+            BuiltinStoredItemCycle.Register(batch.Registries);
             _vendors.RegisterCustomers(batch.Registries);
             TerminalFeatures.RegisterContent(batch.Registries);
         });
         _contentApi.AddBakeCallback(DigitalStorageRegistries.Customer, _customers.Bind);
         _contentApi.AddBakeCallback(DigitalStorageRegistries.VolatileItemFeature, registry =>
             VolatileFeatureRules.Publish(new VolatileFeatureRules(registry.Entries.Select(entry => entry.Value.IdentifierPrefix))));
+        _contentApi.AddBakeCallback(DigitalStorageRegistries.StoredCycleFlowRule, registry =>
+            StoredCellCycle.Publish(registry.Entries.Select(entry => (entry.Key.ToString(), entry.Value.Flows))));
+        _contentApi.AddBakeCallback(DigitalStorageRegistries.StoredCycleAction, registry =>
+        {
+            _cycleActions = registry.Entries
+                .Select(entry => new KeyValuePair<string, StoredCycleAction>(entry.Key.ToString(), entry.Value)).ToArray();
+            _cycleRunner?.Publish(_cycleActions);
+        });
+        _contentApi.AddBakeCallback(DigitalStorageRegistries.StoredScanScope, InstallScanScopes);
         _isEnabled = true;
         try
         {
@@ -444,11 +476,15 @@ public sealed class PlatformComposition : IDisposable
             StoredItemChangePipeline.Activate(_storedChanges);
             ModHook.OnGameLoadedInit += _storedChanges.OnGameLoading;
             ModHook.OnNewGameStarted += OnStoredChangesNewGameStarted;
-            _nightSettlementHooks = NightSettlementHooks.Attach(new StoredItemNightSettlement(
-                () => PlayerStore.Instance.FindAllItem(), StolenHelper.UpdateStolenItem,
+            _nightPassHooks = NightPassHooks.Attach(_events);
+            _cycleRunner = new StoredCycleRunner(_events, () => StoredScans.FrozenOwned(PlayerStore.Instance),
                 item => StoredItemChangePipeline.Report(item, restorable: false), StoredItemChangePipeline.ReconcileAll,
-                error => _logs.Storage.Warning("night_settlement_failed",
-                    $"Stored items could not settle for the night ({error.GetType().Name}).")));
+                (action, error) => _logs.Storage.Warning(action.Length == 0 ? "stored_cycle_failed" : "stored_cycle_action_failed",
+                    action.Length == 0
+                        ? $"Stored items could not go through the night ({error.GetType().Name})."
+                        : $"Nightly change {action} failed on a stored item ({error.GetType().Name})."));
+            _cycleRunner.Publish(_cycleActions);
+            _busNightWindows = _events.Subscribe<HopperWindowFinished>(window => _buses.OnNightWindow(window.Window));
             ExposeRuntime(_runtime);
             ExposeUiService(_tooltip.Service);
             ExposeContent(_contentApi);
@@ -554,8 +590,12 @@ public sealed class PlatformComposition : IDisposable
         ExposeContent(null);
         _moduleBayHooks?.Dispose();
         _moduleBayHooks = null;
-        _nightSettlementHooks?.Dispose();
-        _nightSettlementHooks = null;
+        _busNightWindows?.Dispose();
+        _busNightWindows = null;
+        _cycleRunner?.Dispose();
+        _cycleRunner = null;
+        _nightPassHooks?.Dispose();
+        _nightPassHooks = null;
         if (_storedChanges != null)
         {
             ModHook.OnGameLoadedInit -= _storedChanges.OnGameLoading;
@@ -565,6 +605,9 @@ public sealed class PlatformComposition : IDisposable
         }
         _contentApi.Dispose();
         VolatileFeatureRules.Reset();
+        StoredCellCycle.Reset();
+        StoredScanScopeInstaller.Remove(_scanScopes, new HarmonyGamePatchApplier(_modId));
+        _scanScopes = Array.Empty<StoredScanScopeResult>();
         StoredRootKeys.Clear();
         CellContentsTag.Clear();
         TerminalPictures.Clear();
@@ -621,7 +664,7 @@ public sealed class PlatformComposition : IDisposable
         if (!_isEnabled || _isDisposed || SaveManager.IsDecoding || EmporiumEntry.Instance == null ||
             !_settings.GetPreparseOnLoad())
             return;
-        CellContentsTag.Preparse(EmporiumEntry.Instance.GetAllItems().Where(item => CellPages.Tabs(item) != null).Distinct(),
+        CellContentsTag.Preparse(StoredScans.Everything(EmporiumEntry.Instance).Where(item => CellPages.Tabs(item) != null).Distinct(),
             _modId, static (modId, work) => ModHelper.RunInBackground(modId, work));
     }
 

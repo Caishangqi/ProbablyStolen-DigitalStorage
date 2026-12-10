@@ -28,7 +28,7 @@ internal sealed class ShapeRecoveryStrategy : ICellRecoveryStrategy
     public void Run()
     {
         if (SaveManager.IsDecoding) return;
-        var worldItems = EmporiumEntry.Instance.GetAllItems().ToArray();
+        var worldItems = StoredScans.Everything(EmporiumEntry.Instance).ToArray();
         var cells = worldItems.Where(item => CellPages.Tabs(item) != null).Distinct().ToArray();
 
         foreach (var cell in cells) TryRecover(cell);

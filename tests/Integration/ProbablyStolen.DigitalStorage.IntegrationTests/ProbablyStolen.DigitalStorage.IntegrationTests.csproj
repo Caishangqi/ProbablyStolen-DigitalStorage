@@ -18,6 +18,7 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Content\ContentApiContracts.cs" Link="Api\ContentApiContracts.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Content\CustomerDefinition.cs" Link="Api\CustomerDefinition.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Content\VolatileItemFeature.cs" Link="Api\VolatileItemFeature.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Content\StoredItemCycle.cs" Link="Api\StoredItemCycle.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StorageService.InventoryPolicies.cs" Link="Storage\StorageService.InventoryPolicies.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Integration\InventoryPolicies.cs" Link="Integration\InventoryPolicies.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Integration\InventoryCapabilities.cs" Link="Api\InventoryCapabilities.cs" />
@@ -139,7 +140,9 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellPages.cs" Link="Storage\CellPages.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellHealth.cs" Link="Storage\CellHealth.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Diagnostics\CellLogFields.cs" Link="Diagnostics\CellLogFields.cs" />
-    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredItemPresence.cs" Link="Storage\StoredItemPresence.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredItemVisibility.cs" Link="Storage\StoredItemVisibility.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredCellCycle.cs" Link="Storage\StoredCellCycle.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredScans.cs" Link="Storage\StoredScans.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\ReferenceEquality.cs" Link="Storage\ReferenceEquality.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredItemLocator.cs" Link="Storage\StoredItemLocator.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredItemChangeQueue.cs" Link="Storage\StoredItemChangeQueue.cs" />
@@ -147,7 +150,9 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredItemChangePipeline.cs" Link="Storage\StoredItemChangePipeline.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredItemReadScope.cs" Link="Storage\StoredItemReadScope.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\EnumTagChangeSignal.cs" Link="Storage\EnumTagChangeSignal.cs" />
-    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredItemNightSettlement.cs" Link="Storage\StoredItemNightSettlement.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\NightPassHooks.cs" Link="Storage\NightPassHooks.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredCycleRunner.cs" Link="Storage\StoredCycleRunner.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Events\NightPassEvents.cs" Link="Events\NightPassEvents.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StoredRootKeys.cs" Link="Storage\StoredRootKeys.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellReadProfile.cs" Link="Storage\CellReadProfile.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellContentsTag.cs" Link="Storage\CellContentsTag.cs" />
@@ -199,8 +204,6 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\ShopAssist\ShopAssistTargets.cs" Link="Compat\ShopAssist\ShopAssistTargets.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Storage\StorageResult.cs" Link="Api\StorageResult.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Storage\CellPageIdentity.cs" Link="Api\CellPageIdentity.cs" />
-    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Storage\OwnedItemLookup.cs" Link="Api\OwnedItemLookup.cs" />
-    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\BrewingExpansion\BrewingExpansionPlugin.cs" Link="Compat\BrewingExpansion\BrewingExpansionPlugin.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\CustomerStocking\*.cs" Link="Compat\CustomerStocking\%(Filename)%(Extension)" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\DsStocking\DsStockingBridge.cs" Link="Compat\DsStockingBridge.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\DsStocking\DsStockingPatches.cs" Link="Compat\DsStockingPatches.cs" />
@@ -209,6 +212,9 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\DsStocking\DsStockingTargets.cs" Link="Compat\DsStockingTargets.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\NightRun\*.cs" Link="Compat\%(Filename)%(Extension)" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\ProbablyIndustrial\*.cs" Link="Compat\%(Filename)%(Extension)" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\BrewingExpansion\BrewingExpansionPlugin.cs" Link="Compat\BrewingExpansion\BrewingExpansionPlugin.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\AgriExpansion\AgriExpansionPlugin.cs" Link="Compat\AgriExpansion\AgriExpansionPlugin.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\BiggerModuleSpace\BiggerModuleSpacePlugin.cs" Link="Compat\BiggerModuleSpace\BiggerModuleSpacePlugin.cs" />
   </ItemGroup>
 
   <ItemGroup>
