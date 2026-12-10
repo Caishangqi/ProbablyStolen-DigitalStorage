@@ -22,12 +22,6 @@
 !/tests/
 !/uv.lock
 !/workshop/
-!/.doc/
-/.doc/*
-!/.doc/probably-stolen/
-/.doc/probably-stolen/*
-!/.doc/probably-stolen/content-api.rst
-!/.doc/probably-stolen/tooltip-api.rst
 
 # game-refs/ holds per-branch copies of the game's managed DLLs for compiling and binding checks. It stays out of the
 # allowlist above and must never be admitted. Test projects need no entry: everything under /tests/ is admitted.
