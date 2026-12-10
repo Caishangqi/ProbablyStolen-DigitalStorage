@@ -615,6 +615,7 @@ def check_content(project: Path, output: Path) -> None:
         "integration_shopassist_contents", "integration_shopassist_contents_desc",
         "integration_industrial_section", "integration_industrial_label", "integration_industrial_tooltip",
         "integration_nightrun_section", "integration_nightrun_label", "integration_nightrun_tooltip",
+        "integration_brewing_expansion_section", "integration_brewing_expansion_label", "integration_brewing_expansion_tooltip",
         "integration_nightrun_protect_stored_items", "integration_nightrun_protect_stored_items_desc",
         "terminal_button_stacking_tip",
         "terminal_view_category", "terminal_button_category_config_tip",

@@ -47,10 +47,13 @@ internal sealed class MapUIManager
     internal bool IsOutside { get; set; }
 }
 
-internal sealed class PlayerStore
+public sealed class PlayerStore
 {
     internal static PlayerStore? Instance { get; set; }
     internal static bool HasInstance => Instance != null;
+    internal Func<bool, List<GameItem>>? ScanItems { get; set; }
+    internal List<GameItem> FindAllItem(bool isOwn = true) =>
+        (ScanItems ?? throw new InvalidOperationException("unexpected owned-item scan"))(isOwn);
     internal readonly object? storeService = null;
     internal int playerCash = 0;
     internal StoreClientInstance? currentClientInstance = null;

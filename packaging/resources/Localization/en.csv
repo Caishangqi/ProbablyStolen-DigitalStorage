@@ -583,6 +583,9 @@ integration_nightrun_label,Return items to their digital network
 integration_nightrun_tooltip,"NightRun can return whole items from your main inventory or equipped backpack to their original digital network. If the network refuses an item, NightRun uses its usual return options."
 integration_nightrun_protect_stored_items,Protect stored items from ground loss
 integration_nightrun_protect_stored_items_desc,NightRun skips stored items when deciding what is lost on the ground or what spills from a lost container. A storage cell can still be lost with everything inside it.
+integration_brewing_expansion_section,Brewing Expansion
+integration_brewing_expansion_label,Count manuals in digital storage
+integration_brewing_expansion_tooltip,Brewing Expansion counts manuals in your storage cells when checking whether to place a copy on the counter.
 tooltip_scroll_hint,Hold Alt and use the mouse wheel to scroll
 terminal_search_tip_title,Search by item name
 terminal_search_tip_tags,Search tags with {0} ({0}material)

@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using ProbablyStolen.DigitalStorage.Api.Storage;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Storage;
@@ -17,10 +19,13 @@ public static class StoredItemPresence
     /// <summary>Removes from <paramref name="items"/> every item lying on a cell page or inside such an item.</summary>
     /// <param name="items">The game's item list.</param>
     /// <param name="leftOut">Receives the removed items, or null.</param>
-    public static void HideStored(List<GameItem>? items, List<GameItem>? leftOut = null)
+    public static void HideStored(List<GameItem>? items, List<GameItem>? leftOut = null) => FilterPlayerItems(items, leftOut, null);
+
+    /// <summary>Filters a native scan and captures stored candidates only for the requesting call.</summary>
+    public static void FilterPlayerItems(List<GameItem>? items, List<GameItem>? leftOut, object? state)
     {
         if (items == null || items.Count == 0) return;
-        var known = new Dictionary<GameInventory, bool>(InventoryComparer.Instance);
+        var known = new Dictionary<GameInventory, GameItem?>(InventoryComparer.Instance);
         try
         {
             // Decided for every item before removing any, so a failure leaves the game's list whole.
@@ -28,11 +33,23 @@ public static class StoredItemPresence
             var any = false;
             for (var index = 0; index < items.Count; index++)
             {
-                hidden[index] = items[index] != null && IsStored(items[index].parentInventory, known);
+                hidden[index] = items[index] != null && StoredCell(items[index].parentInventory, known) != null;
                 any |= hidden[index];
             }
 
             if (!any) return;
+            if (state is OwnedItemLookup lookup)
+            {
+                try
+                {
+                    lookup.Collect(items, hidden, item => StoredCell(item.parentInventory, known) is { } cell && GeneralHelper.IsItemOwned(cell));
+                }
+                catch (Exception error)
+                {
+                    PlatformLogs.Current?.Storage.Warning("owned_item_lookup_failed", $"stored item lookup failed ({error.GetType().Name}).");
+                }
+            }
+
             var kept = 0;
             for (var index = 0; index < items.Count; index++)
             {
@@ -49,12 +66,15 @@ public static class StoredItemPresence
         }
     }
 
+    /// <summary>Claims a pending presence check before the native scan can make any nested calls.</summary>
+    public static object? BeginPlayerScan(PlayerStore store, bool owned) => OwnedItemLookup.Take(store, owned);
+
     /// <summary>Allows native liquid updates for containers outside storage cells.</summary>
     public static bool ShouldUpdateLiquid(GameItem? container)
     {
         try
         {
-            return !IsStored(container?.parentInventory, known: null);
+            return StoredCell(container?.parentInventory, known: null) == null;
         }
         catch (System.Exception error)
         {
@@ -64,17 +84,17 @@ public static class StoredItemPresence
     }
 
     /// <summary>Gets whether <paramref name="inventory"/> is a digital storage cell page or lies inside a stored item.</summary>
-    internal static bool IsStoredInventory(GameInventory? inventory) => IsStored(inventory, known: null);
+    internal static bool IsStoredInventory(GameInventory? inventory) => StoredCell(inventory, known: null) != null;
 
     // Each inventory is remembered for bulk scans, so items sharing containers cost one walk.
-    private static bool IsStored(GameInventory? inventory, Dictionary<GameInventory, bool>? known)
+    private static GameItem? StoredCell(GameInventory? inventory, Dictionary<GameInventory, GameItem?>? known)
     {
-        if (inventory == null) return false;
+        if (inventory == null) return null;
         if (known != null && known.TryGetValue(inventory, out var found)) return found;
         var owner = GraphUtils.FindParentType<GameItem>(inventory);
-        var stored = IsPage(inventory, owner) || owner != null && IsStored(owner.parentInventory, known);
-        if (known != null) known[inventory] = stored;
-        return stored;
+        var cell = IsPage(inventory, owner) ? owner : StoredCell(owner?.parentInventory, known);
+        if (known != null) known[inventory] = cell;
+        return cell;
     }
 
     // Only storage pages have insertion locked by this mod; the page list confirms it belongs to a cell.

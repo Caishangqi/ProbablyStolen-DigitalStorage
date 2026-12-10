@@ -10,6 +10,7 @@ using ProbablyStolen.DigitalStorage.Api.Networking;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Api.Storage;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
+using ProbablyStolen.DigitalStorage.Compat.BrewingExpansion;
 using ProbablyStolen.DigitalStorage.Compat.CustomerStocking;
 using ProbablyStolen.DigitalStorage.Platform.Integration;
 
@@ -670,6 +671,50 @@ public sealed class IntegrationHostTests
         Assert.That(_settings.Status[Uid](), Is.EqualTo(active ? IntegrationHost.StatusActiveUnverified : IntegrationHost.StatusDisabled));
         Assert.That(_patcher.Applied, Has.Count.EqualTo(active ? 1 : 0));
         Assert.That(_log.Last().Verified, Is.False);
+    }
+
+    [TestCase("3.6.8.7", null, true, nameof(IntegrationState.Active), false)]
+    [TestCase("3.7.0", null, true, nameof(IntegrationState.Active), true)]
+    [TestCase("", null, true, nameof(IntegrationState.Active), true)]
+    [TestCase("preview", null, true, nameof(IntegrationState.Active), true)]
+    [TestCase("3.7.0", false, true, nameof(IntegrationState.Disabled), false)]
+    [TestCase("3.6.8.7", null, false, nameof(IntegrationState.Incompatible), false)]
+    [TestCase("3.7.0", null, false, nameof(IntegrationState.Incompatible), true)]
+    public void BrewingExpansion_UsesSharedDefaultOnSwitchAndProbesBothBindings(string version, bool? savedSwitch,
+        bool valid, string expected, bool warns)
+    {
+        var plugin = new BrewingExpansionPlugin();
+        _environment.Installed.Add(plugin.RequiredModId);
+        _environment.Enabled.Add(plugin.RequiredModId);
+        _environment.Running.Add(plugin.RequiredModId);
+        _environment.Versions[plugin.RequiredModId] = version;
+        if (savedSwitch.HasValue) _settings.Values[plugin.PluginUid] = savedSwitch.Value;
+        var warnings = new RecordingIntegrationLog();
+        PatchProcessor.OriginalInstructions = method => !valid && method.Name == "RestoreCounter" ? new() :
+            global::BrewingExpansion.Formal.ManualCheckInstructions.For(method);
+        try
+        {
+            using var host = new IntegrationHost(new[] { plugin }, _environment, _patcher, _settings,
+                new FakeRuntime(), _log.Add, pluginLog: _ => warnings);
+            host.Initialize();
+            host.Enable();
+            host.OnModsLoaded();
+
+            Assert.That(_settings.Verified[plugin.PluginUid], Is.True, "Every version uses the shared switch.");
+            Assert.That(_settings.Defaults[plugin.PluginUid], Is.True);
+            Assert.That(host.StateOf(plugin.PluginUid).ToString(), Is.EqualTo(expected));
+            Assert.That(warnings.Lines.Count(line => line.StartsWith("brewing_expansion_version_unverified ", StringComparison.Ordinal)),
+                Is.EqualTo(warns ? 1 : 0));
+            var active = expected == nameof(IntegrationState.Active);
+            Assert.That(_patcher.Applied.Select(patch => patch.Target.Name), Is.EqualTo(active
+                ? new[] { "Deliver", "RestoreCounter" } : Array.Empty<string>()));
+            if (active)
+                Assert.That(_patcher.Applied.Last().Target.GetParameters().Single().ParameterType, Is.EqualTo(typeof(bool)));
+        }
+        finally
+        {
+            PatchProcessor.OriginalInstructions = null;
+        }
     }
 
     [TestCase("1.6.4", null, "enabled", true)]

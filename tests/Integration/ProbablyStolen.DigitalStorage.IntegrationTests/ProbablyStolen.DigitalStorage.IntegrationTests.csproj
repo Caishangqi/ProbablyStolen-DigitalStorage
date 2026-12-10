@@ -199,6 +199,8 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\ShopAssist\ShopAssistTargets.cs" Link="Compat\ShopAssist\ShopAssistTargets.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Storage\StorageResult.cs" Link="Api\StorageResult.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Storage\CellPageIdentity.cs" Link="Api\CellPageIdentity.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Storage\OwnedItemLookup.cs" Link="Api\OwnedItemLookup.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\BrewingExpansion\BrewingExpansionPlugin.cs" Link="Compat\BrewingExpansion\BrewingExpansionPlugin.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\CustomerStocking\*.cs" Link="Compat\CustomerStocking\%(Filename)%(Extension)" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\DsStocking\DsStockingBridge.cs" Link="Compat\DsStockingBridge.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\DsStocking\DsStockingPatches.cs" Link="Compat\DsStockingPatches.cs" />
