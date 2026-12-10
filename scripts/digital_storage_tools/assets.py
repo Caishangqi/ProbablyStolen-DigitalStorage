@@ -617,6 +617,7 @@ def check_content(project: Path, output: Path) -> None:
         "integration_shopassist_auto", "integration_shopassist_auto_desc",
         "integration_shopassist_stacks", "integration_shopassist_stacks_desc",
         "integration_shopassist_contents", "integration_shopassist_contents_desc",
+        "mod_menu_name", "mod_menu_description",
         "integration_industrial_section", "integration_industrial_label", "integration_industrial_tooltip",
         "integration_nightrun_section", "integration_nightrun_label", "integration_nightrun_tooltip",
         "integration_nightrun_protect_stored_items", "integration_nightrun_protect_stored_items_desc",

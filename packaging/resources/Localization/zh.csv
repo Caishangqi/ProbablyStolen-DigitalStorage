@@ -978,3 +978,5 @@ integration_shopassist_stacks,补足预算时可整堆上货
 integration_shopassist_stacks_desc,柜台放得下、预算足够、剩余库存也达到保留量时，才会整堆上货。按件上货时，只选单独存放的物品。
 integration_shopassist_contents,上货时带上容器内的物品
 integration_shopassist_contents_desc,店铺助手会逐件检查容器内物品是否符合保护和保留量规则，全部符合才会连同容器一起上柜。
+mod_menu_name,数字存储
+mod_menu_description,数字存储网络。通过终端搜索、存入和取出网络中的物品。

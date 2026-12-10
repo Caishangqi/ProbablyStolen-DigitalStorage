@@ -39,6 +39,8 @@ internal static class GamePatchGroups
         BusTargetDiscoveryPatch.Group(),
         CellContentsSavePatch.Group(),
         LocaleSelectionPatch.Group(),
-        ModConfigWindowPatch.Group()
+        ModConfigWindowPatch.Group(),
+        ModMenuLocalizationPatch.Group(),
+        ModSourceTooltipLocalizationPatch.Group()
     };
 }

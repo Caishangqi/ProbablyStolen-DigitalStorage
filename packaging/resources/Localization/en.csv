@@ -978,3 +978,5 @@ integration_shopassist_stacks,Use whole stacks to fill the budget
 integration_shopassist_stacks_desc,"A whole stack must fit on the counter, stay within the budget, and leave enough stock in reserve. Single-item stocking only picks items stored individually."
 integration_shopassist_contents,Stock containers with their contents
 integration_shopassist_contents_desc,Shop Assist checks every item inside against its protection and reserve rules before stocking a filled container.
+mod_menu_name,Digital Storage
+mod_menu_description,"A digital storage network. Search, store and take items across the network from a terminal."
