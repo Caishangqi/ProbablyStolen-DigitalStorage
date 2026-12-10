@@ -585,7 +585,7 @@ integration_nightrun_protect_stored_items,防止元件内的物品单独丢失
 integration_nightrun_protect_stored_items_desc,NightRun 处理地面遗失时会跳过元件内的物品，遗失的容器散落物品时也一样。元件本身仍可能连同里面的物品一起丢失。
 integration_brewing_expansion_section,酿酒拓展
 integration_brewing_expansion_label,检查数字存储中的手册
-integration_brewing_expansion_tooltip,酿酒拓展在向柜台发放或恢复手册前会检查你拥有的存储元件。已存入的手册无需重复领取。
+integration_brewing_expansion_tooltip,酿酒拓展补发手册或恢复柜台上的手册前，会先检查你拥有的存储元件。
 tooltip_scroll_hint,按住 Alt 并滚动鼠标滚轮查看提示
 terminal_search_tip_title,按物品名称搜索
 terminal_search_tip_tags,用 {0} 搜索标签（{0}材料）

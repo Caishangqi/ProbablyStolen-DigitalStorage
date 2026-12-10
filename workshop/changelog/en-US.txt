@@ -1,7 +1,6 @@
-1.1.0
+1.1.1
 
-The terminal and machine windows have been rebuilt around native game panels.
+Fixed duplicate Brewing Expansion manuals when you already have a copy in digital storage.
 
-- Machine inventories stay in their native windows. Page, dock, and flyout changes update together, while local changes redraw only the affected section.
-- The UI extension API is now v4. Plugins using the previous UI extension API need to migrate.
-- Improved Customer Stocking compatibility across versions.
+- Brewing Expansion checks your storage cells before handing out a replacement or restoring a copy on the counter. This includes standalone cells and cells in offline networks.
+- The integration covers the brewing manual and hydroponics guide. It's on by default and can be turned off in the mod settings.
