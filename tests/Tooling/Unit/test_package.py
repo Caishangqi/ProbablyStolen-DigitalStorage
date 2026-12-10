@@ -118,6 +118,11 @@ class PackageValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(PackageValidationError, "ModVersion must not be empty"):
             validate_package_directory(self.package_directory)
 
+    def test_game_versions_must_cover_the_public_and_both_1_0_lines(self) -> None:
+        self._replace_manifest_text("    <Version>1.0.1</Version>\n", "")
+        with self.assertRaisesRegex(PackageValidationError, "Expected GameVersions"):
+            validate_package_directory(self.package_directory)
+
     def test_manifest_listing_both_platform_names_is_rejected(self) -> None:
         path = self.package_directory / "manifest.xml"
         text = path.read_text(encoding="utf-8").replace(

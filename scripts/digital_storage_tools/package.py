@@ -18,7 +18,8 @@ EXPECTED_ID = "digital_storage"
 EXPECTED_NAME = "Digital Storage"
 EXPECTED_AUTHOR = "Caizii"
 # The mods menu compares only the leading digits and dots of Application.version, ignoring the letter suffix.
-EXPECTED_GAME_VERSION = "0.46"
+# 0.46 keeps the public branch green; the 1.0 game ignores pre-1.0 entries and checks the dotted versions.
+EXPECTED_GAME_VERSIONS = ["0.46", "1.0.0", "1.0.1"]
 SOURCE_MANIFEST_PATH = Path(__file__).resolve().parents[2] / "packaging/manifest.xml"
 LAYOUT_PATH = Path(__file__).resolve().parents[2] / "packaging/package-files.json"
 INSTALLED_LAYOUT_PATH = Path(__file__).resolve().parents[2] / "packaging/installed-layouts.json"
@@ -144,10 +145,8 @@ def validate_manifest_stream(
     if any(version.tag != "Version" for version in versions):
         raise PackageValidationError("GameVersions may contain only Version elements.")
     version_values = [_element_text(version, "GameVersions/Version") for version in versions]
-    if require_current_metadata and version_values != [EXPECTED_GAME_VERSION]:
-        raise PackageValidationError(
-            f"Expected GameVersions [{EXPECTED_GAME_VERSION!r}], got {version_values!r}."
-        )
+    if require_current_metadata and version_values != EXPECTED_GAME_VERSIONS:
+        raise PackageValidationError(f"Expected GameVersions {EXPECTED_GAME_VERSIONS!r}, got {version_values!r}.")
 
     for container_name in ("Prerequisites", "Capabilities"):
         container = fields[container_name]
