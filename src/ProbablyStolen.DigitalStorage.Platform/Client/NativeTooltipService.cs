@@ -12,12 +12,12 @@ using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client;
 
-/// <summary>Game adapter for the public tooltip contracts. All UI calls are made on the game UI thread.</summary>
-internal sealed class NativeTooltipService : ITooltipService, IDisposable
+/// <summary>Native tooltip rendering and owned hover bindings. All UI calls are made on the game UI thread.</summary>
+internal sealed class NativeTooltipService : IDisposable
 {
     private readonly List<TooltipGroup> _groups = new();
-    private readonly Dictionary<string, ObstacleRegistration> _obstacles = new(StringComparer.Ordinal);
-    private readonly Dictionary<CustomUIElement, Binding> _bindings = new();
+    private readonly Dictionary<UiObstacleKey, ObstacleRegistration> _obstacles = new();
+    private readonly Dictionary<GameObject, Binding> _bindings = new();
     private readonly Func<Sprite?> _rgbFrame;
     private readonly Action<string> _log;
     private readonly int _mainThreadId;
@@ -39,45 +39,54 @@ internal sealed class NativeTooltipService : ITooltipService, IDisposable
         _mainThreadId = Thread.CurrentThread.ManagedThreadId;
     }
 
-    public ITooltip CreateTooltip(object owner) => CreateGroup(owner, preferPopupAnchor: false);
+    internal event Action? SweepDestroyedOwners;
 
-    internal ITooltip CreatePopupTooltip(RectTransform popup) => CreateGroup(popup.gameObject, preferPopupAnchor: true);
-
-    private TooltipGroup CreateGroup(object owner, bool preferPopupAnchor)
+    internal IUiTooltip CreateAnchoredTooltip(UnityEngine.Object owner)
     {
         if (owner == null) throw new ArgumentNullException(nameof(owner));
-        ThrowIfDisposed();
-        ThrowIfWrongThread();
-        var group = new TooltipGroup(this, owner, preferPopupAnchor);
+        return CreateGroup(owner, useNativeAnchor: false, preferHorizontal: false);
+    }
+
+    internal IUiTooltip CreateSupplementalTooltip(object owner) =>
+        CreateGroup(owner, useNativeAnchor: true, preferHorizontal: false);
+
+    internal IUiTooltip CreatePopupTooltip(RectTransform popup) =>
+        CreateGroup(popup.gameObject, useNativeAnchor: false, preferHorizontal: true);
+
+    private TooltipGroup CreateGroup(object owner, bool useNativeAnchor, bool preferHorizontal)
+    {
+        if (owner == null) throw new ArgumentNullException(nameof(owner));
+        EnsureAccess();
+        var group = new TooltipGroup(this, owner, useNativeAnchor, preferHorizontal);
         _groups.Add(group);
         EnsureDriver();
         return group;
     }
 
-    public IDisposable SetTooltip(CustomUIElement element, string text, object owner)
+    internal IDisposable BindTooltip(GameObject target, string text)
     {
-        if (element == null) throw new ArgumentNullException(nameof(element));
-        if (owner == null) throw new ArgumentNullException(nameof(owner));
-        ThrowIfDisposed();
-        ThrowIfWrongThread();
-        return BindTooltip(element, text, owner, button: false);
+        EnsureAccess();
+        if (target == null) throw new ArgumentNullException(nameof(target));
+        return BindTooltip(target, text, button: false);
     }
 
-    internal void SetButtonTooltip(CustomUIElement element, string text)
+    internal void SetButtonTooltip(UiControl element, string text)
     {
-        ThrowIfDisposed();
-        ThrowIfWrongThread();
+        EnsureAccess();
+        if (element.Root == null) return;
         if (string.IsNullOrEmpty(text))
         {
-            ClearTooltip(element);
+            ClearTooltip(element.Root);
             return;
         }
-        if (_bindings.TryGetValue(element, out var binding) && binding.Trigger is { IsButton: true } trigger && trigger != null)
+        if (_bindings.TryGetValue(element.Root, out var binding) && binding.Trigger is { IsButton: true } trigger && trigger != null)
         {
             trigger.tooltipText = text;
             return;
         }
-        BindTooltip(element, text, element, button: true);
+        // As in the native control binding, a label needs a raycast target to receive pointer events.
+        if (element.TooltipText != null) element.TooltipText.raycastTarget = true;
+        BindTooltip(element.Root, text, button: true);
     }
 
     internal bool TryShowButtonTooltip(DigitalStorageTooltipTrigger trigger)
@@ -89,47 +98,39 @@ internal sealed class NativeTooltipService : ITooltipService, IDisposable
 
     internal void HideButtonTooltip(DigitalStorageTooltipTrigger trigger) => _buttonTooltip?.Hide(trigger);
 
-    private IDisposable BindTooltip(CustomUIElement element, string text, object owner, bool button)
+    private IDisposable BindTooltip(GameObject target, string text, bool button)
     {
-        if (_bindings.TryGetValue(element, out var previous)) previous.Dispose();
-        if (element.root == null || string.IsNullOrEmpty(text)) return new ActionDisposable(() => { });
-        var trigger = element.root.AddComponent<DigitalStorageTooltipTrigger>();
+        ClearTooltip(target);
+        if (string.IsNullOrEmpty(text)) return EmptyBinding.Instance;
+        var trigger = target.AddComponent<DigitalStorageTooltipTrigger>();
         trigger.tooltipText = text;
         if (button) trigger.UseButtonTooltip(this);
-        // A plain label receives no pointer events, so its hint, such as the full name of a cut-off field, would never
-        // show. The native SetTooltip makes the same change.
-        if (element.text != null) element.text.raycastTarget = true;
-        var binding = new Binding(this, element, trigger, owner);
-        _bindings[element] = binding;
+        var binding = new Binding(this, target, trigger);
+        _bindings[target] = binding;
         EnsureDriver();
         return binding;
     }
 
-    internal void ClearTooltip(CustomUIElement element)
+    private void ClearTooltip(GameObject target)
     {
-        ThrowIfWrongThread();
-        if (_bindings.TryGetValue(element, out var binding)) binding.Dispose();
-        if (element?.root == null) return;
-        foreach (var trigger in element.root.GetComponents<DigitalStorageTooltipTrigger>())
-            UnityEngine.Object.Destroy(trigger);
+        if (_bindings.TryGetValue(target, out var binding)) binding.Dispose();
     }
 
-    public IDisposable RegisterObstacle(string id, Func<IReadOnlyList<RectTransform>> provider)
+    internal IDisposable RegisterObstacle(string id, object owner, Func<IReadOnlyList<RectTransform>> provider)
     {
+        EnsureAccess();
         if (string.IsNullOrWhiteSpace(id)) throw new ArgumentException("An obstacle id is required.", nameof(id));
+        if (owner == null || IsOwnerDestroyed(owner)) throw new ArgumentNullException(nameof(owner));
         if (provider == null) throw new ArgumentNullException(nameof(provider));
-        ThrowIfDisposed();
-        ThrowIfWrongThread();
-        var registration = new ObstacleRegistration(this, id, provider);
-        if (_obstacles.TryGetValue(id, out var old)) old.Dispose();
-        _obstacles[id] = registration;
+        var key = new UiObstacleKey(owner, id);
+        var registration = new ObstacleRegistration(this, key, owner, provider);
+        if (_obstacles.TryGetValue(key, out var old)) old.Dispose();
+        _obstacles[key] = registration;
+        if (owner is UnityEngine.Object) EnsureDriver();
         return registration;
     }
 
-    public bool TryConsumeScroll(bool altHeld, float wheelDelta, int frameId) =>
-        TryConsumeScroll(altHeld, wheelDelta, frameId, null);
-
-    internal bool TryConsumeScroll(bool altHeld, float wheelDelta, int frameId, ITooltip? target)
+    internal bool TryConsumeScroll(bool altHeld, float wheelDelta, int frameId, IUiTooltip? target = null)
     {
         ThrowIfWrongThread();
         if (_disposed || !altHeld || wheelDelta == 0f || _lastConsumedFrame == frameId || _visibleGroupCount == 0) return false;
@@ -137,7 +138,7 @@ internal sealed class NativeTooltipService : ITooltipService, IDisposable
         {
             var group = _groups[index];
             if (!group.IsVisible || (target != null && !ReferenceEquals(target, group))) continue;
-            if (!IsOwnerAlive(group.Owner)) { group.Dispose(); continue; }
+            if (!group.CheckOwner()) continue;
             group.PrepareForScroll(frameId);
             if (!group.IsVisible || !group.IsOverflowing) continue;
             group.Scroll(wheelDelta);
@@ -156,10 +157,15 @@ internal sealed class NativeTooltipService : ITooltipService, IDisposable
         // A hidden control, such as the storage view under a sub-page, shows again later with the same element, so its
         // hint stays bound until the control is destroyed.
         foreach (var binding in _bindingSweep)
-            if (IsOwnerDestroyed(binding.Owner)) binding.Dispose();
+            if (binding.Target == null) binding.Dispose();
         _bindingSweep.Clear();
         for (var index = _groups.Count - 1; index >= 0; index--)
-            if (!IsOwnerAlive(_groups[index].Owner)) _groups[index].Dispose();
+            _groups[index].CheckOwner();
+        SnapshotObstacles();
+        foreach (var obstacle in _obstacleSnapshot)
+            if (IsOwnerDestroyed(obstacle.Owner)) obstacle.Dispose();
+        _obstacleSnapshot.Clear();
+        SweepDestroyedOwners?.Invoke();
     }
 
     internal void Tick(TooltipServiceDriver driver)
@@ -218,23 +224,29 @@ internal sealed class NativeTooltipService : ITooltipService, IDisposable
 
     internal void Remove(TooltipGroup group) => _groups.Remove(group);
 
+    private void SnapshotObstacles()
+    {
+        _obstacleSnapshot.Clear();
+        foreach (var registration in _obstacles.Values) _obstacleSnapshot.Add(registration);
+    }
+
     internal void FillObstacles(TooltipGroup group, RectTransform parent, double parentLeft, double parentTop,
         List<ClientLayout.TooltipRect> result)
     {
         result.Clear();
-        _obstacleSnapshot.Clear();
-        foreach (var registration in _obstacles.Values) _obstacleSnapshot.Add(registration);
+        SnapshotObstacles();
         foreach (var registration in _obstacleSnapshot)
         {
-            if (_disposed || registration.IsDisposed) continue;
+            if (_disposed || registration.IsDisposed || !IsOwnerAlive(registration.Owner)) continue;
             try
             {
-                var transforms = registration.Provider();
-                if (transforms == null) continue;
+                var transforms = registration.Read();
+                if (transforms == null || registration.IsDisposed) continue;
                 for (var index = 0; index < transforms.Count; index++)
                 {
                     var transform = transforms[index];
-                    if (transform != null) result.Add(group.LayoutRect(parent, transform, parentLeft, parentTop));
+                    if (transform != null && transform.gameObject.activeInHierarchy)
+                        result.Add(group.LayoutRect(parent, transform, parentLeft, parentTop));
                 }
             }
             catch (Exception error)
@@ -262,97 +274,124 @@ internal sealed class NativeTooltipService : ITooltipService, IDisposable
             iterator.Current.Dispose();
         }
         while (_groups.Count > 0) _groups[_groups.Count - 1].Dispose();
-        _obstacles.Clear();
+        while (_obstacles.Count > 0)
+        {
+            using var iterator = _obstacles.Values.GetEnumerator();
+            iterator.MoveNext();
+            iterator.Current.Dispose();
+        }
+        SweepDestroyedOwners = null;
     }
 
     private void RemoveObstacle(ObstacleRegistration registration)
     {
         ThrowIfWrongThread();
-        if (_obstacles.TryGetValue(registration.Id, out var current) && ReferenceEquals(current, registration))
-            _obstacles.Remove(registration.Id);
+        if (_obstacles.TryGetValue(registration.Key, out var current) && ReferenceEquals(current, registration))
+            _obstacles.Remove(registration.Key);
     }
 
     private void RemoveBinding(Binding binding)
     {
         ThrowIfWrongThread();
-        if (_bindings.TryGetValue(binding.Element, out var current) && ReferenceEquals(current, binding))
-            _bindings.Remove(binding.Element);
+        if (_bindings.TryGetValue(binding.Target, out var current) && ReferenceEquals(current, binding))
+            _bindings.Remove(binding.Target);
         if (binding.Trigger != null)
         {
-            if (binding.Trigger.IsButton) binding.Trigger.enabled = false;
+            binding.Trigger.enabled = false;
             binding.Trigger.tooltipText = string.Empty;
             UnityEngine.Object.Destroy(binding.Trigger);
         }
     }
 
-    private static bool IsOwnerDestroyed(object owner) => owner switch
+    internal static bool IsOwnerDestroyed(object? owner) => owner is UnityEngine.Object unityObject && unityObject == null;
+
+    private static bool IsOwnerAlive(object? owner) => owner switch
     {
-        CustomUIElement element => element.root == null,
-        UnityEngine.Object unityObject => unityObject == null,
-        _ => false
+        Behaviour behaviour => behaviour != null && behaviour.isActiveAndEnabled,
+        GameObject gameObject => gameObject != null && gameObject.activeInHierarchy,
+        Component component => component != null && component.gameObject.activeInHierarchy,
+        _ => !IsOwnerDestroyed(owner)
     };
 
-    private static bool IsOwnerAlive(object owner)
+    internal void EnsureAccess()
     {
-        if (owner is CustomUIElement element) return element.root != null && element.root.activeInHierarchy;
-        if (owner is Behaviour behaviour) return behaviour != null && behaviour.isActiveAndEnabled;
-        if (owner is GameObject gameObject) return gameObject != null && gameObject.activeInHierarchy;
-        if (owner is UnityEngine.Object unityObject) return unityObject != null;
-        return true;
-    }
-
-    private void ThrowIfDisposed()
-    {
+        ThrowIfWrongThread();
         if (_disposed) throw new ObjectDisposedException(nameof(NativeTooltipService));
     }
 
-    private void ThrowIfWrongThread()
+    internal void ThrowIfWrongThread()
     {
         if (Thread.CurrentThread.ManagedThreadId != _mainThreadId)
             throw new InvalidOperationException("Tooltip UI access is main thread only.");
     }
 
-    private sealed class ActionDisposable : IDisposable
+    private sealed class EmptyBinding : IDisposable
     {
-        private Action? _dispose;
-        internal ActionDisposable(Action dispose) => _dispose = dispose;
-        public void Dispose()
-        {
-            var dispose = _dispose;
-            _dispose = null;
-            dispose?.Invoke();
-        }
+        internal static readonly EmptyBinding Instance = new();
+        public void Dispose() { }
     }
 
     private sealed class ObstacleRegistration : IDisposable
     {
         private readonly NativeTooltipService _service;
-        private bool _disposed;
-        internal ObstacleRegistration(NativeTooltipService service, string id, Func<IReadOnlyList<RectTransform>> provider)
-        { _service = service; Id = id; Provider = provider; }
+        private Func<IReadOnlyList<RectTransform>>? _provider;
+
+        internal ObstacleRegistration(NativeTooltipService service, UiObstacleKey key, object owner,
+            Func<IReadOnlyList<RectTransform>> provider)
+        {
+            _service = service;
+            Key = key;
+            Id = key.Id;
+            Owner = owner;
+            _provider = provider;
+        }
+
+        internal UiObstacleKey Key { get; }
         internal string Id { get; }
-        internal bool IsDisposed => _disposed;
-        internal Func<IReadOnlyList<RectTransform>> Provider { get; }
-        public void Dispose() { _service.ThrowIfWrongThread(); if (_disposed) return; _disposed = true; _service.RemoveObstacle(this); }
+        internal object? Owner { get; private set; }
+        internal bool IsDisposed => _provider == null;
+        internal IReadOnlyList<RectTransform>? Read() => _provider?.Invoke();
+
+        public void Dispose()
+        {
+            _service.ThrowIfWrongThread();
+            if (IsDisposed) return;
+            _provider = null;
+            Owner = null;
+            _service.RemoveObstacle(this);
+        }
     }
 
     private sealed class Binding : IDisposable
     {
         private readonly NativeTooltipService _service;
         private bool _disposed;
-        internal Binding(NativeTooltipService service, CustomUIElement element, DigitalStorageTooltipTrigger? trigger, object owner)
-        { _service = service; Element = element; Trigger = trigger; Owner = owner; }
-        internal CustomUIElement Element { get; }
-        internal DigitalStorageTooltipTrigger? Trigger { get; }
-        internal object Owner { get; }
-        public void Dispose() { _service.ThrowIfWrongThread(); if (_disposed) return; _disposed = true; _service.RemoveBinding(this); }
+
+        internal Binding(NativeTooltipService service, GameObject target, DigitalStorageTooltipTrigger trigger)
+        {
+            _service = service;
+            Target = target;
+            Trigger = trigger;
+        }
+
+        internal GameObject Target { get; }
+        internal DigitalStorageTooltipTrigger Trigger { get; }
+
+        public void Dispose()
+        {
+            _service.ThrowIfWrongThread();
+            if (_disposed) return;
+            _disposed = true;
+            _service.RemoveBinding(this);
+        }
     }
 
-    internal sealed class TooltipGroup : ITooltip
+    internal sealed class TooltipGroup : IUiTooltip
     {
         private readonly NativeTooltipService _service;
         private readonly object _owner;
-        private readonly bool _preferPopupAnchor;
+        private readonly bool _useNativeAnchor;
+        private readonly bool _preferHorizontal;
         private readonly Dictionary<string, TooltipPanel> _panels = new(StringComparer.Ordinal);
         private readonly ClientLayout.TooltipScrollState _scroll = new();
         private readonly List<TooltipPanel> _activePanels = new();
@@ -374,9 +413,22 @@ internal sealed class NativeTooltipService : ITooltipService, IDisposable
         private string _source = string.Empty;
         private readonly ClientLayout.TooltipLayoutFrameGate _layoutFrame = new();
 
-        internal TooltipGroup(NativeTooltipService service, object owner, bool preferPopupAnchor)
-        { _service = service; _owner = owner; _preferPopupAnchor = preferPopupAnchor; }
-        internal object Owner => _owner;
+        internal TooltipGroup(NativeTooltipService service, object owner, bool useNativeAnchor, bool preferHorizontal)
+        {
+            _service = service;
+            _owner = owner;
+            _useNativeAnchor = useNativeAnchor;
+            _preferHorizontal = preferHorizontal;
+        }
+
+        internal bool CheckOwner()
+        {
+            if (IsOwnerAlive(_owner)) return true;
+            if (_useNativeAnchor || _preferHorizontal || IsOwnerDestroyed(_owner)) Dispose();
+            else Hide();
+            return false;
+        }
+
         internal bool IsVisible => _visible;
         internal bool IsOverflowing => _layoutFrame.IsValid && _scroll.IsOverflowing;
         internal NativeTooltipService Service => _service;
@@ -389,7 +441,7 @@ internal sealed class NativeTooltipService : ITooltipService, IDisposable
         internal void Tick()
         {
             if (_disposed || !_visible) return;
-            if (!IsOwnerAlive(_owner)) { Dispose(); return; }
+            if (!CheckOwner()) return;
             if (_layoutFrame.TryBegin(Time.frameCount)) Layout();
         }
 
@@ -420,7 +472,7 @@ internal sealed class NativeTooltipService : ITooltipService, IDisposable
             InvalidateLayout();
         }
 
-        public ITooltipPanel AddPanel(string id, int order)
+        public UiTooltipPanel AddPanel(string id, int order)
         {
             if (string.IsNullOrWhiteSpace(id)) throw new ArgumentException("A panel id is required.", nameof(id));
             ThrowIfDisposed();
@@ -435,6 +487,9 @@ internal sealed class NativeTooltipService : ITooltipService, IDisposable
 
         public void Show(Vector2 screenPosition) { ThrowIfDisposed(); _screenPosition = screenPosition; _anchor = null; InvalidateLayout(); ShowCore(); }
         public void Show(RectTransform anchor) { ThrowIfDisposed(); _anchor = anchor ?? throw new ArgumentNullException(nameof(anchor)); _screenPosition = null; InvalidateLayout(); ShowCore(); }
+        public bool TryConsumeScroll(bool altHeld, float wheelDelta, int frameId) =>
+            _service.TryConsumeScroll(altHeld, wheelDelta, frameId, this);
+
         public void Hide()
         {
             _service.ThrowIfWrongThread();
@@ -468,6 +523,7 @@ internal sealed class NativeTooltipService : ITooltipService, IDisposable
         private void ShowCore()
         {
             ThrowIfDisposed();
+            if (!_useNativeAnchor && !_preferHorizontal && !CheckOwner()) return;
             if (_panels.Count == 0) { Hide(); return; }
             if (!_visible) _service._visibleGroupCount++;
             _visible = true;
@@ -500,7 +556,7 @@ internal sealed class NativeTooltipService : ITooltipService, IDisposable
             var nativeRect = native?.handler != null && native.IsVisible()
                 ? NativeWindowRect(native, parent, parentLeft, parentTop)
                 : (ClientLayout.TooltipRect?)null;
-            var placementNative = _preferPopupAnchor ? null : nativeRect;
+            var placementNative = _useNativeAnchor ? nativeRect : null;
             if (!placementNative.HasValue && _anchor == null && !_screenPosition.HasValue) { Hide(); return; }
             var anchor = placementNative
                 ?? (_anchor == null
@@ -522,7 +578,7 @@ internal sealed class NativeTooltipService : ITooltipService, IDisposable
             foreach (var panel in _activePanels) if (!panel.Ensure(_content)) return;
 
             if (nativeRect.HasValue) _obstacles.Add(nativeRect.Value);
-            if (_preferPopupAnchor) _obstacles.Add(anchor);
+            if (_preferHorizontal) _obstacles.Add(anchor);
             var fixedPanelWidth = 1d;
             foreach (var panel in _activePanels)
             {
@@ -538,7 +594,7 @@ internal sealed class NativeTooltipService : ITooltipService, IDisposable
                 _measures.Add(panel.Measure());
             }
             var result = ClientLayout.TooltipLayoutEngine.Arrange(anchor, viewport, _measures, _obstacles, _direction,
-                preferHorizontal: _preferPopupAnchor);
+                preferHorizontal: _preferHorizontal);
 
             _direction = result.Direction;
             _scroll.Update(_source, result.ContentHeight, result.VisibleHeight, 12);
@@ -564,19 +620,19 @@ internal sealed class NativeTooltipService : ITooltipService, IDisposable
                 DestroyGroupRoot();
             }
             if (_root != null) return;
-            _root = new GameObject("Digital Storage Tooltip Group", typeof(RectTransform)).GetComponent<RectTransform>();
+            _root = UiComponentFactory.CreateRect("Digital Storage Tooltip Group");
             _root.SetParent(parent, false);
             _root.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
-            _viewport = new GameObject("Tooltip Viewport", typeof(RectTransform), typeof(RectMask2D)).GetComponent<RectTransform>();
-            _viewport.SetParent(_root, false);
+            _viewport = UiComponentFactory.CreateRect("Tooltip Viewport", _root);
+            _viewport.gameObject.AddComponent<RectMask2D>();
             _viewport.gameObject.AddComponent<CanvasGroup>().blocksRaycasts = false;
-            _content = new GameObject("Tooltip Content", typeof(RectTransform)).GetComponent<RectTransform>();
+            _content = UiComponentFactory.CreateRect("Tooltip Content");
             _content.SetParent(_viewport, false);
-            _scrollIndicator = new GameObject("Tooltip Scroll Position", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+            _scrollIndicator = UiComponentFactory.CreateImage("Tooltip Scroll Position").Image;
             _scrollIndicator.transform.SetParent(_viewport, false);
             _scrollIndicator.sprite = RenderHandler.current?.fill;
             _scrollIndicator.raycastTarget = false;
-            _scrollHint = new GameObject("Tooltip Scroll Hint", typeof(RectTransform), typeof(TextMeshProUGUI)).GetComponent<TextMeshProUGUI>();
+            _scrollHint = UiComponentFactory.CreateUnstyledText("Tooltip Scroll Hint").Text;
             _scrollHint.transform.SetParent(_viewport, false);
             _scrollHint.raycastTarget = false;
             _scrollHint.alignment = TextAlignmentOptions.BottomRight;
@@ -702,7 +758,7 @@ internal sealed class NativeTooltipService : ITooltipService, IDisposable
         }
     }
 
-    internal sealed class TooltipPanel : ITooltipPanel, IDisposable
+    internal sealed class TooltipPanel : UiTooltipPanel, IDisposable
     {
         private const int HorizontalPadding = 16;
         private const int VerticalPadding = 16;
@@ -710,7 +766,7 @@ internal sealed class NativeTooltipService : ITooltipService, IDisposable
         private readonly string _id;
         private string? _text;
         private RichTextBuilder? _builder;
-        private TooltipStyle _style = TooltipStyle.Native;
+        private UiTooltipStyle _style = UiTooltipStyle.Native;
         private readonly ClientLayout.TooltipContentCache<RichText> _cache;
         private bool _styleDirty = true;
         private bool _styled;
@@ -839,7 +895,7 @@ internal sealed class NativeTooltipService : ITooltipService, IDisposable
             _cache.InvalidateMetrics();
         }
 
-        public void SetText(string text)
+        public override void SetText(string text)
         {
             ThrowIfDisposed();
             text ??= string.Empty;
@@ -852,7 +908,7 @@ internal sealed class NativeTooltipService : ITooltipService, IDisposable
             _group.InvalidateLayout();
         }
 
-        public void SetRichText(RichTextBuilder builder)
+        public override void SetRichText(RichTextBuilder builder)
         {
             ThrowIfDisposed();
             _builder = builder ?? throw new ArgumentNullException(nameof(builder));
@@ -863,11 +919,11 @@ internal sealed class NativeTooltipService : ITooltipService, IDisposable
             _group.InvalidateLayout();
         }
 
-        public void SetStyle(TooltipStyle style)
+        public override void SetStyle(UiTooltipStyle style)
         {
             ThrowIfDisposed();
             if (style == null) throw new ArgumentNullException(nameof(style));
-            if (_style.Kind == style.Kind && _style.BorderRgb == style.BorderRgb &&
+            if (_style.IsNative == style.IsNative && _style.BorderRgb == style.BorderRgb &&
                 _style.BackgroundRgb == style.BackgroundRgb && _style.TextRgb == style.TextRgb) return;
             _style = style;
             _styleDirty = true;
@@ -966,7 +1022,7 @@ internal sealed class NativeTooltipService : ITooltipService, IDisposable
             if (Window == null || !_styleDirty) return;
             RestoreNativeStyle();
             _styleDirty = false;
-            if (_style.Kind != TooltipStyleKind.Rgb) return;
+            if (_style.IsNative) return;
             _styled = true;
             var frame = _group.Service.RgbFrame;
             var nativeOutside = RenderHandler.current?.outside;

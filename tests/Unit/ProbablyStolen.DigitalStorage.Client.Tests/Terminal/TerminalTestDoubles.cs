@@ -2,6 +2,8 @@ using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Api.Registries;
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using ProbablyStolen.DigitalStorage.Client.Ui;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
@@ -71,10 +73,13 @@ internal sealed class RecordingCommands : ITerminalCommands
 
     public void Switch(string terminalName) => Calls.Add("switch:" + terminalName);
 
+    public void ChangeViewSize(TerminalSize size, Action save) { save(); }
+
     public void NotifySettingChanged(string settingName) => Calls.Add("setting:" + settingName);
+
 }
 
-internal sealed class RecordingHostView : ITerminalHostView
+internal sealed class RecordingHostView : ITerminalPagePresenter
 {
     public List<string> Calls { get; } = new();
 
@@ -86,13 +91,53 @@ internal sealed class RecordingHostView : ITerminalHostView
 
     public object? LastRestored { get; private set; }
 
-    public bool ShowTerminal(TerminalDefinition terminal, object? state)
+    public bool IsSessionCurrent { get; set; } = true;
+    public Action<UiPageSnapshot>? OnCommit { get; set; }
+    public UiPageSnapshot? Published { get; private set; }
+    public IReadOnlyList<UiDockSnapshot> Projected { get; private set; } = Array.Empty<UiDockSnapshot>();
+    public bool ButtonHeld { get; set; }
+    public Action? BeforeLayoutSave { get; set; }
+    public List<TerminalSize> PresentedSizes { get; } = new();
+
+    public IUiPreparedPage? Prepare(UiPageSnapshot? current, UiPageSnapshot proposed, object? state)
     {
-        Calls.Add("show:" + terminal.TerminalName);
-        if (FailingViews.Contains(terminal.TerminalName)) return false;
-        Shown = terminal.TerminalName;
-        LastRestored = state;
-        return true;
+        var top = proposed.TopScreen;
+        if (proposed.RefreshLayout) PresentedSizes.Add(proposed.Context.ViewSize!.Value);
+        var changed = current?.Terminal != proposed.Terminal;
+        if (changed)
+        {
+            Calls.Add("show:" + proposed.Terminal.TerminalName);
+            if (FailingViews.Contains(proposed.Terminal.TerminalName)) return null;
+        }
+        var newScreen = proposed.Screens.Count > (current?.Screens.Count ?? 0);
+        if (newScreen && !OpenScreen(top!, current?.TopScreen)) return null;
+        var oldPage = Published;
+        var oldDocks = Projected;
+        var host = (TerminalHost)proposed.Context.Commands;
+        var docks = proposed.ProjectDocks(host.Docks, preserveFlyout: proposed.RefreshLayout);
+        var transaction = new UiBuildTransaction(proposed.Identity, _ => { });
+        transaction.Ready(() => transaction.Apply(() =>
+        {
+            Published = proposed;
+            Projected = docks;
+            OnCommit?.Invoke(proposed);
+        }, () => (Published, Projected) = (oldPage, oldDocks)), () =>
+        {
+            if (changed) (Shown, LastRestored) = (proposed.Terminal.TerminalName, state);
+            if (current != null)
+                for (var depth = current.Screens.Count; depth > proposed.Screens.Count; depth--)
+                    CloseScreen(current.Screens[depth - 1], depth == 1 ? null : current.Screens[depth - 2]);
+            if (proposed.RefreshLayout) BeforeLayoutSave?.Invoke();
+            Calls.Add("refresh");
+        });
+        transaction.Own(() =>
+        {
+            if (host.ReadPage() != null || !ReferenceEquals(Published, proposed)) return;
+            for (var depth = proposed.Screens.Count; depth > 0; depth--)
+                CloseScreen(proposed.Screens[depth - 1], depth == 1 ? null : proposed.Screens[depth - 2]);
+            StateByView.Clear();
+        });
+        return transaction;
     }
 
     public object? StoreState()
@@ -127,14 +172,17 @@ internal sealed class RecordingHostView : ITerminalHostView
     public void CloseScreen(ITerminalScreen screen, ITerminalScreen? revealed) =>
         Calls.Add("close:" + screen.ScreenId + (revealed == null ? string.Empty : "/reveal:" + revealed.ScreenId));
 
-    public void RefreshButtons() => Calls.Add("refresh");
+    public void RefreshButtons()
+    {
+        if (DockRefreshPolicy.CanRefresh(ButtonHeld)) Calls.Add("refresh");
+    }
 
     public void SettingChanged(string settingName) => Calls.Add("setting:" + settingName);
 }
 
 internal static class TerminalFixtures
 {
-    public static readonly ButtonAppearance Appearance = new("label", "tooltip");
+    public static readonly UiActionAppearance Appearance = new("label", "tooltip");
 
     public static TerminalDefinition View(string name, int order = 0, Func<TerminalContext, bool>? available = null) =>
         new(name, order, name + "_name", available ?? (_ => true), _ => new object());
@@ -145,18 +193,18 @@ internal static class TerminalFixtures
 
     public static TerminalDefinition Storage() => View(TerminalRegistry.StorageTerminalName, int.MinValue);
 
-    public static TerminalAction Action(string id, int order = 0, TerminalActionPlacement? target = null,
-        TerminalActionScope? scope = null, Func<TerminalContext, bool>? visible = null, Action<TerminalContext>? press = null,
+    public static UiDockAction Action(string id, int order = 0, UiActionPlacement? target = null,
+        UiActionScope? scope = null, Func<TerminalContext, bool>? visible = null, Action<TerminalContext>? press = null,
         TerminalRailSide side = TerminalRailSide.Left) =>
-        new(id, order, target ?? TerminalActionPlacement.Rail(side), scope ?? TerminalActionScope.AllViews, visible ?? (_ => true),
+        new(id, order, target ?? UiActionPlacement.Rail(side), scope ?? UiActionScope.AllViews, visible ?? (_ => true),
             _ => Appearance, press ?? (_ => { }));
 
-    public static RegisteredActionGroup Group(string id, int order = 0, TerminalActionScope? scope = null,
+    public static UiDockAction Group(string id, int order = 0, UiActionScope? scope = null,
         TerminalRailSide side = TerminalRailSide.Left) =>
-        new(Identifier.Parse("test:" + id), side, scope ?? TerminalActionScope.AllViews, order, TerminalActionGroupLayout.Default,
-            _ => true, _ => Appearance);
+        UiDockAction.Group(Identifier.Parse("test:" + id), side, scope ?? UiActionScope.AllViews, order, UiActionGroupLayout.Default,
+            _ => true, _ => (Appearance, true));
 
-    public static TerminalActionPlacement InGroup(string id) => TerminalActionPlacement.Group(Identifier.Parse("test:" + id));
+    public static UiActionPlacement InGroup(string id) => UiActionPlacement.Group(Identifier.Parse("test:" + id));
 
     /// <summary>Creates a registry with both docks, as the storage terminal registers them.</summary>
     public static TerminalRegistry Registry(IConfigManager? config = null, Action<string>? log = null)
@@ -167,9 +215,21 @@ internal static class TerminalFixtures
         return registry;
     }
 
+    public static UiDockModel DockModel(TerminalRegistry registry) =>
+        new(registry, new UniversalTerminalHandler(registry, new MemoryStore(), _ => { }), _ => { });
+
+    public static UiDockSnapshot Rail(UiDockModel model, TerminalContext context, TerminalRailSide side) =>
+        model.Project(context, preserveFlyout: true).Single(dock => dock.Side == side);
+
+    public static IReadOnlyList<UiDockEntry> FlyoutEntries(UiDockModel model, TerminalContext context, TerminalRailSide side) =>
+        Rail(model, context, side).Flyout?.Entries ?? Array.Empty<UiDockEntry>();
+
+    public static void SelectOpen(UiDockModel model, TerminalContext context, string entryId) =>
+        model.Select(context, model.OpenFlyout!, entryId);
+
     public static Setting<Shade> ShadeSetting(string name = "shade") =>
         new(name, new[] { Shade.Light, Shade.Medium, Shade.Dark },
-            value => new ButtonAppearance("shade_" + value.ToString().ToLowerInvariant(), "shade_tip"));
+            value => new UiActionAppearance("shade_" + value.ToString().ToLowerInvariant(), "shade_tip"));
 
     public static TerminalContext Context(string current = TerminalRegistry.StorageTerminalName,
         bool testView = false, ITerminalCommands? commands = null, params string[] modules) =>

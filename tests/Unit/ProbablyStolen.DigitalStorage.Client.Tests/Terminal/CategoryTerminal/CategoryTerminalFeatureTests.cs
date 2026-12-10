@@ -20,7 +20,7 @@ public sealed class CategoryTerminalFeatureTests
     private const string Stacking = "stacking-like";
     private readonly List<string> _log = new();
     private TerminalRegistry _registry = null!;
-    private VerticalButtonBar _bar = null!;
+    private UiDockModel _bar = null!;
 
     [SetUp]
     public void Build()
@@ -28,17 +28,16 @@ public sealed class CategoryTerminalFeatureTests
         _log.Clear();
         _registry = new TerminalRegistry(new MemoryConfig(), _log.Add);
         StorageTerminalFeature.Register(_registry, _ => "storage-view");
-        ModulesFeature.Register(_registry, _ => new TestScreen("modules-screen"));
+        ModulesFeature.Register(_registry, context => context.Commands.PushScreen(new TestScreen("modules-screen")));
         TerminalStyleFeature.Register(_registry);
         // Shaped like the stacking button: a storage-view button at order 20, shown while its module is installed.
-        _registry.AddAction(new TerminalAction(Stacking, 20, TerminalActionPlacement.Rail(TerminalRailSide.Left),
-            TerminalActionScope.View(TerminalRegistry.StorageTerminalName), StackingModule.IsInstalled, _ => Appearance,
+        _registry.AddAction(new UiDockAction(Stacking, 20, UiActionPlacement.Rail(TerminalRailSide.Left),
+            UiActionScope.View(TerminalRegistry.StorageTerminalName), StackingModule.IsInstalled, _ => Appearance,
             _ => { }));
         CategoryTerminalFeature.Register(_registry, _ => "category-view", _ => new NoStage(),
             _ => new TestScreen(CategoryTerminalFeature.ConfigScreenId));
         _registry.Freeze();
-        _bar = new TerminalDocks(_registry, new UniversalTerminalHandler(_registry, new MemoryStore(), _log.Add), _log.Add)
-            .Find(TerminalRailSide.Left)!;
+        _bar = new UiDockModel(_registry, new UniversalTerminalHandler(_registry, new MemoryStore(), _log.Add), _log.Add);
     }
 
     [Test]
@@ -67,14 +66,14 @@ public sealed class CategoryTerminalFeatureTests
     {
         var ids = Ids(Context());
 
-        Assert.That(ids, Does.Not.Contain(TerminalSelectionButton.ButtonId));
+        Assert.That(ids, Does.Not.Contain(UiDockModel.ViewChooserId));
         Assert.That(ids, Does.Not.Contain(CategoryTerminalFeature.ConfigActionId));
     }
 
     [Test]
     public void WithTheModule_TheSwitchButtonAppears()
     {
-        Assert.That(Ids(Context(modules: CategoryTerminalModule.ModuleId)).Last(), Is.EqualTo(TerminalSelectionButton.ButtonId));
+        Assert.That(Ids(Context(modules: CategoryTerminalModule.ModuleId)).Last(), Is.EqualTo(UiDockModel.ViewChooserId));
     }
 
     [Test]
@@ -87,13 +86,13 @@ public sealed class CategoryTerminalFeatureTests
         Assert.That(Ids(category), Is.EqualTo(new[]
         {
             ModulesFeature.ActionId, TerminalStyleFeature.SettingName, StorageTerminalFeature.SortByName,
-            StorageTerminalFeature.SortDirectionName, CategoryTerminalFeature.ConfigActionId, TerminalSelectionButton.ButtonId
+            StorageTerminalFeature.SortDirectionName, CategoryTerminalFeature.ConfigActionId, UiDockModel.ViewChooserId
         }));
         Assert.That(Ids(withStacking), Is.EqualTo(new[]
         {
             ModulesFeature.ActionId, TerminalStyleFeature.SettingName, StorageTerminalFeature.SortByName,
             StorageTerminalFeature.SortDirectionName, Stacking, CategoryTerminalFeature.ConfigActionId,
-            TerminalSelectionButton.ButtonId
+            UiDockModel.ViewChooserId
         }));
     }
 
@@ -103,7 +102,7 @@ public sealed class CategoryTerminalFeatureTests
         Assert.That(Ids(Context(modules: CategoryTerminalModule.ModuleId)), Is.EqualTo(new[]
         {
             ModulesFeature.ActionId, TerminalStyleFeature.SettingName, StorageTerminalFeature.SortByName,
-            StorageTerminalFeature.SortDirectionName, TerminalSelectionButton.ButtonId
+            StorageTerminalFeature.SortDirectionName, UiDockModel.ViewChooserId
         }));
     }
 
@@ -111,7 +110,7 @@ public sealed class CategoryTerminalFeatureTests
     public void ConfigButton_OpensTheCategoryPage()
     {
         var commands = new RecordingCommands();
-        _bar.Press(Context(CategoryTerminalFeature.TerminalName, commands: commands, modules: CategoryTerminalModule.ModuleId),
+        _bar.Press(TerminalRailSide.Left, Context(CategoryTerminalFeature.TerminalName, commands: commands, modules: CategoryTerminalModule.ModuleId),
             CategoryTerminalFeature.ConfigActionId, false);
 
         Assert.That(commands.Calls, Is.EqualTo(new[] { "screen:" + CategoryTerminalFeature.ConfigScreenId }));
@@ -124,7 +123,7 @@ public sealed class CategoryTerminalFeatureTests
         var context = ScreenContext(screenId, 1, CategoryTerminalFeature.TerminalName);
 
         Assert.That(Ids(context), Is.EqualTo(new[] { ScreenBackButton.ActionIdFor(screenId) }));
-        Assert.That(_bar.TitleKey(context), Is.EqualTo(StorageTerminalFeature.RightDockTitleKey));
+        Assert.That(Rail(_bar, context, TerminalRailSide.Left).TitleKey, Is.EqualTo(StorageTerminalFeature.RightDockTitleKey));
     }
 
     [Test]
@@ -135,7 +134,7 @@ public sealed class CategoryTerminalFeatureTests
             Is.True);
     }
 
-    private string[] Ids(TerminalContext context) => _bar.GetButtons(context).Select(button => button.Id).ToArray();
+    private string[] Ids(TerminalContext context) => Rail(_bar, context, TerminalRailSide.Left).Entries.Select(button => button.Id).ToArray();
 
     private sealed class NoStage : IStorageStage
     {

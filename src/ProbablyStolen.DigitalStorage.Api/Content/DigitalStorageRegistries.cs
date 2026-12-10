@@ -34,12 +34,12 @@ public static class DigitalStorageRegistries
         ResourceKey.CreateRegistryKey<VolatileItemFeature>(Identifier.Parse("digital_storage:volatile_item_feature"));
 
     /// <summary>Gets the named terminal group registry. The entry id names the group and belongs to the batch owner.</summary>
-    public static readonly ResourceKey<Registry<TerminalActionGroupDefinition>> TerminalActionGroup =
-        ResourceKey.CreateRegistryKey<TerminalActionGroupDefinition>(Identifier.Parse("digital_storage:terminal_action_group"));
+    public static readonly ResourceKey<Registry<UiActionGroupDefinition>> UiTerminalActionGroup =
+        ResourceKey.CreateRegistryKey<UiActionGroupDefinition>(Identifier.Parse("digital_storage:ui_terminal_action_group"));
 
     /// <summary>Gets the terminal action registry. The entry id names the action and belongs to the batch owner.</summary>
-    public static readonly ResourceKey<Registry<TerminalActionDefinition>> TerminalAction =
-        ResourceKey.CreateRegistryKey<TerminalActionDefinition>(Identifier.Parse("digital_storage:terminal_action"));
+    public static readonly ResourceKey<Registry<UiActionDefinition>> UiTerminalAction =
+        ResourceKey.CreateRegistryKey<UiActionDefinition>(Identifier.Parse("digital_storage:ui_terminal_action"));
 
     /// <summary>Gets the inventory scope registry.</summary>
     public static readonly ResourceKey<Registry<InventoryScope>> InventoryScope =

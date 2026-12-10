@@ -191,7 +191,7 @@ internal static class NativeItemView
             return existing;
         }
 
-        var frame = (RectTransform)new GameObject("terminal_item_frame", typeof(RectTransform)).transform;
+        var frame = UiComponentFactory.CreateRect("terminal_item_frame");
         frame.SetParent(container, false);
         frame.SetAsFirstSibling();
         frame.anchorMin = Vector2.zero;
@@ -207,7 +207,7 @@ internal static class NativeItemView
         if (index < pool.Count) return pool[index];
         // No RectMask2D: the layers are already fitted inside the slot, and under the terminal's reparented, scaled
         // window a RectMask2D clipped the fitted copies at a misplaced rectangle.
-        var image = new GameObject("terminal_item_layer", typeof(RectTransform)).AddComponent<Image>();
+        var image = UiComponentFactory.CreateImage("terminal_item_layer").Image;
         image.transform.SetParent(container, false);
         var rect = image.rectTransform;
         rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);

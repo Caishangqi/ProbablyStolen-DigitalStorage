@@ -13,9 +13,9 @@ internal sealed class InputEllipsis : MonoBehaviour
     // Layout resizes the field after Attach; refit only when that height changes.
     private float _fittedHeight = -1f;
 
-    internal static void Attach(CustomUIElement element)
+    internal static void Attach(UiInput element)
     {
-        var input = element.input;
+        var input = element.Input;
         var text = input == null ? null : input.textComponent;
         if (input == null || text == null || input.lineType != TMP_InputField.LineType.SingleLine) return;
         var view = input.gameObject.AddComponent<InputEllipsis>();

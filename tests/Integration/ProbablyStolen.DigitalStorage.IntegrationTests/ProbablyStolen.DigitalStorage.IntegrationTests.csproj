@@ -31,6 +31,12 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\CellTooltipValuation.cs" Link="Client\CellTooltipValuation.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\ModuleTooltipContributor.cs" Link="Client\ModuleTooltipContributor.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\ModuleChangeTooltipPresenter.cs" Link="Client\ModuleChangeTooltipPresenter.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\IUiLayoutWindow.cs" Link="Client\IUiLayoutWindow.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\ITerminalViewSettings.cs" Link="Client\ITerminalViewSettings.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\NativeMachineNavigation.cs" Link="Client\NativeMachineNavigation.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\UiMetricsService.cs" Link="Client\UiMetricsService.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\UiObstacleKey.cs" Link="Client\UiObstacleKey.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\WorkbenchBandScope.cs" Link="Client\WorkbenchBandScope.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\WorkbenchUsage.cs" Link="Client\WorkbenchUsage.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\ModuleTags.cs" Link="Storage\ModuleTags.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellTypeLimitSource.cs" Link="Storage\CellTypeLimitSource.cs" />

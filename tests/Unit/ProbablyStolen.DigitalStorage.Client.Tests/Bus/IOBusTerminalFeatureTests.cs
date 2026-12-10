@@ -20,12 +20,12 @@ public sealed class IOBusTerminalFeatureTests
 {
     private readonly List<string> _log = new();
 
-    private (TerminalRegistry Registry, TerminalDocks Docks, FakePlatform Platform) Create(IOBusKind kind = IOBusKind.Import)
+    private (TerminalRegistry Registry, UiDockModel Docks, FakePlatform Platform) Create(IOBusKind kind = IOBusKind.Import)
     {
         _log.Clear();
         var platform = new FakePlatform();
         var registry = IOBusTerminalFeature.CreateRegistry(new MemoryConfig(), _log.Add, platform, kind);
-        var docks = new TerminalDocks(registry, new UniversalTerminalHandler(registry, new MemoryStore(), _log.Add), _log.Add);
+        var docks = new UiDockModel(registry, new UniversalTerminalHandler(registry, new MemoryStore(), _log.Add), _log.Add);
         return (registry, docks, platform);
     }
 
@@ -46,9 +46,9 @@ public sealed class IOBusTerminalFeatureTests
         var (_, docks, platform) = Create();
         platform.OverviewActions.Count = selected;
 
-        Assert.That(docks.Find(TerminalRailSide.Right)!.GetButtons(Context(IOBusTerminalFeature.TerminalName)).Select(button => button.Id),
+        Assert.That(Rail(docks, Context(IOBusTerminalFeature.TerminalName), TerminalRailSide.Right).Entries.Select(button => button.Id),
             Is.EqualTo(expected));
-        Assert.That(docks.Find(TerminalRailSide.Left)!.GetButtons(Context(IOBusTerminalFeature.TerminalName)).Select(button => button.Id),
+        Assert.That(Rail(docks, Context(IOBusTerminalFeature.TerminalName), TerminalRailSide.Left).Entries.Select(button => button.Id),
             Is.EqualTo(new[] { ModulesFeature.ActionId }));
     }
 
@@ -59,17 +59,17 @@ public sealed class IOBusTerminalFeatureTests
         platform.ListActions.Count = 1;
         var context = ScreenContext(IOBusTerminalFeature.SlotScreenId, current: IOBusTerminalFeature.TerminalName);
 
-        Assert.That(docks.Find(TerminalRailSide.Left)!.GetButtons(context).Select(button => button.Id), Is.EqualTo(new[]
+        Assert.That(Rail(docks, context, TerminalRailSide.Left).Entries.Select(button => button.Id), Is.EqualTo(new[]
         {
             ScreenBackButton.ActionIdFor(IOBusTerminalFeature.SlotScreenId), IOBusTerminalFeature.ModeActionId,
             IOBusTerminalFeature.AddGlobalActionId
         }));
-        Assert.That(docks.Find(TerminalRailSide.Right)!.GetButtons(context).Select(button => button.Id),
+        Assert.That(Rail(docks, context, TerminalRailSide.Right).Entries.Select(button => button.Id),
             Is.EqualTo(new[] { "import_bus.list.configure", "import_bus.list.delete", "import_bus.list.copy" }));
 
-        docks.Find(TerminalRailSide.Left)!.Press(context, IOBusTerminalFeature.ModeActionId, false);
+        docks.Press(TerminalRailSide.Left, context, IOBusTerminalFeature.ModeActionId, false);
         Assert.That(platform.Mode, Is.EqualTo(PartitionMode.Blacklist));
-        Assert.That(docks.Find(TerminalRailSide.Left)!.GetButtons(context).Single(button => button.Id == IOBusTerminalFeature.ModeActionId)
+        Assert.That(Rail(docks, context, TerminalRailSide.Left).Entries.Single(button => button.Id == IOBusTerminalFeature.ModeActionId)
             .Appearance.IconKey, Is.EqualTo("button_blacklist"));
     }
 
@@ -80,16 +80,15 @@ public sealed class IOBusTerminalFeatureTests
         var (_, docks, platform) = Create(kind);
         platform.ListActions.Count = 3;
         var context = ScreenContext(IOBusTerminalFeature.SlotScreenId, current: IOBusTerminalFeature.TerminalName);
-        var right = docks.Find(TerminalRailSide.Right)!;
 
-        var button = right.GetButtons(context).Single();
+        var button = Rail(docks, context, TerminalRailSide.Right).Entries.Single();
         Assert.That(button.Id, Is.EqualTo(IOBusTerminalFeature.ListActionPrefix + ".delete"));
         Assert.That(button.Appearance.TooltipKey, Is.EqualTo("slot_quick_delete_many_tip"));
-        right.Press(context, button.Id, false);
+        docks.Press(TerminalRailSide.Right, context, button.Id, false);
         Assert.That(platform.ListActions.DeleteCalls, Is.EqualTo(1));
         Assert.That(platform.OverviewActions.DeleteCalls, Is.Zero);
         platform.ListActions.Count = 0;
-        Assert.That(right.GetButtons(context), Is.Empty);
+        Assert.That(Rail(docks, context, TerminalRailSide.Right).Entries, Is.Empty);
     }
 
     [Test]
@@ -98,22 +97,22 @@ public sealed class IOBusTerminalFeatureTests
         _log.Clear();
         var platform = new FakePlatform();
         var registry = IOBusTerminalFeature.CreateRegistry(new MemoryConfig(), _log.Add, platform, IOBusKind.Export);
-        var docks = new TerminalDocks(registry, new UniversalTerminalHandler(registry, new MemoryStore(), _log.Add), _log.Add);
+        var docks = new UiDockModel(registry, new UniversalTerminalHandler(registry, new MemoryStore(), _log.Add), _log.Add);
         var overview = Context(IOBusTerminalFeature.TerminalName);
         var slotPage = ScreenContext(IOBusTerminalFeature.SlotScreenId, current: IOBusTerminalFeature.TerminalName);
 
         Assert.That(_log, Is.Empty);
-        Assert.That(docks.Find(TerminalRailSide.Left)!.GetButtons(overview).Select(button => button.Id),
+        Assert.That(Rail(docks, overview, TerminalRailSide.Left).Entries.Select(button => button.Id),
             Is.EqualTo(new[] { IOBusTerminalFeature.SchedulingActionId, ModulesFeature.ActionId }).Or
                 .EqualTo(new[] { ModulesFeature.ActionId, IOBusTerminalFeature.SchedulingActionId }));
-        Assert.That(docks.Find(TerminalRailSide.Left)!.GetButtons(slotPage).Select(button => button.Id), Is.EqualTo(new[]
+        Assert.That(Rail(docks, slotPage, TerminalRailSide.Left).Entries.Select(button => button.Id), Is.EqualTo(new[]
         {
             ScreenBackButton.ActionIdFor(IOBusTerminalFeature.SlotScreenId), IOBusTerminalFeature.AddGlobalActionId
         }));
 
-        docks.Find(TerminalRailSide.Left)!.Press(overview, IOBusTerminalFeature.SchedulingActionId, false);
+        docks.Press(TerminalRailSide.Left, overview, IOBusTerminalFeature.SchedulingActionId, false);
         Assert.That(platform.Scheduling, Is.EqualTo(BusSchedulingMode.RoundRobin));
-        Assert.That(docks.Find(TerminalRailSide.Left)!.GetButtons(overview).Single(button => button.Id == IOBusTerminalFeature.SchedulingActionId)
+        Assert.That(Rail(docks, overview, TerminalRailSide.Left).Entries.Single(button => button.Id == IOBusTerminalFeature.SchedulingActionId)
             .Appearance.IconKey, Is.EqualTo("button_bus_schedule_round_robin"));
     }
 
@@ -124,7 +123,7 @@ public sealed class IOBusTerminalFeatureTests
         platform.Editable = false;
         var context = ScreenContext(IOBusTerminalFeature.SlotScreenId, current: IOBusTerminalFeature.TerminalName);
 
-        Assert.That(docks.Find(TerminalRailSide.Left)!.GetButtons(context).Select(button => button.Id),
+        Assert.That(Rail(docks, context, TerminalRailSide.Left).Entries.Select(button => button.Id),
             Is.EqualTo(new[] { ScreenBackButton.ActionIdFor(IOBusTerminalFeature.SlotScreenId) }));
     }
 
@@ -137,7 +136,7 @@ public sealed class IOBusTerminalFeatureTests
         public ISlotDockActions Overview => OverviewActions;
         public ISlotDockActions List => ListActions;
         public object CreateView(object window) => "overview";
-        public ITerminalScreen CreateModulesScreen(object window) => new TestScreen(ModulesFeature.ScreenId);
+        public void OpenModules(TerminalContext context) => context.Commands.PushScreen(new TestScreen(ModulesFeature.ScreenId));
         public PartitionMode? ReadMode(TerminalContext context) => Editable ? Mode : null;
         public void ToggleMode(TerminalContext context) =>
             Mode = Mode == PartitionMode.Whitelist ? PartitionMode.Blacklist : PartitionMode.Whitelist;

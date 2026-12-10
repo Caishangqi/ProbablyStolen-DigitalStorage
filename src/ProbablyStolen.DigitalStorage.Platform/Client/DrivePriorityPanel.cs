@@ -10,8 +10,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Client;
 
 /// <summary>
 /// The drive's native priority panel, titled like the game's own machine panels: step buttons above and below the value
-/// field, then how the priority orders storing and taking. It lives in the drive's native window, and the drive window's
-/// priority page borrows it. Every change writes the priority tag at once; text that is not a whole number keeps the old
+/// field, then how the priority orders storing and taking. It stays in the drive's native window when the page changes. Every change writes the priority tag at once; text that is not a whole number keeps the old
 /// value.
 /// </summary>
 internal sealed class DrivePriorityPanel
@@ -29,9 +28,9 @@ internal sealed class DrivePriorityPanel
     private DrivePriorityPanel(GameItem drive, ModText text)
     {
         _drive = drive;
-        var content = MachineryStack.Vertical(Row(1), _fieldHost, Row(-1),
+        var content = NativeControlFactory.Column(Row(1), _fieldHost, Row(-1),
             Note(text.Get("priority_insert_rule")), Note(text.Get("priority_extract_rule")));
-        Panel = MachineHelper.Panel(text.Get("priority_title"), content, Role);
+        Panel = MachineHelper.Panel(text.Get("priority_title"), content, Role).SetHidden(true);
     }
 
     internal MachineryPanel Panel { get; }
@@ -60,20 +59,13 @@ internal sealed class DrivePriorityPanel
     {
         // EmptyPixelElement tracks pixel dimensions but does not apply them to its RectTransform.
         _fieldHost.rectTransform.sizeDelta = new Vector2(RowWidth, ControlHeight);
-        var root = CustomUIManager.Instance.SpawnElement(CustomUIManager.ElementKind.Input,
-            _fieldHost.handler.transform, null, "digital_storage_priority_input");
-        if (root == null) return;
-        var rect = root.GetComponent<RectTransform>();
+        var input = new UiComponentFactory().CreateInput(_fieldHost.handler.transform, string.Empty, string.Empty,
+            name: "digital_storage_priority_input").Require();
+        var rect = input.Rect;
         rect.anchorMin = Vector2.zero;
         rect.anchorMax = Vector2.one;
         rect.offsetMin = rect.offsetMax = Vector2.zero;
-        _field = root.GetComponentInChildren<TMP_InputField>(true);
-        if (_field == null)
-        {
-            Object.Destroy(root);
-            return;
-        }
-
+        _field = input.Input;
         _field.pointSize = 7;
         if (_field.placeholder is TMP_Text placeholder) placeholder.text = string.Empty;
         if (_field.textComponent != null)
@@ -99,24 +91,31 @@ internal sealed class DrivePriorityPanel
         for (var index = 0; index < Steps.Length; index++)
         {
             var delta = sign * Steps[index];
-            buttons[index] = new MachineryButton(delta.ToString("+0;-0", CultureInfo.InvariantCulture), () => Step(delta),
+            buttons[index] = NativeControlFactory.Button(delta.ToString("+0;-0", CultureInfo.InvariantCulture), () => Step(delta),
                 ButtonWidth, ControlHeight).SetFillWidth(false);
         }
 
-        return MachineryStack.Horizontal(buttons);
+        return NativeControlFactory.Row(buttons);
     }
 
     private static MachineryText Note(string text) =>
-        new MachineryText(text, alignment: HorizontalAlignmentOptions.Left, uppercase: false).SetFillWidth(true);
+        NativeControlFactory.Text(text, alignment: HorizontalAlignmentOptions.Left).SetFillWidth(true);
+
+    internal void Detach()
+    {
+        if (_field != null) _field.onEndEdit.RemoveListener(Typed);
+    }
 
     private void Step(int delta)
     {
+        if (_drive.contentWindow is not MachinePixelWindow window || !window.CanUse(_drive)) return;
         DrivePriorityTag.Write(_drive, DrivePriority.Clamp((long)DrivePriorityTag.Read(_drive) + delta));
         ShowCurrent();
     }
 
     private void Typed(string text)
     {
+        if (_drive.contentWindow is not MachinePixelWindow window || !window.CanUse(_drive)) return;
         if (DrivePriority.TryParse(text, out var priority)) DrivePriorityTag.Write(_drive, priority);
         ShowCurrent();
     }

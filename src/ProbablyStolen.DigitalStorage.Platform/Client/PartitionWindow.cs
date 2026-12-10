@@ -40,7 +40,6 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
     private const float CountWidth = 110f;
     private static PartitionWindow? _current;
     private readonly ModText _text;
-    private readonly ITerminalViewSettings _view;
     private readonly TerminalSearchService _search;
     private readonly GameItem _cell;
     private readonly CellView? _sampleView;
@@ -54,30 +53,28 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
     private readonly SlotSelection _selection = new();
     private readonly SlotPointerBackCoordinator _pointerBack;
     private readonly SlotHoverHintCoordinator _hoverHint;
-    private readonly SlotLoreTooltip _ruleTooltip = new("partition_rule");
+    private SlotLoreTooltip? RuleTooltip => _overview?.Tooltip;
     private readonly RuleText _ruleText;
-    private readonly RuleDetailPanel _rulePanel;
-    private PopupDropdown? _dropdown;
-    private readonly Dictionary<int, RichText> _ruleHints = new();
-    private readonly Dictionary<int, RichTextBuilder> _ruleHintBuilders = new();
+    private RuleDetailPanel _rulePanel;
+    private PopupDropdown? _dropdown => _buildingRuleScreen?.Dropdown ?? _ruleScreen?.Dropdown ?? _overview?.Dropdown;
     private CustomUIWindow? _window;
-    private RectTransform? _body;
-    private CustomUIElement? _status;
-    private CustomUIElement? _count;
-    private ItemSlotGrid? _grid;
-    private TerminalScrollbar? _scrollbar;
-    // The grid's range, never shown: drops and the wheel test the pointer against it.
-    private Image? _gridRange;
+    private OverviewControls? _overview;
+    private RectTransform? _body => _overview?.Body;
+    private UiItemGrid? _grid => _overview?.Slots?.Grid;
+    private Image? _gridRange => _overview?.Slots?.GridRange;
+    private TerminalScrollbar? _scrollbar => _overview?.Slots?.Scrollbar;
+    private int _scrollRow => _overview?.ScrollRow ?? 0;
     private int _refused = -1;
     private (ItemKey? Key, bool Detailed)? _terminalSampleHover;
-    private DragGhostView? _ghost;
-    private TerminalSelectionBandView? _band;
+    private DragGhostView? _ghost => _overview?.DragGhost;
+    private TerminalSelectionBandView? _band => _overview?.Band;
     private PointerPoint _marqueeOrigin;
     private RuleDraft? _detail;
     private ItemAttributeSet? _detailSample;
-    private int _scrollRow;
     private bool _rendering;
-    private int _rows = TerminalWindowMetrics.Rows;
+    private bool _overviewRedrawPending;
+    private float _retryOverviewAt;
+    private int? _overviewRedrawRow;
     private PixelWindow? _workbenchWindow;
     private readonly GameItem? _workbench;
     private int _target = -1;
@@ -87,11 +84,10 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
     private object[] _messageArgs = Array.Empty<object>();
 
     private PartitionWindow(TerminalRegistry registry, ModText text, GameItem cell, ITerminalViewSettings view,
-        TerminalSearchService search, CategoryLog log, ButtonIcons icons, SlotMetricsService slotMetrics)
+        TerminalSearchService search, CategoryLog log, ButtonIcons icons, UiMetricsService slotMetrics)
         : base(registry, text, view, () => false, log, null, icons, slotMetrics)
     {
         _text = text;
-        _view = view;
         _search = search;
         _cell = cell;
         _log = log.Sink(LogVerbosity.Warning, "partition_window");
@@ -119,7 +115,7 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
 
     /// <summary>Opens the editor for a cell, closing any other partition editor first.</summary>
     internal static void Open(ModText text, GameItem cell, ITerminalViewSettings view, TerminalSearchService search,
-        CategoryLog log, ButtonIcons icons, SlotMetricsService slotMetrics)
+        CategoryLog log, ButtonIcons icons, UiMetricsService slotMetrics)
     {
         if (CustomUIManager.Instance == null) return;
         if (!icons.Ready)
@@ -205,45 +201,56 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
     private void RenderOverview()
     {
         if (_window == null || _rendering) return;
+        _overviewRedrawPending = true;
+        if (_body == null || !_window.IsVisible || InSubScreen || Time.unscaledTime < _retryOverviewAt ||
+            HasOverviewGesture || IsContentPress(_body) || _terminalSampleHover != null ||
+            ItemMouseDragHandler.current?.IsDraggingItem == true || ItemMultiSelectHandler.current?.IsGroupDragging == true) return;
+
         _rendering = true;
-        _generation++;
-        _pointer.Cancel();
-        try { RenderBody(); }
+        try
+        {
+            if (!RenderBody()) _retryOverviewAt = Time.unscaledTime + 0.25f;
+        }
         finally { _rendering = false; }
-        // A redraw can follow a delete, a failed save or a change from elsewhere; a selected slot that lost its rule
-        // must not stay selected.
+    }
+
+    private bool RenderBody()
+    {
+        if (_window == null || _overview is not { Body: { } body, Slots: { } previous } controls) return false;
+        var window = _window;
+        OverviewGrid? candidate = null;
+        var closePopup = controls.Dropdown?.IsAnchoredIn(previous.Root) == true;
+        var replaced = UiStaging.TryReplace(body, previous.Root, "partition_grid", root =>
+        {
+            candidate = new OverviewGrid(root, _overviewRedrawRow ?? previous.ScrollRow);
+            BuildOverview(new UiComposition(window, root), controls, candidate);
+        }, () => LayoutRebuilder.ForceRebuildLayoutImmediate(body), _ => controls.Slots = candidate, _log);
+        if (!replaced) return false;
+        _overviewRedrawPending = false;
+        _overviewRedrawRow = null;
+        _generation++;
+        if (closePopup) controls.Dropdown?.Close();
         _selection.Retain(slot => _draft.At(slot) != null);
-        ApplyTones();
-        RefreshButtons();
-    }
-
-    private void RenderBody()
-    {
-        if (_window == null || _body == null) return;
-        // The popup is anchored to a control that the redraw replaces.
-        _dropdown?.Close();
-        _rulePanel.Reset();
         EndRuleDrag();
-        CustomUIBuilder.ClearContainer(_body);
-        _grid = null;
-        _scrollbar = null;
-        _gridRange = null;
-        var builder = new CustomUIBuilder(CustomUIManager.Instance, _window, _body);
-        BuildOverview(builder);
+        ApplyTones();
         RefreshStatus();
+        RefreshButtons();
+        return true;
     }
 
-    private void RefreshStatus()
+    private void RefreshStatus() => RefreshStatus(_overview, _detail != null);
+
+    private void RefreshStatus(OverviewControls? controls, bool editingRule)
     {
-        _count?.SetText(_text.Get("partition_status", _draft.Rules.Count, _draft.RuleLimit));
-        _status?.SetText(_messageKey != null ? _text.Get(_messageKey, _messageArgs)
-            : _detail == null && _draft.Rules.Count == 0 ? _text.Get("partition_empty_list_note")
+        controls?.Count?.SetText(_text.Get("partition_status", _draft.Rules.Count, _draft.RuleLimit));
+        controls?.Status?.SetText(_messageKey != null ? _text.Get(_messageKey, _messageArgs)
+            : !editingRule && _draft.Rules.Count == 0 ? _text.Get("partition_empty_list_note")
             : string.Empty);
     }
 
-    private static void SetWidth(CustomUIElement control, float width)
+    private static void SetWidth(UiControl control, float width)
     {
-        var layout = control.root.GetComponent<LayoutElement>() ?? control.root.AddComponent<LayoutElement>();
+        var layout = control.Root.GetComponent<LayoutElement>() ?? control.Root.AddComponent<LayoutElement>();
         // Outranks a text's own preferred width (TMP layout priority 1), so long text wraps or is cut instead.
         layout.layoutPriority = 2;
         layout.minWidth = layout.preferredWidth = width;
@@ -257,75 +264,79 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
         RefreshStatus();
     }
 
-    private int VisibleRows => _rows;
+    private int VisibleRows => _overview?.Slots?.Rows ?? TerminalWindowMetrics.Rows;
 
-    private float GridWidth => TerminalWindowMetrics.GetGridWidth(SlotMetrics);
+    private float GridWidth => TerminalWindowMetrics.GetGridWidth(Metrics);
 
     private float BodyWidth => GridWidth + TerminalWindowMetrics.ScrollbarGap + TerminalWindowMetrics.ScrollbarWidth;
 
-    private int Visible => Columns * _rows;
+    private int Visible => Columns * VisibleRows;
 
-    private int TotalRows => Math.Max(VisibleRows, (_draft.Capacity + Columns - 1) / Columns);
+    private int MaxScroll => MaxScrollFor(VisibleRows);
 
-    private int MaxScroll => TotalRows - VisibleRows;
+    private int MaxScrollFor(int rows) => Math.Max(0, (_draft.Capacity + Columns - 1) / Columns - rows);
 
-    // Rows follow the independent partition size setting; the dock sits outside the main frame.
-    private int CountRows()
+    private void BuildOverview(UiComposition builder, OverviewControls owner, OverviewGrid controls)
     {
-        var canvas = RenderHandler.current?.windowRoot?.rectTransform.GetComponentInParent<Canvas>();
-        return TerminalWindowMetrics.GetRows(_view.PartitionSize, SlotMetrics, LetterboxManager.GameAreaHeight,
-            canvas == null ? 0f : canvas.scaleFactor);
-    }
-
-    private void BuildOverview(CustomUIBuilder builder)
-    {
-        _rows = CountRows();
-        _scrollRow = Math.Max(0, Math.Min(MaxScroll, _scrollRow));
+        controls.Rows = Rows;
+        controls.ScrollRow = Math.Max(0, Math.Min(MaxScrollFor(controls.Rows), controls.ScrollRow));
+        var visible = Columns * controls.Rows;
         builder.BeginRow(TerminalWindowMetrics.ScrollbarGap);
 
-        var slot = SlotMetrics.SlotPixels;
+        var slot = Metrics.SlotPixels;
         builder.BeginGrid(Columns, slot, slot, spacing: TerminalWindowMetrics.CellSpacing);
-        _grid = new ItemSlotGrid(_pictures, showBadge: false, SlotMetrics);
+        var grid = new UiItemGrid(_pictures, showBadge: false, Metrics);
+        controls.Grid = grid;
         // Presses, drags and releases are read every frame (Tick); a button click alone cannot tell a drag apart.
-        _grid.Build(builder, Visible, _ => { });
+        grid.Build(builder, visible, _ => { });
         // Slot drags must not reach the window's drag handler. Disable the button's press tint because slot tones
         // already show selection and drop targets.
-        for (var index = 0; index < Visible; index++)
-            if (_grid.Button(index) is { } button) NativeWindowLayer.BlockWindowDrag(button.root);
-        _grid.DisableClickTint();
+        for (var index = 0; index < visible; index++)
+            if (grid.Button(index) is { } button) NativeWindowLayer.BlockWindowDrag(button.Root);
+        grid.DisableClickTint();
         builder.End();
-        _scrollbar = TerminalScrollbar.Create(builder.CurrentContainer, TerminalWindowMetrics.ScrollbarWidth,
-            TerminalWindowMetrics.GetGridHeight(SlotMetrics, VisibleRows), TerminalWindowMetrics.ScrollbarHandle, row =>
+        controls.Scrollbar = TerminalScrollbar.Create(builder.CurrentContainer, TerminalWindowMetrics.ScrollbarWidth,
+            TerminalWindowMetrics.GetGridHeight(Metrics, controls.Rows), TerminalWindowMetrics.ScrollbarHandle, row =>
             {
+                if (!ReferenceEquals(_overview, owner) || !ReferenceEquals(owner.Slots, controls)) return;
                 _pointer.Cancel();
                 EndRuleDrag();
-                _scrollRow = row;
+                controls.ScrollRow = row;
+                _overviewRedrawRow = null;
                 FillGrid();
             });
         builder.End();
-        _gridRange = _grid.CreateDropHighlight(GridWidth, TerminalWindowMetrics.GetGridHeight(SlotMetrics, VisibleRows));
-        FillGrid();
+        controls.GridRange = grid.CreateDropHighlight(GridWidth, TerminalWindowMetrics.GetGridHeight(Metrics, controls.Rows));
+        FillGrid(controls);
     }
 
     private void FillGrid()
     {
-        if (_grid == null) return;
+        if (_overview?.Slots is not { } slots) return;
         _hoverHint.Hide();
-        _ruleHints.Clear();
-        _scrollbar?.SetRange(MaxScroll, VisibleRows, _scrollRow);
+        FillGrid(slots);
+    }
+
+    private void FillGrid(OverviewGrid controls)
+    {
+        if (controls.Grid is not { } grid) return;
+        controls.Hints.Clear();
+        controls.HintBuilders.Clear();
+        controls.RuleIds.Clear();
+        controls.Scrollbar?.SetRange(MaxScrollFor(controls.Rows), controls.Rows, controls.ScrollRow);
         var warnings = PartitionLint.Check(_draft.Rules).ToLookup(warning => warning.RuleId);
-        for (var index = 0; index < Visible; index++)
+        for (var index = 0; index < Columns * controls.Rows; index++)
         {
-            var slot = SlotOf(index);
+            var slot = controls.ScrollRow * Columns + index;
             var rule = _draft.At(slot);
             if (rule == null)
             {
-                _grid.SetEmpty(index, interactable: slot < _draft.Capacity);
+                grid.SetEmpty(index, interactable: slot < _draft.Capacity);
             }
             else
             {
                 var picture = Picture(rule.DisplayKey);
-                _grid.SetEntry(index, picture, showPicture: picture != null, interactable: true, badgeText: null);
+                grid.SetEntry(index, picture, showPicture: picture != null, interactable: true, badgeText: null);
                 var tip = new RichTextBuilder(40).Title(rule.Name ?? _ruleText.Summary(rule));
                 foreach (var warning in warnings[rule.RuleId])
                     tip.Warning(_text.Get("partition_warning_" + warning.Kind.ToString().ToLowerInvariant()));
@@ -334,12 +345,13 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
                     .Hint(_text.Get("slot_hint_double"))
                     .Hint(_text.Get("partition_hint_right"));
                 if (_draft.CanAdd) tip.Hint(_text.Get("partition_hint_middle"));
-                _ruleHintBuilders[index] = tip;
-                _ruleHints[index] = tip.Build();
+                controls.RuleIds[slot] = rule.RuleId;
+                controls.HintBuilders[index] = tip;
+                controls.Hints[index] = tip.Build();
             }
         }
 
-        ApplyTones();
+        if (ReferenceEquals(_overview?.Slots, controls)) ApplyTones();
     }
 
     private int SlotOf(int index) => _scrollRow * Columns + index;
@@ -363,9 +375,10 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
     {
         if (slot < 0) return;
         var row = slot / Columns;
-        if (row < _scrollRow) _scrollRow = row;
-        else if (row >= _scrollRow + VisibleRows) _scrollRow = row - VisibleRows + 1;
-        _scrollRow = Math.Max(0, Math.Min(MaxScroll, _scrollRow));
+        var scroll = _overviewRedrawRow ?? _scrollRow;
+        if (row < scroll) scroll = row;
+        else if (row >= scroll + VisibleRows) scroll = row - VisibleRows + 1;
+        _overviewRedrawRow = Math.Max(0, Math.Min(MaxScroll, scroll));
     }
 
     /// <summary>
@@ -379,6 +392,7 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
             _pointer.Cancel();
             return;
         }
+        if (_overviewRedrawPending) RenderOverview();
         if (_terminalSampleHover is { } sample)
         {
             var detailed = SampleDropModifier.Detailed;
@@ -464,6 +478,7 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
 
             var button = (SlotPointerButton)Array.FindIndex(down, value => value);
             var rule = slot < 0 ? null : _draft.At(slot);
+            if (slot >= 0 && !IsDisplayedRule(slot, rule?.RuleId)) return;
             // A left press on grid whitespace starts a marquee; presses on rules become slot gestures.
             if (button == SlotPointerButton.Left && rule == null)
             {
@@ -502,8 +517,10 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
         var currentSlot = _pointer.IsDragging ? source : slot;
         var currentRule = currentSlot < 0 ? null : _draft.At(currentSlot);
         var shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
-        var gesture = _pointer.Release(pointerButton, slot, currentRule?.RuleId, _generation, Gate(pointerButton), shift,
-            Time.unscaledTime);
+        var displayed = IsDisplayedRule(currentSlot, currentRule?.RuleId) &&
+            (!_pointer.IsDragging || IsDisplayedRule(slot, _draft.At(slot)?.RuleId));
+        var gesture = _pointer.Release(pointerButton, slot, displayed ? currentRule?.RuleId : null, _generation,
+            Gate(pointerButton), shift, Time.unscaledTime);
         EndRuleDrag();
         if (currentRule == null) return;
         switch (gesture)
@@ -534,6 +551,9 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
                 break;
         }
     }
+
+    private bool IsDisplayedRule(int slot, string? ruleId) =>
+        _overview?.Slots is { } slots && slots.RuleIds.TryGetValue(slot, out var drawn) ? drawn == ruleId : ruleId == null;
 
     private static bool ConflictingButtons(SlotPointerButton pressed) =>
         Input.GetMouseButton(0) && pressed != SlotPointerButton.Left ||
@@ -604,22 +624,22 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
         var index = canShow ? _grid!.IndexAt(Input.mousePosition, CameraOf(_window!), Visible) : -1;
         var hint = RuleHint(index);
         _hoverHint.Refresh(index, hint?.nakedText, canShow);
-        _ruleTooltip.FollowPointer();
+        RuleTooltip?.FollowPointer();
     }
 
-    private RichText? RuleHint(int index) => _ruleHints.TryGetValue(index, out var hint) ? hint : null;
+    private RichText? RuleHint(int index) => _overview?.Slots?.Hints.TryGetValue(index, out var hint) == true ? hint : null;
 
-    private RichTextBuilder? RuleHintBuilder(int index) => _ruleHintBuilders.TryGetValue(index, out var hint) ? hint : null;
+    private RichTextBuilder? RuleHintBuilder(int index) => _overview?.Slots?.HintBuilders.TryGetValue(index, out var hint) == true ? hint : null;
 
     private void ShowRuleHint(int index)
     {
         var builder = RuleHintBuilder(index);
-        if (builder != null) _ruleTooltip.SetContent(builder);
+        if (builder != null) RuleTooltip?.SetContent(builder);
     }
 
     private void HideRuleHint()
     {
-        _ruleTooltip.Hide();
+        RuleTooltip?.Hide();
         _grid?.HideTooltips();
     }
 
@@ -831,14 +851,15 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
     private void OpenDetail(int slot)
     {
         var rule = _draft.At(slot);
-        if (rule == null) return;
+        if (rule == null || !IsDisplayedRule(slot, rule.RuleId)) return;
+        var previous = (_detailSlot, _detailSample, _detail, _messageKey, _ruleScreen);
         _detailSlot = slot;
         _detailSample = rule.DisplayKey == null ? null : CanonicalAttributeSource.Instance.Read(rule.DisplayKey);
         _detail = new RuleDraft(rule, _detailSample);
-        _rulePanel.ShowSample = false;
         _messageKey = null;
         _ruleScreen = new PartitionRuleScreen(this);
-        PushScreen(_ruleScreen);
+        if (!PushScreen(_ruleScreen))
+            (_detailSlot, _detailSample, _detail, _messageKey, _ruleScreen) = previous;
     }
 
     /// <summary>
@@ -892,7 +913,7 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
 
     bool IRuleDetailHost.IsActive => _session.IsActive;
 
-    bool IRuleDetailHost.IsRendering => _rendering;
+    bool IRuleDetailHost.IsRendering => _rendering || !RuleScreenShown;
 
     CustomUIWindow? IRuleDetailHost.Window => _window;
 
@@ -903,6 +924,10 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
     void IRuleDetailHost.Refresh() => RefreshActiveDetail();
 
     void IRuleDetailHost.Rerender() => Render();
+
+    Action IRuleDetailHost.CaptureGeometry() => CaptureGeometry();
+
+    void IRuleDetailHost.WarnRedraw(string warning) => WriteWarning(warning);
 
     void IRuleDetailHost.FitContent()
     {

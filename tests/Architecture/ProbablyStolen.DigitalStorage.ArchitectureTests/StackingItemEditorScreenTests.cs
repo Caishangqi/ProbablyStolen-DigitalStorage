@@ -19,7 +19,7 @@ public sealed class StackingItemEditorScreenTests
 
         using var scope = Assert.EnterMultipleScope();
         Assert.That(picker, Does.Match(@"(?s)using var inventory = _storage\.ReadInventory\(\);.*?var options = _draft\.MenuOptions\(snapshot\.Entries\.Select\(entry => entry\.Key\), _editor\.Config\.Advanced\)"));
-        Assert.That(rows, Does.Contain("if (_visibilityDirty && !_editor.Config.Advanced) ReadInventory();"));
+        Assert.That(rows, Does.Match(@"(?s)var readInventory = _visibilityDirty && !advanced;.*?if \(readInventory\).*?inventory = _storage.ReadInventory\(\);"));
         Assert.That(tick, Does.Contain("!_editor.Config.Advanced"));
     }
 
@@ -32,13 +32,13 @@ public sealed class StackingItemEditorScreenTests
     }
 
     [Test]
-    public void ReadInventory_FailedOrObsoleteReadLeavesBasicKeysRetryable()
+    public void RebuildCards_TransfersInventoryOnlyAfterCandidateFit()
     {
         var source = ReadSource();
-        Assert.That(Method(source, "ReadInventory"), Does.Match(
-            @"(?s)ReleaseInventory\(\);.*?if \(_inventory\?\.Snapshot is not \{ \} snapshot\) return;.*?_visibilityDirty = false;"));
+        var redraw = Method(source, "RebuildCards");
+        Assert.That(redraw, Does.Match(@"(?s)UiStaging.TryReplace.*?inventory = _storage.ReadInventory\(\).*?RestoreRuleScroll\(scroll, offset, null\);.*?\(_inventory, _keys\) = \(inventory, keys!\);.*?_visibilityDirty = _inventory\?\.Snapshot == null;.*?finally.*?inventory\?\.Dispose\(\)"));
         Assert.That(Method(source, "ReleaseInventory"), Does.Contain("_visibilityDirty = true;"));
-        Assert.That(Method(source, "RebuildCards"), Does.Contain("if (_visibilityDirty && !_editor.Config.Advanced) ReadInventory();"));
+        Assert.That(Method(source, "Tick"), Does.Match(@"(?s)_redrawCards \|= InventoryKeysChanged\(\).*?if \(RebuildCards.*?_redrawCards = false;.*?else.*?_retryCardsAt ="));
     }
 
     private static string ReadSource()
@@ -51,7 +51,7 @@ public sealed class StackingItemEditorScreenTests
 
     private static string Method(string source, string name)
     {
-        var match = Regex.Match(source, $@"(?ms)^    private void {name}\([^\n]*\).*?^    \{{.*?^    \}}");
+        var match = Regex.Match(source, $@"(?ms)^    private (?:void|bool) {name}\([^\n]*\).*?^    \{{.*?^    \}}");
         Assert.That(match.Success, Is.True, name);
         return match.Value;
     }

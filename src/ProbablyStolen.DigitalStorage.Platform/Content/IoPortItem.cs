@@ -38,7 +38,6 @@ internal sealed partial class IoPortItem
             machine.shortDescription = _text.Get(DescriptionKey);
             var (left, leftSlots) = CreateBank(right: false);
             var (right, rightSlots) = CreateBank(right: true);
-            // The native window keeps the banks and module bay; the IO Port window borrows them while it is open.
             _windows.Attach(machine, additionalPanels: new[]
             {
                 MachineHelper.Panel(_text.Get("io_bank_input"), left, IoPortWindow.InputPanelRole),

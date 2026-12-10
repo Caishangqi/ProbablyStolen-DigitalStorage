@@ -19,7 +19,7 @@ internal static class ColorSwatches
     private static readonly Color FrameLight = new Color32(0xC4, 0xC4, 0xB0, 255);
 
     /// <summary>Adds one button per preset color; the preset equal to <paramref name="currentRgb"/> is shown chosen.</summary>
-    internal static void AddPresets(CustomUIBuilder builder, int currentRgb, float size, Func<StackingMarker, Color> tint,
+    internal static void AddPresets(UiComposition builder, int currentRgb, float size, Func<StackingMarker, Color> tint,
         Action<StackingMarker> choose)
     {
         if (builder == null) throw new ArgumentNullException(nameof(builder));
@@ -28,32 +28,32 @@ internal static class ColorSwatches
         foreach (var preset in StackingMarker.Presets)
         {
             var color = preset;
-            builder.AddPointerButton(string.Empty, () => choose(color));
-            RuleCardWidgets.SetSize(builder.Last, size, size);
+            var button = builder.AddPointerButton(string.Empty, () => choose(color));
+            RuleCardWidgets.SetSize(button, size, size);
             var chosen = color.Rgb == currentRgb;
-            if (chosen) HoldPressed(builder.Last.root.GetComponent<Button>(), builder.Last.image);
-            AddChip(builder.Last.root.transform, tint(color), chosen);
-            TerminalTooltipPresenter.SetButtonText(builder.Last, color.Format());
+            if (chosen) HoldPressed(button.Root.GetComponent<Button>(), button.Image);
+            AddChip(button.Root.transform, tint(color), chosen);
+            TerminalTooltipPresenter.SetButtonText(button, color.Format());
         }
     }
 
     /// <summary>
     /// Adds a pressed, inert button showing the current color, which may be a custom value no preset matches.
     /// </summary>
-    internal static void AddPreview(CustomUIBuilder builder, Color color, float size)
+    internal static void AddPreview(UiComposition builder, Color color, float size)
     {
         if (builder == null) throw new ArgumentNullException(nameof(builder));
-        builder.AddPointerButton(string.Empty, () => { });
-        RuleCardWidgets.SetSize(builder.Last, size, size);
-        var button = builder.Last.root.GetComponent<Button>();
-        HoldPressed(button, builder.Last.image);
+        var preview = builder.AddPointerButton(string.Empty, () => { });
+        RuleCardWidgets.SetSize(preview, size, size);
+        var button = preview.Button;
+        HoldPressed(button, preview.Image);
         if (button != null)
         {
             button.transition = Selectable.Transition.None;
             button.interactable = false;
         }
-        if (builder.Last.image != null) builder.Last.image.raycastTarget = false;
-        AddChip(builder.Last.root.transform, color, framed: true);
+        if (preview.Image != null) preview.Image.raycastTarget = false;
+        AddChip(preview.Root.transform, color, framed: true);
     }
 
     /// <summary>Shows the button's own pressed sprite at rest and on hover, as a chosen option stays pressed.</summary>
@@ -68,10 +68,10 @@ internal static class ColorSwatches
 
     private static void AddChip(Transform button, Color color, bool framed)
     {
-        var chip = new GameObject("color_chip", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+        var chip = UiComponentFactory.CreateImage("color_chip").Root;
         chip.transform.SetParent(button, false);
         // The button lays out its label; the chip is placed by its anchors instead.
-        chip.GetComponent<LayoutElement>().ignoreLayout = true;
+        chip.AddComponent<LayoutElement>().ignoreLayout = true;
         var rect = (RectTransform)chip.transform;
         rect.anchorMin = Vector2.zero;
         rect.anchorMax = Vector2.one;

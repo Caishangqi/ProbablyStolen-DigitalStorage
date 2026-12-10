@@ -15,7 +15,7 @@ namespace ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
 public sealed class StoragePresentationPipeline
 {
     private readonly IReadOnlyList<IStorageStageProvider> _providers;
-    private readonly Func<TerminalActionScope, string, bool> _covers;
+    private readonly Func<UiActionScope, string, bool> _covers;
     private readonly IReadOnlyDictionary<string, TooltipPanelDefinition> _panels;
     private readonly Action<string> _diagnostic;
     private readonly StorageStageHost _stageHost;
@@ -28,7 +28,7 @@ public sealed class StoragePresentationPipeline
     /// <param name="covers">Whether a scope covers a view, counting the views it derives from.</param>
     /// <param name="diagnostic">Receives refused and failing stages.</param>
     public StoragePresentationPipeline(IEnumerable<IStorageStageProvider> providers,
-        IEnumerable<TooltipPanelDefinition> panels, Func<TerminalActionScope, string, bool> covers, Action<string> diagnostic)
+        IEnumerable<TooltipPanelDefinition> panels, Func<UiActionScope, string, bool> covers, Action<string> diagnostic)
     {
         _providers = (providers ?? throw new ArgumentNullException(nameof(providers)))
             .OrderBy(provider => provider.Id, StringComparer.Ordinal).ToArray();

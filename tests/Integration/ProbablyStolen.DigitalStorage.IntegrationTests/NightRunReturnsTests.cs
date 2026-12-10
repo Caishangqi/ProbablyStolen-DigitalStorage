@@ -6,7 +6,6 @@ using System.Reflection.Emit;
 using HarmonyLib;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Api;
-using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Api.Config;
 using ProbablyStolen.DigitalStorage.Api.Integration;
 using ProbablyStolen.DigitalStorage.Api.Networking;
@@ -625,7 +624,6 @@ internal sealed class NightRunReturnsTests
         internal FakeGrids Lookup { get; }
         public IGridHelper Grids => Lookup;
         public IExternalAccess ExternalAccess => throw new NotSupportedException();
-        public ISlotMetricsProvider SlotMetrics => throw new NotSupportedException();
     }
 
     private sealed class FakeLog : IIntegrationLog

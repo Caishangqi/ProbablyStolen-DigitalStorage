@@ -439,6 +439,5 @@ public sealed class StockingBridgeTests
 
         public IExternalAccess ExternalAccess => Access;
 
-        public ProbablyStolen.DigitalStorage.Api.Client.ISlotMetricsProvider SlotMetrics => throw new NotSupportedException();
     }
 }

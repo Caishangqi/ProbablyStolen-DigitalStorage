@@ -7,10 +7,10 @@ namespace ProbablyStolen.DigitalStorage.Platform.Client;
 
 internal sealed class PopupOptionTooltip : IDropdownOptionHover
 {
-    private static readonly TooltipStyle Style = new(TooltipStyleKind.Rgb, 0x626262, 0x222222, null);
+    private static readonly UiTooltipStyle Style = UiTooltipStyle.Rgb(0x626262, 0x222222);
     private readonly IReadOnlyList<(string Title, string Description, string? Note)> _details;
-    private ITooltip? _tooltip;
-    private ITooltipPanel? _panel;
+    private IUiTooltip? _tooltip;
+    private UiTooltipPanel? _panel;
     private int _contentIndex = -1;
 
     internal PopupOptionTooltip(IReadOnlyList<(string Title, string Description, string? Note)> details) =>
@@ -24,9 +24,7 @@ internal sealed class PopupOptionTooltip : IDropdownOptionHover
         {
             var service = TerminalTooltipPresenter.Service;
             if (service == null) return;
-            _tooltip = service is NativeTooltipService native
-                ? native.CreatePopupTooltip(popup)
-                : service.CreateTooltip(popup.gameObject);
+            _tooltip = service.CreatePopupTooltip(popup);
             _panel = _tooltip.AddPanel("dropdown_option", 0);
             if (_panel is NativeTooltipService.TooltipPanel panel) panel.SetExpandToContent(true);
             _panel.SetStyle(Style);
@@ -48,7 +46,7 @@ internal sealed class PopupOptionTooltip : IDropdownOptionHover
     }
 
     public bool TryScroll(bool altHeld, float delta, int frameId) =>
-        _tooltip is NativeTooltipService.TooltipGroup group && group.Service.TryConsumeScroll(altHeld, delta, frameId, group);
+        _tooltip?.TryConsumeScroll(altHeld, delta, frameId) == true;
 
     public void Hide() => _tooltip?.Hide();
 

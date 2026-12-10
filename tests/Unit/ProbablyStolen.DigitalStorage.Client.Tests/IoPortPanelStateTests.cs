@@ -10,6 +10,7 @@ using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines;
 using ProbablyStolen.DigitalStorage.Client.Tests.Terminal;
+using static ProbablyStolen.DigitalStorage.Client.Tests.Terminal.TerminalFixtures;
 
 namespace ProbablyStolen.DigitalStorage.Client.Tests;
 
@@ -65,32 +66,32 @@ public sealed class IoPortPanelStateTests
     public void CreateRegistry_OutsideTheModulePage_RegistersModulesBeforeCompletionAction()
     {
         var mode = (IoPortCompletionMode?)IoPortCompletionMode.WorkComplete;
-        var registry = IoPortTerminalFeature.CreateRegistry(new MemoryConfig(), _ => { }, _ => new object(), _ => new TestScreen(ModulesFeature.ScreenId),
+        var registry = IoPortTerminalFeature.CreateRegistry(new MemoryConfig(), _ => { }, context => context.Commands.PushScreen(new TestScreen(ModulesFeature.ScreenId)),
             _ => mode, (_, next) => mode = next);
 
-        var rail = new TerminalDocks(registry,
-            new UniversalTerminalHandler(registry, new MemoryStore(), _ => { }), _ => { }).Find(TerminalRailSide.Left)!;
+        var rail = new UiDockModel(registry,
+            new UniversalTerminalHandler(registry, new MemoryStore(), _ => { }), _ => { });
         var context = TerminalFixtures.Context(IoPortTerminalFeature.TerminalName);
 
         Assert.That(registry.DefaultTerminal.TerminalName, Is.EqualTo(IoPortTerminalFeature.TerminalName));
-        Assert.That(rail.GetButtons(context).Select(button => button.Id),
+        Assert.That(Rail(rail, context, TerminalRailSide.Left).Entries.Select(button => button.Id),
             Is.EqualTo(new[] { ModulesFeature.ActionId, IoPortTerminalFeature.CompletionActionId }));
     }
 
     [Test]
     public void CreateRegistry_ModulePage_ShowsOnlyBackOnTheLeftDock()
     {
-        var registry = IoPortTerminalFeature.CreateRegistry(new MemoryConfig(), _ => { }, _ => new object(),
-            _ => new TestScreen(ModulesFeature.ScreenId), _ => IoPortCompletionMode.WorkComplete, (_, _) => { });
-        var rail = new TerminalDocks(registry,
-            new UniversalTerminalHandler(registry, new MemoryStore(), _ => { }), _ => { }).Find(TerminalRailSide.Left)!;
+        var registry = IoPortTerminalFeature.CreateRegistry(new MemoryConfig(), _ => { },
+            context => context.Commands.PushScreen(new TestScreen(ModulesFeature.ScreenId)), _ => IoPortCompletionMode.WorkComplete, (_, _) => { });
+        var rail = new UiDockModel(registry,
+            new UniversalTerminalHandler(registry, new MemoryStore(), _ => { }), _ => { });
         var commands = new RecordingCommands();
         var context = new TerminalContext(Array.Empty<string>(), false, IoPortTerminalFeature.TerminalName, commands,
             new object(), screenId: ModulesFeature.ScreenId, screenDepth: 1);
         var backId = ScreenBackButton.ActionIdFor(ModulesFeature.ScreenId);
 
-        Assert.That(rail.GetButtons(context).Select(button => button.Id), Is.EqualTo(new[] { backId }));
-        rail.Press(context, backId, false);
+        Assert.That(Rail(rail, context, TerminalRailSide.Left).Entries.Select(button => button.Id), Is.EqualTo(new[] { backId }));
+        rail.Press(TerminalRailSide.Left, context, backId, false);
         Assert.That(commands.Calls, Is.EqualTo(new[] { "pop" }));
     }
 

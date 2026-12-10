@@ -24,7 +24,7 @@ public sealed class TerminalFeatureTests
 {
     private readonly List<string> _log = new();
     private TerminalRegistry _registry = null!;
-    private VerticalButtonBar _bar = null!;
+    private UiDockModel _bar = null!;
 
     [SetUp]
     public void Build()
@@ -32,11 +32,11 @@ public sealed class TerminalFeatureTests
         _log.Clear();
         _registry = new TerminalRegistry(new MemoryConfig(), _log.Add);
         StorageTerminalFeature.Register(_registry, window => "storage-view:" + window.GetHashCode());
-        ModulesFeature.Register(_registry, _ => new TestScreen(ModulesFeature.ScreenId));
+        ModulesFeature.Register(_registry, context => context.Commands.PushScreen(new TestScreen(ModulesFeature.ScreenId)));
         TerminalStyleFeature.Register(_registry);
         DiagnosticsFeature.Register(_registry, _ => "diagnostics-view", _ => new TestScreen(DiagnosticsFeature.ScreenId), _log.Add);
         _registry.Freeze();
-        _bar = new TerminalDocks(_registry, new UniversalTerminalHandler(_registry, new MemoryStore(), _log.Add), _log.Add).Find(TerminalRailSide.Left)!;
+        _bar = new UiDockModel(_registry, new UniversalTerminalHandler(_registry, new MemoryStore(), _log.Add), _log.Add);
     }
 
     [Test]
@@ -45,22 +45,22 @@ public sealed class TerminalFeatureTests
         var registry = PartitionTerminalFeature.CreateRegistry(new MemoryConfig(), _log.Add, _ => "partition-view",
             _ => PartitionMode.Whitelist, _ => { }, _ => { }, _ => new TestScreen(DisplaySettingsFeature.ScreenId),
             new FakeSlotActions());
-        var bar = new TerminalDocks(registry, new UniversalTerminalHandler(registry, new MemoryStore(), _log.Add), _log.Add).Find(TerminalRailSide.Left)!;
+        var bar = new UiDockModel(registry, new UniversalTerminalHandler(registry, new MemoryStore(), _log.Add), _log.Add);
 
         Assert.That(registry.Terminals.Select(item => item.TerminalName), Is.EqualTo(new[] { "partition" }));
-        Assert.That(bar.GetButtons(Context("partition")).Select(item => item.Id), Is.EqualTo(new[]
+        Assert.That(Rail(bar, Context("partition"), TerminalRailSide.Left).Entries.Select(item => item.Id), Is.EqualTo(new[]
         {
             PartitionTerminalFeature.ModeActionName, PartitionTerminalFeature.SizeSettingName, DisplaySettingsFeature.ActionId,
             PartitionTerminalFeature.ClearActionName
         }));
-        Assert.That(registry.Buttons.Select(item => item.Scope), Is.EqualTo(new[]
+        Assert.That(registry.Actions.Select(item => item.Scope), Is.EqualTo(new[]
         {
-            TerminalActionScope.AllViews, TerminalActionScope.AllViews, TerminalActionScope.AllViews, TerminalActionScope.Screen(DisplaySettingsFeature.ScreenId),
-            TerminalActionScope.View(PartitionTerminalFeature.TerminalName), TerminalActionScope.View(PartitionTerminalFeature.TerminalName),
-            TerminalActionScope.View(PartitionTerminalFeature.TerminalName), TerminalActionScope.View(PartitionTerminalFeature.TerminalName),
-            TerminalActionScope.Screen(PartitionTerminalFeature.RuleScreenId)
+            UiActionScope.AllViews, UiActionScope.AllViews, UiActionScope.AllViews, UiActionScope.Screen(DisplaySettingsFeature.ScreenId),
+            UiActionScope.View(PartitionTerminalFeature.TerminalName), UiActionScope.View(PartitionTerminalFeature.TerminalName),
+            UiActionScope.View(PartitionTerminalFeature.TerminalName), UiActionScope.View(PartitionTerminalFeature.TerminalName),
+            UiActionScope.Screen(PartitionTerminalFeature.RuleScreenId)
         }));
-        Assert.That(_bar.GetButtons(Context()).Select(item => item.Id), Does.Not.Contain(PartitionTerminalFeature.ClearActionName));
+        Assert.That(Rail(_bar, Context(), TerminalRailSide.Left).Entries.Select(item => item.Id), Does.Not.Contain(PartitionTerminalFeature.ClearActionName));
     }
 
     [Test]
@@ -69,17 +69,17 @@ public sealed class TerminalFeatureTests
         var registry = PartitionTerminalFeature.CreateRegistry(new MemoryConfig(), _log.Add, _ => "partition-view",
             _ => PartitionMode.Whitelist, _ => { }, _ => { }, _ => new TestScreen(DisplaySettingsFeature.ScreenId),
             new FakeSlotActions { Count = 1 });
-        var docks = new TerminalDocks(registry, new UniversalTerminalHandler(registry, new MemoryStore(), _log.Add), _log.Add);
-        var left = docks.Find(TerminalRailSide.Left)!;
+        var docks = new UiDockModel(registry, new UniversalTerminalHandler(registry, new MemoryStore(), _log.Add), _log.Add);
+
         var commands = new RecordingCommands();
         var context = new TerminalContext(Array.Empty<string>(), false, PartitionTerminalFeature.TerminalName, commands,
             new object(), screenId: PartitionTerminalFeature.RuleScreenId, screenDepth: 1);
         var backId = ScreenBackButton.ActionIdFor(PartitionTerminalFeature.RuleScreenId);
 
-        Assert.That(left.GetButtons(context).Select(item => item.Id), Is.EqualTo(new[] { backId }));
-        Assert.That(docks.Find(TerminalRailSide.Right)!.GetButtons(context), Is.Empty);
+        Assert.That(Rail(docks, context, TerminalRailSide.Left).Entries.Select(item => item.Id), Is.EqualTo(new[] { backId }));
+        Assert.That(Rail(docks, context, TerminalRailSide.Right).Entries, Is.Empty);
 
-        left.Press(context, backId, false);
+        docks.Press(TerminalRailSide.Left, context, backId, false);
 
         Assert.That(commands.Calls, Is.EqualTo(new[] { "pop" }));
     }
@@ -103,27 +103,28 @@ public sealed class TerminalFeatureTests
         var secondWindow = new object();
         modes[firstWindow] = Common.Domain.Storage.Partition.PartitionMode.Whitelist;
         modes[secondWindow] = Common.Domain.Storage.Partition.PartitionMode.Blacklist;
-        var action = ((ActionButton)registry.Buttons[0].Button).Action;
+        var docks = DockModel(registry);
+        var actionId = PartitionTerminalFeature.ModeActionName;
         var commands = new RecordingCommands();
         var first = new TerminalContext(Array.Empty<string>(), false, "partition", commands, firstWindow);
         var second = new TerminalContext(Array.Empty<string>(), false, "partition", commands, secondWindow);
 
-        var firstAppearance = action.Appearance(first);
-        var secondAppearance = action.Appearance(second);
+        var firstAppearance = Rail(docks, first, TerminalRailSide.Left).Entries.Single(entry => entry.Id == actionId).Appearance;
+        var secondAppearance = Rail(docks, second, TerminalRailSide.Left).Entries.Single(entry => entry.Id == actionId).Appearance;
         Assert.That((firstAppearance.IconKey, firstAppearance.TooltipArgKey),
             Is.EqualTo(("button_whitelist", "partition_mode_whitelist")));
         Assert.That((secondAppearance.IconKey, secondAppearance.TooltipArgKey),
             Is.EqualTo(("button_blacklist", "partition_mode_blacklist")));
 
-        action.OnPress(first);
+        docks.Press(TerminalRailSide.Left, first, actionId, false);
 
         Assert.That(modes[firstWindow], Is.EqualTo(Common.Domain.Storage.Partition.PartitionMode.Blacklist));
         Assert.That(modes[secondWindow], Is.EqualTo(Common.Domain.Storage.Partition.PartitionMode.Blacklist));
-        Assert.That((action.Appearance(first).IconKey, action.Appearance(first).TooltipArgKey),
+        Assert.That((Rail(docks, first, TerminalRailSide.Left).Entries.Single(entry => entry.Id == actionId).Appearance.IconKey, Rail(docks, first, TerminalRailSide.Left).Entries.Single(entry => entry.Id == actionId).Appearance.TooltipArgKey),
             Is.EqualTo(("button_blacklist", "partition_mode_blacklist")));
-        Assert.That((action.Appearance(second).IconKey, action.Appearance(second).TooltipArgKey),
+        Assert.That((Rail(docks, second, TerminalRailSide.Left).Entries.Single(entry => entry.Id == actionId).Appearance.IconKey, Rail(docks, second, TerminalRailSide.Left).Entries.Single(entry => entry.Id == actionId).Appearance.TooltipArgKey),
             Is.EqualTo((secondAppearance.IconKey, secondAppearance.TooltipArgKey)));
-        Assert.That(action.Appearance(first).TooltipKey, Is.EqualTo("partition_mode_button"));
+        Assert.That(Rail(docks, first, TerminalRailSide.Left).Entries.Single(entry => entry.Id == actionId).Appearance.TooltipKey, Is.EqualTo("partition_mode_button"));
     }
 
     [TestCase(PartitionMode.Whitelist)]
@@ -149,14 +150,14 @@ public sealed class TerminalFeatureTests
             context => drafts[(object)context.Window].ToggleMode(),
             context => drafts[(object)context.Window].Clear(),
             _ => new TestScreen(DisplaySettingsFeature.ScreenId), new FakeSlotActions());
-        var bar = new TerminalDocks(registry, new UniversalTerminalHandler(registry, new MemoryStore(), _log.Add), _log.Add).Find(TerminalRailSide.Left)!;
+        var bar = new UiDockModel(registry, new UniversalTerminalHandler(registry, new MemoryStore(), _log.Add), _log.Add);
         var context = new TerminalContext(Array.Empty<string>(), false, "partition", new RecordingCommands(), firstWindow);
 
-        var clear = bar.GetButtons(context).Single(button => button.Id == PartitionTerminalFeature.ClearActionName).Appearance;
+        var clear = Rail(bar, context, TerminalRailSide.Left).Entries.Single(button => button.Id == PartitionTerminalFeature.ClearActionName).Appearance;
         Assert.That(clear.IconKey, Is.EqualTo("button_clear"));
         Assert.That(clear.TooltipKey, Is.EqualTo("partition_clear"));
-        bar.Press(context, PartitionTerminalFeature.ClearActionName, false);
-        bar.Press(context, PartitionTerminalFeature.ClearActionName, false);
+        bar.Press(TerminalRailSide.Left, context, PartitionTerminalFeature.ClearActionName, false);
+        bar.Press(TerminalRailSide.Left, context, PartitionTerminalFeature.ClearActionName, false);
 
         Assert.That(firstDraft.Rules, Is.Empty);
         Assert.That(firstDraft.Mode, Is.EqualTo(mode));
@@ -170,7 +171,7 @@ public sealed class TerminalFeatureTests
     [Test]
     public void StorageView_RailIsModulesSizeSortDirection()
     {
-        Assert.That(_bar.GetButtons(Context()).Select(button => button.Id),
+        Assert.That(Rail(_bar, Context(), TerminalRailSide.Left).Entries.Select(button => button.Id),
             Is.EqualTo(new[] { "modules", TerminalStyleFeature.SettingName, StorageTerminalFeature.SortByName, StorageTerminalFeature.SortDirectionName }));
         Assert.That(_log, Is.Empty);
     }
@@ -178,20 +179,20 @@ public sealed class TerminalFeatureTests
     [Test]
     public void DiagnosticsView_IsHiddenUntilTestViewEnabled()
     {
-        var off = _bar.GetButtons(Context(testView: false)).Select(button => button.Id).ToArray();
-        Assert.That(off, Does.Not.Contain(TerminalSelectionButton.ButtonId));
+        var off = Rail(_bar, Context(testView: false), TerminalRailSide.Left).Entries.Select(button => button.Id).ToArray();
+        Assert.That(off, Does.Not.Contain(UiDockModel.ViewChooserId));
         Assert.That(off, Does.Not.Contain(DiagnosticsFeature.GroupId.ToString()));
 
-        var storage = _bar.GetButtons(Context(testView: true)).Select(button => button.Id).ToArray();
-        Assert.That(storage.Last(), Is.EqualTo(TerminalSelectionButton.ButtonId));
+        var storage = Rail(_bar, Context(testView: true), TerminalRailSide.Left).Entries.Select(button => button.Id).ToArray();
+        Assert.That(storage.Last(), Is.EqualTo(UiDockModel.ViewChooserId));
         Assert.That(storage, Does.Not.Contain(DiagnosticsFeature.GroupId.ToString()), "The diagnostics group stays in its view.");
 
-        var diagnostics = _bar.GetButtons(Context(DiagnosticsFeature.TerminalName, testView: true))
+        var diagnostics = Rail(_bar, Context(DiagnosticsFeature.TerminalName, testView: true), TerminalRailSide.Left).Entries
             .Select(button => button.Id).ToArray();
         Assert.That(diagnostics, Is.EqualTo(new[]
         {
             "modules", TerminalStyleFeature.SettingName, DiagnosticsFeature.RailActionId, DiagnosticsFeature.GroupId.ToString(),
-            TerminalSelectionButton.ButtonId
+            UiDockModel.ViewChooserId
         }));
     }
 
@@ -199,10 +200,10 @@ public sealed class TerminalFeatureTests
     public void ModulesButton_OpensTheScreenForThisWindow()
     {
         var commands = new RecordingCommands();
-        var modules = _bar.GetButtons(Context()).Single(button => button.Id == ModulesFeature.ActionId).Appearance;
+        var modules = Rail(_bar, Context(), TerminalRailSide.Left).Entries.Single(button => button.Id == ModulesFeature.ActionId).Appearance;
         Assert.That(modules.IconKey, Is.EqualTo("button_modules"));
         Assert.That(modules.TooltipKey, Is.EqualTo("terminal_button_modules_tip"));
-        _bar.Press(Context(commands: commands), ModulesFeature.ActionId, false);
+        _bar.Press(TerminalRailSide.Left, Context(commands: commands), ModulesFeature.ActionId, false);
 
         Assert.That(commands.Calls, Is.EqualTo(new[] { "screen:" + ModulesFeature.ScreenId }));
     }
@@ -213,9 +214,9 @@ public sealed class TerminalFeatureTests
         var commands = new RecordingCommands();
         var context = Context(DiagnosticsFeature.TerminalName, testView: true, commands: commands);
 
-        _bar.Press(context, DiagnosticsFeature.RailActionId, false);
-        _bar.Press(context, DiagnosticsFeature.GroupId.ToString(), false);
-        _bar.Select(context, DiagnosticsFeature.PageActionId);
+        _bar.Press(TerminalRailSide.Left, context, DiagnosticsFeature.RailActionId, false);
+        _bar.Press(TerminalRailSide.Left, context, DiagnosticsFeature.GroupId.ToString(), false);
+        SelectOpen(_bar, context, DiagnosticsFeature.PageActionId);
 
         Assert.That(_log, Is.EqualTo(new[] { "diagnostics_rail pressed" }));
         Assert.That(commands.Calls, Is.EqualTo(new[] { "screen:" + DiagnosticsFeature.ScreenId }));
@@ -226,7 +227,7 @@ public sealed class TerminalFeatureTests
     [TestCase(" ")]
     public void Appearance_RequiresAnIconKey(string? key)
     {
-        Assert.Throws<ArgumentException>((Action)(() => _ = new ButtonAppearance(key!, "tooltip")));
+        Assert.Throws<ArgumentException>((Action)(() => _ = new UiActionAppearance(key!, "tooltip")));
     }
 
     [TestCase(TerminalSortOrder.Name, "button_sort_name", "terminal_sort_name")]
@@ -302,13 +303,13 @@ public sealed class TerminalFeatureTests
         var actions = new FakeSlotActions { Count = selected };
         var registry = PartitionTerminalFeature.CreateRegistry(new MemoryConfig(), _log.Add, _ => "partition-view",
             _ => PartitionMode.Whitelist, _ => { }, _ => { }, _ => new TestScreen(DisplaySettingsFeature.ScreenId), actions);
-        var right = new TerminalDocks(registry, new UniversalTerminalHandler(registry, new MemoryStore(), _log.Add), _log.Add).Find(TerminalRailSide.Right)!;
+        var right = new UiDockModel(registry, new UniversalTerminalHandler(registry, new MemoryStore(), _log.Add), _log.Add);
         var context = Context("partition");
 
-        Assert.That(right.GetButtons(context).Select(item => item.Id), Is.EqualTo(expected));
+        Assert.That(Rail(right, context, TerminalRailSide.Right).Entries.Select(item => item.Id), Is.EqualTo(expected));
         if (selected == 3)
-            Assert.That(right.GetButtons(context).Single().Appearance.TooltipKey, Is.EqualTo("slot_quick_delete_many_tip"));
-        foreach (var id in expected) right.Press(context, id, false);
+            Assert.That(Rail(right, context, TerminalRailSide.Right).Entries.Single().Appearance.TooltipKey, Is.EqualTo("slot_quick_delete_many_tip"));
+        foreach (var id in expected) right.Press(TerminalRailSide.Right, context, id, false);
         Assert.That(actions.Pressed, Is.EqualTo(expected.Select(id => id.Substring(id.IndexOf('.') + 1))));
     }
 

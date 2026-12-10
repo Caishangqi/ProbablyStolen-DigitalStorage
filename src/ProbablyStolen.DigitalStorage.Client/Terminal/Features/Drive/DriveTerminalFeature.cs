@@ -32,26 +32,24 @@ public static class DriveTerminalFeature
     /// <summary>Creates and freezes the registry of one drive window.</summary>
     /// <param name="config">Stores registered setting values.</param>
     /// <param name="diagnostic">Receives refused registrations.</param>
-    /// <param name="createView">Creates the cell bay view for a window.</param>
-    /// <param name="createModulesScreen">Creates the module page for a window.</param>
-    /// <param name="createPriorityScreen">Creates the priority page for a window.</param>
+    /// <param name="openModules">Opens the native module page.</param>
+    /// <param name="openPriority">Opens the native priority page.</param>
     public static TerminalRegistry CreateRegistry(IConfigManager config, Action<string> diagnostic,
-        Func<object, object> createView, Func<object, ITerminalScreen> createModulesScreen,
-        Func<object, ITerminalScreen> createPriorityScreen)
+        Action<TerminalContext> openModules,
+        Action<TerminalContext> openPriority)
     {
         if (config == null) throw new ArgumentNullException(nameof(config));
         if (diagnostic == null) throw new ArgumentNullException(nameof(diagnostic));
-        if (createView == null) throw new ArgumentNullException(nameof(createView));
-        if (createPriorityScreen == null) throw new ArgumentNullException(nameof(createPriorityScreen));
+        if (openPriority == null) throw new ArgumentNullException(nameof(openPriority));
 
         var registry = new TerminalRegistry(config, diagnostic, TerminalName);
         registry.AddDock(TerminalRailSide.Left, StorageTerminalFeature.LeftDockTitleKey);
-        registry.AddTerminal(new TerminalDefinition(TerminalName, 0, "drive_name", _ => true, createView));
-        ModulesFeature.Register(registry, createModulesScreen);
-        var priority = new ButtonAppearance("button_priority", "priority_configure");
-        registry.AddAction(new TerminalAction(PriorityActionId, 1, TerminalActionPlacement.Rail(TerminalRailSide.Left),
-            TerminalActionScope.AllViews, _ => true, _ => priority,
-            context => context.Commands.PushScreen(createPriorityScreen(context.Window))));
+        registry.AddTerminal(new TerminalDefinition(TerminalName, 0, "drive_name", _ => true, _ => new object()));
+        ModulesFeature.Register(registry, openModules);
+        var priority = new UiActionAppearance("button_priority", "priority_configure");
+        registry.AddAction(new UiDockAction(PriorityActionId, 1, UiActionPlacement.Rail(TerminalRailSide.Left),
+            UiActionScope.AllViews, _ => true, _ => priority,
+            openPriority));
         ScreenBackButton.Register(registry, PriorityScreenId, StorageTerminalFeature.RightDockTitleKey);
         registry.Freeze();
         return registry;

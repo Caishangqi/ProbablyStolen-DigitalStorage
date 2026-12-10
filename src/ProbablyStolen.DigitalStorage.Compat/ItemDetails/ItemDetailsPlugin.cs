@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Api;
-using ProbablyStolen.DigitalStorage.Api.Client.Tooltips;
+using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Api.Integration;
 
 namespace ProbablyStolen.DigitalStorage.Compat.ItemDetails;
@@ -31,7 +31,7 @@ public sealed class ItemDetailsPlugin : IntegrationPlugin
     public override void Register(IIntegrationRegistration registration) => ItemDetailsTargets.Log = registration.Log;
 
     /// <inheritdoc />
-    public override void OnRuntimeAvailable(IDigitalStorageRuntime runtime) => ItemDetailsTargets.Attach();
+    public override void OnRuntimeAvailable(IDigitalStorageRuntime runtime) => ItemDetailsTargets.Attach(this);
     /// <inheritdoc />
     public override void OnRuntimeUnavailable() => ItemDetailsTargets.Detach();
 }
@@ -44,22 +44,21 @@ internal static class ItemDetailsTargets
     internal const string ContentsPanelName = "ItemDetailsContentsGrid";
     internal static IReadOnlyCollection<string> VerifiedVersions { get; } = Array.Empty<string>();
     private static IDisposable? _registration;
-    private static ITooltipService? _service;
     private static UnityEngine.RectTransform? _cachedRoot;
     private static UnityEngine.RectTransform? _cachedContents;
     private static bool _warned;
     private static bool _disabled;
 
-    internal static void Attach()
+    internal static void Attach(ItemDetailsPlugin owner)
     {
         Detach();
         _warned = false;
         _disabled = false;
         try
         {
-            _service = ModHelper.Lookup<ITooltipService>(TooltipServiceKeys.ModId, TooltipServiceKeys.ServiceKey);
-            if (_service == null) throw new InvalidOperationException("the tooltip service is unavailable");
-            _registration = _service.RegisterObstacle("item_details.badge", GetObstacles);
+            var service = ModHelper.Lookup<IUiExtensionService>(UiExtensionServiceKeys.ModId, UiExtensionServiceKeys.ServiceKey);
+            if (service == null) throw new InvalidOperationException("The UI extension service is unavailable.");
+            _registration = service.RegisterObstacle("item_details.badge", owner, GetObstacles);
         }
         catch (Exception error)
         {
@@ -73,7 +72,6 @@ internal static class ItemDetailsTargets
     {
         _registration?.Dispose();
         _registration = null;
-        _service = null;
         _cachedRoot = null;
         _cachedContents = null;
     }
@@ -84,7 +82,6 @@ internal static class ItemDetailsTargets
         _disabled = true;
         _registration?.Dispose();
         _registration = null;
-        _service = null;
         _cachedRoot = null;
         _cachedContents = null;
         WarnOnce(error);

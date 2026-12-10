@@ -25,13 +25,15 @@ internal static class MachinerySection
     /// frame lies outside <paramref name="bodyWidth"/>, so the controls inside keep their sizes. Close it with
     /// <c>End</c>.
     /// </summary>
-    internal static RectTransform BeginPanel(CustomUIBuilder builder, string title, float bodyWidth, string? note = null)
+    internal static RectTransform BeginPanel(UiComposition builder, string title, float bodyWidth, string? note = null) =>
+        BeginPanel(builder, title, bodyWidth, note, out _);
+
+    internal static RectTransform BeginPanel(UiComposition builder, string title, float bodyWidth, string? note, out UiText? noteLabel)
     {
-        builder.BeginColumn(Gap);
-        var panel = builder.CurrentContainer;
+        var panel = builder.BeginColumn(Gap);
         MachineryBox.Frame(panel.gameObject, MachineryBox.Padding);
         RuleCardWidgets.FixWidth(panel.gameObject, PanelWidth(bodyWidth));
-        PageTitle.Add(builder, title, bodyWidth, note);
+        noteLabel = PageTitle.Add(builder, title, bodyWidth, note);
         return panel;
     }
 
@@ -39,7 +41,7 @@ internal static class MachinerySection
     /// Opens an intake <paramref name="width"/> wide whose content starts the native inset from its edges. Close it
     /// with <c>End</c>.
     /// </summary>
-    internal static RectTransform BeginIntake(CustomUIBuilder builder, float width, float gap = Gap)
+    internal static RectTransform BeginIntake(UiComposition builder, float width, float gap = Gap)
     {
         builder.BeginColumn(gap);
         var intake = builder.CurrentContainer;

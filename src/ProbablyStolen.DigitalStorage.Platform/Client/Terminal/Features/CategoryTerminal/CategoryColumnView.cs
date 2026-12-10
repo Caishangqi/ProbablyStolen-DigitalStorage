@@ -26,14 +26,14 @@ internal sealed class CategoryColumnView : IStorageSidePanelView
     private readonly CategoryColumnModel _model;
     private readonly Row[] _rows;
     private readonly TerminalScrollbar _scrollbar;
-    private readonly CustomUIElement _clear;
+    private readonly UiButton _clear;
     private readonly CategoryColumnInput _input;
     private readonly CategoryColumnTooltip _tooltip;
     private int? _hovered;
     private bool _disposed;
 
     private CategoryColumnView(TerminalWindowHost window, CategoryStage stage, CategoryColumnModel model, Row[] rows,
-        TerminalScrollbar scrollbar, CustomUIElement clear, CategoryColumnInput input)
+        TerminalScrollbar scrollbar, UiButton clear, CategoryColumnInput input)
     {
         _window = window;
         _stage = stage;
@@ -48,10 +48,10 @@ internal sealed class CategoryColumnView : IStorageSidePanelView
     internal int ScrollRow => _model.ScrollRow;
 
     /// <summary>Builds the column beside the search box and grid, as tall as both together.</summary>
-    internal static CategoryColumnView Create(CustomUIBuilder builder, TerminalWindowHost window, CategoryStage stage,
+    internal static CategoryColumnView Create(UiComposition builder, TerminalWindowHost window, CategoryStage stage,
         int width, StorageSidePanelLayout layout)
     {
-        var slots = window.SlotMetrics;
+        var slots = window.Metrics;
         var buttonHeight = CategoryColumnModel.GetRowHeight(slots);
         var innerWidth = width - 2 * MachineryBox.Padding;
         // The plate sits centred on the search box and the rows start level with the grid's top.
@@ -86,7 +86,7 @@ internal sealed class CategoryColumnView : IStorageSidePanelView
         rowsLayout.minHeight = rowsLayout.preferredHeight = rowsHeight;
         rowsLayout.flexibleWidth = 1f;
         // Transparent, so the gaps between rows still take the wheel.
-        var hitArea = rowArea.gameObject.AddComponent<Image>();
+        var hitArea = UiComponentFactory.AttachImage(rowArea);
         hitArea.color = Color.clear;
         var rows = new Row[model.VisibleRows];
         var textStep = TerminalWindowMetrics.TextStep(slots);
@@ -96,8 +96,7 @@ internal sealed class CategoryColumnView : IStorageSidePanelView
             rowsHeight, rowHeight, row => ScrollFromBar(row));
         builder.End();
 
-        builder.AddPointerButton(window.Text.Get("category_clear_selection"), () => Clear());
-        var clear = builder.Last;
+        var clear = builder.AddPointerButton(window.Text.Get("category_clear_selection"), () => Clear());
         TerminalControls.SetSize(clear, innerWidth, buttonHeight);
         TerminalControls.GrowText(clear, textStep);
         builder.End();
@@ -164,7 +163,7 @@ internal sealed class CategoryColumnView : IStorageSidePanelView
             _scrollbar.SetRange(_model.MaxScrollRow, _model.VisibleRows, _model.ScrollRow);
         }
 
-        if (_clear.button != null) _clear.button.interactable = _stage.Selection.Selected.Count > 0;
+        if (_clear.Button != null) _clear.Button.interactable = _stage.Selection.Selected.Count > 0;
         var selection = _stage.Selection;
         for (var offset = 0; offset < _rows.Length; offset++)
         {
@@ -191,34 +190,33 @@ internal sealed class CategoryColumnView : IStorageSidePanelView
     /// <summary>One built row, filled with whichever category is shown at its place.</summary>
     private sealed class Row
     {
-        private readonly CustomUIElement _element;
+        private readonly UiButton _element;
         private readonly Image _strip;
 
-        private Row(CustomUIElement element, Image strip)
+        private Row(UiButton element, Image strip)
         {
             _element = element;
             _strip = strip;
         }
 
-        internal static Row Create(CustomUIBuilder builder, int height, int textStep)
+        internal static Row Create(UiComposition builder, int height, int textStep)
         {
-            builder.AddPointerButton(string.Empty, () => { });
-            var element = builder.Last;
+            var element = builder.AddPointerButton(string.Empty, () => { });
             ChecklistRowStyle.Apply(element, false, height);
             TerminalControls.GrowText(element, textStep);
-            var strip = CategoryStripe.Add(element.root, Color.clear, TypeStripOffset, 3f);
+            var strip = CategoryStripe.Add(element.Root, Color.clear, TypeStripOffset, 3f);
             strip.gameObject.SetActive(false);
             return new Row(element, strip);
         }
 
         internal void Show(TerminalCategory category, string name, bool selected)
         {
-            _element.root.SetActive(true);
+            _element.Root.SetActive(true);
             ChecklistRowStyle.SetSelected(_element, selected);
-            if (_element.text != null)
+            if (_element.Text != null)
             {
-                _element.text.text = name;
-                if (!category.IsAvailable) _element.text.color = MachineryStyle.BUTTON_TEXT_DISABLED;
+                _element.Text.text = name;
+                if (!category.IsAvailable) _element.Text.color = MachineryStyle.BUTTON_TEXT_DISABLED;
             }
 
             var color = CategoryStripe.ColorOf(category);
@@ -227,7 +225,7 @@ internal sealed class CategoryColumnView : IStorageSidePanelView
         }
 
         // A row past the last category; the column lays out from the top, so the shown rows stay in place.
-        internal void Hide() => _element.root.SetActive(false);
+        internal void Hide() => _element.Root.SetActive(false);
     }
 
     private static void Fix(GameObject target, float width, float height)

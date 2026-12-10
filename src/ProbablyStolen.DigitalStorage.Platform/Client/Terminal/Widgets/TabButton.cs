@@ -10,12 +10,11 @@ internal static class TabButton
 {
     private const float Size = 32f;
 
-    internal static CustomUIElement Add(CustomUIBuilder builder, string tooltip, Action onClick)
+    internal static UiButton Add(UiComposition builder, string tooltip, Action onClick)
     {
-        builder.AddPointerButton(string.Empty, onClick, null);
-        var button = builder.Last;
+        var button = builder.AddPointerButton(string.Empty, onClick);
         TerminalControls.SetSize(button, Size, Size);
-        var arrow = PixelArrow.Add(button.root.transform, PixelArrow.Direction.Left, MachineryStyle.BUTTON_TEXT);
+        var arrow = PixelArrow.Add(button.Root.transform, PixelArrow.Direction.Left, MachineryStyle.BUTTON_TEXT);
         arrow.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
         TerminalTooltipPresenter.SetButtonText(button, tooltip);
         return button;

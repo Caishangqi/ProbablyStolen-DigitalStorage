@@ -30,16 +30,20 @@ internal sealed class StackingRulesScreen : SubScreen
     private readonly StorageTerminalServices _storage;
     private readonly IStackingPlatform _platform;
     private PopupDropdown? _dropdown;
-    private TerminalInventoryRefreshHandler? _frame;
     private RectTransform? _rowHost;
+    private RectTransform? _rowList;
     private ScrollRect? _rowScroll;
     private RectTransform? _globalHost;
+    private RectTransform? _globalList;
     private ScrollRect? _globalScroll;
     private StackingItemNames? _names;
     private HashSet<string>? _visibleFieldIds;
     private string _query = string.Empty;
     private string _globalQuery = string.Empty;
     private (float Rows, float Globals)? _pendingScroll;
+    private bool _revealGlobal;
+    private (UiInput Input, string Query)? _pendingQuery;
+    private (UiInput Input, string Query)? _pendingGlobalQuery;
 
     internal StackingRulesScreen(TerminalWindowHost window, StorageTerminalServices storage, IStackingPlatform platform)
         : base(window)
@@ -47,7 +51,16 @@ internal sealed class StackingRulesScreen : SubScreen
         _storage = storage ?? throw new ArgumentNullException(nameof(storage));
         _platform = platform ?? throw new ArgumentNullException(nameof(platform));
         var data = window.CurrentContext?.FeatureData ?? throw new InvalidOperationException("The window is not open.");
-        _editor = new StackingRulesEditor(StackingProjector.StoreOf(data), window.StoragePipeline.Invalidate);
+        _editor = new StackingRulesEditor(StackingProjector.StoreOf(data), () => window.StoragePipeline.Invalidate());
+    }
+
+    private StackingRulesScreen(StackingRulesScreen previous) : base(previous.Window)
+    {
+        (_editor, _storage, _platform) = (previous._editor, previous._storage, previous._platform);
+        (_query, _globalQuery) = (previous._pendingQuery?.Query ?? previous._query,
+            previous._revealGlobal ? string.Empty : previous._pendingGlobalQuery?.Query ?? previous._globalQuery);
+        _pendingScroll = (Offset(previous._rowScroll),
+            previous._revealGlobal ? float.MaxValue : Offset(previous._globalScroll));
     }
 
     /// <inheritdoc />
@@ -57,17 +70,13 @@ internal sealed class StackingRulesScreen : SubScreen
     internal override bool FitsContent => true;
 
     // Stacking pages keep the original width; only the slot grids follow the slot size setting.
-    private static float BodyWidth => TerminalWindowMetrics.GetGridWidth(ProbablyStolen.DigitalStorage.Api.Client.SlotMetrics.Default) + 36f;
+    private static float BodyWidth => TerminalWindowMetrics.GetGridWidth(ProbablyStolen.DigitalStorage.Api.Client.UiMetricsSnapshot.Default) + 36f;
 
-    protected override bool BuildContent(CustomUIBuilder builder)
+    protected override bool BuildContent(UiComposition builder)
     {
         var text = Window.Text;
         _dropdown ??= new PopupDropdown(Window.CustomWindow, text, _storage.Search.MatchesText);
-        if (_frame == null)
-        {
-            _frame = Window.CustomWindow.root.AddComponent<TerminalInventoryRefreshHandler>();
-            _frame.Initialize(Tick);
-        }
+        builder.CurrentContainer.gameObject.AddComponent<TerminalInventoryRefreshHandler>().Initialize(Tick);
 
         _rowHost = null;
         _rowScroll = null;
@@ -83,27 +92,26 @@ internal sealed class StackingRulesScreen : SubScreen
         var config = _editor.Config;
         MachinerySection.BeginPanel(builder, text.Get("stacking_display_title"), BodyWidth);
         BuildMarker(builder, config);
-        builder.AddToggle(text.Get("stacking_advanced"), config.Advanced, on => Edit(() => _editor.SetAdvanced(on)));
-        TerminalTooltipPresenter.SetText(builder.Last, text.Get("stacking_advanced_tip"));
+        var advanced = builder.AddToggle(text.Get("stacking_advanced"), config.Advanced, on => Edit(() => _editor.SetAdvanced(on)));
+        TerminalTooltipPresenter.SetText(advanced, text.Get("stacking_advanced_tip"));
         builder.End();
         BuildGlobals(builder, config);
         BeginSection(builder, "stacking_item_rules", config.Items.Count);
-        builder.AddInput(text.Get("stacking_item_search"), _query, onTyping: typed =>
+        UiInput? searchField = null;
+        searchField = builder.AddInput(text.Get("stacking_item_search"), _query, onTyping: typed =>
         {
-            _query = typed ?? string.Empty;
-            RebuildRows();
-            Window.FitSubScreenContent(this);
+            if (Window.IsTopScreen(this)) _pendingQuery = (searchField!, typed ?? string.Empty);
         });
-        SearchInputs.Attach(builder.Last, text, "stacking_item_search_tip", _storage.Search, syntax: false);
-        RuleCardWidgets.SetSize(builder.Last, BodyWidth, RuleCardWidgets.ControlHeight);
+        SearchInputs.Attach(searchField, text, "stacking_item_search_tip", _storage.Search, syntax: false);
+        RuleCardWidgets.SetSize(searchField, BodyWidth, RuleCardWidgets.ControlHeight);
         builder.BeginColumn(Gap);
         _rowHost = builder.CurrentContainer;
-        RebuildRows();
+        if (!RebuildRows(_query, opening: true)) return false;
         builder.End();
         BuildButtons(builder, config);
         builder.End();
-        builder.AddLabel(text.Get(_editor.LastError ?? "stacking_saved_immediately"));
-        StackingPageText.Muted(builder.Last);
+        var label = builder.AddLabel(text.Get(_editor.LastError ?? "stacking_saved_immediately"));
+        StackingPageText.Muted(label);
         return true;
     }
 
@@ -116,8 +124,16 @@ internal sealed class StackingRulesScreen : SubScreen
 
     internal override void OnCovered() => _dropdown?.Close();
 
-    /// <summary>Shows the rules as last saved, for example by the editor page, at the same search and scroll.</summary>
-    internal override void OnRevealed() => Edit(() => true);
+    internal override bool HasTransientInteraction => _dropdown?.IsOpen == true;
+
+    internal override SubScreen CreateReturnPage() => new StackingRulesScreen(this);
+
+    internal override void FitPrepared()
+    {
+        if (_pendingScroll is not { } offsets) return;
+        RestoreScroll(_rowScroll, offsets.Rows);
+        RestoreScroll(_globalScroll, offsets.Globals);
+    }
 
     internal override void Dispose()
     {
@@ -127,27 +143,25 @@ internal sealed class StackingRulesScreen : SubScreen
         _rowScroll = null;
         _globalHost = null;
         _globalScroll = null;
-        if (_frame != null) UnityEngine.Object.Destroy(_frame);
-        _frame = null;
         base.Dispose();
     }
 
     /// <summary>The mark color: a #RGB or #RRGGBB input, a preview of the tinted mark, and preset swatches.</summary>
-    private void BuildMarker(CustomUIBuilder builder, StackingConfig config)
+    private void BuildMarker(UiComposition builder, StackingConfig config)
     {
         var text = Window.Text;
         builder.AddLabel(text.Get("stacking_marker_color"));
         builder.BeginRow(Gap, TextAnchor.MiddleLeft);
         RuleCardWidgets.FixWidth(builder.CurrentContainer.gameObject, BodyWidth);
-        builder.AddInput(text.Get("stacking_marker_placeholder"), config.Marker.Format(),
+        var colorInput = builder.AddInput(text.Get("stacking_marker_placeholder"), config.Marker.Format(),
             value => Edit(() => _editor.SetMarkerColor(value)));
-        RuleCardWidgets.SetSize(builder.Last, ColorInputWidth, RuleCardWidgets.ControlHeight);
-        TerminalTooltipPresenter.SetText(builder.Last, text.Get("stacking_marker_color_tip"));
+        RuleCardWidgets.SetSize(colorInput, ColorInputWidth, RuleCardWidgets.ControlHeight);
+        TerminalTooltipPresenter.SetText(colorInput, text.Get("stacking_marker_color_tip"));
         var overlay = Window.ButtonIcons.Overlay(MixedGroupDecorator.OverlayKey);
         if (overlay != null)
         {
-            builder.AddImage(overlay, RuleCardWidgets.ControlHeight, RuleCardWidgets.ControlHeight);
-            if (builder.Last.image != null) builder.Last.image.color = StackingPageText.Tint(config.Marker);
+            var artwork = builder.AddArtwork(overlay, RuleCardWidgets.ControlHeight, RuleCardWidgets.ControlHeight);
+            if (artwork.Image != null) artwork.Image.color = StackingPageText.Tint(config.Marker);
         }
 
         ColorSwatches.AddPresets(builder, config.Marker.Rgb, RuleCardWidgets.ControlHeight, StackingPageText.Tint,
@@ -158,24 +172,23 @@ internal sealed class StackingRulesScreen : SubScreen
     /// <summary>
     /// The global rows: a search, one card per field with its switch, mode and delete, then the bulk actions.
     /// </summary>
-    private void BuildGlobals(CustomUIBuilder builder, StackingConfig config)
+    private void BuildGlobals(UiComposition builder, StackingConfig config)
     {
         var text = Window.Text;
         BeginSection(builder, "stacking_global_rules", config.Globals.Count);
         _visibleFieldIds = config.Advanced ? null : new HashSet<string>(StackingRulesEditor.GlobalMenuOptions(config,
             _storage.StoredKeys(), includeHidden: false).Select(option => option.Field.Id),
             StringComparer.Ordinal);
-        builder.AddInput(text.Get("stacking_rule_search"), _globalQuery, onTyping: typed =>
+        UiInput? searchField = null;
+        searchField = builder.AddInput(text.Get("stacking_rule_search"), _globalQuery, onTyping: typed =>
         {
-            _globalQuery = typed ?? string.Empty;
-            RebuildGlobals();
-            Window.FitSubScreenContent(this);
+            if (Window.IsTopScreen(this)) _pendingGlobalQuery = (searchField!, typed ?? string.Empty);
         });
-        SearchInputs.Attach(builder.Last, text, "stacking_rule_search_tip", _storage.Search, syntax: false);
-        RuleCardWidgets.SetSize(builder.Last, BodyWidth, RuleCardWidgets.ControlHeight);
+        SearchInputs.Attach(searchField, text, "stacking_rule_search_tip", _storage.Search, syntax: false);
+        RuleCardWidgets.SetSize(searchField, BodyWidth, RuleCardWidgets.ControlHeight);
         builder.BeginColumn(Gap);
         _globalHost = builder.CurrentContainer;
-        RebuildGlobals();
+        if (!RebuildGlobals(_globalQuery, opening: true)) throw new InvalidOperationException("Global stacking rows are unavailable.");
         builder.End();
 
         var any = config.Globals.Count > 0;
@@ -185,87 +198,96 @@ internal sealed class StackingRulesScreen : SubScreen
         AddBulk(builder, "stacking_all_off", any, () => _editor.SetAllGlobalsEnabled(false));
         AddBulk(builder, "stacking_all_delete", any, () => _editor.RemoveAllGlobals());
         builder.AddFlexibleSpace();
-        CustomUIElement? add = null;
-        add = TerminalButtonView.AddIcon(builder, Window.ButtonIcons, ButtonIcons.Add, false,
+        UiButton? add = null;
+        add = UiIconButton.AddIcon(builder, Window.ButtonIcons, ButtonIcons.Add, false,
             () => OpenGlobalPicker(add!), RuleCardWidgets.ControlHeight);
         TerminalTooltipPresenter.SetButtonText(add, text.Get("stacking_global_add"));
         builder.End();
         builder.End();
     }
 
-    private void RebuildGlobals()
+    private bool RebuildGlobals(string query, bool opening = false)
     {
-        if (_globalHost == null) return;
-        _dropdown?.Close();
-        CustomUIBuilder.ClearContainer(_globalHost);
-        _globalScroll = null;
-        var globals = _editor.Config.Globals;
-        var rows = StackingRulesEditor.FindRows(globals.Select(row => row.Rule).ToArray(), _globalQuery, FieldName,
-            _storage.Search.MatchesText, showsIdentifier: ShowsIdentifier);
-        var builder = new CustomUIBuilder(CustomUIManager.Instance, Window.CustomWindow, _globalHost);
-        var rowWidth = BeginList(builder, rows.Count, out _globalScroll);
-        foreach (var row in rows) BuildGlobalRow(builder, globals[row], rowWidth);
-        if (rows.Count == 0)
+        if (_globalHost == null) return false;
+        var previous = _globalList;
+        var closePopup = previous != null && _dropdown?.IsAnchoredIn(previous) == true;
+        var offset = Offset(_globalScroll);
+        ScrollRect? scroll = null;
+        var replaced = UiStaging.TryReplace(_globalHost, previous, "stacking_global_rows", candidate =>
         {
-            builder.AddLabel(Window.Text.Get(_globalQuery.Trim().Length != 0 ? "stacking_rule_search_empty" : "stacking_globals_empty"));
-            RuleCardWidgets.FixWidth(builder.Last.root, rowWidth);
-            StackingPageText.Muted(builder.Last);
-        }
-
-        builder.End();
-        builder.End();
+            var globals = _editor.Config.Globals;
+            var rows = StackingRulesEditor.FindRows(globals.Select(row => row.Rule).ToArray(), query, FieldName,
+                _storage.Search.MatchesText, showsIdentifier: ShowsIdentifier);
+            var builder = new UiComposition(Window.CustomWindow, candidate);
+            var rowWidth = BeginList(builder, rows.Count, out scroll);
+            foreach (var row in rows) BuildGlobalRow(builder, globals[row], rowWidth);
+            if (rows.Count == 0)
+            {
+                var emptyLabel = builder.AddLabel(Window.Text.Get(query.Trim().Length != 0 ? "stacking_rule_search_empty" : "stacking_globals_empty"));
+                RuleCardWidgets.FixWidth(emptyLabel.Root, rowWidth);
+                StackingPageText.Muted(emptyLabel);
+            }
+            builder.End();
+            builder.End();
+        }, () =>
+        {
+            if (!opening) Window.FitSubScreenContent(this);
+            RestoreScroll(scroll, offset);
+        }, candidate => (_globalList, _globalScroll, _globalQuery) = (candidate, scroll, query), Window.WriteWarning,
+            opening ? null : Window.CaptureGeometry());
+        if (replaced && closePopup) _dropdown?.Close();
+        return replaced;
     }
 
     /// <summary>Opens a fixed-height list box with its scroll view; the caller closes both. Returns the row width.</summary>
-    private static float BeginList(CustomUIBuilder builder, int count, out ScrollRect? scroll)
+    private static float BeginList(UiComposition builder, int count, out ScrollRect? scroll)
     {
         RuleCardWidgets.BeginListBox(builder, Gap, BodyWidth);
         var inner = BodyWidth - 2 * RuleCardWidgets.ListPadding;
-        var parent = builder.CurrentContainer;
-        builder.BeginScroll(VisibleRows * (RowHeight + Gap) - Gap);
-        var view = parent.GetChild(parent.childCount - 1).gameObject;
+        var view = builder.BeginScroll(VisibleRows * (RowHeight + Gap) - Gap);
         var width = RuleCardWidgets.ConfigureListScroll(view, inner, Gap, count > VisibleRows);
-        scroll = view.GetComponentInChildren<ScrollRect>(true);
+        scroll = view.Scroll;
         return width;
     }
 
-    private void BuildGlobalRow(CustomUIBuilder builder, StackingGlobalRule row, float width)
+    private void BuildGlobalRow(UiComposition builder, StackingGlobalRule row, float width)
     {
         var text = Window.Text;
         var fieldId = row.FieldId;
+        bool IsCurrent() => Window.IsTopScreen(this) && ReferenceEquals(_editor.Config.FindGlobal(fieldId), row);
         RuleCardWidgets.BeginCard(builder, Gap, width);
         var fieldName = TooltipLiteralText.ForRichText(FieldName(fieldId));
-        builder.AddLabel(fieldName);
-        RuleCardWidgets.FixWidth(builder.Last.root, width - 2 * RuleCardWidgets.CardPadding - ToggleWidth - ModeWidth -
+        var fieldLabel = builder.AddLabel(fieldName);
+        RuleCardWidgets.FixWidth(fieldLabel.Root, width - 2 * RuleCardWidgets.CardPadding - ToggleWidth - ModeWidth -
             RuleCardWidgets.ControlHeight - 3 * Gap);
-        RuleCardWidgets.Ellipsis(builder.Last);
+        RuleCardWidgets.Ellipsis(fieldLabel);
         var description = ShowsIdentifier(fieldId) && StackingFieldCatalog.Find(fieldId) is { } attribute
             ? StackingPageText.Description(text, attribute) : string.Empty;
         var overrides = row.Enabled ? _editor.Config.CountOverrides(fieldId) : 0;
         var overridden = overrides > 0 ? text.Get("stacking_global_overridden_by", overrides) : string.Empty;
-        TerminalTooltipPresenter.SetText(builder.Last, string.Join("\n",
+        TerminalTooltipPresenter.SetText(fieldLabel, string.Join("\n",
             new[] { fieldName, TooltipLiteralText.ForRichText(description), overridden }.Where(line => line.Length > 0)));
-        builder.AddPointerButton(text.Get(row.Enabled ? "stacking_item_on" : "stacking_item_off"),
-            () => Edit(() => _editor.SetGlobalEnabled(fieldId, !row.Enabled)));
-        RuleCardWidgets.SetSize(builder.Last, ToggleWidth, RuleCardWidgets.ControlHeight);
-        TerminalTooltipPresenter.SetButtonText(builder.Last, text.Get("stacking_global_switch_tip"));
+        var switchButton = builder.AddPointerButton(text.Get(row.Enabled ? "stacking_item_on" : "stacking_item_off"),
+            () => Edit(() => IsCurrent() && _editor.SetGlobalEnabled(fieldId, !row.Enabled)));
+        RuleCardWidgets.SetSize(switchButton, ToggleWidth, RuleCardWidgets.ControlHeight);
+        TerminalTooltipPresenter.SetButtonText(switchButton, text.Get("stacking_global_switch_tip"));
         var modeLabels = Modes.Select(mode => new DropdownOption(text.Get(StackingPageText.ModeKey(mode)))).ToList();
         var current = Array.IndexOf(Modes, row.Mode);
-        CustomUIElement? mode = null;
+        UiButton? mode = null;
         mode = PopupDropdown.AddField(builder, modeLabels[current].Label, ModeWidth, () =>
         {
-            if (_dropdown == null || !((ITerminalViewHost)Window).IsCurrentSession()) return;
+            if (_dropdown == null || !IsCurrent() || !((ITerminalViewHost)Window).IsCurrentSession()) return;
             if (_dropdown.IsOpenFor(mode!)) _dropdown.Close();
-            else _dropdown.Open(mode!, modeLabels, current, choice => Edit(() => _editor.SetGlobalMode(fieldId, Modes[choice])));
+            else _dropdown.Open(mode!, modeLabels, current, choice => Edit(() => IsCurrent() && _editor.SetGlobalMode(fieldId, Modes[choice])));
         });
-        var delete = TerminalButtonView.AddIcon(builder, Window.ButtonIcons, "button_delete", false,
-            () => Edit(() => _editor.RemoveGlobal(fieldId)), RuleCardWidgets.ControlHeight);
+        var delete = UiIconButton.AddIcon(builder, Window.ButtonIcons, "button_delete", false,
+            () => Edit(() => IsCurrent() && _editor.RemoveGlobal(fieldId)), RuleCardWidgets.ControlHeight);
         TerminalTooltipPresenter.SetButtonText(delete, text.Get("stacking_global_delete_tip"));
         builder.End();
     }
 
     /// <summary>Lists the attributes of every stored item that have no global row yet; choosing one adds it as ignore.</summary>
-    private void OpenGlobalPicker(CustomUIElement anchor)
+    private void OpenGlobalPicker(UiButton anchor)
     {
         if (_dropdown == null || !((ITerminalViewHost)Window).IsCurrentSession()) return;
         if (_dropdown.IsOpenFor(anchor))
@@ -290,16 +312,16 @@ internal sealed class StackingRulesScreen : SubScreen
         _dropdown.Open(anchor, labels, -1, choice => Edit(() =>
             {
                 var added = _editor.AddGlobal(options[choice].Field.Id);
-                if (added) _globalQuery = string.Empty;
+                if (added) _pendingGlobalQuery = null;
                 return added;
             }, revealGlobal: true),
             text.Get("stacking_search"), hover: new PopupOptionTooltip(details), searchHintKey: "stacking_rule_search_tip");
     }
 
-    private void AddBulk(CustomUIBuilder builder, string labelKey, bool enabled, Func<bool> edit)
+    private void AddBulk(UiComposition builder, string labelKey, bool enabled, Func<bool> edit)
     {
-        builder.AddPointerButton(Window.Text.Get(labelKey), () => Edit(edit));
-        if (builder.Last.button != null) builder.Last.button.interactable = enabled;
+        var button = builder.AddPointerButton(Window.Text.Get(labelKey), () => Edit(edit));
+        if (button.Button != null) button.Button.interactable = enabled;
     }
 
     private bool ShowsIdentifier(string fieldId) => _visibleFieldIds == null ||
@@ -310,69 +332,74 @@ internal sealed class StackingRulesScreen : SubScreen
         : Window.Text.Get("stacking_field_hidden");
 
     /// <summary>Opens the panel of one rule list; the caller closes it.</summary>
-    private void BeginSection(CustomUIBuilder builder, string titleKey, int count)
+    private void BeginSection(UiComposition builder, string titleKey, int count)
     {
         var text = Window.Text;
         // The bulk actions apply to every saved rule, so the count stays the total while searching.
         MachinerySection.BeginPanel(builder, text.Get(titleKey), BodyWidth, text.Get("stacking_item_rule_count", count));
     }
 
-    private void RebuildRows()
+    private bool RebuildRows(string query, bool opening = false)
     {
-        if (_rowHost == null || _names == null) return;
-        _dropdown?.Close();
-        CustomUIBuilder.ClearContainer(_rowHost);
-        _rowScroll = null;
-        var names = _names;
-        var items = StackingRulesEditor.FindItems(_editor.Config, _query, names.Of, _storage.Search.MatchesText);
-        var builder = new CustomUIBuilder(CustomUIManager.Instance, Window.CustomWindow, _rowHost);
-        var rowWidth = BeginList(builder, items.Count, out _rowScroll);
-
-        foreach (var item in items) BuildRow(builder, item, rowWidth, names);
-        if (items.Count == 0)
+        if (_rowHost == null || _names is not { } names) return false;
+        var previous = _rowList;
+        var offset = Offset(_rowScroll);
+        ScrollRect? scroll = null;
+        return UiStaging.TryReplace(_rowHost, previous, "stacking_item_rows", candidate =>
         {
-            builder.AddLabel(Window.Text.Get(_query.Trim().Length != 0 ? "stacking_item_search_empty" : "stacking_items_empty"));
-            RuleCardWidgets.FixWidth(builder.Last.root, rowWidth);
-            StackingPageText.Muted(builder.Last);
-        }
-
-        builder.End();
-        builder.End();
+            var items = StackingRulesEditor.FindItems(_editor.Config, query, names.Of, _storage.Search.MatchesText);
+            var builder = new UiComposition(Window.CustomWindow, candidate);
+            var rowWidth = BeginList(builder, items.Count, out scroll);
+            foreach (var item in items) BuildRow(builder, item, rowWidth, names);
+            if (items.Count == 0)
+            {
+                var search = builder.AddLabel(Window.Text.Get(query.Trim().Length != 0 ? "stacking_item_search_empty" : "stacking_items_empty"));
+                RuleCardWidgets.FixWidth(search.Root, rowWidth);
+                StackingPageText.Muted(search);
+            }
+            builder.End();
+            builder.End();
+        }, () =>
+        {
+            if (!opening) Window.FitSubScreenContent(this);
+            RestoreScroll(scroll, offset);
+        }, candidate => (_rowList, _rowScroll, _query) = (candidate, scroll, query), Window.WriteWarning,
+            opening ? null : Window.CaptureGeometry());
     }
 
-    private void BuildRow(CustomUIBuilder builder, StackingItemRule item, float width, StackingItemNames names)
+    private void BuildRow(UiComposition builder, StackingItemRule item, float width, StackingItemNames names)
     {
         var text = Window.Text;
         var itemId = item.ItemId;
         RuleCardWidgets.BeginCard(builder, Gap, width);
         var iconsWidth = 2 * (RuleCardWidgets.ControlHeight + Gap);
-        builder.AddLabel(TooltipLiteralText.ForRichText(names.Of(itemId)));
-        RuleCardWidgets.FixWidth(builder.Last.root, width - 2 * RuleCardWidgets.CardPadding - ToggleWidth - iconsWidth - Gap);
-        RuleCardWidgets.Ellipsis(builder.Last);
+        var nameLabel = builder.AddLabel(TooltipLiteralText.ForRichText(names.Of(itemId)));
+        RuleCardWidgets.FixWidth(nameLabel.Root, width - 2 * RuleCardWidgets.CardPadding - ToggleWidth - iconsWidth - Gap);
+        RuleCardWidgets.Ellipsis(nameLabel);
         var lore = TooltipLiteralText.ForRichText(itemId);
         if (!names.IsStored(itemId)) lore += "\n" + text.Get("stacking_item_absent");
         var overrides = item.Enabled ? item.Rules.Count(row => _editor.Config.OverriddenGlobal(row) != null) : 0;
         if (overrides > 0)
         {
             lore += "\n" + text.Get("stacking_item_overrides", overrides);
-            if (builder.Last.text != null) builder.Last.text.color = StackingPageText.OverrideText;
+            if (nameLabel.Text != null) nameLabel.Text.color = StackingPageText.OverrideText;
         }
 
-        TerminalTooltipPresenter.SetText(builder.Last, lore);
-        builder.AddPointerButton(text.Get(item.Enabled ? "stacking_item_on" : "stacking_item_off"),
+        TerminalTooltipPresenter.SetText(nameLabel, lore);
+        var switchButton = builder.AddPointerButton(text.Get(item.Enabled ? "stacking_item_on" : "stacking_item_off"),
             () => Edit(() => _editor.SetItemEnabled(itemId, !item.Enabled)));
-        RuleCardWidgets.SetSize(builder.Last, ToggleWidth, RuleCardWidgets.ControlHeight);
-        TerminalTooltipPresenter.SetButtonText(builder.Last, text.Get("stacking_item_switch_tip"));
-        var edit = TerminalButtonView.AddIcon(builder, Window.ButtonIcons, "button_edit", false,
+        RuleCardWidgets.SetSize(switchButton, ToggleWidth, RuleCardWidgets.ControlHeight);
+        TerminalTooltipPresenter.SetButtonText(switchButton, text.Get("stacking_item_switch_tip"));
+        var edit = UiIconButton.AddIcon(builder, Window.ButtonIcons, "button_edit", false,
             () => OpenEditor(itemId), RuleCardWidgets.ControlHeight);
         TerminalTooltipPresenter.SetButtonText(edit, text.Get("stacking_item_edit_tip"));
-        var delete = TerminalButtonView.AddIcon(builder, Window.ButtonIcons, "button_delete", false,
+        var delete = UiIconButton.AddIcon(builder, Window.ButtonIcons, "button_delete", false,
             () => Edit(() => _editor.RemoveItem(itemId)), RuleCardWidgets.ControlHeight);
         TerminalTooltipPresenter.SetButtonText(delete, text.Get("stacking_item_delete_tip"));
         builder.End();
     }
 
-    private void BuildButtons(CustomUIBuilder builder, StackingConfig config)
+    private void BuildButtons(UiComposition builder, StackingConfig config)
     {
         var text = Window.Text;
         var any = config.Items.Count > 0;
@@ -382,17 +409,17 @@ internal sealed class StackingRulesScreen : SubScreen
         AddBulk(builder, "stacking_all_off", any, () => _editor.SetAllEnabled(false));
         AddBulk(builder, "stacking_all_delete", any, () => _editor.RemoveAll());
         builder.AddFlexibleSpace();
-        CustomUIElement? add = null;
-        add = TerminalButtonView.AddIcon(builder, Window.ButtonIcons, ButtonIcons.Add, false,
+        UiButton? add = null;
+        add = UiIconButton.AddIcon(builder, Window.ButtonIcons, ButtonIcons.Add, false,
             () => OpenItemPicker(add!), RuleCardWidgets.ControlHeight);
         TerminalTooltipPresenter.SetButtonText(add, text.Get("stacking_item_add"));
         builder.End();
     }
 
     /// <summary>Lists the stored items by name; choosing one opens its rule, or a new empty draft.</summary>
-    private void OpenItemPicker(CustomUIElement anchor)
+    private void OpenItemPicker(UiButton anchor)
     {
-        if (_dropdown == null || _names == null || !((ITerminalViewHost)Window).IsCurrentSession()) return;
+        if (_dropdown == null || _names == null || !Window.IsTopScreen(this) || !((ITerminalViewHost)Window).IsCurrentSession()) return;
         if (_dropdown.IsOpenFor(anchor))
         {
             _dropdown.Close();
@@ -412,34 +439,36 @@ internal sealed class StackingRulesScreen : SubScreen
 
     private void OpenEditor(string itemId)
     {
+        if (!Window.IsTopScreen(this) || !((ITerminalViewHost)Window).IsCurrentSession()) return;
         _dropdown?.Close();
-        if (!((ITerminalViewHost)Window).IsCurrentSession()) return;
         if (_platform.CreateItemEditor(Window, itemId) is SubScreen editor) Window.PushScreen(editor);
     }
 
     // A global row just added goes to the end of its list, so that list scrolls to the bottom to show it.
     private void Edit(Func<bool> edit, bool revealGlobal = false)
     {
-        _dropdown?.Close();
-        var rows = Offset(_rowScroll);
-        var globals = Offset(_globalScroll);
-        var changed = edit();
-        if (changed && revealGlobal) globals = float.MaxValue;
+        if (!Window.IsTopScreen(this)) return;
+        _revealGlobal |= edit() && revealGlobal;
         RefreshContent();
-        Window.FitSubScreenContent(this);
-        RestoreScroll(_rowScroll, rows);
-        RestoreScroll(_globalScroll, globals);
-        // Restore after the window refits the lists and resets their scroll positions.
-        _pendingScroll = (rows, globals);
     }
 
     private void Tick()
     {
         _dropdown?.CloseOnOutsidePress();
-        if (_pendingScroll is not { } offsets) return;
+        if (!Window.IsTopScreen(this)) return;
+        FitPrepared();
         _pendingScroll = null;
-        RestoreScroll(_rowScroll, offsets.Rows);
-        RestoreScroll(_globalScroll, offsets.Globals);
+        if (_pendingQuery is { } item && _rowList != null && !Window.IsContentPress(_rowList))
+        {
+            _pendingQuery = null;
+            if (!RebuildRows(item.Query)) item.Input.Input.SetTextWithoutNotify(_query);
+        }
+        if (_pendingGlobalQuery is { } global && _globalList is { } list && list != null &&
+            !Window.IsContentPress(list) && _dropdown?.IsAnchoredIn(list) != true)
+        {
+            _pendingGlobalQuery = null;
+            if (!_revealGlobal && !RebuildGlobals(global.Query)) global.Input.Input.SetTextWithoutNotify(_globalQuery);
+        }
     }
 
     private static float Offset(ScrollRect? scroll) => scroll?.content?.anchoredPosition.y ?? 0f;

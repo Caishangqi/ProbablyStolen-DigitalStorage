@@ -277,6 +277,26 @@ public sealed class WorkbenchDraftTests
     }
 
     [Test]
+    public void RuleDraft_CopyPreservesUnfinishedRowsWithoutSharingEdits()
+    {
+        var original = new RuleDraft(PartitionRule.ForSample("r0", 4, Apple), null) { Name = "Pending" };
+        original.AddCondition("heat");
+        original.SetOperator(1, PartitionOperator.Range);
+        original.SetTarget(1, PartitionValue.Of(10));
+
+        var candidate = original.Copy();
+        Assert.That(candidate.Validate(), Is.EqualTo(original.Validate()));
+        Assert.That(candidate.Rows[1], Is.Not.SameAs(original.Rows[1]));
+        candidate.Name = "Candidate";
+        candidate.SetUpper(1, PartitionValue.Of(20));
+
+        Assert.That(candidate.Complete().RuleId, Is.EqualTo("r0"));
+        Assert.That(original.Name, Is.EqualTo("Pending"));
+        Assert.That(original.Rows[1].Upper, Is.Null);
+        Assert.That(original.Validate(), Is.Not.Null);
+    }
+
+    [Test]
     public void RuleDraft_CompleteReturnsTheEditedRuleAndRefusesInvalidOnes()
     {
         var original = PartitionRule.ForSample("r0", 4, Apple);

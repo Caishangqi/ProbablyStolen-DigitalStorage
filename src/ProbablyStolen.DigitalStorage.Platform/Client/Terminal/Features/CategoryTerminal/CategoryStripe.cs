@@ -18,7 +18,7 @@ internal static class CategoryStripe
     /// <summary>Adds the bar to <paramref name="row"/>, <paramref name="offset"/> from its left edge and inset vertically.</summary>
     internal static Image Add(GameObject row, Color color, float offset, float inset)
     {
-        var strip = new GameObject("digital_storage_category_color", typeof(RectTransform)).AddComponent<Image>();
+        var strip = UiComponentFactory.CreateImage("digital_storage_category_color").Image;
         strip.transform.SetParent(row.transform, false);
         strip.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
         strip.sprite = MachineryStyle.White;

@@ -12,7 +12,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Client.Drag;
 internal sealed class DragAmountBadgeView : IDisposable
 {
     private readonly Func<DragAmountBadgeStyle> _readStyle;
-    private readonly SlotMetrics _slots;
+    private readonly UiMetricsSnapshot _slots;
     private readonly RectTransform _parent;
     private readonly RectTransform _root;
     private readonly Image _background;
@@ -27,7 +27,7 @@ internal sealed class DragAmountBadgeView : IDisposable
     private string? _amount;
     private bool _onLeft;
 
-    internal DragAmountBadgeView(RectTransform parent, SlotMetrics slots, Func<DragAmountBadgeStyle> readStyle)
+    internal DragAmountBadgeView(RectTransform parent, UiMetricsSnapshot slots, Func<DragAmountBadgeStyle> readStyle)
     {
         _parent = parent;
         _slots = slots;
@@ -35,14 +35,14 @@ internal sealed class DragAmountBadgeView : IDisposable
         _verticalClearance = slots.SlotPixels / 2f + slots.Scaled(4);
         _padding = new Vector2(slots.Scaled(8), slots.Scaled(4));
 
-        _background = new GameObject("drag_amount_badge", typeof(RectTransform)).AddComponent<Image>();
+        _background = UiComponentFactory.CreateImage("drag_amount_badge").Image;
         _background.raycastTarget = false;
         _root = _background.rectTransform;
         _root.SetParent(parent, false);
         _root.pivot = Vector2.zero;
         _root.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
 
-        _label = new GameObject("count", typeof(RectTransform)).AddComponent<TextMeshProUGUI>();
+        _label = UiComponentFactory.CreateUnstyledText("count").Text;
         _label.rectTransform.SetParent(_root, false);
         _label.rectTransform.anchorMin = _label.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
         _label.rectTransform.anchoredPosition = Vector2.zero;

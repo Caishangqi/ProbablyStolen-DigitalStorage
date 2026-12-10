@@ -32,28 +32,55 @@ internal sealed class StackingItemEditorScreen : SubScreen
     private readonly StackingItemDraft _draft;
     private readonly string _itemName;
     private PopupDropdown? _dropdown;
-    private CustomUIElement? _status;
-    private TerminalInventoryRefreshHandler? _frame;
+    private UiText? _status;
     private IDisposable? _networkSubscription;
     private StorageService.SupplierStorage? _inventory;
-    private readonly HashSet<ItemKey> _keys = new();
+    private HashSet<ItemKey> _keys = new();
     private bool _checkNetwork;
     private bool _visibilityDirty = true;
     private RectTransform? _cardHost;
+    private RectTransform? _cardList;
+    private bool _redrawCards;
+    private float _retryCardsAt;
+    private (UiInput Input, string Query)? _pendingQuery;
     private ScrollRect? _ruleScroll;
     private int? _revealedPosition;
     private string? _revealedFieldId;
     private string _ruleQuery = string.Empty;
-    private HashSet<string>? _visibleFieldIds;
     private float? _pendingScroll;
+    private bool _revealAfterEdit;
 
     internal StackingItemEditorScreen(TerminalWindowHost window, StorageTerminalServices storage, string itemId) : base(window)
     {
         _storage = storage ?? throw new ArgumentNullException(nameof(storage));
         var data = window.CurrentContext?.FeatureData ?? throw new InvalidOperationException("The window is not open.");
-        _editor = new StackingRulesEditor(StackingProjector.StoreOf(data), window.StoragePipeline.Invalidate);
+        _editor = new StackingRulesEditor(StackingProjector.StoreOf(data), () => window.StoragePipeline.Invalidate());
         _draft = new StackingItemDraft(_editor.Config, itemId);
         _itemName = new StackingItemNames(window, storage).Of(itemId);
+    }
+
+    private StackingItemEditorScreen(StackingItemEditorScreen source) : base(source.Window)
+    {
+        _storage = source._storage;
+        _editor = source._editor;
+        _draft = source._draft;
+        _itemName = source._itemName;
+        _ruleQuery = source._pendingQuery?.Query ?? source._ruleQuery;
+        _revealedFieldId = source._pendingQuery == null || source._revealAfterEdit ? source._revealedFieldId : null;
+        _pendingScroll = source._ruleScroll?.content?.anchoredPosition.y ?? source._pendingScroll;
+        _revealAfterEdit = source._revealAfterEdit;
+    }
+
+    internal override bool HasTransientInteraction => _dropdown?.IsOpen == true;
+
+    internal override SubScreen CreateLayoutPage() => new StackingItemEditorScreen(this);
+
+    internal override void FitPrepared()
+    {
+        if (_pendingScroll is not { } offset) return;
+        _pendingScroll = null;
+        RestoreRuleScroll(_ruleScroll, offset, _revealAfterEdit ? _revealedPosition : null);
+        _revealAfterEdit = false;
     }
 
     /// <inheritdoc />
@@ -63,31 +90,21 @@ internal sealed class StackingItemEditorScreen : SubScreen
     internal override bool FitsContent => true;
 
     // Stacking pages keep the original width; only the slot grids follow the slot size setting.
-    private static float BodyWidth => TerminalWindowMetrics.GetGridWidth(ProbablyStolen.DigitalStorage.Api.Client.SlotMetrics.Default) + 36f;
+    private static float BodyWidth => TerminalWindowMetrics.GetGridWidth(ProbablyStolen.DigitalStorage.Api.Client.UiMetricsSnapshot.Default) + 36f;
 
-    protected override bool BuildContent(CustomUIBuilder builder)
+    protected override bool BuildContent(UiComposition builder)
     {
         var text = Window.Text;
         _dropdown ??= new PopupDropdown(Window.CustomWindow, text, _storage.Search.MatchesText);
-        if (_frame == null)
-        {
-            _frame = Window.CustomWindow.root.AddComponent<TerminalInventoryRefreshHandler>();
-            _frame.Initialize(Tick);
-            _networkSubscription = _storage.SubscribeNetwork(change =>
-            {
-                if (change.Reason is NetworkChangeReason.ConfigChanged or NetworkChangeReason.ItemMetadataChanged)
-                    _visibilityDirty = true;
-                _checkNetwork = true;
-            });
-        }
+        builder.CurrentContainer.gameObject.AddComponent<TerminalInventoryRefreshHandler>().Initialize(Tick);
 
         _cardHost = null;
         _ruleScroll = null;
         _status = null;
         MachinerySection.BeginPanel(builder, _itemName, BodyWidth);
-        builder.AddLabel(_draft.ItemId);
-        RuleCardWidgets.FixWidth(builder.Last.root, BodyWidth);
-        StackingPageText.Muted(builder.Last);
+        var itemId = builder.AddLabel(_draft.ItemId);
+        RuleCardWidgets.FixWidth(itemId.Root, BodyWidth);
+        StackingPageText.Muted(itemId);
         if (!_editor.IsEditable)
         {
             builder.AddWarning(text.Get("stacking_config_unreadable"));
@@ -98,28 +115,25 @@ internal sealed class StackingItemEditorScreen : SubScreen
         BuildListHeader(builder);
         builder.BeginRow(Gap, TextAnchor.MiddleLeft);
         RuleCardWidgets.FixWidth(builder.CurrentContainer.gameObject, BodyWidth);
-        builder.AddInput(text.Get("stacking_rule_search"), _ruleQuery, onTyping: typed =>
+        UiInput? searchField = null;
+        searchField = builder.AddInput(text.Get("stacking_rule_search"), _ruleQuery, onTyping: typed =>
         {
-            _ruleQuery = typed ?? string.Empty;
-            _revealedFieldId = null;
-            RebuildCards();
-            Window.FitSubScreenContent(this);
+            if (Window.IsTopScreen(this)) _pendingQuery = (searchField!, typed ?? string.Empty);
         });
-        SearchInputs.Attach(builder.Last, text, "stacking_rule_search_tip", _storage.Search, syntax: false);
-        RuleCardWidgets.SetSize(builder.Last, BodyWidth - Gap - RuleCardWidgets.ControlHeight, RuleCardWidgets.ControlHeight);
-        CustomUIElement? add = null;
-        add = TerminalButtonView.AddIcon(builder, Window.ButtonIcons, ButtonIcons.Add, false,
+        SearchInputs.Attach(searchField, text, "stacking_rule_search_tip", _storage.Search, syntax: false);
+        RuleCardWidgets.SetSize(searchField, BodyWidth - Gap - RuleCardWidgets.ControlHeight, RuleCardWidgets.ControlHeight);
+        UiButton? add = null;
+        add = UiIconButton.AddIcon(builder, Window.ButtonIcons, ButtonIcons.Add, false,
             () => OpenFieldPicker(add!, -1), RuleCardWidgets.ControlHeight);
         TerminalTooltipPresenter.SetButtonText(add, text.Get("stacking_add_rule"));
         builder.End();
         builder.BeginColumn(Gap);
         _cardHost = builder.CurrentContainer;
-        RebuildCards();
+        if (!RebuildCards(_ruleQuery, _revealedFieldId, opening: true)) return false;
         builder.End();
         BuildButtons(builder);
         builder.End();
-        builder.AddLabel(text.Get(_editor.LastError ?? "stacking_draft_hint"));
-        _status = builder.Last;
+        _status = builder.AddLabel(text.Get(_editor.LastError ?? "stacking_draft_hint"));
         StackingPageText.Muted(_status);
         return true;
     }
@@ -145,13 +159,14 @@ internal sealed class StackingItemEditorScreen : SubScreen
         _visibilityDirty = true;
     }
 
-    private void ReadInventory()
+    internal override void Publish()
     {
-        ReleaseInventory();
-        _inventory = _storage.ReadInventory();
-        if (_inventory?.Snapshot is not { } snapshot) return;
-        foreach (var entry in snapshot.Entries) _keys.Add(entry.Key);
-        _visibilityDirty = false;
+        _networkSubscription ??= _storage.SubscribeNetwork(change =>
+        {
+            if (change.Reason is NetworkChangeReason.ConfigChanged or NetworkChangeReason.ItemMetadataChanged)
+                _visibilityDirty = true;
+            _checkNetwork = true;
+        });
     }
 
     internal override void Dispose()
@@ -164,72 +179,101 @@ internal sealed class StackingItemEditorScreen : SubScreen
         _networkSubscription?.Dispose();
         _networkSubscription = null;
         ReleaseInventory();
-        _frame?.Detach();
-        if (_frame != null) UnityEngine.Object.Destroy(_frame);
-        _frame = null;
         base.Dispose();
     }
 
-    private void BuildListHeader(CustomUIBuilder builder)
+    private void BuildListHeader(UiComposition builder)
     {
         var text = Window.Text;
         PageTitle.Add(builder, text.Get("stacking_conditions"), BodyWidth, text.Get("stacking_rule_count", _draft.Rules.Count));
     }
 
-    private void RebuildCards()
+    private bool RebuildCards(string query, string? revealedField, bool opening = false)
     {
-        if (_cardHost == null) return;
-        _dropdown?.Close();
-        CustomUIBuilder.ClearContainer(_cardHost);
-        _ruleScroll = null;
-        _revealedPosition = null;
-        if (_visibilityDirty && !_editor.Config.Advanced) ReadInventory();
-        _visibleFieldIds = _editor.Config.Advanced ? null : new HashSet<string>(
-            _draft.MenuOptions(_keys, includeHidden: false)
-                .Select(option => option.Field.Id), StringComparer.Ordinal);
-        var rows = StackingRulesEditor.FindRows(_draft.Rules, _ruleQuery, FieldName, _storage.Search.MatchesText,
-            _revealedFieldId, ShowsIdentifier);
-        var builder = new CustomUIBuilder(CustomUIManager.Instance, Window.CustomWindow, _cardHost);
-        RuleCardWidgets.BeginListBox(builder, Gap, BodyWidth);
-        var inner = BodyWidth - 2 * RuleCardWidgets.ListPadding;
-        var parent = builder.CurrentContainer;
-        builder.BeginScroll(VisibleCards * (CardHeight + Gap) - Gap);
-        var view = parent.GetChild(parent.childCount - 1).gameObject;
-        var cardWidth = RuleCardWidgets.ConfigureListScroll(view, inner, Gap, rows.Count > VisibleCards);
-        _ruleScroll = view.GetComponentInChildren<ScrollRect>(true);
-
-        for (var position = 0; position < rows.Count; position++)
+        if (_cardHost == null) return false;
+        var previous = _cardList;
+        var offset = _ruleScroll?.content?.anchoredPosition.y ?? 0f;
+        var advanced = _editor.Config.Advanced;
+        var readInventory = _visibilityDirty && !advanced;
+        StorageService.SupplierStorage? inventory = null;
+        ScrollRect? scroll = null;
+        HashSet<ItemKey>? keys = null;
+        int? revealedPosition = null;
+        try
         {
-            var row = rows[position];
-            var located = _draft.Rules[row].FieldId == _revealedFieldId;
-            if (located) _revealedPosition = position;
-            BuildCard(builder, row, cardWidth, located);
-        }
+            return UiStaging.TryReplace(_cardHost, previous, "stacking_rule_cards", candidate =>
+            {
+                if (readInventory)
+                {
+                    inventory = _storage.ReadInventory();
+                    keys = inventory?.Snapshot is { } snapshot
+                        ? new HashSet<ItemKey>(snapshot.Entries.Select(entry => entry.Key)) : new HashSet<ItemKey>();
+                }
 
-        if (rows.Count == 0)
-        {
-            builder.AddLabel(Window.Text.Get(_ruleQuery.Trim().Length != 0 ? "stacking_rule_search_empty" : "stacking_rules_empty"));
-            RuleCardWidgets.FixWidth(builder.Last.root, cardWidth);
-            StackingPageText.Muted(builder.Last);
+                var visible = advanced ? null : new HashSet<string>(_draft.MenuOptions(keys ?? _keys, includeHidden: false)
+                    .Select(option => option.Field.Id), StringComparer.Ordinal);
+                bool ShowsIdentifier(string id) => visible == null ||
+                    !id.StartsWith(StackingFieldCatalog.FeaturePrefix, StringComparison.Ordinal) || visible.Contains(id);
+                string FieldName(string id) => ShowsIdentifier(id)
+                    ? StackingPageText.FieldName(Window.Text, id) : Window.Text.Get("stacking_field_hidden");
+                var rows = StackingRulesEditor.FindRows(_draft.Rules, query, FieldName, _storage.Search.MatchesText,
+                    revealedField, ShowsIdentifier);
+                var builder = new UiComposition(Window.CustomWindow, candidate);
+                RuleCardWidgets.BeginListBox(builder, Gap, BodyWidth);
+                var inner = BodyWidth - 2 * RuleCardWidgets.ListPadding;
+                var view = builder.BeginScroll(VisibleCards * (CardHeight + Gap) - Gap);
+                var cardWidth = RuleCardWidgets.ConfigureListScroll(view, inner, Gap, rows.Count > VisibleCards);
+                scroll = view.Scroll;
+                for (var position = 0; position < rows.Count; position++)
+                {
+                    var row = rows[position];
+                    var rule = _draft.Rules[row];
+                    var located = rule.FieldId == revealedField;
+                    if (located) revealedPosition = position;
+                    BuildCard(builder, row, cardWidth, located, FieldName(rule.FieldId), ShowsIdentifier(rule.FieldId));
+                }
+                if (rows.Count == 0)
+                {
+                    var label = builder.AddLabel(Window.Text.Get(query.Trim().Length != 0 ? "stacking_rule_search_empty" : "stacking_rules_empty"));
+                    RuleCardWidgets.FixWidth(label.Root, cardWidth);
+                    StackingPageText.Muted(label);
+                }
+                builder.End();
+                builder.End();
+            }, () =>
+            {
+                if (!opening) Window.FitSubScreenContent(this);
+                RestoreRuleScroll(scroll, offset, null);
+            }, candidate =>
+            {
+                if (readInventory)
+                {
+                    var retired = _inventory;
+                    (_inventory, _keys) = (inventory, keys!);
+                    inventory = retired;
+                    _visibilityDirty = _inventory?.Snapshot == null;
+                }
+                (_cardList, _ruleScroll, _ruleQuery, _revealedFieldId, _revealedPosition) =
+                    (candidate, scroll, query, revealedField, revealedPosition);
+            }, Window.WriteWarning, opening ? null : Window.CaptureGeometry());
         }
-
-        builder.End();
-        builder.End();
+        finally { inventory?.Dispose(); }
     }
 
-    private void BuildCard(CustomUIBuilder builder, int row, float width, bool located)
+    private void BuildCard(UiComposition builder, int row, float width, bool located, string name, bool showsIdentifier)
     {
         var text = Window.Text;
         var rule = _draft.Rules[row];
+        bool IsCurrent() => Window.IsTopScreen(this) && row < _draft.Rules.Count && ReferenceEquals(_draft.Rules[row], rule);
         RuleCardWidgets.BeginCard(builder, Gap, width);
         var relation = StackingPageText.GlobalRelation(text, _editor.Config, rule);
         if (located) RuleCardWidgets.Fill(builder.CurrentContainer.gameObject, LocatedCardFill);
         else if (_editor.Config.OverriddenGlobal(rule) != null)
             RuleCardWidgets.Fill(builder.CurrentContainer.gameObject, StackingPageText.OverrideFill);
-        var fieldName = TooltipLiteralText.ForRichText(FieldName(rule.FieldId));
-        CustomUIElement? field = null;
-        field = PopupDropdown.AddField(builder, fieldName, FieldWidth, () => OpenFieldPicker(field!, row));
-        var description = ShowsIdentifier(rule.FieldId) && StackingFieldCatalog.Find(rule.FieldId) is { } attribute
+        var fieldName = TooltipLiteralText.ForRichText(name);
+        UiButton? field = null;
+        field = PopupDropdown.AddField(builder, fieldName, FieldWidth, () => { if (IsCurrent()) OpenFieldPicker(field!, row); });
+        var description = showsIdentifier && StackingFieldCatalog.Find(rule.FieldId) is { } attribute
             ? StackingPageText.Description(text, attribute) : string.Empty;
         var lore = new[] { fieldName, TooltipLiteralText.ForRichText(description), relation ?? string.Empty }
             .Concat(StackingRuleSummary.RowNotes(_draft.Rules, row).Select(note => text.Get(note)))
@@ -237,17 +281,19 @@ internal sealed class StackingItemEditorScreen : SubScreen
         TerminalTooltipPresenter.SetButtonText(field, string.Join("\n", lore));
         var modeLabels = Modes.Select(mode => new DropdownOption(text.Get(StackingPageText.ModeKey(mode)))).ToList();
         var current = Array.IndexOf(Modes, rule.Mode);
-        CustomUIElement? mode = null;
+        UiButton? mode = null;
         mode = PopupDropdown.AddField(builder, modeLabels[current].Label, ModeWidth, () =>
             Toggle(mode!, modeLabels, current, choice => Edit(() =>
             {
+                if (!IsCurrent()) return false;
                 _draft.SetMode(row, Modes[choice]);
                 return true;
             })));
         builder.AddFlexibleSpace();
-        var delete = TerminalButtonView.AddIcon(builder, Window.ButtonIcons, "button_delete", false,
+        var delete = UiIconButton.AddIcon(builder, Window.ButtonIcons, "button_delete", false,
             () => Edit(() =>
             {
+                if (!IsCurrent()) return false;
                 _draft.Remove(row);
                 return true;
             }), RuleCardWidgets.ControlHeight);
@@ -255,17 +301,17 @@ internal sealed class StackingItemEditorScreen : SubScreen
         builder.End();
     }
 
-    private void BuildButtons(CustomUIBuilder builder)
+    private void BuildButtons(UiComposition builder)
     {
         var text = Window.Text;
         builder.BeginRow(Gap, TextAnchor.MiddleLeft);
         RuleCardWidgets.FixWidth(builder.CurrentContainer.gameObject, BodyWidth);
-        builder.AddPointerButton(text.Get("stacking_clear_rules"), () => Edit(() =>
+        var clear = builder.AddPointerButton(text.Get("stacking_clear_rules"), () => Edit(() =>
         {
             _draft.Clear();
             return true;
         }));
-        if (builder.Last.button != null) builder.Last.button.interactable = _draft.Rules.Count > 0;
+        if (clear.Button != null) clear.Button.interactable = _draft.Rules.Count > 0;
         builder.AddFlexibleSpace();
         builder.AddPointerButton(text.Get("stacking_apply"), Apply);
         builder.End();
@@ -281,14 +327,15 @@ internal sealed class StackingItemEditorScreen : SubScreen
             return;
         }
 
-        RefreshContent();
-        Window.FitSubScreenContent(this);
+        _status?.SetText(Window.Text.Get(_editor.LastError ?? "stacking_draft_hint"));
     }
 
     /// <summary>Opens the attribute menu for a row, or for a new row when <paramref name="row"/> is -1.</summary>
-    private void OpenFieldPicker(CustomUIElement anchor, int row)
+    private void OpenFieldPicker(UiButton anchor, int row)
     {
-        if (_dropdown == null || !((ITerminalViewHost)Window).IsCurrentSession()) return;
+        if (_dropdown == null || !Window.IsTopScreen(this) || !((ITerminalViewHost)Window).IsCurrentSession()) return;
+        var currentRule = row >= 0 && row < _draft.Rules.Count ? _draft.Rules[row] : null;
+        if (row >= 0 && currentRule == null) return;
         if (_dropdown.IsOpenFor(anchor))
         {
             _dropdown.Close();
@@ -319,6 +366,7 @@ internal sealed class StackingItemEditorScreen : SubScreen
             var id = options[choice].Field.Id;
             Edit(() =>
             {
+                if (row >= 0 && (row >= _draft.Rules.Count || !ReferenceEquals(_draft.Rules[row], currentRule))) return false;
                 var selected = row < 0 ? _draft.AddOrLocate(id) : _draft.ReplaceField(row, id);
                 if (selected < 0) return false;
                 _revealedFieldId = _draft.Rules[selected].FieldId;
@@ -327,40 +375,36 @@ internal sealed class StackingItemEditorScreen : SubScreen
         }, text.Get("stacking_search"), hover: new PopupOptionTooltip(details), searchHintKey: "stacking_rule_search_tip");
     }
 
-    private void Toggle(CustomUIElement field, IReadOnlyList<DropdownOption> options, int selected, Action<int> choose)
+    private void Toggle(UiButton field, IReadOnlyList<DropdownOption> options, int selected, Action<int> choose)
     {
-        if (_dropdown == null || !((ITerminalViewHost)Window).IsCurrentSession()) return;
+        if (_dropdown == null || !Window.IsTopScreen(this) || !((ITerminalViewHost)Window).IsCurrentSession()) return;
         if (_dropdown.IsOpenFor(field)) _dropdown.Close();
         else _dropdown.Open(field, options, selected, choose);
     }
 
     private void Edit(Func<bool> edit, bool reveal = false)
     {
-        _dropdown?.Close();
-        var offset = _ruleScroll?.content?.anchoredPosition.y ?? 0f;
+        if (!Window.IsTopScreen(this)) return;
         var changed = edit();
+        _revealAfterEdit |= reveal && changed;
         RefreshContent();
-        Window.FitSubScreenContent(this);
-        RestoreRuleScroll(offset, reveal && changed);
-        // Restore after the window refits the list and resets its scroll position.
-        _pendingScroll = _ruleScroll?.content?.anchoredPosition.y ?? offset;
     }
 
     private void Tick()
     {
         _dropdown?.CloseOnOutsidePress();
-        if (_cardHost != null && Window.IsTopScreen(this) && !_editor.Config.Advanced &&
-            ((ITerminalViewHost)Window).IsCurrentSession() && InventoryKeysChanged())
+        if (_cardList == null || !Window.IsTopScreen(this) || !((ITerminalViewHost)Window).IsCurrentSession()) return;
+        if (!_editor.Config.Advanced) _redrawCards |= InventoryKeysChanged();
+        if (Window.IsContentPress(_cardList) || _dropdown?.IsAnchoredIn(_cardList) == true) return;
+        var search = _pendingQuery;
+        if (search == null && (!_redrawCards || Time.unscaledTime < _retryCardsAt)) return;
+        _pendingQuery = null;
+        if (RebuildCards(search?.Query ?? _ruleQuery, search == null || _revealAfterEdit ? _revealedFieldId : null)) _redrawCards = false;
+        else
         {
-            var currentOffset = _ruleScroll?.content?.anchoredPosition.y ?? 0f;
-            RebuildCards();
-            Window.FitSubScreenContent(this);
-            _pendingScroll = currentOffset;
+            if (search is { } typed) typed.Input.Input.SetTextWithoutNotify(_ruleQuery);
+            _retryCardsAt = Time.unscaledTime + 0.25f;
         }
-
-        if (_pendingScroll is not { } offset) return;
-        _pendingScroll = null;
-        RestoreRuleScroll(offset, reveal: false);
     }
 
     private bool InventoryKeysChanged()
@@ -387,14 +431,14 @@ internal sealed class StackingItemEditorScreen : SubScreen
         return true;
     }
 
-    private void RestoreRuleScroll(float offset, bool reveal)
+    private static void RestoreRuleScroll(ScrollRect? scroll, float offset, int? reveal)
     {
-        if (_ruleScroll == null || _ruleScroll.content == null || _ruleScroll.viewport == null) return;
-        LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)_ruleScroll.transform);
-        _ruleScroll.StopMovement();
-        var viewportHeight = _ruleScroll.viewport.rect.height;
-        var maxOffset = Mathf.Max(0f, _ruleScroll.content.rect.height - viewportHeight);
-        if (reveal && _revealedPosition is { } position)
+        if (scroll == null || scroll.content == null || scroll.viewport == null) return;
+        LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)scroll.transform);
+        scroll.StopMovement();
+        var viewportHeight = scroll.viewport.rect.height;
+        var maxOffset = Mathf.Max(0f, scroll.content.rect.height - viewportHeight);
+        if (reveal is { } position)
         {
             var rowTop = position * (CardHeight + Gap);
             var rowBottom = rowTop + CardHeight;
@@ -402,13 +446,6 @@ internal sealed class StackingItemEditorScreen : SubScreen
             else if (offset + viewportHeight < rowBottom) offset = rowBottom - viewportHeight;
         }
 
-        _ruleScroll.verticalNormalizedPosition = maxOffset <= 0f ? 1f : 1f - Mathf.Clamp(offset, 0f, maxOffset) / maxOffset;
+        scroll.verticalNormalizedPosition = maxOffset <= 0f ? 1f : 1f - Mathf.Clamp(offset, 0f, maxOffset) / maxOffset;
     }
-
-    private bool ShowsIdentifier(string fieldId) => _visibleFieldIds == null ||
-        !fieldId.StartsWith(StackingFieldCatalog.FeaturePrefix, StringComparison.Ordinal) || _visibleFieldIds.Contains(fieldId);
-
-    private string FieldName(string fieldId) => ShowsIdentifier(fieldId)
-        ? StackingPageText.FieldName(Window.Text, fieldId)
-        : Window.Text.Get("stacking_field_hidden");
 }

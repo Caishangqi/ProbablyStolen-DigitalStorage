@@ -25,11 +25,13 @@ internal sealed class CellWorkbenchItem
     private readonly Action<GameItem> _cellLeft;
     private readonly Action<string> _log;
     private readonly WorkbenchUsage _usage;
+    private readonly NativeItemWindows _windows;
     private bool _summaryFailureLogged;
 
     internal CellWorkbenchItem(ModText text, ItemAppearance appearance,
-        Action<GameItem> openPartition, Action<GameItem> cellLeft, Action<string> log)
+        Action<GameItem> openPartition, Action<GameItem> cellLeft, Action<string> log, NativeItemWindows windows)
     {
+        _windows = windows;
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _text = text ?? throw new ArgumentNullException(nameof(text));
         _appearance = appearance ?? throw new ArgumentNullException(nameof(appearance));
@@ -80,7 +82,7 @@ internal sealed class CellWorkbenchItem
         {
             _appearance.Apply(item, SpriteKey, Width, Height);
             var slot = new GameSlotInventory(1, 2) { identifier = CellUpgradeInventory.WorkbenchSlotId };
-            var info = new MachineryText(string.Empty, alignment: TMPro.HorizontalAlignmentOptions.Left, uppercase: false);
+            var info = NativeControlFactory.Text(string.Empty, alignment: TMPro.HorizontalAlignmentOptions.Left);
             string? notice = null;
             void Render() => info.SetText(Summary(slot.childItem, notice));
             void RefreshSummary()
@@ -103,11 +105,12 @@ internal sealed class CellWorkbenchItem
             };
             slot.maxSlotAmountItemFunc = (_, _, _) => 1;
             // A text button fills the panel width by default; keep it at its label width, centered.
-            var configure = new MachineryButton(_text.Get("workbench_configure"), () =>
+            var configure = NativeControlFactory.Button(_text.Get("workbench_configure"), () =>
             {
-                if (slot.childItem is { } cell) _openPartition(cell);
+                if (item.contentWindow is CellWorkbenchPixelWindow window && window.CanUse(item) &&
+                    slot.childItem is { } cell) _openPartition(cell);
             }).SetFillWidth(false);
-            var bayView = new ModuleBayView();
+            var bayView = new WorkbenchModuleMount();
             CellUpgradeInventory.ListenForRefusals(slot, (target, check) =>
             {
                 if (ReferenceEquals(target, slot.childItem)) ShowNotice(ModuleChangeTooltipPresenter.RefusalText(check, _text));
@@ -120,17 +123,18 @@ internal sealed class CellWorkbenchItem
                 // Without the close patches an open editor would outlive its cell's removal from the slot.
                 if (cell == null || !GamePatchStatus.IsActive(GameFeature.PartitionEditorClose)) configure.Disable();
                 else configure.Enable();
-                if (cell != null && CellUpgradeInventory.Bay(cell) is { } bay && CellUpgradeInventory.BayHolder(cell) is { } home)
+                if (bayView.handler.gameObject.activeInHierarchy && cell != null && CellUpgradeInventory.Bay(cell) is { } bay && CellUpgradeInventory.BayHolder(cell) is { } home)
                     bayView.Show(bay, home);
                 else
                     bayView.Clear();
+                if (item.contentWindow is CellWorkbenchPixelWindow workbench) workbench.RefreshBandSurface();
             }
 
-            var window = MachineHelper.CreateMachineryWindow(true,
+            var window = new CellWorkbenchPixelWindow(_windows, item, slot, bayView,
                 MachineHelper.Panel(_text.Get("workbench_cell_panel"), slot, "workbench_cell"),
-                MachineHelper.Panel(_text.Get("modules_panel"), bayView, "workbench_modules"),
+                MachineHelper.Panel(_text.Get("modules_panel"), NativeControlFactory.Recess(bayView, vents: true), "workbench_modules"),
                 MachineHelper.Panel(_text.Get("workbench_actions_panel"),
-                    MachineryStack.Vertical(new MachineryIntake(info, vents: false, styleInventories: false), configure),
+                    NativeControlFactory.Column(NativeControlFactory.Recess(info), configure),
                     "workbench_actions"));
             item.SetContentWindow(window);
             var usage = _usage.Register(slot, item, window,
@@ -138,18 +142,27 @@ internal sealed class CellWorkbenchItem
             window.handler.gameObject.AddComponent<WorkbenchUsageRefresh>().Bind(usage, Render);
             void InvalidateAndSync()
             {
+                if (!window.ModUiEnabled) return;
                 usage.Invalidate();
                 Sync();
+                WorkbenchModuleBand.CancelInvalid();
             }
 
             slot.onSlotAddItemEndFunc += (_, _, _) => InvalidateAndSync();
             slot.onSlotRemoveItemEndFunc += (cell, _, _) =>
             {
-                usage.Invalidate();
+                if (!window.ModUiEnabled) return;
                 _cellLeft(cell);
-                Sync();
+                InvalidateAndSync();
             };
             window.openCallback += InvalidateAndSync;
+            window.ModUiDisabled += () =>
+            {
+                window.openCallback -= InvalidateAndSync;
+                configure.Disable();
+                bayView.Clear();
+                window.RefreshBandSurface();
+            };
             window.openCallback += () => window.SetTitle(item.GetDisplayName(preferCustomName: true));
             // Classified like vanilla machines: no nesting in containers.
             item.SetGameItemType("MACHINE");

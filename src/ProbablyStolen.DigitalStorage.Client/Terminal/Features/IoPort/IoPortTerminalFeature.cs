@@ -23,29 +23,27 @@ public static class IoPortTerminalFeature
     /// <summary>Creates and freezes the registry of one IO Port window.</summary>
     /// <param name="config">Stores registered setting values.</param>
     /// <param name="diagnostic">Receives refused registrations.</param>
-    /// <param name="createView">Creates the machine view for a window.</param>
-    /// <param name="createModulesScreen">Creates the module page for a window.</param>
+    /// <param name="openModules">Opens the native module page.</param>
     /// <param name="readCompletion">Reads the window's completion mode, or null when its settings are unreadable.</param>
     /// <param name="setCompletion">Saves another completion mode for the window's machine.</param>
     public static TerminalRegistry CreateRegistry(IConfigManager config, Action<string> diagnostic,
-        Func<object, object> createView, Func<object, ITerminalScreen> createModulesScreen,
+        Action<TerminalContext> openModules,
         Func<TerminalContext, IoPortCompletionMode?> readCompletion, Action<TerminalContext, IoPortCompletionMode> setCompletion)
     {
         if (config == null) throw new ArgumentNullException(nameof(config));
         if (diagnostic == null) throw new ArgumentNullException(nameof(diagnostic));
-        if (createView == null) throw new ArgumentNullException(nameof(createView));
         if (readCompletion == null) throw new ArgumentNullException(nameof(readCompletion));
         if (setCompletion == null) throw new ArgumentNullException(nameof(setCompletion));
 
         var registry = new TerminalRegistry(config, diagnostic, TerminalName);
         registry.AddDock(TerminalRailSide.Left, StorageTerminal.StorageTerminalFeature.LeftDockTitleKey);
-        registry.AddTerminal(new TerminalDefinition(TerminalName, 0, "io_port_name", _ => true, createView));
-        ModulesFeature.Register(registry, createModulesScreen);
-        registry.AddAction(new TerminalAction(CompletionActionId, 1, TerminalActionPlacement.Rail(TerminalRailSide.Left), TerminalActionScope.AllViews,
+        registry.AddTerminal(new TerminalDefinition(TerminalName, 0, "io_port_name", _ => true, _ => new object()));
+        ModulesFeature.Register(registry, openModules);
+        registry.AddAction(new UiDockAction(CompletionActionId, 1, UiActionPlacement.Rail(TerminalRailSide.Left), UiActionScope.AllViews,
             context => readCompletion(context).HasValue,
             context => readCompletion(context) is { } mode
-                ? new ButtonAppearance(IoPortPanelState.CompletionIcon(mode), "io_finish_button", IoPortPanelState.CompletionKey(mode))
-                : new ButtonAppearance("button_placeholder", "io_status_settings_unavailable"),
+                ? new UiActionAppearance(IoPortPanelState.CompletionIcon(mode), "io_finish_button", IoPortPanelState.CompletionKey(mode))
+                : new UiActionAppearance("button_placeholder", "io_status_settings_unavailable"),
             context =>
             {
                 if (readCompletion(context) is { } mode) setCompletion(context, IoPortPanelState.NextCompletion(mode));

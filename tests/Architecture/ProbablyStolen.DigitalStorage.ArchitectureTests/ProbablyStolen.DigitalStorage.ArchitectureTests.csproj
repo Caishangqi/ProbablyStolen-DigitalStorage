@@ -11,6 +11,13 @@
     <PackageReference Include="NUnit" />
     <PackageReference Include="NUnit3TestAdapter" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\UiCandidate.cs" Link="UiCandidate.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\UiStaging.cs" Link="UiStaging.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Client\Ui\UiBuildContext.cs" Link="UiBuildContext.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Client\Ui\UiBuildTransaction.cs" Link="UiBuildTransaction.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Client\Ui\UiFrameCommitCoordinator.cs" Link="UiFrameCommitCoordinator.cs" />
+  </ItemGroup>
   <Target Name="AddArchitecturePaths" BeforeTargets="GetAssemblyAttributes">
     <MSBuild Projects="$(MSBuildThisFileDirectory)..\..\..\src\ProbablyStolen.DigitalStorage.Api.Core\ProbablyStolen.DigitalStorage.Api.Core.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration);ArtifactsPath=$(ArtifactsPath)">
       <Output TaskParameter="TargetOutputs" ItemName="ApiCoreTargetPath" />

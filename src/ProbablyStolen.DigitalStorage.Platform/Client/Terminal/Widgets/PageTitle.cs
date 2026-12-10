@@ -14,25 +14,23 @@ internal static class PageTitle
     private const float NoteWidth = 110f;
 
     /// <summary>Adds a title line <paramref name="width"/> wide.</summary>
-    internal static void Add(CustomUIBuilder builder, string title, float width, string? note = null)
+    internal static UiText? Add(UiComposition builder, string title, float width, string? note = null)
     {
         builder.BeginRow(Gap, TextAnchor.MiddleLeft);
         RuleCardWidgets.FixWidth(builder.CurrentContainer.gameObject, width);
         var plate = MachineryBox.AddLayoutPlate(builder.CurrentContainer, title);
         builder.AddFlexibleSpace();
-        if (note != null)
+        var label = note == null ? null : builder.AddLabel(note);
+        if (label != null)
         {
-            builder.AddLabel(note);
-            RuleCardWidgets.FixWidth(builder.Last.root, NoteWidth);
-            RuleCardWidgets.Ellipsis(builder.Last);
-            if (builder.Last.text != null)
-            {
-                builder.Last.text.alignment = TextAlignmentOptions.MidlineRight;
-                builder.Last.text.color = MachineryStyle.BUTTON_TEXT_DISABLED;
-            }
+            RuleCardWidgets.FixWidth(label.Root, NoteWidth);
+            RuleCardWidgets.Ellipsis(label);
+            label.Text.alignment = TextAlignmentOptions.MidlineRight;
+            label.Text.color = MachineryStyle.BUTTON_TEXT_DISABLED;
         }
 
         builder.End();
         EllipsisHint.Attach(plate, title);
+        return label;
     }
 }

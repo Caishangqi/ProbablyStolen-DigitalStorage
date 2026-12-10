@@ -138,7 +138,7 @@ internal sealed class BusTargetDragController : IDisposable
         var root = _owner.CustomWindow.Rect.root as RectTransform ?? _owner.CustomWindow.Rect;
         if (_ghost == null)
         {
-            _ghost = new GameObject("bus_target_ghost", typeof(RectTransform)).AddComponent<Image>();
+            _ghost = UiComponentFactory.CreateImage("bus_target_ghost").Image;
             _ghost.transform.SetParent(root, false);
             _ghost.sprite = _owner.ButtonIcons.Get("button_bus_target");
             _ghost.raycastTarget = false;

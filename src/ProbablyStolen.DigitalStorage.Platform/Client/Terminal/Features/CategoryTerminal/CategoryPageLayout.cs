@@ -15,43 +15,39 @@ internal static class CategoryPageLayout
     private const float RowHeight = RuleCardWidgets.ControlHeight + 2 * RuleCardWidgets.CardPadding;
 
     // The pages keep the default width; only the slot grids follow the slot size setting.
-    internal static float BodyWidth => TerminalWindowMetrics.GetGridWidth(ProbablyStolen.DigitalStorage.Api.Client.SlotMetrics.Default) + 36f;
+    internal static float BodyWidth => TerminalWindowMetrics.GetGridWidth(ProbablyStolen.DigitalStorage.Api.Client.UiMetricsSnapshot.Default) + 36f;
 
     /// <summary>Opens a panel of the page's body width; the caller closes it with <c>End</c>.</summary>
-    internal static RectTransform BeginBox(CustomUIBuilder builder, string title, string? note = null) =>
+    internal static RectTransform BeginBox(UiComposition builder, string title, string? note = null) =>
         MachinerySection.BeginPanel(builder, title, BodyWidth, note);
 
     /// <summary>Opens a fixed-height list box with its scroll view; the caller closes both. Returns the card width.</summary>
-    internal static float BeginList(CustomUIBuilder builder, int count, out ScrollRect? scroll)
+    internal static float BeginList(UiComposition builder, int count, out ScrollRect? scroll)
     {
         RuleCardWidgets.BeginListBox(builder, Gap, BodyWidth);
         var inner = BodyWidth - 2 * RuleCardWidgets.ListPadding;
-        var parent = builder.CurrentContainer;
-        builder.BeginScroll(VisibleRows * (RowHeight + Gap) - Gap);
-        var view = parent.GetChild(parent.childCount - 1).gameObject;
+        var view = builder.BeginScroll(VisibleRows * (RowHeight + Gap) - Gap);
         var width = RuleCardWidgets.ConfigureListScroll(view, inner, Gap, count > VisibleRows);
-        scroll = view.GetComponentInChildren<ScrollRect>(true);
+        scroll = view.Scroll;
         return width;
     }
 
     /// <summary>A muted line under the list naming the outcome of the last edit.</summary>
-    internal static void Status(CustomUIBuilder builder, ModText text, string? messageKey, string idleKey)
+    internal static void Status(UiComposition builder, ModText text, string? messageKey, string idleKey)
     {
-        builder.AddLabel(text.Get(messageKey ?? idleKey));
-        RuleCardWidgets.FixWidth(builder.Last.root, BodyWidth);
-        Muted(builder.Last);
+        var label = builder.AddLabel(text.Get(messageKey ?? idleKey));
+        RuleCardWidgets.FixWidth(label.Root, BodyWidth);
+        Muted(label);
     }
 
-    internal static void Muted(CustomUIElement label)
+    internal static void Muted(UiText label)
     {
-        if (label.text != null) label.text.color = MachineryStyle.BUTTON_TEXT_DISABLED;
+        label.Text.color = MachineryStyle.BUTTON_TEXT_DISABLED;
     }
 
-    internal static void Enable(CustomUIElement control, bool enabled)
-    {
-        if (control.button != null) control.button.interactable = enabled;
-        if (control.input != null) control.input.interactable = enabled;
-    }
+    internal static void Enable(UiInput control, bool enabled) => control.Input.interactable = enabled;
+
+    internal static void Enable(UiButton control, bool enabled) => control.Button.interactable = enabled;
 
     internal static float Offset(ScrollRect? scroll) => scroll?.content?.anchoredPosition.y ?? 0f;
 

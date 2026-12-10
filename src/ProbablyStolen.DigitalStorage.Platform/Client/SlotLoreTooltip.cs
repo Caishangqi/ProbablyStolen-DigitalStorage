@@ -15,8 +15,8 @@ internal sealed class SlotLoreTooltip : IDisposable
     private readonly TooltipVisibilityState _visibility = new();
     private readonly string _panelId;
     private LoreAnchor? _anchor;
-    private ITooltip? _tooltip;
-    private ITooltipPanel? _panel;
+    private IUiTooltip? _tooltip;
+    private UiTooltipPanel? _panel;
     private RichTextBuilder? _content;
 
     internal SlotLoreTooltip(string panelId) =>
@@ -73,9 +73,9 @@ internal sealed class SlotLoreTooltip : IDisposable
         var service = TerminalTooltipPresenter.Service;
         if (service == null) return;
         // Owned by the anchor, so the service also drops the tooltip if the control goes away without telling us.
-        _tooltip = service.CreateTooltip(_anchor);
+        _tooltip = service.CreateSupplementalTooltip(_anchor);
         _panel = _tooltip.AddPanel(_panelId, 0);
-        _panel.SetStyle(TooltipStyle.Native);
+        _panel.SetStyle(UiTooltipStyle.Native);
         if (_content != null) _panel.SetRichText(_content);
     }
 

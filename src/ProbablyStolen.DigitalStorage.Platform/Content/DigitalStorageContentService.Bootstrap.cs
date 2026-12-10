@@ -116,8 +116,8 @@ internal sealed partial class DigitalStorageContentService
         yield return Declaration(DigitalStorageRegistries.ModuleBayProvider);
         yield return Declaration(DigitalStorageRegistries.Customer);
         yield return Declaration(DigitalStorageRegistries.VolatileItemFeature);
-        yield return Declaration(DigitalStorageRegistries.TerminalActionGroup);
-        yield return Declaration(DigitalStorageRegistries.TerminalAction);
+        yield return Declaration(DigitalStorageRegistries.UiTerminalActionGroup);
+        yield return Declaration(DigitalStorageRegistries.UiTerminalAction);
         yield return Declaration(DigitalStorageRegistries.InventoryScope);
         yield return Declaration(DigitalStorageRegistries.InventoryTargetPolicy);
         yield return Declaration(DigitalStorageRegistries.InventoryTransferPolicy);
@@ -159,9 +159,9 @@ internal sealed partial class DigitalStorageContentService
                     (!InventoryEntryOwned(entry, batch) || entry.RegistryId != DigitalStorageRegistries.InventoryScope.EntryId &&
                         !group.Any(other => other.PluginUid == batch.PluginUid && other.Entries.Any(scope =>
                             scope.RegistryId == DigitalStorageRegistries.InventoryScope.EntryId && scope.EntryId == entry.EntryId)))));
-                var terminalIds = entries.Where(entry => entry.RegistryId == DigitalStorageRegistries.TerminalActionGroup.EntryId
-                    || entry.RegistryId == DigitalStorageRegistries.TerminalAction.EntryId).Select(entry => entry.EntryId);
-                var invalidTerminalId = TerminalRegistrationValidator.InvalidId(terminalIds, group.Key);
+                var terminalIds = entries.Where(entry => entry.RegistryId == DigitalStorageRegistries.UiTerminalActionGroup.EntryId
+                    || entry.RegistryId == DigitalStorageRegistries.UiTerminalAction.EntryId).Select(entry => entry.EntryId);
+                var invalidTerminalId = UiActionRegistrationValidator.InvalidId(terminalIds, group.Key);
                 // A native item has one module bay, and binding entry ids do not name the item, so check it directly.
                 var items = group.SelectMany(batch => batch.Values<ModuleBayBinding>(BindingRegistryId)).Select(binding => binding.NativeItemId).ToArray();
                 if (invalidInventory)
@@ -181,7 +181,7 @@ internal sealed partial class DigitalStorageContentService
             var definitions = live.SelectMany(batch => batch.Values<ModuleBayDefinition>(DefinitionRegistryId)).ToDictionary(value => value.Id);
             var providers = live.SelectMany(batch => batch.Values<IModuleBayProvider>(ProviderRegistryId)).Select(value => value.Id).ToHashSet();
             var groups = live.SelectMany(batch => batch.Entries)
-                .Where(entry => entry.RegistryId == DigitalStorageRegistries.TerminalActionGroup.EntryId)
+                .Where(entry => entry.RegistryId == DigitalStorageRegistries.UiTerminalActionGroup.EntryId)
                 .Select(entry => entry.EntryId).ToHashSet();
             foreach (var group in live.GroupBy(batch => batch.Owner, StringComparer.Ordinal))
             {
@@ -193,9 +193,9 @@ internal sealed partial class DigitalStorageContentService
                 else
                 {
                     var actions = group.SelectMany(batch => batch.Entries)
-                        .Where(entry => entry.RegistryId == DigitalStorageRegistries.TerminalAction.EntryId)
-                        .Select(entry => (TerminalActionDefinition)entry.Value);
-                    if (TerminalRegistrationValidator.UnknownGroup(actions, groups) is { } unknownGroup)
+                        .Where(entry => entry.RegistryId == DigitalStorageRegistries.UiTerminalAction.EntryId)
+                        .Select(entry => (UiActionDefinition)entry.Value);
+                    if (UiActionRegistrationValidator.UnknownGroup(actions, groups) is { } unknownGroup)
                         Exclude(group.Key, new InvalidOperationException("Unknown terminal action group: " + unknownGroup));
                 }
             }

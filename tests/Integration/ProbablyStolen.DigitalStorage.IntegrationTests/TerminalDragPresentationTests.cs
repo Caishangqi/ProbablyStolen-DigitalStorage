@@ -198,13 +198,15 @@ public sealed class TerminalDragPresentationTests
         public void ShowMessage(string textKey) { }
         public void StoreState() { }
         public void Switch(string terminalName) { }
+        public void ChangeViewSize(TerminalSize size, Action save) { }
+
         public void NotifySettingChanged(string settingName) { }
     }
 
     private static StoragePresentationPipeline Attached(IStorageStage stage)
     {
         var pipeline = new StoragePresentationPipeline(
-            new[] { StorageStages.Shared("projection", TerminalActionScope.AllViews, stage) },
+            new[] { StorageStages.Shared("projection", UiActionScope.AllViews, stage) },
             Array.Empty<TooltipPanelDefinition>(), (scope, _) => scope.IsAllViews, _ => { });
         pipeline.Attach(TerminalRegistry.StorageTerminalName);
         return pipeline;

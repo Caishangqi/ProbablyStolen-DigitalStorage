@@ -8,9 +8,9 @@ namespace ProbablyStolen.DigitalStorage.Client.Tests;
 [TestFixture]
 public sealed class TerminalWindowMetricsTests
 {
-    private static readonly SlotMetrics Default = SlotMetrics.Default;
+    private static readonly UiMetricsSnapshot Default = UiMetricsSnapshot.Default;
 
-    private static SlotMetrics At(SizeTier tier) => SlotMetrics.Create(tier, tier, IconMarginTier.Standard, SizeTier.Default);
+    private static UiMetricsSnapshot At(SizeTier tier) => UiMetricsSnapshot.Create(tier, tier, IconMarginTier.Standard, SizeTier.Default);
 
     [TestCase(960, 540, 1f)]
     [TestCase(1280, 720, 1.335f)]
@@ -101,7 +101,7 @@ public sealed class TerminalWindowMetricsTests
     [Test]
     public void TextRows_FollowTheSlotSizeInUseNotTheChoiceOrTheDock()
     {
-        var reduced = SlotMetrics.Create(SizeTier.Large, SizeTier.Small, IconMarginTier.Standard, SizeTier.Large);
+        var reduced = UiMetricsSnapshot.Create(SizeTier.Large, SizeTier.Small, IconMarginTier.Standard, SizeTier.Large);
         Assert.That(TerminalWindowMetrics.GetSearchHeight(reduced), Is.EqualTo(34));
         Assert.That(TerminalWindowMetrics.TextStep(reduced), Is.EqualTo(1));
     }
@@ -135,7 +135,7 @@ public sealed class TerminalWindowMetricsTests
         // The default and the large slot give the same dock: the dock never reads the slot size.
         foreach (var slotTier in new[] { SizeTier.Default, SizeTier.Large })
         {
-            var slots = SlotMetrics.Create(slotTier, slotTier, IconMarginTier.Standard, tier);
+            var slots = UiMetricsSnapshot.Create(slotTier, slotTier, IconMarginTier.Standard, tier);
             Assert.That(TerminalWindowMetrics.GetDockButton(slots), Is.EqualTo(button));
             Assert.That(TerminalWindowMetrics.GetDockWidth(slots),
                 Is.EqualTo(button + 2 * TerminalWindowMetrics.DockPadding).And.EqualTo(dock));
@@ -148,8 +148,8 @@ public sealed class TerminalWindowMetricsTests
     [Test]
     public void DockButtons_DoNotChangeTheWindowOrItsSizeFit()
     {
-        var plain = SlotMetrics.Create(SizeTier.Large, SizeTier.Large, IconMarginTier.Standard, SizeTier.Default);
-        var largeDock = SlotMetrics.Create(SizeTier.Large, SizeTier.Large, IconMarginTier.Standard, SizeTier.Large);
+        var plain = UiMetricsSnapshot.Create(SizeTier.Large, SizeTier.Large, IconMarginTier.Standard, SizeTier.Default);
+        var largeDock = UiMetricsSnapshot.Create(SizeTier.Large, SizeTier.Large, IconMarginTier.Standard, SizeTier.Large);
         Assert.That(TerminalWindowMetrics.GetWidth(largeDock, 0), Is.EqualTo(TerminalWindowMetrics.GetWidth(plain, 0)));
         Assert.That(TerminalWindowMetrics.GetHeight(largeDock, 4), Is.EqualTo(TerminalWindowMetrics.GetHeight(plain, 4)));
         Assert.That(TerminalWindowMetrics.Resolve(SizeTier.Large, IconMarginTier.Standard, SizeTier.Large, 700f, 4000f, 1f)

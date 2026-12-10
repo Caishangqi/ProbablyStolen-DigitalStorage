@@ -25,13 +25,13 @@ internal static class TestPipelines
         IEnumerable<TooltipPanelDefinition>? panels = null, Action<string>? log = null)
     {
         var pipeline = new StoragePresentationPipeline(
-            stages.Select(pair => StorageStages.Shared(pair.Id, TerminalActionScope.AllViews, pair.Stage)),
+            stages.Select(pair => StorageStages.Shared(pair.Id, UiActionScope.AllViews, pair.Stage)),
             panels ?? Array.Empty<TooltipPanelDefinition>(), SameView, log ?? (_ => { }));
         pipeline.Attach(TerminalRegistry.StorageTerminalName);
         return pipeline;
     }
 
     /// <summary>Covers a view by name only, as a registry without derived views does.</summary>
-    internal static bool SameView(TerminalActionScope scope, string terminalName) =>
+    internal static bool SameView(UiActionScope scope, string terminalName) =>
         scope.ScreenId == null && (scope.ViewId == null || scope.ViewId == terminalName);
 }

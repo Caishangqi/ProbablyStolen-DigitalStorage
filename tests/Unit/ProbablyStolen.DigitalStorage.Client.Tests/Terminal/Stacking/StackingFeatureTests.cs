@@ -12,6 +12,7 @@ using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
 using ProbablyStolen.DigitalStorage.Common.Domain.Terminal.Stacking;
+using static ProbablyStolen.DigitalStorage.Client.Tests.Terminal.TerminalFixtures;
 
 namespace ProbablyStolen.DigitalStorage.Client.Tests.Terminal.Stacking;
 
@@ -607,13 +608,13 @@ public sealed class StackingFeatureTests
     {
         var registry = new TerminalRegistry(new MemoryConfig(), _ => { });
         StackingFeature.Register(registry, new FakePlatform(), _ => { }, () => false, Fallbacks.None);
-        var button = registry.Buttons.Single(entry => entry.Button.Id == StackingFeature.ActionId);
+        var button = registry.Actions.Single(entry => entry.Id == StackingFeature.ActionId);
         Assert.That(button.Order, Is.EqualTo(20));
-        Assert.That(button.Side, Is.EqualTo(TerminalRailSide.Left));
-        Assert.That(button.Scope, Is.EqualTo(TerminalActionScope.View(TerminalRegistry.StorageTerminalName)));
+        Assert.That(button.Target.Side, Is.EqualTo(TerminalRailSide.Left));
+        Assert.That(button.Scope, Is.EqualTo(UiActionScope.View(TerminalRegistry.StorageTerminalName)));
         Assert.That(button.IsVisible(Context(new MemoryData(), Installed)), Is.True);
         Assert.That(button.IsVisible(Context(new MemoryData(), Array.Empty<string>())), Is.False);
-        Assert.That(registry.Buttons.Where(entry => entry.Side == TerminalRailSide.Right).Select(entry => entry.Button.Id),
+        Assert.That(registry.Actions.Where(entry => entry.Target.Side == TerminalRailSide.Right).Select(entry => entry.Id),
             Is.EquivalentTo(new[]
             {
                 StackingFeature.AddActionId, StackingFeature.AppendActionId, StackingFeature.GlobalAddActionId,
@@ -624,7 +625,7 @@ public sealed class StackingFeatureTests
             StackingProjector.ProjectorId, MixedGroupDecorator.DecoratorId, StackingInfoTooltip.ContributorId
         }));
         Assert.That(registry.StorageStages.Select(stage => stage.Scope).Distinct(),
-            Is.EqualTo(new[] { TerminalActionScope.View(TerminalRegistry.StorageTerminalName) }),
+            Is.EqualTo(new[] { UiActionScope.View(TerminalRegistry.StorageTerminalName) }),
             "Views derived from the storage view get the stages as well.");
     }
 
@@ -637,17 +638,16 @@ public sealed class StackingFeatureTests
         registry.AddTerminal(new TerminalDefinition(TerminalRegistry.StorageTerminalName, 0, "storage", _ => true, _ => new object()));
         StackingFeature.Register(registry, new FakePlatform(), _ => { }, () => false, Fallbacks.None);
         registry.Freeze();
-        var left = new TerminalDocks(registry, new UniversalTerminalHandler(registry, new MemoryStore(), _ => { }), _ => { })
-            .Find(TerminalRailSide.Left)!;
+        var left = new UiDockModel(registry, new UniversalTerminalHandler(registry, new MemoryStore(), _ => { }), _ => { });
         var commands = new RecordingCommands();
         var onEditor = new TerminalContext(Installed, false, TerminalRegistry.StorageTerminalName, commands, new object(),
             screenId: StackingFeature.ItemEditorScreenId, screenDepth: 2);
 
-        Assert.That(left.GetButtons(onEditor).Select(button => button.Id),
+        Assert.That(Rail(left, onEditor, TerminalRailSide.Left).Entries.Select(button => button.Id),
             Is.EqualTo(new[] { StackingFeature.ItemEditorBackActionId }));
-        Assert.That(left.TitleKey(onEditor), Is.EqualTo(StorageTerminalFeature.RightDockTitleKey));
-        Assert.That(left.TitleKey(Context(new MemoryData(), Installed)), Is.EqualTo(StorageTerminalFeature.LeftDockTitleKey));
-        left.Press(onEditor, StackingFeature.ItemEditorBackActionId, false);
+        Assert.That(Rail(left, onEditor, TerminalRailSide.Left).TitleKey, Is.EqualTo(StorageTerminalFeature.RightDockTitleKey));
+        Assert.That(Rail(left, Context(new MemoryData(), Installed), TerminalRailSide.Left).TitleKey, Is.EqualTo(StorageTerminalFeature.LeftDockTitleKey));
+        left.Press(TerminalRailSide.Left, onEditor, StackingFeature.ItemEditorBackActionId, false);
         Assert.That(commands.Calls, Is.EqualTo(new[] { "pop" }));
     }
 
@@ -1137,9 +1137,9 @@ public sealed class StackingFeatureTests
     {
         var registry = new TerminalRegistry(new MemoryConfig(), _ => { });
         StackingFeature.Register(registry, new FakePlatform(), _ => { }, () => false, Fallbacks.None);
-        var add = registry.Buttons.Single(entry => entry.Button.Id == StackingFeature.GlobalAddActionId);
-        var delete = registry.Buttons.Single(entry => entry.Button.Id == StackingFeature.GlobalDeleteActionId);
-        var itemDelete = registry.Buttons.Single(entry => entry.Button.Id == StackingFeature.DeleteActionId);
+        var add = registry.Actions.Single(entry => entry.Id == StackingFeature.GlobalAddActionId);
+        var delete = registry.Actions.Single(entry => entry.Id == StackingFeature.GlobalDeleteActionId);
+        var itemDelete = registry.Actions.Single(entry => entry.Id == StackingFeature.DeleteActionId);
         var data = new MemoryData();
         var a = Tagged("fruit", Tag("A"));
         var b = Tagged("fruit", Tag("B"));
@@ -1190,10 +1190,13 @@ public sealed class StackingFeatureTests
         var right = Tagged("fruit", Tag("B"));
         var context = new TerminalContext(Installed, false, TerminalRegistry.StorageTerminalName, commands, new object(), data,
             selection: new[] { Group("l", left), Group("r", right) });
-        var add = registry.Buttons.Single(entry => entry.Button.Id == StackingFeature.AddActionId);
-
-        Assert.That(add.IsVisible(context), Is.True);
-        add.Button.OnPress(context, false);
+        registry.AddDock(TerminalRailSide.Left, StorageTerminalFeature.LeftDockTitleKey);
+        registry.AddDock(TerminalRailSide.Right, StorageTerminalFeature.RightDockTitleKey);
+        registry.AddTerminal(Storage());
+        registry.Freeze();
+        var docks = DockModel(registry);
+        Assert.That(Rail(docks, context, TerminalRailSide.Right).Entries.Select(entry => entry.Id), Does.Contain(StackingFeature.AddActionId));
+        docks.Press(TerminalRailSide.Right, context, StackingFeature.AddActionId, false);
 
         Assert.That(commands.Calls, Is.EqualTo(new[] { "clear-selection", "message:" + StackingQuickActions.MergedKey }));
         Assert.That(platform.Regrouped, Is.EqualTo(1));
@@ -1345,6 +1348,8 @@ public sealed class StackingFeatureTests
         public void ShowMessage(string textKey) { }
         public void StoreState() { }
         public void Switch(string terminalName) { }
+        public void ChangeViewSize(TerminalSize size, Action save) { }
+
         public void NotifySettingChanged(string settingName) { }
     }
 }

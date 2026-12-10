@@ -13,11 +13,11 @@ public sealed class CategoryColumnModel
     private readonly int _rowHeight;
 
     /// <summary>Gets the column width: three slots and the two gaps between them.</summary>
-    public static int GetWidth(SlotMetrics slots) =>
+    public static int GetWidth(UiMetricsSnapshot slots) =>
         3 * (slots ?? throw new ArgumentNullException(nameof(slots))).SlotPixels + 2 * TerminalWindowMetrics.CellSpacing;
 
     /// <summary>Gets the height of one row: half a slot plus room for the check mark's border.</summary>
-    public static int GetRowHeight(SlotMetrics slots) =>
+    public static int GetRowHeight(UiMetricsSnapshot slots) =>
         (slots ?? throw new ArgumentNullException(nameof(slots))).SlotPixels / 2 + 4;
 
     /// <summary>

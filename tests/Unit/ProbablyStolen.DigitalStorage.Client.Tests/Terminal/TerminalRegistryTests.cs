@@ -38,10 +38,10 @@ public sealed class TerminalRegistryTests
         Assert.That(registry.AddTerminal(View("a")), Is.False);
         Assert.That(registry.AddAction(Action("x")), Is.True);
         Assert.That(registry.AddAction(Action("x")), Is.False);
-        Assert.That(registry.AddSetting(ShadeSetting("x"), 0, TerminalActionPlacement.Rail(TerminalRailSide.Left), TerminalActionScope.AllViews), Is.False);
+        Assert.That(registry.AddSetting(ShadeSetting("x"), 0, UiActionPlacement.Rail(TerminalRailSide.Left), UiActionScope.AllViews), Is.False);
 
         Assert.That(registry.Terminals, Has.Count.EqualTo(1));
-        Assert.That(registry.Buttons, Has.Count.EqualTo(1));
+        Assert.That(registry.Actions, Has.Count.EqualTo(1));
         Assert.That(_log, Has.Count.EqualTo(3));
         Assert.That(_log, Has.All.Contains("duplicate"));
     }
@@ -100,18 +100,43 @@ public sealed class TerminalRegistryTests
         Assert.Throws<InvalidOperationException>(new Action(() => { _ = registry.AddTerminal(View("late")); }));
     }
 
-    [Test]
-    public void AddSetting_WrapsTheSettingInAToggleWithItsNameAsId()
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ActionAndGroup_ShareIdsWithinTheDockRegistry(bool groupFirst)
     {
         var registry = New();
-        registry.AddSetting(ShadeSetting(), 3, TerminalActionPlacement.Rail(TerminalRailSide.Right), TerminalActionScope.View("storage"));
-        var entry = registry.Buttons.Single();
+        var group = Group("tools");
+        var action = Action(group.Id);
 
-        Assert.That(entry.Button, Is.InstanceOf<SettingToggleButton<Shade>>());
-        Assert.That(entry.Button.Id, Is.EqualTo("shade"));
+        Assert.That(registry.AddAction(groupFirst ? group : action), Is.True);
+        Assert.That(registry.AddAction(groupFirst ? action : group), Is.False);
+        Assert.That(registry.Actions, Has.Count.EqualTo(1));
+        Assert.That(_log.Single(), Does.Contain("duplicate"));
+    }
+
+    [Test]
+    public void Freeze_RejectsGroupPlacementWhenTheTargetIsACommand()
+    {
+        var registry = New();
+        registry.AddTerminal(Storage());
+        registry.AddAction(Action("test:group"));
+        registry.AddAction(Action("member", target: InGroup("group")));
+
+        Assert.Throws<InvalidOperationException>(new Action(registry.Freeze));
+    }
+
+    [Test]
+    public void AddSetting_RegistersAnActionWithTheSettingNameAsId()
+    {
+        var registry = New();
+        registry.AddSetting(ShadeSetting(), 3, UiActionPlacement.Rail(TerminalRailSide.Right), UiActionScope.View("storage"));
+        var entry = registry.Actions.Single();
+
+        Assert.That(entry.GroupLayout, Is.Null);
+        Assert.That(entry.Id, Is.EqualTo("shade"));
         Assert.That(entry.Order, Is.EqualTo(3));
-        Assert.That(entry.Side, Is.EqualTo(TerminalRailSide.Right));
-        Assert.That(entry.Scope, Is.EqualTo(TerminalActionScope.View("storage")));
+        Assert.That(entry.Target.Side, Is.EqualTo(TerminalRailSide.Right));
+        Assert.That(entry.Scope, Is.EqualTo(UiActionScope.View("storage")));
     }
 
     [Test]
@@ -128,7 +153,7 @@ public sealed class TerminalRegistryTests
         Assert.That(registry.Find("a.b")!.TerminalName, Is.EqualTo("a.b"));
         Assert.That(registry.Find("a_b")!.TerminalName, Is.EqualTo("a_b"));
         Assert.That(registry.Find("A:b")!.TerminalName, Is.EqualTo("A:b"));
-        Assert.That(registry.Buttons.Select(entry => entry.Button.Id), Is.EqualTo(new[] { "a.b", "a_b" }));
+        Assert.That(registry.Actions.Select(entry => entry.Id), Is.EqualTo(new[] { "a.b", "a_b" }));
     }
 
     [Test]
@@ -150,8 +175,8 @@ public sealed class TerminalRegistryTests
     {
         var registry = new TerminalRegistry(new MemoryConfig(), _log.Add);
         registry.AddDock(TerminalRailSide.Left, "functions");
-        Assert.That(registry.AddDockTitle(TerminalRailSide.Left, TerminalActionScope.Screen("editor"), "actions"), Is.True);
-        Assert.That(registry.AddDockTitle(TerminalRailSide.Left, TerminalActionScope.Screen("editor"), "again"), Is.False);
+        Assert.That(registry.AddDockTitle(TerminalRailSide.Left, UiActionScope.Screen("editor"), "actions"), Is.True);
+        Assert.That(registry.AddDockTitle(TerminalRailSide.Left, UiActionScope.Screen("editor"), "again"), Is.False);
         var left = registry.FindDock(TerminalRailSide.Left)!;
 
         Assert.That(registry.DockTitleKey(left, Context()), Is.EqualTo("functions"));
@@ -169,13 +194,13 @@ public sealed class TerminalRegistryTests
         registry.AddTerminal(Derived("nested", "category"));
         registry.Freeze();
 
-        Assert.That(registry.InScope(TerminalActionScope.View("storage"), Context("category")), Is.True);
-        Assert.That(registry.InScope(TerminalActionScope.View("storage"), Context("nested")), Is.True);
-        Assert.That(registry.InScope(TerminalActionScope.View("category"), Context("nested")), Is.True);
-        Assert.That(registry.InScope(TerminalActionScope.View("category"), Context()), Is.False);
-        Assert.That(registry.InScope(TerminalActionScope.View("storage"), ScreenContext("editor")), Is.False);
-        Assert.That(registry.InScope(TerminalActionScope.AllViews, Context("category")), Is.True);
-        Assert.That(registry.InScope(TerminalActionScope.Screen("editor"), Context("category")), Is.False);
+        Assert.That(registry.InScope(UiActionScope.View("storage"), Context("category")), Is.True);
+        Assert.That(registry.InScope(UiActionScope.View("storage"), Context("nested")), Is.True);
+        Assert.That(registry.InScope(UiActionScope.View("category"), Context("nested")), Is.True);
+        Assert.That(registry.InScope(UiActionScope.View("category"), Context()), Is.False);
+        Assert.That(registry.InScope(UiActionScope.View("storage"), ScreenContext("editor")), Is.False);
+        Assert.That(registry.InScope(UiActionScope.AllViews, Context("category")), Is.True);
+        Assert.That(registry.InScope(UiActionScope.Screen("editor"), Context("category")), Is.False);
     }
 
     [Test]
@@ -206,8 +231,8 @@ public sealed class TerminalRegistryTests
         registry.AddDock(TerminalRailSide.Left, "functions");
         registry.AddTerminal(Storage());
         registry.AddTerminal(Derived("category", TerminalRegistry.StorageTerminalName));
-        registry.AddDockTitle(TerminalRailSide.Left, TerminalActionScope.View("category"), "category_title");
-        registry.AddDockTitle(TerminalRailSide.Left, TerminalActionScope.View("storage"), "storage_title");
+        registry.AddDockTitle(TerminalRailSide.Left, UiActionScope.View("category"), "category_title");
+        registry.AddDockTitle(TerminalRailSide.Left, UiActionScope.View("storage"), "storage_title");
         registry.Freeze();
         var left = registry.FindDock(TerminalRailSide.Left)!;
 
@@ -221,7 +246,7 @@ public sealed class TerminalRegistryTests
         var registry = new TerminalRegistry(new MemoryConfig(), _log.Add);
         registry.AddDock(TerminalRailSide.Left, "functions");
         registry.AddTerminal(Storage());
-        registry.AddDockTitle(TerminalRailSide.Right, TerminalActionScope.AllViews, "actions");
+        registry.AddDockTitle(TerminalRailSide.Right, UiActionScope.AllViews, "actions");
 
         Assert.Throws<InvalidOperationException>(new Action(registry.Freeze));
     }
@@ -245,14 +270,14 @@ public sealed class TerminalRegistryTests
         var overTest = Context("test");
         var onEditor = ScreenContext("editor");
 
-        Assert.That(registry.InScope(TerminalActionScope.AllViews, overStorage), Is.True);
-        Assert.That(registry.InScope(TerminalActionScope.AllViews, onEditor), Is.False);
-        Assert.That(registry.InScope(TerminalActionScope.View("storage"), overStorage), Is.True);
-        Assert.That(registry.InScope(TerminalActionScope.View("storage"), overTest), Is.False);
-        Assert.That(registry.InScope(TerminalActionScope.View("storage"), onEditor), Is.False);
-        Assert.That(registry.InScope(TerminalActionScope.Screen("editor"), onEditor), Is.True);
-        Assert.That(registry.InScope(TerminalActionScope.Screen("editor"), overStorage), Is.False);
-        Assert.That(registry.InScope(TerminalActionScope.Screen("list"), onEditor), Is.False);
+        Assert.That(registry.InScope(UiActionScope.AllViews, overStorage), Is.True);
+        Assert.That(registry.InScope(UiActionScope.AllViews, onEditor), Is.False);
+        Assert.That(registry.InScope(UiActionScope.View("storage"), overStorage), Is.True);
+        Assert.That(registry.InScope(UiActionScope.View("storage"), overTest), Is.False);
+        Assert.That(registry.InScope(UiActionScope.View("storage"), onEditor), Is.False);
+        Assert.That(registry.InScope(UiActionScope.Screen("editor"), onEditor), Is.True);
+        Assert.That(registry.InScope(UiActionScope.Screen("editor"), overStorage), Is.False);
+        Assert.That(registry.InScope(UiActionScope.Screen("list"), onEditor), Is.False);
     }
 
     private TerminalRegistry New() => Registry(log: _log.Add);

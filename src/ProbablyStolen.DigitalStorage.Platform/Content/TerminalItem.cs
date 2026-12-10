@@ -33,7 +33,7 @@ internal sealed class TerminalItem
     /// <summary>Universal modules as on vanilla machines, plus modules made for the terminal.</summary>
     private static readonly string[] ModuleTypes = { "MODULE_TYPE_UNIVERSAL", StackingModule.TerminalModuleType };
     private readonly ButtonIcons _icons;
-    private readonly SlotMetricsService _slotMetrics;
+    private readonly UiMetricsService _slotMetrics;
     private readonly TransferDiagnostics _transfers;
     private readonly CompatibilityDiagnostics _compatibility;
     private readonly IntegrationDecorationCatalog _decorations;
@@ -55,7 +55,7 @@ internal sealed class TerminalItem
         GridNetworkPowerCoordinator networkPower, Func<bool> identityLogEnabled, PlatformLogs logs,
         NativeNetworkEvents events,
         TerminalSearchService search, ITerminalViewSettings view, TerminalRegistry registry, Func<bool> testViewEnabled,
-        ButtonIcons icons, SlotMetricsService slotMetrics, TransferDiagnostics transfers,
+        ButtonIcons icons, UiMetricsService slotMetrics, TransferDiagnostics transfers,
         CompatibilityDiagnostics compatibility, IntegrationDecorationCatalog decorations, string modId,
         Func<DragAmountBadgeStyle> readDragBadgeStyle)
     {

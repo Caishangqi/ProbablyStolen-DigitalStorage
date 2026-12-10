@@ -19,19 +19,20 @@ public sealed class KeepOpenFeatureTests
         var preference = false;
         KeepOpenFeature.Register(registry, () => preference, value => preference = value);
         registry.Freeze();
+        var docks = DockModel(registry);
 
-        var button = registry.Buttons.Single(entry => entry.Button.Id == KeepOpenFeature.ActionId);
-        Assert.That(button.Scope, Is.EqualTo(TerminalActionScope.AllViews));
+        var button = registry.Actions.Single(entry => entry.Id == KeepOpenFeature.ActionId);
+        Assert.That(button.Scope, Is.EqualTo(UiActionScope.AllViews));
         Assert.That(button.Target.GroupId, Is.Null);
-        Assert.That(button.Button.GetAppearance(Context()).IconKey, Is.EqualTo("button_keep_open_off"));
+        Assert.That(Rail(docks, Context(), TerminalRailSide.Left).Entries.Single(item => item.Id == button.Id).Appearance.IconKey, Is.EqualTo("button_keep_open_off"));
         Assert.That(registry.AllowsFinalBackClose(), Is.True);
 
-        button.Button.OnPress(Context(), backwards: false);
+        docks.Press(TerminalRailSide.Left, Context(), button.Id, backwards: false);
         Assert.That(preference, Is.True);
-        Assert.That(button.Button.GetAppearance(Context()).IconKey, Is.EqualTo("button_keep_open_on"));
+        Assert.That(Rail(docks, Context(), TerminalRailSide.Left).Entries.Single(item => item.Id == button.Id).Appearance.IconKey, Is.EqualTo("button_keep_open_on"));
         Assert.That(registry.AllowsFinalBackClose(), Is.False);
 
-        button.Button.OnPress(Context(), backwards: false);
+        docks.Press(TerminalRailSide.Left, Context(), button.Id, backwards: false);
         Assert.That(preference, Is.False);
         Assert.That(registry.AllowsFinalBackClose(), Is.True);
     }
@@ -50,7 +51,7 @@ public sealed class KeepOpenFeatureTests
 
         Assert.That(storageRegistry.AllowsFinalBackClose(), Is.False);
         Assert.That(partitionRegistry.AllowsFinalBackClose(), Is.True);
-        Assert.That(partitionRegistry.Buttons, Is.Empty);
+        Assert.That(partitionRegistry.Actions, Is.Empty);
     }
 
     [Test]

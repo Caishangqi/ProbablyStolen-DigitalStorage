@@ -29,7 +29,6 @@ internal sealed class ControllerItem
         try
         {
             _appearance.Apply(item, SpriteKey, Width, Height);
-            // The native window keeps the battery slot and module bay; the controller window borrows them while open.
             _windows.Attach(item, acceptsBattery: true, consumesNetworkPower: true);
             _createWindow().Attach(item);
             return item;

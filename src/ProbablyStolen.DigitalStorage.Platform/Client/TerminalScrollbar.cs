@@ -33,17 +33,17 @@ internal sealed class TerminalScrollbar : MonoBehaviour, IPointerDownHandler, ID
     internal static TerminalScrollbar Create(RectTransform parent, float width, float height, float handleHeight,
         Action<int> changed)
     {
-        var root = new GameObject("terminal_scrollbar", typeof(RectTransform));
+        var root = UiComponentFactory.CreateRect("terminal_scrollbar").gameObject;
         root.transform.SetParent(parent, false);
         var layout = root.AddComponent<LayoutElement>();
         layout.minWidth = layout.preferredWidth = width;
         layout.minHeight = layout.preferredHeight = height;
         layout.flexibleWidth = layout.flexibleHeight = 0f;
-        var track = root.AddComponent<Image>();
+        var track = UiComponentFactory.AttachImage((RectTransform)root.transform);
         track.color = TrackColor;
         track.raycastTarget = true;
 
-        var handle = new GameObject("terminal_scrollbar_handle", typeof(RectTransform)).AddComponent<Image>();
+        var handle = UiComponentFactory.CreateImage("terminal_scrollbar_handle").Image;
         handle.transform.SetParent(root.transform, false);
         handle.raycastTarget = false;
         var rect = handle.rectTransform;

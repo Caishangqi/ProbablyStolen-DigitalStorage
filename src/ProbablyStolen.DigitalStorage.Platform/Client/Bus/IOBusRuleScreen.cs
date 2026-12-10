@@ -23,6 +23,7 @@ internal sealed class IOBusRuleScreen : SubScreen, IRuleDetailHost
     private PopupDropdown? _dropdown;
     private bool _new;
     private bool _rendering;
+    private readonly float? _scroll;
 
     internal IOBusRuleScreen(IOBusWindow owner, PartitionRule rule, bool isGlobal, bool isNew) : base(owner)
     {
@@ -36,6 +37,22 @@ internal sealed class IOBusRuleScreen : SubScreen, IRuleDetailHost
         _panel = new RuleDetailPanel(owner.RuleText, owner.ButtonIcons, owner.Pictures, this);
     }
 
+    private IOBusRuleScreen(IOBusRuleScreen source) : this(source._owner, source.Stored, source._global, source._new)
+    {
+        _rule = source._rule?.Copy();
+        _panel.ShowSample = source._panel.ShowSample;
+        _scroll = source._panel.ScrollOffset;
+    }
+
+    internal override bool HasTransientInteraction => _dropdown?.IsOpen == true;
+
+    internal override SubScreen CreateLayoutPage() => new IOBusRuleScreen(this);
+
+    internal override void FitPrepared()
+    {
+        if (_scroll is { } offset) _panel.RestoreScroll(offset);
+    }
+
     public override string ScreenId => IOBusTerminalFeature.RuleScreenId;
 
     internal override bool FitsContent => true;
@@ -44,16 +61,15 @@ internal sealed class IOBusRuleScreen : SubScreen, IRuleDetailHost
 
     private PartitionRule Stored { get; set; }
 
-    protected override bool BuildContent(CustomUIBuilder builder)
+    protected override bool BuildContent(UiComposition builder)
     {
         if (_rule == null || _owner.Draft.Editing == null) return false;
         _rendering = true;
         try
         {
-            _dropdown?.Close();
             _dropdown = new PopupDropdown(Window.CustomWindow, Window.Text,
                 (text, query) => text.IndexOf(query, StringComparison.CurrentCultureIgnoreCase) >= 0);
-            var width = RuleDetailPanel.WidthFor(TerminalWindowMetrics.GetGridWidth(_owner.SlotMetrics));
+            var width = RuleDetailPanel.WidthFor(TerminalWindowMetrics.GetGridWidth(_owner.Metrics));
             MachinerySection.BeginPanel(builder, Window.Text.Get("partition_rule_title"), width);
             _panel.Build(builder, _rule, Sample, Stored.DisplayKey, _owner.RulePicture(Stored), width);
             builder.End();
@@ -66,7 +82,7 @@ internal sealed class IOBusRuleScreen : SubScreen, IRuleDetailHost
 
     bool IRuleDetailHost.IsActive => !_owner.Draft.IsReadOnly && _owner.Draft.Editing != null;
 
-    bool IRuleDetailHost.IsRendering => _rendering;
+    bool IRuleDetailHost.IsRendering => _rendering || !Window.IsTopScreen(this);
 
     CustomUIWindow? IRuleDetailHost.Window => Window.CustomWindow;
 
@@ -96,25 +112,15 @@ internal sealed class IOBusRuleScreen : SubScreen, IRuleDetailHost
         return true;
     }
 
-    void IRuleDetailHost.Refresh()
-    {
-        if (!RefreshScreen()) Window.PopScreen();
-    }
+    void IRuleDetailHost.Refresh() => RefreshContent();
 
-    void IRuleDetailHost.Rerender()
-    {
-        if (!RefreshScreen()) Window.PopScreen();
-    }
+    void IRuleDetailHost.Rerender() => RefreshContent();
+
+    Action IRuleDetailHost.CaptureGeometry() => Window.CaptureGeometry();
+
+    void IRuleDetailHost.WarnRedraw(string warning) => Window.WriteWarning(warning);
 
     void IRuleDetailHost.FitContent() => Window.FitSubScreenContent(this);
-
-    private bool RefreshScreen()
-    {
-        var offset = _panel.ScrollOffset;
-        RefreshContent();
-        _panel.RestoreScroll(offset);
-        return _rule != null;
-    }
 
     public override bool HandleBack()
     {

@@ -37,7 +37,7 @@ internal static class MachineryBox
     /// </summary>
     internal static void Frame(GameObject box, int labelTop = LabelTop)
     {
-        var frame = box.GetComponent<Image>() ?? box.AddComponent<Image>();
+        var frame = UiComponentFactory.AttachImage((RectTransform)box.transform);
         Sliced(frame, MachineryStyle.BevelFrame, Color.white);
         frame.raycastTarget = true;
         if (box.GetComponent<VerticalLayoutGroup>() is { } layout)
@@ -50,7 +50,7 @@ internal static class MachineryBox
     /// </summary>
     internal static void AddLabel(RectTransform box, string text, float maxWidth, float rowHeight = LabelHeight)
     {
-        var holder = new GameObject("machinery_label", typeof(RectTransform)).GetComponent<RectTransform>();
+        var holder = UiComponentFactory.CreateRect("machinery_label");
         holder.SetParent(box, false);
         var size = holder.gameObject.AddComponent<LayoutElement>();
         size.minHeight = size.preferredHeight = Mathf.Max(LabelHeight, rowHeight);
@@ -83,7 +83,7 @@ internal static class MachineryBox
     /// every layout pass, never below the native minimum. When the row has too little room it gives way down to that
     /// minimum and the text ends in an ellipsis. Returns the plate with its image and text.
     /// </summary>
-    internal static CustomUIElement AddLayoutPlate(Transform parent, string text)
+    internal static UiText AddLayoutPlate(Transform parent, string text)
     {
         var plate = NewPlate(parent);
         var row = plate.gameObject.AddComponent<HorizontalLayoutGroup>();
@@ -100,12 +100,12 @@ internal static class MachineryBox
         var textSize = label.gameObject.AddComponent<LayoutElement>();
         // Lets the text give up width before the row overflows; its preferred width still comes from the text.
         textSize.minWidth = 0f;
-        return new CustomUIElement { root = plate.gameObject, image = plate, text = label };
+        return new UiText(plate.rectTransform, label, plate);
     }
 
     private static Image NewPlate(Transform parent)
     {
-        var plate = new GameObject("plate", typeof(RectTransform)).AddComponent<Image>();
+        var plate = UiComponentFactory.CreateImage("plate").Image;
         plate.transform.SetParent(parent, false);
         Sliced(plate, MachineryStyle.PlateNotched, MachineryStyle.LABEL_PLATE);
         plate.raycastTarget = false;
@@ -114,7 +114,7 @@ internal static class MachineryBox
 
     private static TextMeshProUGUI NewPlateText(Transform plate, string text)
     {
-        var label = new GameObject("text", typeof(RectTransform)).AddComponent<TextMeshProUGUI>();
+        var label = UiComponentFactory.CreateUnstyledText("text").Text;
         label.transform.SetParent(plate, false);
         if (CustomUIMachineryStyle.Font() is { } font) label.font = font;
         label.fontSize = LabelTextSize;
@@ -136,7 +136,7 @@ internal static class MachineryBox
     /// <summary>Lays the recessed plate of native machine info boxes behind <paramref name="target"/>.</summary>
     internal static void Recess(GameObject target)
     {
-        var plate = target.GetComponent<Image>() ?? target.AddComponent<Image>();
+        var plate = UiComponentFactory.AttachImage((RectTransform)target.transform);
         Sliced(plate, MachineryStyle.Intake, Color.white);
     }
 

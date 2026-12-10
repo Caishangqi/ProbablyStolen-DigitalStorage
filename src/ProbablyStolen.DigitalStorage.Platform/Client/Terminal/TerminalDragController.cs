@@ -301,6 +301,15 @@ internal sealed class TerminalDragController
         commit?.Invoke();
     }
 
+    internal void RestoreSelection(IReadOnlyList<string> ids)
+    {
+        if (ids.Count == 0) return;
+        _selected = ids;
+        _retainedSelection = true;
+        Phase = TerminalDragPhase.Selected;
+        _highlight(ids);
+    }
+
     internal void Cancel()
     {
         _owned = false;

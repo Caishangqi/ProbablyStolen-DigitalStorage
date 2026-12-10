@@ -14,7 +14,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Client;
 /// </summary>
 internal sealed class SlotDecorationLayer
 {
-    private readonly ItemSlotGrid _grid;
+    private readonly UiItemGrid _grid;
     private readonly Func<string, Sprite?> _overlay;
     private readonly Action<string> _diagnostic;
     private readonly Stack<Image> _pool = new();
@@ -22,7 +22,7 @@ internal sealed class SlotDecorationLayer
     private readonly Dictionary<int, IReadOnlyList<SlotDecoration>> _current = new();
     private readonly HashSet<string> _reported = new(StringComparer.Ordinal);
 
-    internal SlotDecorationLayer(ItemSlotGrid grid, Func<string, Sprite?> overlay, Action<string> diagnostic)
+    internal SlotDecorationLayer(UiItemGrid grid, Func<string, Sprite?> overlay, Action<string> diagnostic)
     {
         _grid = grid ?? throw new ArgumentNullException(nameof(grid));
         _overlay = overlay ?? throw new ArgumentNullException(nameof(overlay));
@@ -55,8 +55,8 @@ internal sealed class SlotDecorationLayer
             rect.SetSiblingIndex(sibling++);
             rect.anchorMin = Vector2.zero;
             rect.anchorMax = Vector2.one;
-            rect.offsetMin = new Vector2(SlotMetrics.BorderPadding, SlotMetrics.BorderPadding);
-            rect.offsetMax = new Vector2(-SlotMetrics.BorderPadding, -SlotMetrics.BorderPadding);
+            rect.offsetMin = new Vector2(UiMetricsSnapshot.BorderPadding, UiMetricsSnapshot.BorderPadding);
+            rect.offsetMax = new Vector2(-UiMetricsSnapshot.BorderPadding, -UiMetricsSnapshot.BorderPadding);
             image.sprite = sprite;
             // Overlays are grayscale; the tint multiplies them, the same way the game colors palette text.
             image.color = RenderHandler.GetColorFromPalette((RenderHandler.ColorPalette)decoration.TintRgb);
@@ -109,7 +109,7 @@ internal sealed class SlotDecorationLayer
             if (pooled != null) return pooled;
         }
 
-        var image = new GameObject("terminal_slot_overlay", typeof(RectTransform)).AddComponent<Image>();
+        var image = UiComponentFactory.CreateImage("terminal_slot_overlay").Image;
         image.raycastTarget = false;
         image.preserveAspect = false;
         image.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;

@@ -35,7 +35,7 @@ internal sealed class GameBindingTests
     {
         var applier = new LookupOnly();
         var results = GamePatchInstaller.Install(GamePatchGroups.Create(), applier);
-        TestContext.Out.WriteLine($"Assembly-CSharp {typeof(GameItem).Module.ModuleVersionId}; band scope {BorrowedPanelInput.Scope}");
+        TestContext.Out.WriteLine($"Assembly-CSharp {typeof(GameItem).Module.ModuleVersionId}");
         foreach (var result in results) TestContext.Out.WriteLine(result.Describe());
 
         Assert.That(results.Where(result => result.State != GamePatchState.Applied).Select(result => result.Describe()),
@@ -132,8 +132,6 @@ internal sealed class GameBindingTests
             instruction.opcode == System.Reflection.Emit.OpCodes.Stsfld && Equals(instruction.operand, frame)), Is.True);
     }
 
-    [Test]
-    public void TheBandFollowsOneNativeRule() => Assert.That(BorrowedPanelInput.Scope, Is.Not.EqualTo(BandScope.None));
 
     [Test]
     public void GameSlotInventoryTooltipNameField_Exists() =>

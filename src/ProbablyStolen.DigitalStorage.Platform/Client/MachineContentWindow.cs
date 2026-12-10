@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using ProbablyStolen.DigitalStorage.Common.Application.Events;
 using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Ports;
@@ -13,18 +14,21 @@ namespace ProbablyStolen.DigitalStorage.Platform.Client;
 
 internal sealed class MachineContentWindow
 {
-    /// <summary>The role of the cell bay panel, which the drive window borrows.</summary>
+    /// <summary>The role of the cell bay panel, shown on the drive home page.</summary>
     internal const string CellsPanelRole = "cells";
+    internal const string ModuleNoticeRole = "module_unavailable";
 
     private readonly ModText _text;
     private readonly GridNetworkPowerCoordinator _networkPower;
     private readonly NativeNetworkEvents _events;
+    private readonly NativeItemWindows _windows;
 
-    internal MachineContentWindow(ModText text, GridNetworkPowerCoordinator networkPower, NativeNetworkEvents events)
+    internal MachineContentWindow(ModText text, GridNetworkPowerCoordinator networkPower, NativeNetworkEvents events, NativeItemWindows windows)
     {
         _text = text;
         _networkPower = networkPower;
         _events = events ?? throw new ArgumentNullException(nameof(events));
+        _windows = windows;
     }
 
     internal void Attach(GameItem machine, GridPixelElement? cellBays = null,
@@ -37,17 +41,21 @@ internal sealed class MachineContentWindow
         var panels = new List<MachineryPanel>
         {
             power,
-            MachineHelper.Panel(_text.Get("modules_panel"), modules, "module")
+            MachineHelper.Panel(_text.Get("modules_panel"), modules, NativeMachinePage.ModuleRole)
         };
         if (cellBays != null)
         {
             panels.Add(MachineHelper.Panel(_text.Get("cells_panel"), cellBays, CellsPanelRole));
         }
         if (additionalPanels != null) panels.AddRange(additionalPanels);
-        var nativePanels = panels.ToArray();
-        machine.SetContentWindow(displayOrder == null
-            ? MachineHelper.CreateMachineryWindow(true, nativePanels)
-            : MachineHelper.CreateMachineryWindow(true, displayOrder, nativePanels));
+        var nativePanels = new HashSet<MachineryPanel>(panels.Where(panel => !panel.isHidden));
+        var moduleNotice = NativeControlFactory.Text(_text.Get("terminal_modules_unavailable"));
+        panels.Add(MachineHelper.Panel(null, moduleNotice, ModuleNoticeRole).SetHidden(true));
+        var row = new MachineryPanelRow(panels.ToArray());
+        var window = new MachinePixelWindow(_windows, row, displayOrder, panel => nativePanels.Contains(panel) &&
+            panel.role != ModuleNoticeRole && (panel != power || acceptsBattery || battery.childItem != null));
+        machine.SetContentWindow(window);
+        window.RestoreInitialPanels();
         MachineryHelper.InitMachinery(machine);
         machine.EnableTag(MachineHelper.STANDARD_MACHINE_TAG);
         // Classified like vanilla machines: no nesting in containers, counted as machinery when bought.
@@ -76,7 +84,10 @@ internal sealed class MachineContentWindow
             battery.mayInventoryAddItemFunc = (_, _) => false;
             battery.maxSlotAddItemFunc = (_, _, _) => 0;
             battery.maxSlotAmountItemFunc = (_, _, _) => 0;
-            void SyncPowerPanel() => power.SetHidden(battery.childItem == null);
+            void SyncPowerPanel()
+            {
+                if (!NativeMachinePageHost.IsPage(window)) power.SetHidden(battery.childItem == null);
+            }
             machine.contentWindow.openCallback += SyncPowerPanel;
             battery.onSlotRemoveItemEndFunc += (_, _, _) => SyncPowerPanel();
             SyncPowerPanel();
@@ -115,7 +126,9 @@ internal sealed class MachineContentWindow
         }
 
         var lifecycle = new MachineContentLifecycle(new NativeMachineContents(machine));
-        machine.contentWindow.openCallback += () => lifecycle.RestoreIfReady(SaveManager.IsDecoding);
+        void RestoreModules() => lifecycle.RestoreIfReady(SaveManager.IsDecoding);
+        machine.contentWindow.openCallback += RestoreModules;
+        window.ModUiDisabled += () => window.openCallback -= RestoreModules;
         machine.onOneSecondItemFunc += (_, _, _) =>
         {
             if (NativeNetworkScanner.CanAccessGrid(machine)) lifecycle.RestoreIfReady(SaveManager.IsDecoding);

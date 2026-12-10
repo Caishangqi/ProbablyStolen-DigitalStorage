@@ -4,7 +4,6 @@ using System.Runtime.CompilerServices;
 using NUnit.Framework;
 using ProbablyIndustrial;
 using ProbablyStolen.DigitalStorage.Api;
-using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Api.Integration;
 using ProbablyStolen.DigitalStorage.Api.Networking;
 using ProbablyStolen.DigitalStorage.Api.Storage;
@@ -130,6 +129,5 @@ public sealed class ProbablyIndustrialBusTests
     {
         public IGridHelper Grids => throw new InvalidOperationException();
         public IExternalAccess ExternalAccess => throw new InvalidOperationException();
-        public ISlotMetricsProvider SlotMetrics => throw new InvalidOperationException();
     }
 }

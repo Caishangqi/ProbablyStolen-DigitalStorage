@@ -42,14 +42,14 @@ public static class DiagnosticsFeature
         if (log == null) throw new ArgumentNullException(nameof(log));
         registry.AddTerminal(new TerminalDefinition(TerminalName, 1000, "terminal_view_diagnostics",
             context => context.TestViewEnabled, createView));
-        var rail = new ButtonAppearance("button_placeholder", "terminal_button_diagnostics_rail_tip");
-        registry.AddAction(new TerminalAction(RailActionId, 0, TerminalActionPlacement.Rail(TerminalRailSide.Left), TerminalActionScope.View(TerminalName),
+        var rail = new UiActionAppearance("button_placeholder", "terminal_button_diagnostics_rail_tip");
+        registry.AddAction(new UiDockAction(RailActionId, 0, UiActionPlacement.Rail(TerminalRailSide.Left), UiActionScope.View(TerminalName),
             context => context.TestViewEnabled, _ => rail, _ => log("diagnostics_rail pressed")));
-        var group = new ButtonAppearance("button_functions", "terminal_button_diagnostics_group_tip");
-        registry.AddActionGroup(new RegisteredActionGroup(GroupId, TerminalRailSide.Left, TerminalActionScope.View(TerminalName), 10,
-            TerminalActionGroupLayout.Default, context => context.TestViewEnabled, _ => group));
-        var page = new ButtonAppearance("button_placeholder", "terminal_button_diagnostics_page_tip");
-        registry.AddAction(new TerminalAction(PageActionId, 0, TerminalActionPlacement.Group(GroupId), TerminalActionScope.View(TerminalName),
+        var group = new UiActionAppearance("button_functions", "terminal_button_diagnostics_group_tip");
+        registry.AddAction(UiDockAction.Group(GroupId, TerminalRailSide.Left, UiActionScope.View(TerminalName), 10,
+            UiActionGroupLayout.Default, context => context.TestViewEnabled, _ => (group, true)));
+        var page = new UiActionAppearance("button_placeholder", "terminal_button_diagnostics_page_tip");
+        registry.AddAction(new UiDockAction(PageActionId, 0, UiActionPlacement.Group(GroupId), UiActionScope.View(TerminalName),
             context => context.TestViewEnabled, _ => page,
             context => context.Commands.PushScreen(createScreen(context.Window))));
         ScreenBackButton.Register(registry, ScreenId, StorageTerminalFeature.RightDockTitleKey);

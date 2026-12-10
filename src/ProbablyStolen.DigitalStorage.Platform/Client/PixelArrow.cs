@@ -53,7 +53,7 @@ internal static class PixelArrow
     internal static Image Add(Transform parent, Direction direction, Color color)
     {
         var sprite = Get(direction);
-        var image = new GameObject("digital_storage_arrow", typeof(RectTransform)).AddComponent<Image>();
+        var image = UiComponentFactory.CreateImage("digital_storage_arrow").Image;
         image.transform.SetParent(parent, false);
         image.sprite = sprite;
         image.color = color;

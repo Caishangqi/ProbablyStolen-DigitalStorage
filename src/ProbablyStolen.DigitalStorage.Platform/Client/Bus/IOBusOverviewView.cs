@@ -32,24 +32,23 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
     private readonly BusTargetHighlighter _highlighter;
     private readonly SlotLoreTooltip _lore = new("import_bus_slot");
     private readonly SlotHoverHintCoordinator _hint;
-    private readonly Dictionary<int, int> _cellOfSlot = new();
-    private readonly Dictionary<int, int> _slotOfCell = new();
-    private readonly Dictionary<int, Image> _colorBars = new();
+    private Slots? _slots;
     private RectTransform? _container;
     private RectTransform? _body;
-    private ItemSlotGrid? _grid;
-    private CustomUIElement? _info;
-    private CustomUIElement? _message;
+    private UiItemGrid? _grid => _slots?.Grid;
+    private UiText? _message;
     private TerminalSelectionBandView? _band;
     private DragGhostView? _ghost;
     private BusPanelState? _state;
     private PointerPoint _marqueeOrigin;
-    private int _drawnStage = -1;
+    private float _retrySlotsAt;
+    private bool _refreshPending;
     private int _generation;
     private int _target = -1;
-    private string? _messageKey;
+    private string? _messageText;
     private bool _suspended;
     private bool _fitPending;
+    private bool _returning;
 
     internal IOBusOverviewView(IOBusWindow owner)
     {
@@ -57,7 +56,6 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
         _back = new SlotPointerBackCoordinator(_pointer, _selection);
         _highlighter = new BusTargetHighlighter(owner);
         _hint = new SlotHoverHintCoordinator(ShowLore, HideLore);
-        owner.Overview = this;
     }
 
     internal int SelectedCount => _suspended || _owner.Draft.IsReadOnly ? 0 : _selection.Count;
@@ -75,20 +73,19 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
     public void Build(RectTransform container)
     {
         _container = container ?? throw new ArgumentNullException(nameof(container));
-        var builder = new CustomUIBuilder(CustomUIManager.Instance, _owner.CustomWindow, container);
+        var builder = new UiComposition(_owner.CustomWindow, container);
         builder.BeginColumn(spacing: 6f);
         _body = builder.CurrentContainer;
         _lore.Bind(_body.gameObject);
         builder.End();
-        builder.AddLabel(string.Empty, "bus_message");
-        _message = builder.Last;
-        if (_message.text != null) _message.text.enableWordWrapping = true;
+        _message = builder.AddLabel(string.Empty);
+        if (_message.Text != null) _message.Text.enableWordWrapping = true;
         var root = _owner.CustomWindow.Rect;
         _band = new TerminalSelectionBandView(root);
-        _ghost = new DragGhostView(root, _owner.Pictures, _owner.SlotMetrics);
+        _ghost = new DragGhostView(root, _owner.Pictures, _owner.Metrics);
         _body.gameObject.AddComponent<FrameHandler>().Initialize(Tick);
         SelectionFrames.Strip(container);
-        try { Refresh(); }
+        try { Refresh(opening: true); }
         catch (Exception error)
         {
             // The host only records a failed view at verbose level and leaves the window empty; say why.
@@ -98,23 +95,49 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
     }
 
     /// <summary>Redraws from the current draft and runtime state; rebuilds the slots when the drawn stage changes.</summary>
-    internal void Refresh()
+    internal void Refresh() => Refresh(opening: false);
+
+    private void Refresh(bool opening)
     {
         if (_body == null) return;
-        _state = _owner.PanelState();
-        if (_state.DrawStage.Index != _drawnStage) BuildSlots(_state.DrawStage);
+        if (_refreshPending && Time.unscaledTime < _retrySlotsAt) return;
+        var state = _owner.PanelState();
+        if (state.DrawStage.Index != _slots?.Stage)
+        {
+            if (!opening && (_suspended || HasLayoutGesture || HasNativeDragOrPress || _owner.IsContentPress(_body)))
+            {
+                _refreshPending = true;
+                return;
+            }
+            if (!BuildSlots(state, opening))
+            {
+                if (opening) throw new InvalidOperationException("The bus slots are unavailable.");
+                _refreshPending = true;
+                _retrySlotsAt = Time.unscaledTime + 0.25f;
+                return;
+            }
+            EndGesture();
+        }
+        else if (_slots is { } slots)
+        {
+            Paint(slots, state);
+            UpdateMessage(_messageText ?? ConfigMessage());
+            Fit();
+        }
+
+        _state = state;
+        _refreshPending = false;
         _generation++;
         _selection.Retain(slot => _owner.Draft.At(slot) != null);
-        Paint();
-        if (_messageKey == null) UpdateMessage(ConfigMessage());
-        Fit();
+        _hint.Hide();
+        ApplyTones();
         _owner.RefreshButtons();
     }
 
     internal void ShowMessage(string key, params object[] args)
     {
-        _messageKey = key;
-        UpdateMessage(_owner.Text.Get(key, args));
+        _messageText = _owner.Text.Get(key, args);
+        UpdateMessage(_messageText);
         Fit();
     }
 
@@ -122,7 +145,7 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
 
     private void ClearMessage()
     {
-        _messageKey = null;
+        _messageText = null;
         UpdateMessage(ConfigMessage());
         Fit();
     }
@@ -131,61 +154,77 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
 
     private void UpdateMessage(string text)
     {
-        if (_message?.text is not { } label) return;
+        if (_message?.Text is not { } label) return;
         var visible = text.Length > 0;
-        if (label.text == text && _message.root.activeSelf == visible) return;
+        if (label.text == text && _message.Root.activeSelf == visible) return;
         label.text = text;
         _message.SetVisible(visible);
         _fitPending = true;
     }
 
-    private void BuildSlots(BusLayoutStage stage)
+    private bool BuildSlots(BusPanelState state, bool opening)
     {
-        if (_body == null) return;
-        EndGesture();
-        CustomUIBuilder.ClearContainer(_body);
-        _cellOfSlot.Clear();
-        _slotOfCell.Clear();
-        _colorBars.Clear();
+        if (_body == null || _container == null || _message == null) return false;
+        var stage = state.DrawStage;
         var pattern = stage.Pattern;
-        var slots = _owner.SlotMetrics;
-        var builder = new CustomUIBuilder(CustomUIManager.Instance, _owner.CustomWindow, _body);
-        var gridWidth = pattern.Width * slots.SlotPixels + (pattern.Width - 1) * TerminalWindowMetrics.CellSpacing;
+        var metrics = _owner.Metrics;
+        var gridWidth = pattern.Width * metrics.SlotPixels + (pattern.Width - 1) * TerminalWindowMetrics.CellSpacing;
         var wellWidth = gridWidth + 2 * MachineryBox.RecessInset;
-        MachinerySection.BeginPanel(builder, _owner.Text.Get("bus_slots_title"), wellWidth);
-        MachinerySection.BeginIntake(builder, wellWidth, 0f);
-        builder.BeginGrid(pattern.Width, slots.SlotPixels, slots.SlotPixels, spacing: TerminalWindowMetrics.CellSpacing);
-        _grid = new ItemSlotGrid(_owner.Pictures, showBadge: false, slots);
-        _grid.Build(builder, pattern.Width * pattern.Height, _ => { });
-        _grid.DisableClickTint();
-        builder.End();
-        builder.End();
-        builder.End();
-        foreach (var (ordinal, x, y) in stage.Slots)
+        var message = _message;
+        var layout = message.Layout;
+        var width = (layout.minWidth, layout.preferredWidth, layout.flexibleWidth);
+        var previousMessage = message.GetText();
+        var previousMessageVisible = message.Root.activeSelf;
+        var previousFit = _fitPending;
+        var restoreWindow = opening ? null : _owner.CaptureGeometry();
+        Slots? candidate = null;
+        return UiStaging.TryReplace(_body, _slots?.Root, "bus_slots", root =>
         {
-            var cell = (y + pattern.InfoY) * pattern.Width + x + pattern.InfoX;
-            _cellOfSlot[ordinal] = cell;
-            _slotOfCell[cell] = ordinal;
-        }
-
-        for (var cell = 0; cell < pattern.Width * pattern.Height; cell++)
+            var builder = new UiComposition(_owner.CustomWindow, root);
+            MachinerySection.BeginPanel(builder, _owner.Text.Get("bus_slots_title"), wellWidth);
+            MachinerySection.BeginIntake(builder, wellWidth, 0f);
+            builder.BeginGrid(pattern.Width, metrics.SlotPixels, metrics.SlotPixels, spacing: TerminalWindowMetrics.CellSpacing);
+            var grid = new UiItemGrid(_owner.Pictures, showBadge: false, metrics);
+            grid.Build(builder, pattern.Width * pattern.Height, _ => { });
+            grid.DisableClickTint();
+            builder.End();
+            builder.End();
+            builder.End();
+            var slots = new Slots(root, stage.Index, grid, AddInfo(grid, pattern));
+            foreach (var (ordinal, x, y) in stage.Slots)
+            {
+                var cell = (y + pattern.InfoY) * pattern.Width + x + pattern.InfoX;
+                slots.CellOfSlot[ordinal] = cell;
+                slots.SlotOfCell[cell] = ordinal;
+            }
+            for (var cell = 0; cell < pattern.Width * pattern.Height; cell++)
+            {
+                if (grid.Button(cell) is not { } button) continue;
+                NativeWindowLayer.BlockWindowDrag(button.Root);
+                if (slots.SlotOfCell.ContainsKey(cell)) slots.ColorBars[cell] = AddColorBar(button);
+                else Hide(button);
+            }
+            Paint(slots, state);
+            SelectionFrames.Strip(root);
+            candidate = slots;
+        }, () =>
         {
-            if (_grid.Button(cell) is not { } button) continue;
-            NativeWindowLayer.BlockWindowDrag(button.root);
-            if (_slotOfCell.ContainsKey(cell)) _colorBars[cell] = AddColorBar(button);
-            else Hide(button);
-        }
-
-        _info = AddInfo(pattern);
-        SelectionFrames.Strip(_body);
-        // TextMeshPro measures preferred width without wrapping. Set the label width to the grid span so only its height can grow.
-        _message?.SetFixedWidth(MachinerySection.PanelWidth(wellWidth));
-        _drawnStage = stage.Index;
-        _fitPending = true;
+            message.SetFixedWidth(MachinerySection.PanelWidth(wellWidth));
+            UpdateMessage(_messageText ?? ConfigMessage());
+            _fitPending = true;
+            Fit();
+        }, _ => _slots = candidate, _owner.WriteWarning, () =>
+        {
+            (layout.minWidth, layout.preferredWidth, layout.flexibleWidth) = width;
+            message.SetText(previousMessage);
+            message.SetVisible(previousMessageVisible);
+            _fitPending = previousFit;
+            restoreWindow?.Invoke();
+        });
     }
 
     // A cell that is not a slot keeps its place in the grid layout but draws and catches nothing.
-    private static void Hide(CustomUIElement button)
+    private static void Hide(UiButton button)
     {
         var panel = button.Rect.parent.gameObject;
         var group = panel.GetComponent<CanvasGroup>() ?? panel.AddComponent<CanvasGroup>();
@@ -194,9 +233,9 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
         group.interactable = false;
     }
 
-    private static Image AddColorBar(CustomUIElement button)
+    private static Image AddColorBar(UiButton button)
     {
-        var bar = new GameObject("bus_slot_color", typeof(RectTransform)).AddComponent<Image>();
+        var bar = UiComponentFactory.CreateImage("bus_slot_color").Image;
         bar.transform.SetParent(button.Rect.parent, false);
         bar.raycastTarget = false;
         bar.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
@@ -210,12 +249,12 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
         return bar;
     }
 
-    private CustomUIElement? AddInfo(BusLayoutPattern pattern)
+    private UiText AddInfo(UiItemGrid grid, BusLayoutPattern pattern)
     {
-        if (_grid?.Root == null) return null;
-        var step = _owner.SlotMetrics.SlotPixels + TerminalWindowMetrics.CellSpacing;
-        var holder = new GameObject("bus_info", typeof(RectTransform));
-        holder.transform.SetParent(_grid.Root, false);
+        if (grid.Root == null) throw new InvalidOperationException("The bus slot grid is unavailable.");
+        var step = _owner.Metrics.SlotPixels + TerminalWindowMetrics.CellSpacing;
+        var holder = UiComponentFactory.CreateRect("bus_info").gameObject;
+        holder.transform.SetParent(grid.Root, false);
         holder.AddComponent<LayoutElement>().ignoreLayout = true;
         var rect = (RectTransform)holder.transform;
         rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0f, 1f);
@@ -223,37 +262,36 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
         rect.sizeDelta = new Vector2(pattern.InfoWidth * step - TerminalWindowMetrics.CellSpacing,
             pattern.InfoHeight * step - TerminalWindowMetrics.CellSpacing);
         // The recessed plate of native machine info boxes, as the cell workbench uses for its summary.
-        var plate = holder.AddComponent<Image>();
+        var plate = UiComponentFactory.AttachImage(rect);
         plate.sprite = MachineryStyle.Intake;
         plate.type = Image.Type.Sliced;
         plate.pixelsPerUnitMultiplier = 0.5f;
         plate.raycastTarget = false;
-        var builder = new CustomUIBuilder(CustomUIManager.Instance, _owner.CustomWindow, rect);
-        builder.AddLabel(string.Empty, "bus_info_text");
-        var label = builder.Last;
+        var builder = new UiComposition(_owner.CustomWindow, rect);
+        var label = builder.AddLabel(string.Empty);
         var labelRect = label.Rect;
         labelRect.anchorMin = Vector2.zero;
         labelRect.anchorMax = Vector2.one;
         labelRect.offsetMin = new Vector2(8f, 6f);
         labelRect.offsetMax = new Vector2(-8f, -6f);
-        if (label.text != null)
+        if (label.Text != null)
         {
-            label.text.color = MachineryStyle.BODY_TEXT;
-            label.text.enableWordWrapping = true;
-            label.text.alignment = TextAlignmentOptions.TopLeft;
-            label.text.overflowMode = TextOverflowModes.Ellipsis;
+            label.Text.color = MachineryStyle.BODY_TEXT;
+            label.Text.enableWordWrapping = true;
+            label.Text.alignment = TextAlignmentOptions.TopLeft;
+            label.Text.overflowMode = TextOverflowModes.Ellipsis;
         }
         return label;
     }
 
-    private void Paint()
+    private void Paint(Slots slots, BusPanelState state)
     {
-        if (_grid == null || _state == null) return;
-        foreach (var pair in _slotOfCell)
+        var grid = slots.Grid;
+        foreach (var pair in slots.SlotOfCell)
         {
             var cell = pair.Key;
-            var view = _state.Slot(pair.Value);
-            var button = _grid.Button(cell);
+            var view = state.Slot(pair.Value);
+            var button = grid.Button(cell);
             if (button == null) continue;
             var panel = button.Rect.parent.gameObject;
             var group = panel.GetComponent<CanvasGroup>() ?? panel.AddComponent<CanvasGroup>();
@@ -267,14 +305,14 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
 
             group.alpha = view.State == BusSlotState.OutOfStage ? GreyedAlpha : 1f;
             group.blocksRaycasts = true;
-            if (view.Config == null) _grid.SetEmpty(cell, interactable: !_owner.Draft.IsReadOnly);
+            if (view.Config == null) grid.SetEmpty(cell, interactable: !_owner.Draft.IsReadOnly);
             else
             {
                 var picture = _owner.SlotPicture(view.Config);
-                _grid.SetEntry(cell, picture, showPicture: picture != null, interactable: true, badgeText: null);
+                grid.SetEntry(cell, picture, showPicture: picture != null, interactable: true, badgeText: null);
             }
 
-            if (_colorBars.TryGetValue(cell, out var bar))
+            if (slots.ColorBars.TryGetValue(cell, out var bar))
             {
                 bar.enabled = view.Config != null;
                 if (view.Config != null)
@@ -284,17 +322,15 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
 
         }
 
-        _hint.Hide();
-        if (_info?.text != null) _info.text.text = string.Join("\n", _state.Info.Select(line => PanelTextRenderer.Text(_owner.Text, line)));
-        ApplyTones();
+        slots.Info.SetText(string.Join("\n", state.Info.Select(line => PanelTextRenderer.Text(_owner.Text, line))));
     }
 
     private void ApplyTones()
     {
-        if (_grid == null) return;
+        if (_slots is not { } slots) return;
         var source = _pointer.IsDragging ? _pointer.SourceSlot : -1;
-        foreach (var pair in _slotOfCell)
-            _grid.SetTone(pair.Key, pair.Value == source ? SlotTone.Source
+        foreach (var pair in slots.SlotOfCell)
+            slots.Grid.SetTone(pair.Key, pair.Value == source ? SlotTone.Source
                 : pair.Value == _target ? SlotTone.Target
                 : _selection.Contains(pair.Value) ? SlotTone.Selected
                 : SlotTone.Normal);
@@ -302,9 +338,9 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
 
     private int SlotAt(Vector2 mouse, Camera? camera)
     {
-        if (_grid == null) return -1;
-        var cell = _grid.IndexAt(mouse, camera, _grid.Count);
-        return cell >= 0 && _slotOfCell.TryGetValue(cell, out var slot) && _state?.Slot(slot) != null ? slot : -1;
+        if (_slots is not { } slots) return -1;
+        var cell = slots.Grid.IndexAt(mouse, camera, slots.Grid.Count);
+        return cell >= 0 && slots.SlotOfCell.TryGetValue(cell, out var slot) && _state?.Slot(slot) != null ? slot : -1;
     }
 
     private void Tick()
@@ -318,6 +354,7 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
             return;
         }
 
+        if (_refreshPending) Refresh();
         var camera = CameraOf(window);
         var mouse = (Vector2)Input.mousePosition;
         var over = SampleDropHandler.IsPointerOverWindow(window, _owner.InputShield);
@@ -369,6 +406,7 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
 
         if (downCount == 1)
         {
+            if (slot >= 0 && !IsDisplayedSlot(slot)) return;
             var button = (SlotPointerButton)Array.FindIndex(down, value => value);
             if (slot < 0 && button == SlotPointerButton.Left && OverSlotArea(mouse, camera))
             {
@@ -405,6 +443,11 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
         var source = _pointer.SourceSlot;
         var identitySlot = _pointer.IsDragging ? source : slot;
         var shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+        if ((identitySlot >= 0 && !IsDisplayedSlot(identitySlot)) || (slot >= 0 && !IsDisplayedSlot(slot)))
+        {
+            EndGesture();
+            return;
+        }
         var gesture = _pointer.Release(pressed, slot, identitySlot < 0 ? null : Identity(identitySlot), _generation, Gate(pressed),
             shift, Time.unscaledTime);
         EndGesture();
@@ -455,6 +498,8 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
 
     private string? Identity(int slot) => _owner.Draft.At(slot) == null ? null : "slot";
 
+    private bool IsDisplayedSlot(int slot) => ReferenceEquals(_state?.Slot(slot)?.Config, _owner.Draft.At(slot));
+
     private static bool Conflicting(SlotPointerButton pressed) =>
         Input.GetMouseButton(0) && pressed != SlotPointerButton.Left ||
         Input.GetMouseButton(1) && pressed != SlotPointerButton.Right ||
@@ -490,7 +535,7 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
     {
         var candidates = new List<DragSelectionCandidate<int>>();
         if (_grid == null) return candidates;
-        foreach (var pair in _cellOfSlot)
+        foreach (var pair in _slots!.CellOfSlot)
         {
             if (_owner.Draft.At(pair.Key) == null || !_grid.TryGetScreenBounds(pair.Value, camera, out var bounds) || !bounds.HasArea) continue;
             candidates.Add(new DragSelectionCandidate<int>(pair.Key, bounds, pair.Key));
@@ -518,24 +563,24 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
 
     internal void ConfigureSelected()
     {
-        if (_selection.Single >= 0) _owner.OpenSlot(_selection.Single);
+        if (_selection.Single >= 0 && IsDisplayedSlot(_selection.Single)) _owner.OpenSlot(_selection.Single);
     }
 
     internal void DeleteSelected()
     {
         ClearMessage();
-        _owner.Draft.Delete(_selection.Selected);
+        _owner.Draft.Delete(_selection.Selected.Where(IsDisplayedSlot).ToArray());
     }
 
     internal void ClearLinksSelected()
     {
         ClearMessage();
-        _owner.Draft.ClearLinks(_selection.Selected);
+        _owner.Draft.ClearLinks(_selection.Selected.Where(IsDisplayedSlot).ToArray());
     }
 
     internal void DuplicateSelected()
     {
-        if (_selection.Single >= 0) Duplicate(_selection.Single);
+        if (_selection.Single >= 0 && IsDisplayedSlot(_selection.Single)) Duplicate(_selection.Single);
     }
 
     public bool HandleBack()
@@ -563,12 +608,31 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
 
     public void ClearSelection() => _selection.Clear();
 
-    public void OnReturnFromSubScreen()
+    public ITerminalView CreateReturnView() => new IOBusOverviewView(_owner)
     {
-        _suspended = false;
+        _returning = true,
+        _messageText = _messageText
+    };
+
+    public ITerminalView CreateLayoutView()
+    {
+        var candidate = new IOBusOverviewView(_owner) { _messageText = _messageText };
+        candidate._selection.Restore(_selection);
+        return candidate;
+    }
+
+    private bool HasNativeDragOrPress => ItemMouseDragHandler.current?.IsDraggingItem == true ||
+        ItemMultiSelectHandler.current?.IsGroupDragging == true || Input.GetMouseButton(0) ||
+        Input.GetMouseButton(1) || Input.GetMouseButton(2);
+
+    public bool HasLayoutGesture => _pointer.IsPressed || _selection.IsMarqueeActive;
+
+    public void Publish()
+    {
+        _owner.Overview = this;
+        if (!_returning) return;
         _owner.SlotScreen = null;
         _owner.Draft.Close();
-        Refresh();
     }
 
     public object? StoreState() => null;
@@ -588,16 +652,31 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
         _lore.Dispose();
         _band?.Dispose();
         _ghost?.Dispose();
-        if (_container != null) CustomUIBuilder.ClearContainer(_container);
+        if (_container != null) UiComposition.Clear(_container);
         _container = null;
         _body = null;
-        _grid = null;
+        _slots = null;
+        _state = null;
     }
 
     private static Camera? CameraOf(CustomUIWindow window)
     {
         var canvas = window.root.GetComponentInParent<Canvas>();
         return canvas == null || canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+    }
+
+    private sealed class Slots
+    {
+        internal Slots(RectTransform root, int stage, UiItemGrid grid, UiText info) =>
+            (Root, Stage, Grid, Info) = (root, stage, grid, info);
+
+        internal RectTransform Root { get; }
+        internal int Stage { get; }
+        internal UiItemGrid Grid { get; }
+        internal UiText Info { get; }
+        internal readonly Dictionary<int, int> CellOfSlot = new();
+        internal readonly Dictionary<int, int> SlotOfCell = new();
+        internal readonly Dictionary<int, Image> ColorBars = new();
     }
 
     private sealed class FrameHandler : MonoBehaviour

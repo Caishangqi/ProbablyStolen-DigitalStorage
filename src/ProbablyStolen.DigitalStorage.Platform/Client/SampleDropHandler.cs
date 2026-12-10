@@ -17,6 +17,7 @@ internal sealed class SampleDropHandler : EmptyActionHandler
     private TreeNodeRender? _shield;
     private bool _consumedRelease;
     private Func<bool>? _ownsWheel;
+    private Func<bool>? _activePage;
     private InputActionManager? _manager;
     private ItemMouseDragHandler? _quarantinedDrag;
     private Action<GameItem, Vector2, Func<bool>>? _sample;
@@ -24,10 +25,12 @@ internal sealed class SampleDropHandler : EmptyActionHandler
     private int _binding;
     private Action<string>? _report;
 
+    internal bool HasNativeRelease => _consumedRelease || _quarantinedDrag != null;
+
     public override List<KeyCode> keyListeners => new List<KeyCode> { ItemMouseDragHandler.current?.key ?? KeyCode.Mouse0 };
 
     internal void Initialize(CustomUIWindow window, TreeNodeRender shield, Action<GameItem, Vector2, Func<bool>> sample,
-        Func<Vector2, SampleDropTarget?> targetAt, Func<bool>? ownsWheel = null, Action<string>? report = null)
+        Func<Vector2, SampleDropTarget?> targetAt, Func<bool>? ownsWheel = null, Action<string>? report = null, Func<bool>? activePage = null)
     {
         _binding++;
         _report = report;
@@ -36,6 +39,7 @@ internal sealed class SampleDropHandler : EmptyActionHandler
         _sample = sample;
         _targetAt = targetAt;
         _ownsWheel = ownsWheel;
+        _activePage = activePage;
     }
 
     // This handler outranks the native drag (RefreshPriority) and InputActionManager hands every handler the same
@@ -43,7 +47,7 @@ internal sealed class SampleDropHandler : EmptyActionHandler
     protected override void OnEventMouseScroll(Vector2 scrollDelta)
     {
         var drag = ItemMouseDragHandler.current;
-        if (drag == null || !drag.IsDraggingItem || _ownsWheel?.Invoke() != true) return;
+        if (drag == null || !drag.IsDraggingItem || _activePage?.Invoke() == false || _ownsWheel?.Invoke() != true) return;
         DragWheel.Claim();
     }
 
@@ -100,7 +104,7 @@ internal sealed class SampleDropHandler : EmptyActionHandler
     protected override void OnEventRelease(ISet<KeyCode> keysReleased)
     {
         var drag = ItemMouseDragHandler.current;
-        if (drag == null) return;
+        if (drag == null || _activePage?.Invoke() == false) return;
         if (!keysReleased.Contains(drag.key) || !drag.IsDraggingItem) return;
         var point = (Vector2)Input.mousePosition;
         var item = drag.GetCurrentItem();

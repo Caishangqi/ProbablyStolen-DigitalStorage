@@ -18,16 +18,16 @@ internal sealed class DragGhostView : IDisposable
     private readonly List<Image> _layers = new();
     private readonly List<DragGhostView> _children = new();
     private readonly List<DragGhostOffset> _offsets = new();
-    private readonly SlotMetrics _slots;
+    private readonly UiMetricsSnapshot _slots;
 
     /// <summary>Creates a hidden ghost one slot of <paramref name="slots"/> wide.</summary>
-    internal DragGhostView(RectTransform parent, ItemPictureCapture pictures, SlotMetrics slots)
+    internal DragGhostView(RectTransform parent, ItemPictureCapture pictures, UiMetricsSnapshot slots)
     {
         _parent = parent ?? throw new ArgumentNullException(nameof(parent));
         _pictures = pictures ?? throw new ArgumentNullException(nameof(pictures));
         _slots = slots ?? throw new ArgumentNullException(nameof(slots));
         var size = slots.SlotPixels;
-        var root = new GameObject("drag_ghost", typeof(RectTransform));
+        var root = UiComponentFactory.CreateRect("drag_ghost").gameObject;
         root.transform.SetParent(parent, false);
         root.AddComponent<LayoutElement>().ignoreLayout = true;
         _group = root.AddComponent<CanvasGroup>();
@@ -35,12 +35,12 @@ internal sealed class DragGhostView : IDisposable
         _group.interactable = false;
         _root = (RectTransform)root.transform;
         _root.sizeDelta = new Vector2(size, size);
-        _icon = new GameObject("drag_icon", typeof(RectTransform)).AddComponent<Image>();
+        _icon = UiComponentFactory.CreateImage("drag_icon").Image;
         _icon.transform.SetParent(root.transform, false);
         _icon.preserveAspect = true;
         _icon.raycastTarget = false;
         Stretch(_icon.rectTransform, slots.Scaled(4));
-        _view = (RectTransform)new GameObject("drag_view", typeof(RectTransform)).transform;
+        _view = UiComponentFactory.CreateRect("drag_view");
         _view.SetParent(root.transform, false);
         Stretch(_view, slots.Scaled(4));
         root.SetActive(false);

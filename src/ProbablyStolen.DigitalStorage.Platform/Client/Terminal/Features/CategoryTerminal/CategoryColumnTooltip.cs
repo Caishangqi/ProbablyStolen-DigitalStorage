@@ -16,21 +16,21 @@ internal sealed class CategoryColumnTooltip : IDisposable
 {
     private readonly ModText _text;
     private readonly RuleText _rules;
-    private readonly TooltipStyle _style;
-    private ITooltip? _tooltip;
+    private readonly UiTooltipStyle _style;
+    private IUiTooltip? _tooltip;
     private TerminalCategory? _shown;
 
     internal CategoryColumnTooltip(ModText text, int? borderRgb)
     {
         _text = text;
         _rules = new RuleText(text);
-        _style = borderRgb.HasValue ? new TooltipStyle(TooltipStyleKind.Rgb, borderRgb, null, null) : TooltipStyle.Native;
+        _style = borderRgb.HasValue ? UiTooltipStyle.Rgb(borderRgb) : UiTooltipStyle.Native;
     }
 
     /// <summary>Shows a category's tooltip at the pointer; the text is built again only when the category changes.</summary>
     internal void Show(TerminalCategory category, string displayName)
     {
-        _tooltip ??= TerminalTooltipPresenter.Service?.CreateTooltip(this);
+        _tooltip ??= TerminalTooltipPresenter.Service?.CreateSupplementalTooltip(this);
         if (_tooltip == null) return;
         if (!ReferenceEquals(category, _shown))
         {

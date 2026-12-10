@@ -46,7 +46,7 @@ internal sealed class CategoryStage : IEntryFilterStage, IStorageSidePanel, ISto
 
     public bool IsActive(TerminalContext context) => CategoryTerminalModule.IsInstalled(context);
 
-    public int GetWidth(SlotMetrics slots) => CategoryColumnModel.GetWidth(slots);
+    public int GetWidth(UiMetricsSnapshot slots) => CategoryColumnModel.GetWidth(slots);
 
     public Func<TerminalEntry, bool>? CreateFilter(TerminalContext context)
     {
@@ -57,10 +57,10 @@ internal sealed class CategoryStage : IEntryFilterStage, IStorageSidePanel, ISto
         return entry => list.IsListed(entry.Key);
     }
 
-    public IStorageSidePanelView Build(CustomUIBuilder builder, ITerminalViewHost host, StorageSidePanelLayout layout)
+    public IStorageSidePanelView Build(UiComposition builder, ITerminalViewHost host, StorageSidePanelLayout layout)
     {
         if (host.Context is { } context) Load(context.FeatureData);
-        _column = CategoryColumnView.Create(builder, (TerminalWindowHost)host, this, GetWidth(host.SlotMetrics), layout);
+        _column = CategoryColumnView.Create(builder, (TerminalWindowHost)host, this, GetWidth(host.Metrics), layout);
         _column.ShowFrom(_restoredScroll);
         return _column;
     }

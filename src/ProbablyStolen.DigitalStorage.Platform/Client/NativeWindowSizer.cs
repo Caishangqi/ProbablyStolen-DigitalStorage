@@ -24,14 +24,19 @@ internal sealed class NativeWindowSizer : MonoBehaviour
     {
         _viewport = viewport;
         _diagnostics = diagnostics;
-        _leftExtent = Mathf.Max(0f, leftExtent);
-        _rightExtent = Mathf.Max(0f, rightExtent);
+        SetDockExtents(leftExtent, rightExtent);
         Apply();
+    }
+
+    internal void SetDockExtents(float left, float right)
+    {
+        _leftExtent = Mathf.Max(0f, left);
+        _rightExtent = Mathf.Max(0f, right);
     }
 
     private void LateUpdate() => Apply();
 
-    private void Apply()
+    internal void Apply()
     {
         if (_viewport == null || _viewport.parent is not RectTransform parent || transform is not RectTransform window)
         {

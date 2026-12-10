@@ -211,8 +211,8 @@ public sealed class StoragePresentationPipelineTests
         registry.AddTerminal(TerminalFixtures.Storage());
         registry.AddTerminal(TerminalFixtures.Derived("category", TerminalRegistry.StorageTerminalName));
         registry.AddTerminal(TerminalFixtures.View("diagnostics"));
-        var storage = new CountingProvider("storage_stage", TerminalActionScope.View(TerminalRegistry.StorageTerminalName));
-        var category = new CountingProvider("category_stage", TerminalActionScope.View("category"));
+        var storage = new CountingProvider("storage_stage", UiActionScope.View(TerminalRegistry.StorageTerminalName));
+        var category = new CountingProvider("category_stage", UiActionScope.View("category"));
         registry.AddStorageStage(storage);
         registry.AddStorageStage(category);
         registry.Freeze();
@@ -241,8 +241,8 @@ public sealed class StoragePresentationPipelineTests
     public void FailingAttachOrDispose_SkipsThatStageOnly()
     {
         var log = new List<string>();
-        var broken = new CountingProvider("broken", TerminalActionScope.AllViews) { FailAttach = true };
-        var noisy = new CountingProvider("noisy", TerminalActionScope.AllViews) { FailDispose = true };
+        var broken = new CountingProvider("broken", UiActionScope.AllViews) { FailAttach = true };
+        var noisy = new CountingProvider("noisy", UiActionScope.AllViews) { FailDispose = true };
         var pipeline = new StoragePresentationPipeline(new IStorageStageProvider[] { broken, noisy },
             Array.Empty<TooltipPanelDefinition>(), TestPipelines.SameView, log.Add);
 
@@ -258,7 +258,7 @@ public sealed class StoragePresentationPipelineTests
     [Test]
     public void StoredState_ReachesTheStageAttachedAfterARebuild()
     {
-        var provider = new CountingProvider("kept", TerminalActionScope.AllViews);
+        var provider = new CountingProvider("kept", UiActionScope.AllViews);
         var pipeline = new StoragePresentationPipeline(new IStorageStageProvider[] { provider },
             Array.Empty<TooltipPanelDefinition>(), TestPipelines.SameView, _ => { });
         pipeline.Attach(TerminalRegistry.StorageTerminalName);
@@ -298,20 +298,20 @@ public sealed class StoragePresentationPipelineTests
         var registry = new TerminalRegistry(new MemoryConfig(), log.Add);
         registry.AddTerminal(new TerminalDefinition(TerminalRegistry.StorageTerminalName, 0, "s", _ => true, window => window));
 
-        Assert.That(registry.AddStorageStage(StorageStages.Shared("x", TerminalActionScope.AllViews,
+        Assert.That(registry.AddStorageStage(StorageStages.Shared("x", UiActionScope.AllViews,
             new FakeProjection(true, null))), Is.True);
-        Assert.That(registry.AddStorageStage(StorageStages.Shared("x", TerminalActionScope.AllViews,
+        Assert.That(registry.AddStorageStage(StorageStages.Shared("x", UiActionScope.AllViews,
             new FakeDecorator(0))), Is.False);
         Assert.That(log.Single(), Does.Contain("id=x"));
         Assert.Throws<ArgumentException>(new Action(() => registry.AddStorageStage(
-            StorageStages.Shared("screen", TerminalActionScope.Screen("page"), new FakeDecorator(0)))));
+            StorageStages.Shared("screen", UiActionScope.Screen("page"), new FakeDecorator(0)))));
         Assert.That(registry.AddTooltipPanel(new TooltipPanelDefinition("info", 10)), Is.True);
         Assert.That(registry.AddTooltipPanel(new TooltipPanelDefinition(TooltipPanelDefinition.HintId, 5)), Is.False);
         Assert.That(registry.TooltipPanels.Select(panel => panel.Id), Is.EqualTo(new[] { TooltipPanelDefinition.HintId, "info" }));
         Assert.That(registry.StorageStages.Select(stage => stage.Id), Is.EqualTo(new[] { "x" }));
         registry.Freeze();
         Assert.Throws<InvalidOperationException>(new Action(() => registry.AddStorageStage(
-            StorageStages.Shared("z", TerminalActionScope.AllViews, new FakeDecorator(0)))));
+            StorageStages.Shared("z", UiActionScope.AllViews, new FakeDecorator(0)))));
         Assert.Throws<InvalidOperationException>(new Action(() => registry.AddTooltipPanel(new TooltipPanelDefinition("late", 0))));
         var pipeline = registry.CreateStoragePipeline(_ => { });
         Assert.That(pipeline.ActiveProjection(Context()), Is.Null, "Nothing runs before a view attaches the stages.");
@@ -404,7 +404,7 @@ public sealed class StoragePresentationPipelineTests
 
     private sealed class CountingProvider : IStorageStageProvider
     {
-        internal CountingProvider(string id, TerminalActionScope scope)
+        internal CountingProvider(string id, UiActionScope scope)
         {
             Id = id;
             Scope = scope;
@@ -412,7 +412,7 @@ public sealed class StoragePresentationPipelineTests
 
         public string Id { get; }
 
-        public TerminalActionScope Scope { get; }
+        public UiActionScope Scope { get; }
 
         internal bool FailAttach { get; set; }
 

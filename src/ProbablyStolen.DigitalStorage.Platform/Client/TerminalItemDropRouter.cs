@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Modules;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client;
@@ -170,7 +169,7 @@ public static class TerminalItemDropRouter
                 var inventory = NativeTerminalDragAccess.GetValidDropInventory(drag, source);
                 var owner = inventory?.GetParentItem();
                 var ownerDrop = TerminalItemDrop.Find(owner);
-                if (ownerDrop != null && ModuleBayHost.TryFind(ownerDrop.Terminal, out var bay) && ReferenceEquals(bay, inventory))
+                if (ownerDrop != null && NativeMachinePage.TryFindBay(ownerDrop.Terminal, out var bay) && ReferenceEquals(bay, inventory))
                     ShowSingleHint(drag, source, ownerDrop.ModuleInstallHint());
                 return;
             }

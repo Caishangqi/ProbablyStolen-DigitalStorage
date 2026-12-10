@@ -5,7 +5,6 @@ using System.Reflection;
 using HarmonyLib;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Api;
-using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Api.Config;
 using ProbablyStolen.DigitalStorage.Api.Integration;
 using ProbablyStolen.DigitalStorage.Api.Networking;
@@ -646,7 +645,6 @@ internal sealed class ShopAssistStockingTests
         internal ExternalAccessDouble Access { get; } = new();
         public IGridHelper Grids => this;
         public IExternalAccess ExternalAccess => Access;
-        public ISlotMetricsProvider SlotMetrics => throw new NotSupportedException();
         public IReadOnlyList<IGrid> FindOnlineGrids(GraphNodeStorage scope) => ReferenceEquals(scope, _scope) ? new[] { _network } : Array.Empty<IGrid>();
         public bool TryGetNode(GameItem item, out IGridNode? node)
         {

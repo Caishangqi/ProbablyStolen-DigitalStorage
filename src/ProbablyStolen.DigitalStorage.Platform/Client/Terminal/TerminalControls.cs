@@ -1,15 +1,12 @@
-using TMPro;
-using UnityEngine.UI;
-
 namespace ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
 
 /// <summary>Layout helpers shared by the terminal window and its views.</summary>
 internal static class TerminalControls
 {
-    /// <summary>Fixes a builder control to one size; the builder's layout groups otherwise size it to its content.</summary>
-    internal static void SetSize(CustomUIElement control, float width, float height = 32f)
+    /// <summary>Fixes a control to one size in its layout group.</summary>
+    internal static void SetSize(UiControl control, float width, float height = 32f)
     {
-        var layout = control.root.GetComponent<LayoutElement>() ?? control.root.AddComponent<LayoutElement>();
+        var layout = control.Layout;
         layout.minWidth = layout.preferredWidth = width;
         layout.minHeight = layout.preferredHeight = height;
         layout.flexibleWidth = layout.flexibleHeight = 0f;
@@ -19,12 +16,12 @@ internal static class TerminalControls
     /// Enlarges a label's or an input's text, placeholder included, by <paramref name="step"/> units over the size its
     /// native prefab gave it. Call once, right after the control is created.
     /// </summary>
-    internal static void GrowText(CustomUIElement control, int step)
+    internal static void GrowText(UiControl control, int step)
     {
         if (step == 0) return;
-        if (control.text != null) control.text.fontSize += step;
-        if (control.input == null) return;
-        if (control.input.textComponent != null) control.input.textComponent.fontSize += step;
-        if (control.input.placeholder is TMP_Text placeholder) placeholder.fontSize += step;
+        if (control.TooltipText != null) control.TooltipText.fontSize += step;
+        if (control is not UiInput input) return;
+        input.Text.fontSize += step;
+        input.Placeholder.fontSize += step;
     }
 }

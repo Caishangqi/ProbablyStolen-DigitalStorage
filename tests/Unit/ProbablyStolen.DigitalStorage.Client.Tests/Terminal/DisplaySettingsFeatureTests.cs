@@ -24,17 +24,18 @@ public sealed class DisplaySettingsFeatureTests
             return new TestScreen(DisplaySettingsFeature.ScreenId);
         });
         registry.Freeze();
+        var docks = DockModel(registry);
 
-        var entry = registry.Buttons.Single(item => item.Button.Id == DisplaySettingsFeature.ActionId);
-        Assert.That(entry.Scope, Is.EqualTo(TerminalActionScope.AllViews));
+        var entry = registry.Actions.Single(item => item.Id == DisplaySettingsFeature.ActionId);
+        Assert.That(entry.Scope, Is.EqualTo(UiActionScope.AllViews));
         Assert.That(entry.Target.GroupId, Is.Null);
-        Assert.That(entry.Side, Is.EqualTo(TerminalRailSide.Left));
-        var appearance = entry.Button.GetAppearance(Context());
+        Assert.That(entry.Target.Side, Is.EqualTo(TerminalRailSide.Left));
+        var appearance = Rail(docks, Context(), TerminalRailSide.Left).Entries.Single(item => item.Id == entry.Id).Appearance;
         Assert.That((appearance.IconKey, appearance.TooltipKey),
             Is.EqualTo(("button_display_settings", "terminal_button_display_settings_tip")));
 
         var commands = new RecordingCommands();
-        entry.Button.OnPress(Context(commands: commands), backwards: false);
+        docks.Press(TerminalRailSide.Left, Context(commands: commands), entry.Id, backwards: false);
 
         Assert.That(commands.Calls, Is.EqualTo(new[] { "screen:" + DisplaySettingsFeature.ScreenId }));
         Assert.That(opener, Is.SameAs(Window));
@@ -49,11 +50,12 @@ public sealed class DisplaySettingsFeatureTests
         registry.Freeze();
 
         Assert.That(ScreenBackButton.IsRegistered(registry, DisplaySettingsFeature.ScreenId), Is.True);
-        var back = registry.Buttons.Single(item => item.Button.Id == DisplaySettingsFeature.BackActionId);
-        Assert.That(back.Scope, Is.EqualTo(TerminalActionScope.Screen(DisplaySettingsFeature.ScreenId)));
+        var back = registry.Actions.Single(item => item.Id == DisplaySettingsFeature.BackActionId);
+        Assert.That(back.Scope, Is.EqualTo(UiActionScope.Screen(DisplaySettingsFeature.ScreenId)));
         var commands = new RecordingCommands();
-        back.Button.OnPress(new TerminalContext(Array.Empty<string>(), false, TerminalRegistry.StorageTerminalName,
-            commands, Window, screenId: DisplaySettingsFeature.ScreenId, screenDepth: 1), backwards: false);
+        var context = new TerminalContext(Array.Empty<string>(), false, TerminalRegistry.StorageTerminalName,
+            commands, Window, screenId: DisplaySettingsFeature.ScreenId, screenDepth: 1);
+        DockModel(registry).Press(TerminalRailSide.Left, context, back.Id, backwards: false);
         Assert.That(commands.Calls, Is.EqualTo(new[] { "pop" }));
         Assert.That(registry.DockTitleKey(registry.FindDock(TerminalRailSide.Left)!, ScreenContext(DisplaySettingsFeature.ScreenId)),
             Is.EqualTo(StorageTerminalFeature.RightDockTitleKey));

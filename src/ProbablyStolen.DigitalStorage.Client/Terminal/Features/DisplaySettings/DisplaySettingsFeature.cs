@@ -42,25 +42,25 @@ public static class DisplaySettingsFeature
     /// <param name="createScreen">Creates the page for the context's window.</param>
     /// <param name="storagePlacement">Optional alternate placement on the storage view.</param>
     public static void Register(TerminalRegistry registry, int order, Func<object, ITerminalScreen> createScreen,
-        TerminalActionPlacement? storagePlacement = null)
+        UiActionPlacement? storagePlacement = null)
     {
         if (registry == null) throw new ArgumentNullException(nameof(registry));
         if (createScreen == null) throw new ArgumentNullException(nameof(createScreen));
-        var appearance = new ButtonAppearance(IconKey, TooltipKey);
+        var appearance = new UiActionAppearance(IconKey, TooltipKey);
         void Open(TerminalContext context) => context.Commands.PushScreen(createScreen(context.Window));
 
-        var rail = TerminalActionPlacement.Rail(TerminalRailSide.Left);
+        var rail = UiActionPlacement.Rail(TerminalRailSide.Left);
         if (storagePlacement == null)
         {
-            registry.AddAction(new TerminalAction(ActionId, order, rail, TerminalActionScope.AllViews, _ => true, _ => appearance, Open));
+            registry.AddAction(new UiDockAction(ActionId, order, rail, UiActionScope.AllViews, _ => true, _ => appearance, Open));
         }
         else
         {
             // The views derived from the storage view inherit its group, so only the others get the rail button.
-            var storageScope = TerminalActionScope.View(TerminalRegistry.StorageTerminalName);
-            registry.AddAction(new TerminalAction(ActionId, order, storagePlacement, storageScope,
+            var storageScope = UiActionScope.View(TerminalRegistry.StorageTerminalName);
+            registry.AddAction(new UiDockAction(ActionId, order, storagePlacement, storageScope,
                 _ => true, _ => appearance, Open));
-            registry.AddAction(new TerminalAction(ActionId + ".rail", order, rail, TerminalActionScope.AllViews,
+            registry.AddAction(new UiDockAction(ActionId + ".rail", order, rail, UiActionScope.AllViews,
                 context => !registry.CoversView(storageScope, context.CurrentTerminal), _ => appearance, Open));
         }
         ScreenBackButton.Register(registry, ScreenId, StorageTerminalFeature.RightDockTitleKey);

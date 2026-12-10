@@ -1,3 +1,6 @@
+using System;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
+
 namespace ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 
 /// <summary>What buttons may ask of the terminal window that shows them.</summary>
@@ -23,6 +26,9 @@ public interface ITerminalCommands
 
     /// <summary>Shows another terminal view in the same window.</summary>
     void Switch(string terminalName);
+
+    /// <summary>Applies a candidate view size and saves it after publication.</summary>
+    void ChangeViewSize(TerminalSize size, Action save);
 
     /// <summary>Tells the window that a setting changed, so views and buttons update.</summary>
     void NotifySettingChanged(string settingName);

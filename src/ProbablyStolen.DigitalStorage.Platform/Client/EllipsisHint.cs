@@ -17,13 +17,13 @@ internal sealed class EllipsisHint : MonoBehaviour
     private string? _measuredText;
 
     /// <summary>Gives <paramref name="label"/> a hint with <paramref name="fullText"/> for when its text is cut.</summary>
-    internal static void Attach(CustomUIElement label, string fullText)
+    internal static void Attach(UiText label, string fullText)
     {
-        if (label?.root == null || label.text == null) return;
+        if (label.Root == null) return;
         TerminalTooltipPresenter.SetText(label, fullText);
-        var hint = label.root.GetComponent<EllipsisHint>() ?? label.root.AddComponent<EllipsisHint>();
-        hint._text = label.text;
-        hint._target = label.image != null ? label.image : label.text;
+        var hint = label.Root.GetComponent<EllipsisHint>() ?? label.Root.AddComponent<EllipsisHint>();
+        hint._text = label.Text;
+        hint._target = label.Background != null ? label.Background : label.Text;
         hint._checkedWidth = hint._textWidth = -1f;
         hint._measuredText = null;
         hint._target.raycastTarget = false;

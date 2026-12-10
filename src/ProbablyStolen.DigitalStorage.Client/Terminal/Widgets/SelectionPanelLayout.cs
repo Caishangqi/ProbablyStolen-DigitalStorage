@@ -34,7 +34,7 @@ public static class SelectionPanelLayout
 
     /// <summary>Places a named group within the viewport using its rail and layout preference.</summary>
     internal static (PanelGeometry Geometry, PanelPlacement Placement)? PlaceGroup(int count, TerminalRailSide side,
-        TerminalActionGroupLayout layout, int buttonSize, int gap, int padding, float dockLeft, float dockRight, float triggerY,
+        UiActionGroupLayout layout, int buttonSize, int gap, int padding, float dockLeft, float dockRight, float triggerY,
         float viewportLeft, float viewportRight, float viewportTop, float viewportBottom, float panelGap)
     {
         if (count <= 0) return null;
@@ -47,8 +47,8 @@ public static class SelectionPanelLayout
         var inwardWidth = inwardRight ? rightWidth : leftWidth;
         var outwardWidth = inwardRight ? leftWidth : rightWidth;
         var top = Math.Max(triggerY - padding, viewportTop);
-        var preferOutward = layout == TerminalActionGroupLayout.OutwardVerticalFirst ||
-            (layout == TerminalActionGroupLayout.Default && side == TerminalRailSide.Left);
+        var preferOutward = layout == UiActionGroupLayout.OutwardVerticalFirst ||
+            (layout == UiActionGroupLayout.Default && side == TerminalRailSide.Left);
         if (preferOutward && outwardWidth >= minimumWidth)
         {
             var vertical = Compute(count, buttonSize, buttonSize, gap, padding);

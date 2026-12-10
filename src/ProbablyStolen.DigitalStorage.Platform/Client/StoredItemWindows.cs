@@ -26,7 +26,7 @@ internal sealed class StoredItemWindows : IDisposable
             if (window.handler != null && window.IsVisible() && window.parentItems.Any(entry.Contains))
                 TryClose(() =>
                 {
-                    window.closeCallback?.Invoke();
+                    if (window is not (MachinePixelWindow or CellWorkbenchPixelWindow)) window.closeCallback?.Invoke();
                     if (window.handler != null && window.IsVisible()) window.Hide();
                 });
         }

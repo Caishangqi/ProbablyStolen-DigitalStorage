@@ -142,7 +142,7 @@ class ContentContractTests(unittest.TestCase):
                 self.assertIn(key, ASSETS)
         self.assertIn("_appearance.EnsureReady(SpriteKey);", machine)
         self.assertIn("_appearance.Apply(machine, SpriteKey, Width, Height);", machine)
-        self.assertIn("state.ArrowPointsRight ? _arrowRight : _arrowLeft", window)
+        self.assertIn("state.ArrowPointsRight ? ButtonIcons.ToRight : ButtonIcons.ToLeft", window)
 
     def test_io_port_feature_does_not_add_public_api_symbols(self):
         for project in ("ProbablyStolen.DigitalStorage.Api.Core", "ProbablyStolen.DigitalStorage.Api"):
@@ -168,14 +168,14 @@ class ContentContractTests(unittest.TestCase):
         self.assertIn('private const string BayPrefix = "digital_storage.io_port_bay.";', identity)
         self.assertIn("bool acceptsBattery = false", machine_window)
         self.assertIn("grid.AttachPos(bay, index % BankColumns, index / BankColumns)", item)
-        # Save positions: battery 0, modules 1, input bank 2, output bank 3; the IO Port window borrows the banks.
+        # Save positions: battery 0, modules 1, input bank 2, output bank 3; native home displays the same banks.
         attach = item.split("_windows.Attach(machine, additionalPanels: new[]", 1)[1].split("});", 1)[0]
         self.assertLess(attach.index("IoPortWindow.InputPanelRole"), attach.index("IoPortWindow.OutputPanelRole"))
         self.assertIn("return !right || _coordinator.IsEjecting(owner, cell, slot);", item)
         self.assertIn("battery.mayInventoryAddItemFunc = (_, _) => false;", machine_window)
         self.assertIn("battery.maxSlotAddItemFunc = (_, _, _) => 0;", machine_window)
         self.assertIn("battery.maxSlotAmountItemFunc = (_, _, _) => 0;", machine_window)
-        self.assertIn("void SyncPowerPanel() => power.SetHidden(battery.childItem == null);", machine_window)
+        self.assertIn("if (!NativeMachinePageHost.IsPage(window)) power.SetHidden(battery.childItem == null);", machine_window)
         for project in ("ProbablyStolen.DigitalStorage.Api.Core", "ProbablyStolen.DigitalStorage.Api"):
             source_root = REPOSITORY / "src" / project
             offenders = [path for path in source_root.rglob("*.cs")
@@ -192,7 +192,7 @@ class ContentContractTests(unittest.TestCase):
         self.assertIn("Add(IoPortItem.ItemId, () => Create(ioPort.Create));", registration)
         self.assertIn('["digital_storage.io_port"] = ("digital_storage:vanilla_standard", "digital_storage:native_standard", 2)', content)
         self.assertIn("new IoPortCoordinator(networkScanner, networkPower.Storage, transferDiagnostics, networkEvents,", composition)
-        self.assertIn("IoPortWindow.Create(text, networkPowerSettings, buttonIcons, slotMetrics, coordinator", composition)
+        self.assertIn("new IoPortWindow(text, networkPowerSettings, buttonIcons, slotMetrics, coordinator", composition)
         self.assertIn("new IoPortItem(appearance, windows,", composition)
         self.assertIn("_appearance.EnsureReady(IoPortItem.SpriteKey);", composition)
         for subscription in (
@@ -364,38 +364,55 @@ class ContentContractTests(unittest.TestCase):
         drive_window = (original / "Client/DriveWindow.cs").read_text(encoding="utf-8")
         self.assertIn("!element.IsDestroyed()", drive_window)
         self.assertIn("window.parentItems.Contains(drive)", drive_window)
-        self.assertIn("Initialize(() => IsCurrentSession())", drive_window)
+        self.assertIn("new NativeMachineHomeHost(drive", drive_window)
 
-    def test_borrowed_panels_scope_selection_to_the_visible_window(self):
-        original = REPOSITORY / "src" / self.platform.name
-        panel_input = (original / "Client/BorrowedPanelInput.cs").read_text(encoding="utf-8")
-        self.assertIn("Scope != BandScope.Window || handler == null || _bandOrigin == null", panel_input)
-        self.assertIn("if (BandWindow!.GetValue(handler) != null) return;", panel_input)
-        self.assertIn("_bandOrigin.TryGetTarget", panel_input)
-        # Builds that lock the first touched grid: borrowed grids compete under the native rule, nearer one wins.
-        self.assertIn("Scope != BandScope.Grid || handler == null || _bandOrigin == null", panel_input)
-        self.assertIn("PressDistance(native, press) <= nearest) return;", panel_input)
-        self.assertIn("BandInventory.SetValue(handler, borrowed);", panel_input)
-        self.assertIn("selected.FindAll", panel_input)
-        self.assertIn("if (!ReferenceEquals(window, origin)) continue;", panel_input)
-        self.assertIn("TopHit((Vector2)arguments[4])", panel_input)
-        self.assertIn("FindParentElement(), element)", panel_input)
+    def test_machine_pages_keep_installed_inventory_order(self):
+        client = REPOSITORY / "src" / self.platform.name / "Client"
+        machine = (client / "MachineContentWindow.cs").read_text(encoding="utf-8")
+        self.assertLess(machine.index("            power,"), machine.index("NativeMachinePage.ModuleRole"))
+        self.assertLess(machine.index("NativeMachinePage.ModuleRole"), machine.index("panels.AddRange(additionalPanels)"))
+        self.assertEqual(machine.count("SetContentWindow("), 1)
+        presentation = (client / "MachinePixelWindow.cs").read_text(encoding="utf-8").split("internal void Present")[1]
+        self.assertIn("Row.SetDisplayOrder(order)", presentation)
+        for forbidden in ("Attach(", "Detach(", "SetContentWindow(", "SetRenderingParent(", "RelinkStorage("):
+            self.assertNotIn(forbidden, presentation)
 
-    def test_module_panel_backdrop_joins_borrowed_band_surface_and_tracks_layout(self):
-        original = REPOSITORY / "src" / self.platform.name
-        modules = original / "Client/Terminal/Features/Modules"
-        host = (modules / "ModuleBayHost.cs").read_text(encoding="utf-8")
-        screen = (modules / "TerminalModulesScreen.cs").read_text(encoding="utf-8")
-        panel_input = (original / "Client/BorrowedPanelInput.cs").read_text(encoding="utf-8")
-        self.assertIn("var image = _host.handler.image;", host)
-        self.assertIn("image.raycastTarget = true;", host)
-        self.assertIn("image.enabled = true;", host)
-        self.assertRegex(host, r"_host\.Validate\(\);\s*_host\.rectTransform\.sizeDelta = "
-                               r"new Vector2\(panel\.widthPixels, panel\.heightPixels\);")
-        self.assertRegex(screen, r"if \(!_bayHost\.Show\(panel, row, holder\)\) return false;\s*SetHolderSize\(\);")
-        self.assertRegex(screen, r"ResetNaturalSize\(panel\);\s*SetHolderSize\(\);")
-        self.assertIn("_bayHost?.FitBandSurface(_panel);", screen)
-        self.assertIn("MachineryPanelHost.IsInsideShownPanel(top.transform)", panel_input)
+    def test_native_modules_have_no_borrowed_path(self):
+        client = REPOSITORY / "src" / self.platform.name / "Client"
+        native = "\n".join((client / name).read_text(encoding="utf-8") for name in
+                           ("MachinePixelWindow.cs", "NativeMachinePageHost.cs", "NativeMachineHomeHost.cs",
+                            "Terminal/Widgets/NativeWindowSurface.cs"))
+        for forbidden in ("NativeWindowLayer.Attach(", "UIDragHandler", "new CustomUIWindow", "SetRenderingParent("):
+            self.assertNotIn(forbidden, native)
+        for retired in ("ModuleBayHost.cs", "TerminalModulesScreen.cs", "BorrowedPanelInput.cs", "DrivePriorityScreen.cs"):
+            self.assertFalse(any(client.rglob(retired)))
+        mount = (client / "WorkbenchModuleMount.cs").read_text(encoding="utf-8")
+        self.assertIn("SetRenderingParent(this)", mount)
+        self.assertIn("SetRenderingParent(home)", mount)
+        for forbidden in ("GraphNodeStorage", "AddParent(", "RelinkStorage(", "CollectStorage("):
+            self.assertNotIn(forbidden, mount)
+
+    def test_native_workbench_band_surface_uses_the_native_factory(self):
+        client = REPOSITORY / "src" / self.platform.name / "Client"
+        workbench = (client / "CellWorkbenchPixelWindow.cs").read_text(encoding="utf-8")
+        self.assertIn("TreeNodeRender.Instantiate().SetParent(_row.handler)", workbench)
+        self.assertIn("_bandSurface.rectTransform.SetAsFirstSibling()", workbench)
+        self.assertNotIn("mouseBeginDragFunc", workbench)
+        band = (client / "WorkbenchModuleBand.cs").read_text(encoding="utf-8")
+        self.assertIn("node.FindParentElement() is GameItemElement", band)
+        self.assertIn("overBay || workbench.IsBandWhitespace(node)", band)
+        self.assertIn("WindowBackBridge.IsFocused(window)", band)
+
+    def test_native_window_teardown_tracks_item_owned_windows_and_blocks_commits(self):
+        client = REPOSITORY / "src" / self.platform.name / "Client"
+        lifetime = (client / "NativeItemPixelWindow.cs").read_text(encoding="utf-8")
+        self.assertIn("_windows.Track(this)", lifetime)
+        self.assertIn("IsCurrentSession => !_windows.Closing && !SaveManager.IsDecoding", lifetime)
+        self.assertIn("ModUiEnabled && IsCurrentSession", lifetime)
+        windows = (client / "NativeItemWindows.cs").read_text(encoding="utf-8")
+        self.assertLess(windows.index("Closing = true"), windows.index("window.Hide()"))
+        self.assertIn("if (disabling) window.DisableModUi()", windows)
+        self.assertNotIn("GraphHandler.windowGraphNodeRoots", windows)
 
     def test_native_content_callbacks_use_the_tested_production_coordinators(self):
         original = REPOSITORY / "src" / self.platform.name
@@ -412,7 +429,8 @@ class ContentContractTests(unittest.TestCase):
         self.assertIn("ports[index] = new NativeCellBay(bay)", drive)
         window = (original / "Client/MachineContentWindow.cs").read_text(encoding="utf-8")
         self.assertIn("new MachineContentLifecycle(new NativeMachineContents(machine))", window)
-        self.assertIn("openCallback += () => lifecycle.RestoreIfReady(SaveManager.IsDecoding)", window)
+        self.assertIn("void RestoreModules() => lifecycle.RestoreIfReady(SaveManager.IsDecoding)", window)
+        self.assertIn("openCallback += RestoreModules", window)
         self.assertRegex(window, r"onOneSecondItemFunc \+= \(_, _, _\) =>\s*\{\s*if \(NativeNetworkScanner\.CanAccessGrid\(machine\)\) "
                                  r"lifecycle\.RestoreIfReady\(SaveManager\.IsDecoding\);")
 

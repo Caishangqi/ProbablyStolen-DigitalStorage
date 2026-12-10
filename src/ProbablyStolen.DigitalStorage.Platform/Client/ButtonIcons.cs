@@ -50,13 +50,24 @@ internal sealed class ButtonIcons : IDisposable
         }) TryCreate(key, out _);
     }
 
-    internal void ShowUnavailable(ModText text)
+    internal void ShowUnavailable(ModText text, string key = "terminal_page_unavailable")
     {
         const string windowId = "digital_storage.button_icons_unavailable";
-        CustomUIManager.Window(windowId, text.Get("terminal_page_unavailable"), CustomUIManager.LAYER_PAPER)
-            .AddWarning(text.Get("terminal_page_unavailable"))
-            .AddCloseButton(() => CustomUIManager.Instance.CloseWindow(windowId))
-            .Show();
+        var message = text.Get(key);
+        var window = CustomWindowFrame.Create(windowId, message, layer: CustomUIManager.LAYER_PAPER);
+        if (window == null) return;
+        try
+        {
+            var controls = new UiComposition(window, window.ContentRoot);
+            controls.AddWarning(message);
+            controls.AddCloseButton(window.Close);
+            window.Show();
+        }
+        catch
+        {
+            window.Close();
+            throw;
+        }
     }
 
     internal Sprite Get(string key)

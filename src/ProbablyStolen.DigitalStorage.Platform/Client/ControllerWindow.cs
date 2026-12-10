@@ -1,16 +1,15 @@
 using System;
 using System.Collections.Generic;
-using ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
+using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Controller;
-using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
 using ProbablyStolen.DigitalStorage.Client.Tooltips;
+using ProbablyStolen.DigitalStorage.Client.Ui;
+using ProbablyStolen.DigitalStorage.Common.Application.Events;
 using ProbablyStolen.DigitalStorage.Common.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
-using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Modules;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Widgets;
-using ProbablyStolen.DigitalStorage.Common.Application.Events;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Events;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
@@ -21,286 +20,576 @@ using UnityEngine.UI;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client;
 
-/// <summary>
-/// The controller window, which replaces the machine's native window like the storage terminal's does: the left dock
-/// holds the module page, and the body shows the stored energy beside the borrowed battery slot and the machines of
-/// the network.
-/// </summary>
-internal sealed class ControllerWindow : TerminalWindowHost
+internal sealed class ControllerWindow
 {
-    private const string HostId = "digital_storage_controller";
-    private readonly MemoryTerminalStore _currentView = new();
-
-    private ControllerWindow(TerminalRegistry registry, ModText text, ITerminalViewSettings settings, ButtonIcons icons,
-        SlotMetricsService slotMetrics, GridNetworkPowerCoordinator power, NativeNetworkEvents events, CategoryLog log)
-        : base(registry, text, settings, () => false, log, null, icons, slotMetrics)
-    {
-        Power = power ?? throw new ArgumentNullException(nameof(power));
-        Events = events ?? throw new ArgumentNullException(nameof(events));
-        Pictures = new ItemPictureCapture(new PictureSourceChain<GameItem>(_ => null),
-            log.Sink(LogVerbosity.Warning, "controller_picture"), "controller");
-    }
-
-    /// <summary>Creates the window of one controller with its own registry.</summary>
-    internal static ControllerWindow Create(ModText text, ITerminalViewSettings settings, ButtonIcons icons,
-        SlotMetricsService slotMetrics, GridNetworkPowerCoordinator power, NativeNetworkEvents events, CategoryLog log)
-    {
-        var registry = ControllerTerminalFeature.CreateRegistry((IConfigManager)settings,
-            log.Sink(LogVerbosity.Verbose, "terminal_trace"),
-            owner => new ControllerStatusView((ControllerWindow)owner),
-            owner => new TerminalModulesScreen((ControllerWindow)owner));
-        return new ControllerWindow(registry, text, settings, icons, slotMetrics, power, events, log);
-    }
-
-    internal GridNetworkPowerCoordinator Power { get; }
-
-    internal NativeNetworkEvents Events { get; }
-
-    internal ItemPictureCapture Pictures { get; }
-
-    /// <summary>The shown status view, which sizes the window once it is visible.</summary>
-    internal ControllerStatusView? View { get; set; }
-
-    protected override string HostWindowId => HostId;
-    protected override string HostTitleKey => "controller_name";
-    protected override float HostWidth => 380f;
-    protected override int HostHeight => 320;
-    protected override ICurrentTerminalStore CreateCurrentTerminalStore() => _currentView;
-    protected override ITerminalFeatureData CreateFeatureData() => NoTerminalFeatureData.Instance;
-
-    // The game sends no notice when a battery is charged, so the slot battery is drawn whenever the window opens and
-    // the view starts from the new balance.
-    internal override void Open()
-    {
-        Power.Funnel(Terminal);
-        base.Open();
-    }
-
-    protected override void OnHostShown() => View?.Fit();
-}
-
-/// <summary>
-/// The controller body: a panel with the borrowed battery slot and the stored energy, and a panel listing the
-/// network's machines by kind with a search, then the status line.
-/// </summary>
-internal sealed class ControllerStatusView : ITerminalView
-{
-    private const float BodyWidth = 320f;
+    private const int BodyWidth = 320;
     private const float Gap = 4f;
+    private const int PanelWidth = BodyWidth + 2 * MachineryBox.Padding;
     private const float CountWidth = 64f;
-    // The list keeps this many rows of height whatever it holds, like the other list pages; more rows scroll.
     private const int VisibleRows = 4;
-    private const string BatteryPanelRole = "power";
-
-    private readonly ControllerWindow _owner;
-    private readonly MachineryPanelHost _battery;
+    private const string StatusRole = "controller_status";
+    private readonly ModText _text;
+    private readonly ITerminalViewSettings _settings;
+    private readonly ButtonIcons _icons;
+    private readonly UiMetricsService _metrics;
+    private readonly GridNetworkPowerCoordinator _power;
+    private readonly NativeNetworkEvents _events;
+    private readonly CategoryLog _log;
+    private readonly ItemPictureCapture _pictures;
     private readonly SlotLoreTooltip _lore = new("controller_machine");
-    private readonly List<(RectTransform Row, MachineGroup Group)> _rows = new();
+    private List<(RectTransform Row, MachineGroup Group)> _rows = new();
+    private GameItem? _machine;
+    private MachineryPanel? _battery;
+    private (LayoutElement Slot, RectTransform Readout)? _batteryLayout;
+    private Action? _restoreBattery;
+    private EmptyPixelElement? _body;
     private RectTransform? _container;
+    private GameObject? _content;
     private RectTransform? _rowHost;
-    private RectTransform? _viewport;
-    private CustomUIElement? _stored;
-    private CustomUIElement? _idle;
-    private CustomUIElement? _status;
-    private CustomUIElement? _warning;
+    private UiScrollView? _list;
+    private UiText? _stored;
+    private UiText? _idle;
+    private UiText? _status;
+    private UiText? _warning;
+    private UiText? _count;
     private RectTransform? _fill;
     private NetworkReading? _reading;
     private IDisposable? _networkSubscription;
     private IDisposable? _energySubscription;
     private bool _rescan;
     private bool _reread;
+    private float _retryRowsAt;
+    private (TMP_InputField Input, string Query)? _pendingSearch;
+    private bool _funnelAttempted;
     private MachineGroup? _hovered;
     private string _query = string.Empty;
-    private bool _suspended;
 
-    internal ControllerStatusView(ControllerWindow owner)
+    internal ControllerWindow(ModText text, ITerminalViewSettings settings, ButtonIcons icons, UiMetricsService metrics,
+        GridNetworkPowerCoordinator power, NativeNetworkEvents events, CategoryLog log)
     {
-        _owner = owner ?? throw new ArgumentNullException(nameof(owner));
-        _battery = new MachineryPanelHost(owner.WriteDiagnostic, "Digital Storage Controller Battery Host",
-            "controller_battery_embed", "controller_battery_restore");
-        owner.View = this;
+        (_text, _settings, _icons, _metrics, _power, _events, _log) = (text, settings, icons, metrics, power, events, log);
+        _pictures = new ItemPictureCapture(new PictureSourceChain<GameItem>(_ => null),
+            log.Sink(LogVerbosity.Warning, "controller_picture"), "controller");
     }
 
-    /// <summary>Sizes the window to the body; called once the window is visible.</summary>
-    internal void Fit()
+    internal void Attach(GameItem machine)
     {
-        if (_container != null) _owner.FitBodyTo(_container);
+        _machine = machine;
+        var window = (MachinePixelWindow)machine.contentWindow;
+        _battery = window.Row.GetPanel("power");
+        var diagnostic = _log.Sink(LogVerbosity.Verbose, "terminal_trace");
+        var registry = ControllerTerminalFeature.CreateRegistry((IConfigManager)_settings, diagnostic,
+            context => context.Commands.PushScreen(NativeMachinePage.Modules()));
+        _body = new EmptyPixelElement(PanelWidth / 2, 1, canResize: true);
+        var panel = MachineHelper.Panel(null, _body, StatusRole);
+        window.Row.Add(panel);
+        _container = UiComponentFactory.CreateRect("controller_controls");
+        _container.SetParent(_body.rectTransform, false);
+        _container.anchorMin = _container.anchorMax = _container.pivot = new Vector2(0f, 1f);
+        _container.localScale = new Vector3(0.5f, 0.5f, 1f);
+        _container.sizeDelta = new Vector2(PanelWidth, 0);
+        _container.anchoredPosition = Vector2.zero;
+        var group = _container.gameObject.AddComponent<VerticalLayoutGroup>();
+        group.childControlWidth = group.childControlHeight = true;
+        group.childForceExpandWidth = group.childForceExpandHeight = false;
+        _lore.Bind(_container.gameObject);
+        UiPointerPress.Attach(_container.gameObject);
+        var refresh = _container.gameObject.AddComponent<TerminalInventoryRefreshHandler>();
+        refresh.Initialize(OnFrame, hidden: HideLore);
+        window.ModUiDisabled += () =>
+        {
+            if (refresh != null) refresh.Detach();
+        };
+        _ = new NativeMachineHomeHost(machine, registry, _text, _icons, _metrics, diagnostic, this,
+            () => window.Present(candidate => candidate.role == StatusRole), PrepareHome, Close);
     }
 
-    public void Build(RectTransform container)
+    private void PrepareHome(UiBuildTransaction transaction, bool opening)
     {
-        _container = container ?? throw new ArgumentNullException(nameof(container));
-        var text = _owner.Text;
-        var builder = new CustomUIBuilder(CustomUIManager.Instance, _owner.CustomWindow, container);
+        transaction.OnPublished(StageContent(transaction, Read(rescan: true), preserveScroll: !opening));
+        if (!opening) return;
+        transaction.Abandon(ReleaseSubscriptions);
         Subscribe();
-        _reading ??= Read(rescan: true);
-        if (_reading == null)
+        transaction.OnPublished(FunnelOnOpen);
+    }
+
+    private void FunnelOnOpen()
+    {
+        if (_funnelAttempted || _energySubscription == null) return;
+        _funnelAttempted = true;
+        try { _power.Funnel(_machine!); }
+        catch (Exception error)
         {
-            // The next network signal tries again.
-            builder.BeginColumn(spacing: 6f);
-            builder.AddWarning(text.Get("controller_network_unreadable"));
-            builder.CurrentContainer.gameObject.AddComponent<TerminalInventoryRefreshHandler>().Initialize(OnFrame);
-            builder.End();
-            return;
+            _log.Warning("controller_open_funnel_failed", $"Controller energy refill failed ({error.GetType().Name}).");
         }
-
-        var status = _reading.Status;
-        builder.BeginColumn(spacing: 6f);
-        var body = builder.CurrentContainer;
-
-        BuildEnergy(builder);
-        MachinerySection.BeginPanel(builder, text.Get("controller_network_title"), BodyWidth,
-            text.Get("controller_network_count", status.MachineCount));
-        builder.AddInput(text.Get("controller_network_search"), _query, onTyping: typed =>
+        finally
         {
-            _query = typed ?? string.Empty;
-            RebuildRows();
+            if (_energySubscription != null) _reread = true;
+        }
+    }
+
+    private Action StageContent(UiBuildTransaction transaction, NetworkReading? reading, bool preserveScroll)
+    {
+        if (_container == null || _body == null || _battery == null) throw new InvalidOperationException("The controller body is unavailable.");
+        var oldContent = _content;
+        var previous = (_stored, _idle, _status, _warning, _count, _fill, _rowHost, _list, _reading, _batteryLayout);
+        var previousContainerSize = _container.sizeDelta;
+        var previousBodySize = (_body.widthPixels, _body.heightPixels);
+        var previousRows = _rows;
+        var previousPosition = (_machine?.contentWindow as MachinePixelWindow)?.rectTransform.localPosition;
+        var scrollOffset = preserveScroll ? _rowHost?.anchoredPosition.y ?? 0f : 0f;
+        var previousLayout = oldContent != null ? oldContent.GetComponent<LayoutElement>() : null;
+        var previousIgnoreLayout = previousLayout != null && previousLayout.ignoreLayout;
+        var candidate = UiComponentFactory.CreateRect("controller_content_candidate").gameObject;
+        transaction.Abandon(() => UiStaging.Destroy(candidate));
+        var staging = new UiStaging(candidate);
+        transaction.Apply(() =>
+        {
+            candidate.transform.SetParent(_container, false);
+            var candidateLayout = candidate.AddComponent<LayoutElement>();
+            candidateLayout.minWidth = candidateLayout.preferredWidth = PanelWidth;
+            if (previousLayout != null) previousLayout.ignoreLayout = true;
+            var column = candidate.AddComponent<VerticalLayoutGroup>();
+            column.spacing = 6f;
+            ConfigureLayout(column);
+            var factory = new UiComponentFactory();
+            _reading = reading;
+            _rows = new();
+            _stored = _idle = _status = _warning = _count = null;
+            _fill = null;
+            _rowHost = null;
+            _list = null;
+            var builder = new UiComposition(null, (RectTransform)candidate.transform);
+            var batteryHolder = BuildEnergy(builder, reading != null);
+            if (reading != null)
+            {
+                var network = MachinerySection.BeginPanel(builder, _text.Get("controller_network_title"), BodyWidth,
+                    _text.Get("controller_network_count", reading.Status.MachineCount), out _count);
+                network.gameObject.AddComponent<NativeMarqueeBlocker>();
+                CreateSearch(factory, network, candidate);
+                CreateScrollHost(factory, builder);
+                builder.End();
+                _status = builder.AddLabel(string.Empty);
+                _status.SetFixedWidth(PanelWidth);
+                _warning = builder.AddWarning(string.Empty);
+                _warning.SetFixedWidth(PanelWidth);
+                _warning.SetVisible(false);
+                ShowFigures(reading.Status);
+                if (!RebuildRows(_query, buildingContent: true))
+                    throw new InvalidOperationException("The controller rows cannot be published.");
+            }
+            Fit((RectTransform)candidate.transform);
+            if (_rowHost != null && _list != null) RestoreRowOffset(_rowHost, _list.Viewport, scrollOffset);
+            StageBattery(transaction, batteryHolder);
+            staging.Show();
+        }, () =>
+        {
+            staging.Hide();
+            candidate.SetActive(false);
+            if (previousLayout != null) previousLayout.ignoreLayout = previousIgnoreLayout;
+            (_stored, _idle, _status, _warning, _count, _fill, _rowHost, _list, _reading, _batteryLayout) = previous;
+            _rows = previousRows;
+            if (_container == null || _machine?.contentWindow is not MachinePixelWindow window ||
+                window.handler == null || !window.IsCurrentSession) return;
+            _container.sizeDelta = previousContainerSize;
+            try { ResizeBody(previousBodySize.Item1, previousBodySize.Item2); }
+            finally
+            {
+                if (previousPosition is { } position) window.rectTransform.localPosition = position;
+            }
         });
-        SearchInputs.AttachPlain(builder.Last, text, text.Get("controller_network_search_tip"));
-        RuleCardWidgets.SetSize(builder.Last, BodyWidth, RuleCardWidgets.ControlHeight);
-        builder.BeginColumn(Gap);
-        _rowHost = builder.CurrentContainer;
-        RebuildRows();
-        builder.End();
-        builder.End();
-
-        builder.AddLabel(string.Empty, "controller_status");
-        _status = builder.Last;
-        builder.AddWarning(string.Empty, "controller_warning");
-        _warning = builder.Last;
-        builder.End();
-
-        ShowFigures(status, fit: false);
-        _lore.Bind(body.gameObject);
-        body.gameObject.AddComponent<TerminalInventoryRefreshHandler>().Initialize(OnFrame);
+        return () =>
+        {
+            _content = candidate;
+            _pendingSearch = null;
+            if (oldContent != null) UiStaging.Destroy(oldContent);
+            candidate.name = "controller_content";
+            staging.Remove();
+            HideLore();
+        };
     }
 
-    // The battery slot is the native panel, lent only while this body is shown, beside the stored energy.
-    private void BuildEnergy(CustomUIBuilder builder)
+    private void CreateSearch(UiComponentFactory factory, Transform parent, GameObject content)
     {
-        var text = _owner.Text;
-        MachinerySection.BeginPanel(builder, text.Get("controller_energy_title"), BodyWidth);
-        builder.BeginRow(Gap, TextAnchor.MiddleLeft);
-        var holder = new GameObject(BatteryPanelRole, typeof(RectTransform)).GetComponent<RectTransform>();
-        holder.SetParent(builder.CurrentContainer, false);
-        var batteryWidth = 0f;
-        if (_battery.Lend(_owner.Terminal, BatteryPanelRole, holder))
-            batteryWidth = holder.GetComponent<LayoutElement>().preferredWidth + Gap;
-        else
+        UiInput? search = null;
+        search = factory.CreateInlineInput(parent, "controller_search", _text.Get("controller_network_search"), _query, typed =>
         {
-            UnityEngine.Object.Destroy(holder.gameObject);
-            _owner.WriteWarning("controller_battery result=missing");
+            if (_content != content || !content.activeInHierarchy || _rowHost == null ||
+                !_rowHost.IsChildOf(content.transform)) return;
+            if (search != null) _pendingSearch = (search.Input, typed ?? string.Empty);
+        }).Require();
+        RuleCardWidgets.SetSize(search, BodyWidth, RuleCardWidgets.ControlHeight);
+        SearchInputs.AttachPlain(search, _text, _text.Get("controller_network_search_tip"));
+    }
+
+    private RectTransform BuildEnergy(UiComposition builder, bool readable)
+    {
+        MachinerySection.BeginPanel(builder, _text.Get("controller_energy_title"), BodyWidth);
+        var row = builder.BeginRow(Gap, TextAnchor.MiddleLeft);
+        RuleCardWidgets.FixWidth(row.gameObject, BodyWidth);
+
+        var holder = UiComponentFactory.CreateRect("controller_battery", row);
+        var slot = holder.gameObject.AddComponent<LayoutElement>();
+        var readout = MachinerySection.BeginIntake(builder, EnergyReadoutWidth(BatterySize().x));
+        _batteryLayout = (slot, readout);
+        SizeEnergyRow(slot, readout, BatterySize());
+        readout.GetComponent<VerticalLayoutGroup>().childForceExpandWidth = true;
+        if (readable)
+        {
+            _stored = builder.AddLabel(string.Empty);
+            _fill = ProgressBar.Add(readout, "controller_energy_bar");
+            _idle = builder.AddLabel(string.Empty);
+            Muted(_idle);
+        }
+        else builder.AddWarning(_text.Get("controller_network_unreadable"));
+        builder.End();
+        builder.End();
+        builder.End();
+        return holder;
+    }
+
+    private Vector2 BatterySize() => new(_battery!.widthPixels, _battery.heightPixels);
+
+    private static float EnergyReadoutWidth(float nativeBatteryWidth) =>
+        Mathf.Max(0f, BodyWidth - nativeBatteryWidth * CustomUIMachineryStyle.SCALE - Gap);
+
+    private static void SizeEnergyRow(LayoutElement slot, RectTransform readout, Vector2 nativeSize)
+    {
+        var size = nativeSize * CustomUIMachineryStyle.SCALE;
+        slot.minWidth = slot.preferredWidth = size.x;
+        slot.minHeight = slot.preferredHeight = size.y;
+        RuleCardWidgets.FixWidth(readout.gameObject, EnergyReadoutWidth(nativeSize.x));
+    }
+
+    private void RefreshBatteryLayout()
+    {
+        if (_battery == null || _batteryLayout is not { } layout || _battery.rectTransform.parent != layout.Slot.transform) return;
+        // The native row skips the power panel while the controller body presents it.
+        MachineryContainerUtils.TryResize(_battery.content, 0, 0);
+        _battery.ResizePixels(0, 0);
+        var size = BatterySize();
+        if (_battery.rectTransform.sizeDelta == size) return;
+        _battery.rectTransform.sizeDelta = size;
+        SizeEnergyRow(layout.Slot, layout.Readout, size);
+        Fit();
+    }
+
+    private void StageBattery(UiBuildTransaction transaction, RectTransform holder)
+    {
+        var battery = _battery!;
+        var rect = battery.rectTransform;
+        var parent = rect.parent;
+        var index = rect.GetSiblingIndex();
+        var geometry = (rect.anchorMin, rect.anchorMax, rect.pivot, rect.anchoredPosition, rect.sizeDelta, rect.localScale);
+        var active = rect.gameObject.activeSelf;
+        void Restore()
+        {
+            if (rect == null || parent == null) return;
+            rect.SetParent(parent, false);
+            rect.SetSiblingIndex(index);
+            (rect.anchorMin, rect.anchorMax, rect.pivot, rect.anchoredPosition, rect.sizeDelta, rect.localScale) = geometry;
+            rect.gameObject.SetActive(active);
         }
 
-        MachinerySection.BeginIntake(builder, BodyWidth - batteryWidth);
-        builder.AddLabel(string.Empty, "controller_stored");
-        _stored = builder.Last;
-        _fill = ProgressBar.Add(builder.CurrentContainer, "controller_energy_bar");
-        builder.AddLabel(string.Empty, "controller_idle");
-        _idle = builder.Last;
-        Muted(_idle);
-        builder.End();
-        builder.End();
-        builder.End();
+        // Keep the battery in the native row and render it beside the readout in the same window.
+        transaction.Apply(() =>
+        {
+            rect.SetParent(holder, false);
+            rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0f, 1f);
+            rect.anchoredPosition = Vector2.zero;
+            rect.sizeDelta = BatterySize();
+            rect.localScale = new Vector3(CustomUIMachineryStyle.SCALE, CustomUIMachineryStyle.SCALE, 1f);
+            rect.gameObject.SetActive(true);
+        }, Restore);
+        transaction.OnPublished(() => _restoreBattery ??= Restore);
     }
 
-    private void RebuildRows()
+    private static UiText AddText(UiComponentFactory factory, Transform parent, string value, string name)
     {
-        if (_rowHost == null || _reading == null) return;
-        HideLore();
-        CustomUIBuilder.ClearContainer(_rowHost);
-        _rows.Clear();
-        _viewport = null;
-        var groups = _reading.Status.Filter(_query);
-        var builder = new CustomUIBuilder(CustomUIManager.Instance, _owner.CustomWindow, _rowHost);
-        var slots = _owner.SlotMetrics;
-        var rowHeight = slots.SlotPixels + 2 * RuleCardWidgets.CardPadding;
+        var result = factory.CreateText(parent, value, name);
+        if (result.Value == null) throw new InvalidOperationException(result.Error!.Message);
+        return result.Value;
+    }
+
+    private void CreateScrollHost(UiComponentFactory factory, UiComposition builder)
+    {
         RuleCardWidgets.BeginListBox(builder, Gap, BodyWidth);
-        var parent = builder.CurrentContainer;
-        builder.BeginScroll(VisibleRows * (rowHeight + Gap) - Gap);
-        var view = parent.GetChild(parent.childCount - 1).gameObject;
-        var width = RuleCardWidgets.ConfigureListScroll(view, BodyWidth - 2 * RuleCardWidgets.ListPadding, Gap,
-            groups.Count > VisibleRows);
-        _viewport = view.GetComponentInChildren<ScrollRect>(true)?.viewport;
-        for (var index = 0; index < groups.Count; index++) BuildRow(builder, groups[index], index, width);
-        if (groups.Count == 0)
+        var view = factory.CreateClippedScrollView(builder.CurrentContainer, "controller_list", "controller_rows").Require();
+        RuleCardWidgets.ConfigureListScroll(view, MachinerySection.IntakeInner(BodyWidth), Gap, overflows: false);
+        builder.End();
+        _rowHost = view.Content;
+        _list = view;
+    }
+
+    private static void ConfigureLayout(HorizontalOrVerticalLayoutGroup group)
+    {
+        group.childControlWidth = group.childControlHeight = true;
+        group.childForceExpandWidth = group.childForceExpandHeight = false;
+    }
+
+    private void RefreshCount(NetworkStatus status) =>
+        SetText(_count, _text.Get("controller_network_count", status.MachineCount));
+
+    private void Fit()
+    {
+        if (_content != null) Fit(_content.transform as RectTransform);
+    }
+
+    private void Fit(RectTransform? body)
+    {
+        if (_container == null || _body == null || body == null) return;
+        body.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, PanelWidth);
+        LayoutRebuilder.ForceRebuildLayoutImmediate(body);
+        var height = Mathf.CeilToInt(LayoutUtility.GetPreferredHeight(body) / 2f);
+        body.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height * 2f);
+        LayoutRebuilder.ForceRebuildLayoutImmediate(body);
+        _container.sizeDelta = new Vector2(PanelWidth, height * 2f);
+        ResizeBody(PanelWidth / 2, height);
+    }
+
+    private void ResizeBody(int width, int height)
+    {
+        _body!.ResizePixels(width, height);
+        if (_machine?.contentWindow is MachinePixelWindow window)
         {
-            builder.AddLabel(_owner.Text.Get(_query.Trim().Length != 0 ? "controller_network_search_empty" : "controller_network_empty"));
-            RuleCardWidgets.FixWidth(builder.Last.root, width);
-            Muted(builder.Last);
+            if (window.Row.GetPanel(StatusRole) is { } panel)
+            {
+                MachineryContainerUtils.TryResize(panel.content, 0, 0);
+                panel.ResizePixels(0, 0);
+            }
+            window.Row.Validate();
+            if (window.IsVisible())
+            {
+                MachineryTitleFit.Fit(window);
+                window.FixBounds();
+            }
+        }
+    }
+
+    private bool RebuildRows(string query, bool buildingContent = false, NetworkReading? proposed = null)
+    {
+        var previous = _rowHost;
+        var list = _list;
+        var previousReading = _reading;
+        var reading = proposed ?? previousReading;
+        if (previous == null || list == null || reading == null) return false;
+        var viewport = list.Viewport;
+        var scroll = list.Scroll;
+        var offset = previous.anchoredPosition.y;
+        using var transaction = new UiBuildTransaction(default, _log.Sink(LogVerbosity.Warning, "controller_ui"));
+        RectTransform candidate;
+        UiStaging staging;
+        var rows = new List<(RectTransform Row, MachineGroup Group)>();
+        try
+        {
+            candidate = UiComponentFactory.CreateRect(previous.name);
+            transaction.Abandon(() => UiStaging.Destroy(candidate.gameObject));
+            staging = new UiStaging(candidate.gameObject);
+            candidate.SetParent(viewport, false);
+            candidate.anchorMin = previous.anchorMin;
+            candidate.anchorMax = previous.anchorMax;
+            candidate.pivot = previous.pivot;
+            candidate.sizeDelta = previous.sizeDelta;
+            candidate.anchoredPosition = previous.anchoredPosition;
+            var layout = candidate.gameObject.AddComponent<VerticalLayoutGroup>();
+            ConfigureLayout(layout);
+            layout.childForceExpandWidth = true;
+            layout.spacing = Gap;
+            var fitter = candidate.gameObject.AddComponent<ContentSizeFitter>();
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            var groups = reading.Status.Filter(query);
+            var metrics = _metrics.Current;
+            for (var index = 0; index < groups.Count; index++)
+            {
+                var group = groups[index];
+                rows.Add((BuildRow(candidate, reading, group, index, metrics), group));
+            }
+            if (groups.Count == 0)
+            {
+                var empty = AddText(new UiComponentFactory(), candidate, _text.Get(query.Trim().Length != 0
+                    ? "controller_network_search_empty" : "controller_network_empty"), "controller_empty");
+                empty.Layout.preferredHeight = RuleCardWidgets.ControlHeight;
+                Muted(empty);
+            }
+            if (_rowHost != previous || _list != list || !ReferenceEquals(_reading, previousReading)) return false;
+            var listLayout = list.Layout;
+            var previousHeight = (listLayout.minHeight, listLayout.preferredHeight);
+            var height = VisibleRows * (RowHeight(metrics) + Gap) - Gap;
+            var previousViewportOffset = viewport.offsetMax;
+            var figuresChanged = proposed != null && previousReading != null;
+            var refit = !buildingContent && (figuresChanged || previousHeight.preferredHeight != height);
+            var restoreGeometry = refit ? CaptureRowGeometry() : null;
+            transaction.Apply(() =>
+            {
+                listLayout.minHeight = listLayout.preferredHeight = height;
+                RuleCardWidgets.SetListGutter(scroll, viewport, groups.Count > VisibleRows);
+                if (figuresChanged) ShowFigures(reading.Status);
+                if (refit) Fit();
+                RestoreRowOffset(candidate, viewport, offset);
+            }, () =>
+            {
+                (listLayout.minHeight, listLayout.preferredHeight) = previousHeight;
+                viewport.offsetMax = previousViewportOffset;
+                try { if (figuresChanged) ShowFigures(previousReading!.Status); }
+                finally { restoreGeometry?.Invoke(); }
+            });
+            var velocity = scroll.velocity;
+            candidate.SetSiblingIndex(previous.GetSiblingIndex());
+            transaction.Apply(() =>
+            {
+                scroll.content = candidate;
+                scroll.StopMovement();
+            }, () =>
+            {
+                scroll.content = previous;
+                scroll.velocity = velocity;
+            });
+            transaction.Apply(staging.Show, staging.Hide);
+        }
+        catch (Exception error)
+        {
+            transaction.Rollback();
+            if (buildingContent) throw;
+            _log.Warning("controller_ui_build_failed", $"Controller row rebuild failed ({error.GetType().Name}): {error.Message}");
+            return false;
         }
 
-        builder.End();
-        builder.End();
+        (_query, _reading, _rowHost, _rows) = (query, reading, candidate, rows);
+        transaction.Complete();
+        if (!buildingContent) HideLore();
+        UiStaging.Destroy(previous.gameObject);
+        staging.Remove();
+        return true;
     }
+
+    private Action CaptureRowGeometry()
+    {
+        var containerSize = _container!.sizeDelta;
+        var content = (RectTransform)_content!.transform;
+        var contentSize = content.sizeDelta;
+        var bodySize = (_body!.widthPixels, _body.heightPixels);
+        var window = _machine?.contentWindow as MachinePixelWindow;
+        var position = window?.rectTransform.localPosition;
+        return () =>
+        {
+            _container!.sizeDelta = containerSize;
+            content.sizeDelta = contentSize;
+            try { ResizeBody(bodySize.Item1, bodySize.Item2); }
+            finally
+            {
+                if (window?.handler != null && position is { } previous) window.rectTransform.localPosition = previous;
+                LayoutRebuilder.ForceRebuildLayoutImmediate(content);
+            }
+        };
+    }
+
+    private static void RestoreRowOffset(RectTransform content, RectTransform viewport, float offset)
+    {
+        LayoutRebuilder.ForceRebuildLayoutImmediate(content);
+        var maxOffset = Mathf.Max(0f, content.rect.height - viewport.rect.height);
+        content.anchoredPosition = new Vector2(content.anchoredPosition.x, Mathf.Clamp(offset, 0f, maxOffset));
+    }
+
+    private static float RowHeight(UiMetricsSnapshot metrics) => metrics.SlotPixels + 2 * RuleCardWidgets.CardPadding;
 
     // Laid out as [icon] [count] [draw]; the machine's name is in the row's tooltip.
-    private void BuildRow(CustomUIBuilder builder, MachineGroup group, int index, float width)
+    private RectTransform BuildRow(RectTransform parent, NetworkReading reading, MachineGroup group, int index, UiMetricsSnapshot metrics)
     {
-        var text = _owner.Text;
-        var slots = _owner.SlotMetrics;
-        RuleCardWidgets.BeginCard(builder, Gap, width);
-        var row = builder.CurrentContainer;
-        if (index % 2 == 1) RuleCardWidgets.Fill(row.gameObject, RuleCardWidgets.StripeFill);
-        builder.BeginGrid(1, slots.SlotPixels, slots.SlotPixels, spacing: 0f);
-        var icon = new ItemSlotGrid(_owner.Pictures, showBadge: false, slots);
-        icon.Build(builder, 1, _ => { });
-        icon.DisableClickTint();
-        if (icon.Button(0) is { } button) NativeWindowLayer.BlockWindowDrag(button.root);
-        var picture = _reading!.Samples.TryGetValue(group.Key, out var sample) ? _owner.Pictures.Capture(sample) : null;
-        icon.SetEntry(0, picture, picture != null, interactable: false, badgeText: null);
-        builder.End();
-        builder.AddLabel(text.Get("controller_row_count", NetworkStatus.FormatAmount(group.Count)));
-        RuleCardWidgets.FixWidth(builder.Last.root, CountWidth);
-        RuleCardWidgets.Ellipsis(builder.Last);
-        builder.AddLabel(text.Get("controller_power", NetworkStatus.FormatAmount(group.IdlePowerUsage)));
-        if (builder.Last.text != null) builder.Last.text.alignment = TextAlignmentOptions.MidlineRight;
-        builder.Last.root.AddComponent<LayoutElement>().flexibleWidth = 1f;
-        builder.End();
-        _rows.Add((row, group));
+        var row = UiComponentFactory.CreateRect("controller_machine_row", parent);
+        var layout = row.gameObject.AddComponent<HorizontalLayoutGroup>();
+        ConfigureLayout(layout);
+        layout.childAlignment = TextAnchor.MiddleLeft;
+        layout.spacing = Gap;
+        layout.padding = new RectOffset((int)RuleCardWidgets.CardPadding, (int)RuleCardWidgets.CardPadding,
+            (int)RuleCardWidgets.CardPadding, (int)RuleCardWidgets.CardPadding);
+        var element = row.gameObject.AddComponent<LayoutElement>();
+        element.minHeight = element.preferredHeight = RowHeight(metrics);
+        RuleCardWidgets.Fill(row.gameObject, index % 2 == 1 ? RuleCardWidgets.StripeFill : RuleCardWidgets.CardFill);
+        var preview = UiItemPreview.Create(row, _pictures, metrics, "controller_item_preview").Require();
+        var picture = reading.Samples.TryGetValue(group.Key, out var sample) ? _pictures.Capture(sample) : null;
+        preview.Show(picture, picture != null);
+        var factory = new UiComponentFactory();
+        var count = AddText(factory, row, _text.Get("controller_row_count", NetworkStatus.FormatAmount(group.Count)), "controller_row_count");
+        count.SetFixedWidth(CountWidth);
+        RuleCardWidgets.Ellipsis(count);
+        var draw = AddText(factory, row, _text.Get("controller_power", NetworkStatus.FormatAmount(group.IdlePowerUsage)), "controller_row_power");
+        draw.Text.alignment = TextAlignmentOptions.MidlineRight;
+        draw.Layout.flexibleWidth = 1f;
+        RuleCardWidgets.Ellipsis(draw);
+        return row;
     }
 
     // Signals only mark the view stale; it is read once in the next frame, after the item that raised a removal has
     // left its inventory, and several signals in one frame cost one read.
     private void Subscribe()
     {
-        _networkSubscription ??= _owner.Events.Subscribe(change =>
+        _networkSubscription ??= _events.Subscribe(change =>
         {
             if (change.Reason is NetworkChangeReason.MachineAdded or NetworkChangeReason.MachineRemoved
                 or NetworkChangeReason.BatteryChanged or NetworkChangeReason.PowerCycle
                 or NetworkChangeReason.PowerRestored or NetworkChangeReason.PowerLost or NetworkChangeReason.ConfigChanged)
                 _rescan = true;
         });
-        _energySubscription ??= _owner.Events.SubscribeEnergyChanged(() => _reread = true);
+        _energySubscription ??= _events.SubscribeEnergyChanged(() => _reread = true);
     }
 
     private void OnFrame()
     {
-        if (_suspended) return;
-        if (_rescan || _reread) Refresh();
+        if (_networkSubscription == null) return;
+        var listPressed = HasListPress;
+        if (_pendingSearch is { } search && !listPressed)
+        {
+            _pendingSearch = null;
+            if (!RebuildRows(search.Query)) search.Input.SetTextWithoutNotify(_query);
+        }
+        if ((_rescan || _reread) && Time.unscaledTime >= _retryRowsAt && !listPressed && !HasNativeDrag) Refresh();
         TrackPointer();
     }
+
+    private static bool HasNativeDrag => ItemMouseDragHandler.current?.IsDraggingItem == true ||
+        ItemMultiSelectHandler.current?.IsGroupDragging == true;
+
+    private bool HasListPress => _list != null && _container != null &&
+        UiPointerPress.Attach(_container.gameObject).Blocks(_list.Rect);
 
     private void Refresh()
     {
         var rescan = _rescan || _reading == null;
         _rescan = _reread = false;
+        if (rescan) RefreshBatteryLayout();
         var previous = _reading;
         var reading = Read(rescan);
-        if (reading == null) return;
-        _reading = reading;
+        if (reading == null)
+        {
+            RetryRows();
+            return;
+        }
         if (!reading.Status.SameGroups(previous?.Status))
         {
-            Rebuild();
+            if (_rowHost == null)
+            {
+                if (!Rebuild(reading)) RetryRows();
+                return;
+            }
+            if (!RebuildRows(_query, proposed: reading)) RetryRows();
             return;
         }
 
-        ShowFigures(reading.Status, fit: true);
+        _reading = reading;
+        ShowFigures(reading.Status);
+        Fit();
     }
 
-    private void ShowFigures(NetworkStatus status, bool fit)
+    private void RetryRows()
     {
-        var text = _owner.Text;
+        _rescan = true;
+        _retryRowsAt = Time.unscaledTime + 0.25f;
+    }
+
+    private void ShowFigures(NetworkStatus status)
+    {
+        var text = _text;
         SetText(_stored, status.StoredPower is { } stored
             ? text.Get("controller_energy_stored", NetworkStatus.FormatAmount(stored), NetworkStatus.FormatAmount(status.MaxStoredPower))
             : text.Get("controller_energy_unreadable"));
@@ -311,21 +600,22 @@ internal sealed class ControllerStatusView : ITerminalView
             ? text.Get("controller_draw_exceeds_capacity")
             : string.Empty;
         SetText(_warning, warning);
-        if (_warning != null && _warning.root.activeSelf != (warning.Length > 0))
+        RefreshCount(status);
+        if (_warning != null && _warning.Root.activeSelf != (warning.Length > 0))
         {
-            _warning.root.SetActive(warning.Length > 0);
-            if (fit) Fit();
+            _warning.Root.SetActive(warning.Length > 0);
         }
     }
 
     // The name, count and draw of the hovered row, in the slot lore style.
     private void TrackPointer()
     {
-        var camera = CameraOf(_owner.CustomWindow);
+        var canvas = _container?.GetComponentInParent<Canvas>();
+        var camera = canvas == null || canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
         var pointer = (Vector2)Input.mousePosition;
         MachineGroup? hovered = null;
         // Rows scrolled out of the list are masked but still have bounds, so the pointer must also be in the list.
-        var inList = _viewport != null && RectTransformUtility.RectangleContainsScreenPoint(_viewport, pointer, camera);
+        var inList = _list != null && RectTransformUtility.RectangleContainsScreenPoint(_list.Viewport, pointer, camera);
         foreach (var (row, group) in _rows)
         {
             if (!inList) break;
@@ -344,7 +634,7 @@ internal sealed class ControllerStatusView : ITerminalView
         if (!ReferenceEquals(hovered, _hovered))
         {
             _hovered = hovered;
-            var text = _owner.Text;
+            var text = _text;
             _lore.SetContent(new RichTextBuilder(40)
                 .Title(TooltipLiteralText.ForRichText(hovered.Display))
                 .Detail(text.Get("controller_lore_count", NetworkStatus.FormatAmount(hovered.Count)))
@@ -365,101 +655,60 @@ internal sealed class ControllerStatusView : ITerminalView
     {
         try
         {
-            return rescan || _reading == null ? _owner.Power.ReadNetwork(_owner.Terminal) : _owner.Power.ReadEnergy(_reading);
+            return rescan || _reading == null ? _power.ReadNetwork(_machine!) : _power.ReadEnergy(_reading);
         }
         catch (Exception error) when (error is InvalidOperationException or ArgumentException)
         {
-            _owner.WriteWarning($"controller_status result=unreadable error={error.GetType().Name}");
+            _log.Warning("controller_status", $"result=unreadable error={error.GetType().Name}");
             return null;
         }
     }
 
-    // Groups changed: the count note and the list are laid out again, with the battery handed back first.
-    private void Rebuild()
+    private bool Rebuild(NetworkReading reading)
     {
-        if (_container == null) return;
-        var container = _container;
-        Release("controller_rebuild");
-        Build(container);
-        Fit();
+        if (_container == null) return false;
+        using var transaction = new UiBuildTransaction(default, _log.Sink(LogVerbosity.Warning, "controller_ui"));
+        try
+        {
+            transaction.OnPublished(StageContent(transaction, reading, preserveScroll: true));
+            transaction.Complete();
+            return true;
+        }
+        catch (Exception error)
+        {
+            transaction.Rollback();
+            _log.Warning("controller_ui_build_failed", $"Controller UI build failed ({error.GetType().Name}): {error.Message}");
+            return false;
+        }
     }
 
-    private void Release(string reason)
+    private static void Muted(UiText label)
     {
+        label.Text.color = MachineryStyle.BUTTON_TEXT_DISABLED;
+    }
+
+    private static void SetText(UiText? element, string value)
+    {
+        if (element != null && element.Text.text != value) element.Text.text = value;
+    }
+
+    private void Close()
+    {
+        _restoreBattery?.Invoke();
+        _restoreBattery = null;
+        _batteryLayout = null;
         HideLore();
-        _battery.Restore(reason);
-        _rows.Clear();
-        _rowHost = null;
-        _viewport = null;
-        _stored = _idle = _status = _warning = null;
-        _fill = null;
-        if (_container != null) CustomUIBuilder.ClearContainer(_container);
-    }
-
-    private static void Muted(CustomUIElement label)
-    {
-        if (label.text != null) label.text.color = MachineryStyle.BUTTON_TEXT_DISABLED;
-    }
-
-    private static void SetText(CustomUIElement? element, string value)
-    {
-        if (element?.text != null && element.text.text != value) element.text.text = value;
-    }
-
-    private static Camera? CameraOf(CustomUIWindow window)
-    {
-        var canvas = window.root.GetComponentInParent<Canvas>();
-        return canvas == null || canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
-    }
-
-    public void Resume()
-    {
-    }
-
-    // A sub-page covers the body, so the battery slot goes back to the native window until the body is shown again.
-    public void Suspend()
-    {
-        _suspended = true;
-        HideLore();
-        _battery.Restore("controller_sub_screen");
-    }
-
-    public IReadOnlyList<DisplayEntry> Selection => Array.Empty<DisplayEntry>();
-
-    public void ClearSelection()
-    {
-    }
-
-    // Signals were not read while the sub-page was open, so the network is scanned again.
-    public void OnReturnFromSubScreen()
-    {
-        _suspended = false;
+        ReleaseSubscriptions();
+        _funnelAttempted = false;
+        _pendingSearch = null;
+        _retryRowsAt = 0f;
         _reading = null;
-        Rebuild();
     }
 
-    public object? StoreState() => null;
-
-    public void RestoreState(object? state)
+    private void ReleaseSubscriptions()
     {
-    }
-
-    public void SettingChanged(string settingName)
-    {
-    }
-
-    public void ShowMessage(string textKey) => SetText(_status, _owner.Text.Get(textKey));
-
-    public void Dispose()
-    {
-        if (ReferenceEquals(_owner.View, this)) _owner.View = null;
-        Release("controller_view_closed");
         _networkSubscription?.Dispose();
         _energySubscription?.Dispose();
         _networkSubscription = _energySubscription = null;
-        _reading = null;
-        _battery.Dispose("controller_view_closed");
-        _lore.Dispose();
-        _container = null;
     }
 }

@@ -13,7 +13,7 @@ public static class TerminalWindowMetrics
     /// <summary>Gets the minimum visible rows.</summary>
     public const int MinimumRows = 2;
     /// <summary>Gets the gap between slots in design units.</summary>
-    public const int CellSpacing = SlotMetrics.Spacing;
+    public const int CellSpacing = UiMetricsSnapshot.Spacing;
     /// <summary>Gets the gap between dock buttons: the grid's slot gap.</summary>
     public const int DockSpacing = CellSpacing;
     /// <summary>Gets the inner padding of the function rail and of selection panels.</summary>
@@ -46,10 +46,10 @@ public static class TerminalWindowMetrics
     public const float MaximumHeightFraction = 0.95f;
 
     /// <summary>Gets the grid width in design units.</summary>
-    public static int GetGridWidth(SlotMetrics slots) => Columns * Slot(slots) + (Columns - 1) * CellSpacing;
+    public static int GetGridWidth(UiMetricsSnapshot slots) => Columns * Slot(slots) + (Columns - 1) * CellSpacing;
 
     /// <summary>Gets the grid height in design units for a row count.</summary>
-    public static int GetGridHeight(SlotMetrics slots, int rows) => rows * Slot(slots) + (rows - 1) * CellSpacing;
+    public static int GetGridHeight(UiMetricsSnapshot slots, int rows) => rows * Slot(slots) + (rows - 1) * CellSpacing;
 
     /// <summary>
     /// Gets the outer width in design units: columns left of the grid, the grid, gap and scrollbar plus window
@@ -57,48 +57,48 @@ public static class TerminalWindowMetrics
     /// </summary>
     /// <param name="slots">The slot size in use.</param>
     /// <param name="sideColumn">The width of the columns left of the grid with their gaps; zero without any.</param>
-    public static int GetWidth(SlotMetrics slots, int sideColumn) =>
+    public static int GetWidth(UiMetricsSnapshot slots, int sideColumn) =>
         HorizontalChrome + Math.Max(0, sideColumn) + GetGridWidth(slots) + ScrollbarGap + ScrollbarWidth;
 
     /// <summary>Gets the outer height for a row count; the docks are outside the frame and set no floor.</summary>
-    public static int GetHeight(SlotMetrics slots, int rows) => GetChrome(slots) + GetGridHeight(slots, rows);
+    public static int GetHeight(UiMetricsSnapshot slots, int rows) => GetChrome(slots) + GetGridHeight(slots, rows);
 
     /// <summary>
     /// Gets the outer height that is not grid: frame title 40 and rule 2, content padding 16 above and below, the search
     /// row, the status row and the two 6-unit gaps between the rows.
     /// </summary>
-    public static int GetChrome(SlotMetrics slots) => 40 + 2 + 16 + 16 + GetSearchHeight(slots) + 6 + 6 + GetStatusHeight(slots);
+    public static int GetChrome(UiMetricsSnapshot slots) => 40 + 2 + 16 + 16 + GetSearchHeight(slots) + 6 + 6 + GetStatusHeight(slots);
 
     /// <summary>Gets the search row height for the slot size in use.</summary>
-    public static int GetSearchHeight(SlotMetrics slots) => SearchHeights[TextStep(slots)];
+    public static int GetSearchHeight(UiMetricsSnapshot slots) => SearchHeights[TextStep(slots)];
 
     /// <summary>Gets the status row height for the slot size in use.</summary>
-    public static int GetStatusHeight(SlotMetrics slots) => StatusHeights[TextStep(slots)];
+    public static int GetStatusHeight(UiMetricsSnapshot slots) => StatusHeights[TextStep(slots)];
 
     /// <summary>Gets the status row font size for the slot size in use.</summary>
-    public static int GetStatusFontSize(SlotMetrics slots) => BaseStatusFontSize + TextStep(slots);
+    public static int GetStatusFontSize(UiMetricsSnapshot slots) => BaseStatusFontSize + TextStep(slots);
 
     /// <summary>
     /// Gets how many units the search and status text grow over their size at the default slot size: one per slot size step.
     /// </summary>
-    public static int TextStep(SlotMetrics slots) =>
+    public static int TextStep(UiMetricsSnapshot slots) =>
         (int)(slots ?? throw new ArgumentNullException(nameof(slots))).EffectiveTier;
 
     /// <summary>Gets the dock button side, set by its own size choice.</summary>
-    public static int GetDockButton(SlotMetrics slots) =>
+    public static int GetDockButton(UiMetricsSnapshot slots) =>
         (slots ?? throw new ArgumentNullException(nameof(slots))).DockButtonPixels;
 
     /// <summary>Gets the dock width: one button plus padding on both sides.</summary>
-    public static int GetDockWidth(SlotMetrics slots) => GetDockButton(slots) + 2 * DockPadding;
+    public static int GetDockWidth(UiMetricsSnapshot slots) => GetDockButton(slots) + 2 * DockPadding;
 
     /// <summary>Gets the icon side inside a dock button.</summary>
-    public static int GetDockIcon(SlotMetrics slots) =>
+    public static int GetDockIcon(UiMetricsSnapshot slots) =>
         (slots ?? throw new ArgumentNullException(nameof(slots))).DockIconPixels;
 
     /// <summary>
     /// Counts the rows that fit the viewport at native scale, then <c>max(2, possibleRows * size / 4)</c>.
     /// </summary>
-    public static int GetRows(TerminalSize size, SlotMetrics slots, float viewportHeight, float canvasScale)
+    public static int GetRows(TerminalSize size, UiMetricsSnapshot slots, float viewportHeight, float canvasScale)
     {
         var slot = Slot(slots);
         if (!IsPositiveFinite(viewportHeight) || !IsPositiveFinite(canvasScale)) return Rows;
@@ -120,7 +120,7 @@ public static class TerminalWindowMetrics
         if (!Enum.IsDefined(typeof(SizeTier), requested)) throw new ArgumentOutOfRangeException(nameof(requested));
         for (var tier = requested; tier > SizeTier.Default; tier--)
         {
-            var slots = SlotMetrics.Create(tier, tier, IconMarginTier.Standard, SizeTier.Default);
+            var slots = UiMetricsSnapshot.Create(tier, tier, IconMarginTier.Standard, SizeTier.Default);
             if (GetScale(viewportWidth, viewportHeight, canvasScale, GetWidth(slots, 0), GetHeight(slots, MinimumRows)) >=
                 NativeScale)
                 return tier;
@@ -130,9 +130,9 @@ public static class TerminalWindowMetrics
     }
 
     /// <summary>Gets the measurements of a requested slot size, margin and dock button size on the given viewport.</summary>
-    public static SlotMetrics Resolve(SizeTier requested, IconMarginTier margin, SizeTier dock, float viewportWidth,
+    public static UiMetricsSnapshot Resolve(SizeTier requested, IconMarginTier margin, SizeTier dock, float viewportWidth,
         float viewportHeight, float canvasScale) =>
-        SlotMetrics.Create(requested, ResolveTier(requested, viewportWidth, viewportHeight, canvasScale), margin, dock);
+        UiMetricsSnapshot.Create(requested, ResolveTier(requested, viewportWidth, viewportHeight, canvasScale), margin, dock);
 
     /// <summary>Fits a window of the given design width and height; only windows larger than the viewport shrink.</summary>
     public static float GetScale(float viewportWidth, float viewportHeight, float canvasScale, int width, int height)
@@ -162,7 +162,7 @@ public static class TerminalWindowMetrics
         return Math.Max(-limit, Math.Min(limit, offset));
     }
 
-    private static int Slot(SlotMetrics slots) => (slots ?? throw new ArgumentNullException(nameof(slots))).SlotPixels;
+    private static int Slot(UiMetricsSnapshot slots) => (slots ?? throw new ArgumentNullException(nameof(slots))).SlotPixels;
 
     private static bool IsPositiveFinite(float value) => value > 0 && !float.IsInfinity(value) && !float.IsNaN(value);
 }

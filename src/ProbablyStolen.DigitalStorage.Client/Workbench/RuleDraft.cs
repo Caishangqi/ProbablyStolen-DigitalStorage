@@ -58,6 +58,17 @@ public sealed class RuleDraft
         }).ToList();
     }
 
+    private RuleDraft(RuleDraft source)
+    {
+        _original = source._original;
+        _sample = source._sample;
+        Name = source.Name;
+        _rows = source._rows.Select(row => new ConditionRow(row.Field, row.Operator, row.Target, row.Upper)).ToList();
+    }
+
+    /// <summary>Copies the draft, including unfinished rows, for a candidate editor.</summary>
+    public RuleDraft Copy() => new(this);
+
     /// <summary>Gets the rows in order.</summary>
     public IReadOnlyList<ConditionRow> Rows => _rows;
 

@@ -44,7 +44,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
     private StorageScreen _screen;
     private readonly ItemPictureCapture _pictureCapture;
     private readonly TerminalSnapshotCache<ItemPicture> _pictures;
-    private readonly ItemSlotGrid _grid;
+    private readonly UiItemGrid _grid;
     private readonly SlotDecorationLayer _decorations;
     private readonly TerminalDecorationRefresh _decorationRefresh;
     private StorageMenu _menu = new();
@@ -61,14 +61,14 @@ internal sealed partial class StorageTerminalView : ITerminalView
     private bool _notifiedSelectionKept;
     private IReadOnlyList<PanelText>? _hoverPanels;
     private IReadOnlyList<PanelText>? _hintPanels;
-    private ITooltip? _hoverTooltip;
+    private IUiTooltip? _hoverTooltip;
     private IReadOnlyList<PanelText>? _submittedPanels;
     private ItemKey? _submittedPanelSource;
     private RectTransform? _container;
     private TMP_InputField? _searchInput;
     private TerminalInputHighlighter? _inputHighlighter;
     private TerminalScrollbar? _scrollbar;
-    private CustomUIElement? _status;
+    private UiText? _status;
     private Image? _dropHighlight;
     private TerminalDropInputHandler? _dropInput;
     private TerminalDragController? _dragController;
@@ -106,18 +106,20 @@ internal sealed partial class StorageTerminalView : ITerminalView
     private long _messageAmount;
     private bool _storageUnavailable;
     private bool _suspended = true;
+    private string? _preparedSearch;
+    private IReadOnlyList<string>? _layoutSelection;
 
     internal StorageTerminalView(StorageTerminalServices services, ITerminalViewHost host)
     {
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _host = host ?? throw new ArgumentNullException(nameof(host));
-        _hoverTooltip = TerminalTooltipPresenter.Service?.CreateTooltip(this);
+        _hoverTooltip = TerminalTooltipPresenter.Service?.CreateSupplementalTooltip(this);
         _screen = new StorageScreen(Columns, TerminalWindowMetrics.Rows, services.Search);
         _pictureCapture = new ItemPictureCapture(new PictureSourceChain<GameItem>(FindPresentationSample),
             message => services.WriteWarning(message), "terminal");
         _pictures = new TerminalSnapshotCache<ItemPicture>(KeptPicture,
             (entry, error) => _pictureCapture.Failed(entry.Key, entry.SpriteKey, error));
-        _grid = new ItemSlotGrid(_pictureCapture, showBadge: true, host.SlotMetrics);
+        _grid = new UiItemGrid(_pictureCapture, showBadge: true, host.Metrics);
         _decorations = new SlotDecorationLayer(_grid, key => _host.Icons.Overlay(key), services.WriteDiagnostic);
         _potentialTargetHighlight = new TerminalPotentialTargetHighlightView(services.WriteDiagnostic);
         _attributes = new EntryAttributeReader(services.AttributeCaptures, FindPresentationSample, services.WriteDiagnostic);
@@ -129,7 +131,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
 
     private TerminalDiagnostics? Diagnostics => _host.Diagnostics;
 
-    private void BuildSidePanel(IStorageSidePanel panel, CustomUIBuilder builder, StorageSidePanelLayout layout)
+    private void BuildSidePanel(IStorageSidePanel panel, UiComposition builder, StorageSidePanelLayout layout)
     {
         try
         {
@@ -165,12 +167,12 @@ internal sealed partial class StorageTerminalView : ITerminalView
         var rows = _host.Rows;
         _screen.SetRows(rows);
         var text = _services.Text;
-        var slots = _host.SlotMetrics;
+        var slots = _host.Metrics;
         var gridWidth = TerminalWindowMetrics.GetGridWidth(slots);
         var gridHeight = TerminalWindowMetrics.GetGridHeight(slots, rows);
         var bodyWidth = gridWidth + Gap + TerminalWindowMetrics.ScrollbarWidth;
         var searchHeight = TerminalWindowMetrics.GetSearchHeight(slots);
-        var builder = new CustomUIBuilder(CustomUIManager.Instance, Window, container);
+        var builder = new UiComposition(Window, container);
         builder.BeginColumn(spacing: RowGap);
 
         _screen.SetSearchText(_services.SearchText);
@@ -187,7 +189,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
         }
 
         // As wide as the grid, not over the scrollbar, so the search box and the grid share their edges.
-        builder.AddInput(text.Get("terminal_storage_search_placeholder"), _services.SearchText,
+        var searchField = builder.AddInput(text.Get("terminal_storage_search_placeholder"), _services.SearchText,
             onTyping: query =>
             {
                 if (!AcceptsContentInput()) return;
@@ -196,12 +198,12 @@ internal sealed partial class StorageTerminalView : ITerminalView
                 _screen.SetSearchText(query);
                 Refresh();
             });
-        SearchInputs.Attach(builder.Last, text, "terminal_search_tip_title", _services.Search, syntax: true);
-        _searchInput = builder.Last.input;
+        SearchInputs.Attach(searchField, text, "terminal_search_tip_title", _services.Search, syntax: true);
+        _searchInput = searchField.Input;
         _inputHighlighter = _searchInput == null ? null : new TerminalInputHighlighter(_searchInput, _services.Search,
             query => _ready && _screen.HasSearchResults(query));
-        TerminalControls.SetSize(builder.Last, gridWidth, searchHeight);
-        TerminalControls.GrowText(builder.Last, TerminalWindowMetrics.TextStep(slots));
+        TerminalControls.SetSize(searchField, gridWidth, searchHeight);
+        TerminalControls.GrowText(searchField, TerminalWindowMetrics.TextStep(slots));
 
         builder.BeginRow(spacing: Gap);
         builder.BeginGrid(Columns, slots.SlotPixels, slots.SlotPixels, spacing: TerminalWindowMetrics.CellSpacing);
@@ -236,14 +238,13 @@ internal sealed partial class StorageTerminalView : ITerminalView
             builder.End();
         }
 
-        builder.AddLabel(string.Empty);
-        _status = builder.Last;
+        _status = builder.AddLabel(string.Empty);
         // One line; the full text stays in the tooltip. Part of TerminalWindowMetrics.GetChrome.
         TerminalControls.SetSize(_status, bodyWidth + sideSpan, TerminalWindowMetrics.GetStatusHeight(slots));
-        if (_status.text != null)
+        if (_status.Text != null)
         {
-            _status.text.fontSize = TerminalWindowMetrics.GetStatusFontSize(slots);
-            _status.text.overflowMode = TextOverflowModes.Ellipsis;
+            _status.Text.fontSize = TerminalWindowMetrics.GetStatusFontSize(slots);
+            _status.Text.overflowMode = TextOverflowModes.Ellipsis;
         }
 
         builder.End();
@@ -317,7 +318,21 @@ internal sealed partial class StorageTerminalView : ITerminalView
     }
 
     /// <inheritdoc />
-    public void OnReturnFromSubScreen() => Resume();
+    public ITerminalView CreateReturnView() => new StorageTerminalView(_services, _host)
+    {
+        _messageKey = _messageKey,
+        _messageAmount = _messageAmount
+    };
+
+    public ITerminalView CreateLayoutView() => new StorageTerminalView(_services, _host)
+    {
+        _messageKey = _messageKey,
+        _messageAmount = _messageAmount,
+        _layoutSelection = _layoutSelection ?? Selection.Select(entry => entry.Id).ToArray()
+    };
+
+    public bool HasLayoutGesture => _dragController?.Phase is TerminalDragPhase.Waiting or TerminalDragPhase.Selecting
+        or TerminalDragPhase.DraggingSingle or TerminalDragPhase.DraggingSelection;
 
     /// <inheritdoc />
     public IReadOnlyList<DisplayEntry> Selection
@@ -341,9 +356,22 @@ internal sealed partial class StorageTerminalView : ITerminalView
     /// <inheritdoc />
     public void RestoreState(object? state)
     {
+        PrepareState(state);
+        Publish();
+    }
+
+    public void Publish()
+    {
+        if (_preparedSearch == null) return;
+        _services.SearchText = _preparedSearch;
+        _preparedSearch = null;
+    }
+
+    internal void PrepareState(object? state)
+    {
         if (state is not StorageTerminalViewState stored) return;
         CancelDrag();
-        _services.SearchText = stored.SearchText;
+        _preparedSearch = stored.SearchText;
         _screen.SetSearchText(stored.SearchText);
         _searchInput?.SetTextWithoutNotify(stored.SearchText);
         _loadScrollRow = stored.ScrollRow;
@@ -423,7 +451,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
         _messageKey = null;
         _hintPanels = null;
         _hoverPanels = null;
-        if (_container != null) CustomUIBuilder.ClearContainer(_container);
+        if (_container != null) UiComposition.Clear(_container);
         _container = null;
     }
 
@@ -447,7 +475,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
         return canvas == null || canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
     }
 
-    private void SetDropHighlight(TerminalDropHighlight state) => ItemSlotGrid.SetDropHighlight(_dropHighlight, state);
+    private void SetDropHighlight(TerminalDropHighlight state) => UiItemGrid.SetDropHighlight(_dropHighlight, state);
 
     private bool HandleDragGesture(PointerGesture gesture, float? nativeThreshold)
     {
@@ -1310,7 +1338,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
     /// </summary>
     private void ShowPanels(IReadOnlyList<PanelText> panels)
     {
-        if (_hoverTooltip == null) _hoverTooltip = TerminalTooltipPresenter.Service?.CreateTooltip(this);
+        if (_hoverTooltip == null) _hoverTooltip = TerminalTooltipPresenter.Service?.CreateSupplementalTooltip(this);
         if (_hoverTooltip == null) return;
         if (!ReferenceEquals(_submittedPanels, panels) || !Equals(_submittedPanelSource, _hoverKey))
         {
@@ -1435,14 +1463,14 @@ internal sealed partial class StorageTerminalView : ITerminalView
             Builder = builder;
             ExpandToContent = expandToContent;
             Style = borderRgb.HasValue
-                ? new TooltipStyle(TooltipStyleKind.Rgb, borderRgb, null, null)
-                : TooltipStyle.Native;
+                ? UiTooltipStyle.Rgb(borderRgb)
+                : UiTooltipStyle.Native;
         }
 
         internal string Id { get; }
         internal int Order { get; }
         internal RichTextBuilder Builder { get; }
-        internal TooltipStyle Style { get; }
+        internal UiTooltipStyle Style { get; }
         internal bool ExpandToContent { get; }
     }
 

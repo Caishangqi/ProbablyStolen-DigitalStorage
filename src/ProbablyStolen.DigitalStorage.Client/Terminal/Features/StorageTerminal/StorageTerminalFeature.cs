@@ -26,15 +26,15 @@ public static class StorageTerminalFeature
     public static readonly Setting<TerminalSortOrder> SortBy = new(SortByName,
         new[] { TerminalSortOrder.Name, TerminalSortOrder.Amount },
         order => order == TerminalSortOrder.Amount
-            ? new ButtonAppearance("button_sort_amount", "terminal_button_sort_tip", "terminal_sort_amount")
-            : new ButtonAppearance("button_sort_name", "terminal_button_sort_tip", "terminal_sort_name"));
+            ? new UiActionAppearance("button_sort_amount", "terminal_button_sort_tip", "terminal_sort_amount")
+            : new UiActionAppearance("button_sort_name", "terminal_button_sort_tip", "terminal_sort_name"));
 
     /// <summary>The sort direction of stored items.</summary>
     public static readonly Setting<TerminalSortDirection> SortDirection = new(SortDirectionName,
         new[] { TerminalSortDirection.Ascending, TerminalSortDirection.Descending },
         direction => direction == TerminalSortDirection.Descending
-            ? new ButtonAppearance("button_sort_descending", "terminal_button_direction_tip", "terminal_direction_desc")
-            : new ButtonAppearance("button_sort_ascending", "terminal_button_direction_tip", "terminal_direction_asc"));
+            ? new UiActionAppearance("button_sort_descending", "terminal_button_direction_tip", "terminal_direction_desc")
+            : new UiActionAppearance("button_sort_ascending", "terminal_button_direction_tip", "terminal_direction_asc"));
 
     /// <summary>The title key of the left dock.</summary>
     public const string LeftDockTitleKey = "terminal_dock_title";
@@ -55,9 +55,9 @@ public static class StorageTerminalFeature
         registry.AddDock(TerminalRailSide.Right, RightDockTitleKey);
         registry.AddTerminal(new TerminalDefinition(TerminalRegistry.StorageTerminalName, int.MinValue, TranslationKey,
             "button_terminal_storage", _ => true, createView));
-        registry.AddSetting(SortBy, 0, TerminalActionPlacement.Rail(TerminalRailSide.Left), TerminalActionScope.View(TerminalRegistry.StorageTerminalName));
-        registry.AddSetting(SortDirection, 10, TerminalActionPlacement.Rail(TerminalRailSide.Left), TerminalActionScope.View(TerminalRegistry.StorageTerminalName));
+        registry.AddSetting(SortBy, 0, UiActionPlacement.Rail(TerminalRailSide.Left), UiActionScope.View(TerminalRegistry.StorageTerminalName));
+        registry.AddSetting(SortDirection, 10, UiActionPlacement.Rail(TerminalRailSide.Left), UiActionScope.View(TerminalRegistry.StorageTerminalName));
         registry.AddStorageStage(StorageStages.Shared(UnitTotalTooltip.ContributorId,
-            TerminalActionScope.View(TerminalRegistry.StorageTerminalName), new UnitTotalTooltip()));
+            UiActionScope.View(TerminalRegistry.StorageTerminalName), new UnitTotalTooltip()));
     }
 }

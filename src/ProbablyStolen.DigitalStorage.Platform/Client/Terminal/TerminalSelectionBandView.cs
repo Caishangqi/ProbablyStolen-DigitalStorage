@@ -14,7 +14,7 @@ internal sealed class TerminalSelectionBandView : IDisposable
     internal TerminalSelectionBandView(RectTransform parent)
     {
         _parent = parent ?? throw new ArgumentNullException(nameof(parent));
-        _root = (RectTransform)new GameObject("terminal_selection_band", typeof(RectTransform)).transform;
+        _root = UiComponentFactory.CreateRect("terminal_selection_band");
         _root.SetParent(parent, false);
         _root.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
         var group = _root.gameObject.AddComponent<CanvasGroup>();
@@ -22,7 +22,7 @@ internal sealed class TerminalSelectionBandView : IDisposable
         group.interactable = false;
         for (var i = 0; i < _edges.Length; i++)
         {
-            var image = new GameObject("edge", typeof(RectTransform)).AddComponent<Image>();
+            var image = UiComponentFactory.CreateImage("edge").Image;
             image.transform.SetParent(_root, false);
             image.raycastTarget = false;
             image.color = Color.white;

@@ -1,144 +1,175 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
+using ProbablyStolen.DigitalStorage.Client.Ui;
 
 namespace ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 
-/// <summary>
-/// The view and sub-screen state of one open terminal window. Views and sub-screens only draw; switching between them,
-/// the sub-screen stack, saved view states and fallbacks are decided here.
-/// </summary>
+/// <summary>Owns the committed navigation state of one terminal and the identity of each page proposal.</summary>
 public sealed class TerminalHost : ITerminalCommands
 {
     private readonly TerminalRegistry _registry;
     private readonly UniversalTerminalHandler _handler;
-    private readonly ITerminalHostView _view;
+    private readonly ITerminalPagePresenter _presenter;
     private readonly Func<IReadOnlyCollection<string>> _installedModules;
     private readonly Func<bool> _testViewEnabled;
     private readonly Action<string> _diagnostic;
     private readonly object _window;
     private readonly ITerminalFeatureData? _featureData;
+    private readonly Func<ITerminalScreen, bool>? _canReveal;
     private readonly Dictionary<string, object?> _states = new(StringComparer.Ordinal);
-    private readonly List<ITerminalScreen> _screens = new();
+    private readonly Guid _windowId = Guid.NewGuid();
+    private readonly UiFrameCommitCoordinator _commits;
+    private readonly Action<TerminalSize, Action>? _changeViewSize;
+    private TerminalSize? _viewSize;
+    private UiPageSnapshot? _active;
+    private long _session;
+    private long _generation;
+    private bool _open;
+    private bool _preparing;
+    private bool _invalidated;
+    private bool _processingInvalidation;
     private bool _fallbackOnReturn;
+    private bool _completing;
+    private bool _returnRequested;
 
-    /// <summary>Creates the host of one terminal window.</summary>
-    public TerminalHost(TerminalRegistry registry, UniversalTerminalHandler handler, TerminalDocks docks,
-        ITerminalHostView view, Func<IReadOnlyCollection<string>> installedModules, Func<bool> testViewEnabled,
-        Action<string> diagnostic, object window, ITerminalFeatureData? featureData = null)
+    /// <summary>Creates the navigation host for a single window.</summary>
+    public TerminalHost(TerminalRegistry registry, UniversalTerminalHandler handler, UiDockModel docks,
+        ITerminalPagePresenter presenter, Func<IReadOnlyCollection<string>> installedModules, Func<bool> testViewEnabled,
+        Action<string> diagnostic, object window, ITerminalFeatureData? featureData = null,
+        Func<ITerminalScreen, bool>? canReveal = null, TerminalSize? initialSize = null,
+        Action<TerminalSize, Action>? changeViewSize = null)
     {
         _featureData = featureData;
+        _viewSize = initialSize;
+        _changeViewSize = changeViewSize;
+        _canReveal = canReveal;
         _window = window ?? throw new ArgumentNullException(nameof(window));
         _registry = registry ?? throw new ArgumentNullException(nameof(registry));
         _handler = handler ?? throw new ArgumentNullException(nameof(handler));
         Docks = docks ?? throw new ArgumentNullException(nameof(docks));
-        _view = view ?? throw new ArgumentNullException(nameof(view));
+        _presenter = presenter ?? throw new ArgumentNullException(nameof(presenter));
         _installedModules = installedModules ?? throw new ArgumentNullException(nameof(installedModules));
         _testViewEnabled = testViewEnabled ?? throw new ArgumentNullException(nameof(testViewEnabled));
         _diagnostic = diagnostic ?? throw new ArgumentNullException(nameof(diagnostic));
-        CurrentTerminal = _registry.DefaultTerminalName;
+        _commits = new UiFrameCommitCoordinator(() => _open && _presenter.IsSessionCurrent ? Identity : default);
     }
 
-    /// <summary>Gets the docks of this window.</summary>
-    public TerminalDocks Docks { get; }
+    /// <summary>The window's dock models.</summary>
+    public UiDockModel Docks { get; }
+    /// <summary>The active view name, including when a screen covers it.</summary>
+    public string CurrentTerminal => _active?.Terminal.TerminalName ?? _registry.DefaultTerminalName;
+    /// <summary>Whether the host has published a page in this window session.</summary>
+    public bool HasPublishedPage => _active != null;
 
-    /// <summary>Gets the name of the shown view, or of the view under the open sub-screens.</summary>
-    public string CurrentTerminal { get; private set; }
+    /// <summary>The top screen, or null over the terminal view.</summary>
+    public ITerminalScreen? TopScreen => _active?.TopScreen;
+    /// <summary>The committed screen stack, bottom first.</summary>
+    public IReadOnlyList<ITerminalScreen> Screens => _active?.Screens ?? Array.Empty<ITerminalScreen>();
+    /// <summary>Whether a screen covers the view.</summary>
+    public bool InSubScreen => TopScreen != null;
+    /// <summary>A fresh context for dispatching commands on the active page.</summary>
+    public TerminalContext Context => ReadContext(CurrentTerminal, Screens);
+    /// <summary>Samples the committed page with current action inputs for an ordinary refresh.</summary>
+    public UiPageSnapshot? ReadPage() => _active is { } page ? new UiPageSnapshot(page.Identity, page.Terminal, Screens, Context) : null;
 
-    /// <summary>Gets the top sub-screen, or null over a view.</summary>
-    public ITerminalScreen? TopScreen => _screens.Count == 0 ? null : _screens[_screens.Count - 1];
+    /// <summary>Whether a drawn page can still dispatch commands.</summary>
+    public bool IsCurrentPage(UiBuildContext identity) => _open && _presenter.IsSessionCurrent &&
+        _active is { } page && page.Identity.Equals(identity);
 
-    /// <summary>Gets the open sub-screens, bottom first.</summary>
-    public IReadOnlyList<ITerminalScreen> Screens => _screens;
-
-    /// <summary>Gets whether a sub-screen replaces the view.</summary>
-    public bool InSubScreen => _screens.Count > 0;
-
-    /// <summary>Gets a fresh context for evaluating buttons and views.</summary>
-    public TerminalContext Context => new(_installedModules(), _testViewEnabled(), CurrentTerminal, this, _window,
-        _featureData, TopScreen?.ScreenId, _screens.Count, InSubScreen ? null : _view.Selection);
-
-    /// <summary>Shows the stored view, or the default view when it cannot show.</summary>
-    public void Open()
+    /// <summary>Publishes the stored view or an available default.</summary>
+    public bool Open()
     {
-        _states.Clear();
-        _screens.Clear();
-        _fallbackOnReturn = false;
-        Docks.CloseSelection();
-        Show(_handler.GetCurrentTerminal(Context), null);
-        _view.RefreshButtons();
+        if (_open) return _active != null;
+        _open = true;
+        var terminal = _handler.GetCurrentTerminal(Context);
+        return TryPresent(terminal, Screens, null) ||
+            _open && _active == null && terminal != _registry.DefaultTerminal && TryPresent(_registry.DefaultTerminal, Screens, null);
     }
 
     /// <inheritdoc />
     public void StoreState()
     {
-        if (InSubScreen) return;
-        _states[CurrentTerminal] = _view.StoreState();
+        if (_active != null && !InSubScreen) _states[CurrentTerminal] = _presenter.StoreState();
     }
 
-    /// <summary>Shows another view in the same window with its saved state.</summary>
+    /// <inheritdoc />
     public void Switch(string terminalName)
     {
-        if (InSubScreen || terminalName == CurrentTerminal) return;
+        if (_active == null || InSubScreen || terminalName == CurrentTerminal) return;
         var terminal = _registry.Find(terminalName);
         if (terminal == null || !_handler.HasTerminal(Context, terminalName)) return;
-        Docks.CloseSelection();
+        var previous = CurrentTerminal;
+        var previousState = _presenter.StoreState();
         _states.TryGetValue(terminalName, out var state);
-        Show(terminal, state);
-        _view.RefreshButtons();
+        if (!TryPresent(terminal, Screens, state)) return;
+        _states[previous] = previousState;
+        _handler.SetCurrentTerminal(terminal);
     }
 
     /// <inheritdoc />
     public void PushScreen(ITerminalScreen screen)
     {
         if (screen == null) throw new ArgumentNullException(nameof(screen));
-        if (_screens.Contains(screen)) throw new InvalidOperationException("The sub-screen is already open.");
-        Docks.CloseSelection();
-        if (_view.OpenScreen(screen, TopScreen)) _screens.Add(screen);
-        else _diagnostic($"terminal_screen open=failed id={screen.ScreenId}");
-        _view.RefreshButtons();
+        if (_active == null) return;
+        if (Screens.Any(open => ReferenceEquals(open, screen))) throw new InvalidOperationException("The sub-screen is already open.");
+        TryPresent(_active.Terminal, Screens.Append(screen).ToArray(), null);
     }
 
     /// <inheritdoc />
     public void PopScreen()
     {
-        var screen = TopScreen;
-        if (screen == null) return;
-        _screens.RemoveAt(_screens.Count - 1);
-        Docks.CloseSelection();
-        _view.CloseScreen(screen, TopScreen);
-        if (!InSubScreen && _fallbackOnReturn)
+        if (_completing) { _returnRequested = true; return; }
+        if (!InSubScreen) return;
+        var count = Screens.Count - 1;
+        try
         {
-            _fallbackOnReturn = false;
-            Show(_registry.DefaultTerminal, null);
+            while (count > 0 && _canReveal?.Invoke(Screens[count - 1]) == false) count--;
         }
-
-        _view.RefreshButtons();
+        catch (Exception error)
+        {
+            _diagnostic($"terminal_page reveal=failed error={error.GetType().Name}");
+            return;
+        }
+        ReturnTo(Screens.Take(count).ToArray());
     }
 
     /// <inheritdoc />
     public void PopToView()
     {
-        while (InSubScreen) PopScreen();
+        if (InSubScreen) ReturnTo(Array.Empty<ITerminalScreen>());
+    }
+
+    private void ReturnTo(IReadOnlyList<ITerminalScreen> screens)
+    {
+        if (_active == null) return;
+        var terminal = _active.Terminal;
+        if (screens.Count == 0 && (_fallbackOnReturn || !_handler.HasTerminal(Context, terminal.TerminalName)))
+            terminal = _registry.DefaultTerminal;
+        var previousName = CurrentTerminal;
+        if (TryPresent(terminal, screens, null) && previousName != CurrentTerminal) _states.Remove(previousName);
     }
 
     /// <inheritdoc />
     public void ClearSelection()
     {
-        if (InSubScreen) return;
-        _view.ClearSelection();
-        _view.RefreshButtons();
+        if (_active == null || InSubScreen) return;
+        _presenter.ClearSelection();
+        _presenter.RefreshButtons();
     }
 
     /// <inheritdoc />
     public void ShowMessage(string textKey)
     {
         if (string.IsNullOrEmpty(textKey)) throw new ArgumentException("A message key is required.", nameof(textKey));
-        if (!InSubScreen) _view.ShowMessage(textKey);
+        if (!InSubScreen) _presenter.ShowMessage(textKey);
     }
 
-    /// <summary>Returns one sub-screen and reports true, or reports false so the caller closes the window.</summary>
+    /// <summary>Consumes back on a screen, even if preparing its parent fails.</summary>
     public bool HandleBack()
     {
         if (!InSubScreen) return false;
@@ -146,68 +177,122 @@ public sealed class TerminalHost : ITerminalCommands
         return true;
     }
 
-    /// <summary>
-    /// Re-evaluates after modules or settings change: an unavailable view falls back to the default view without writing
-    /// the stored view, so it comes back once available again. Under open sub-screens the fallback waits until the last
-    /// one returns, so pulling a module in the modules page does not close the page.
-    /// </summary>
+    /// <summary>Rechecks view availability and refreshes the docks.</summary>
     public void Invalidate()
     {
-        if (CurrentTerminal != _registry.DefaultTerminalName && !_handler.HasTerminal(Context, CurrentTerminal))
+        if (_preparing)
         {
-            _states.Remove(CurrentTerminal);
-            if (InSubScreen)
-            {
-                _fallbackOnReturn = true;
-                CurrentTerminal = _registry.DefaultTerminalName;
-            }
+            _generation++;
+            _invalidated = true;
+            return;
+        }
+        if (_active != null && CurrentTerminal != _registry.DefaultTerminalName && !_handler.HasTerminal(Context, CurrentTerminal))
+        {
+            // Keep the committed screen stack and its terminal until the player returns to the view.
+            if (InSubScreen) _fallbackOnReturn = true;
             else
             {
-                Docks.CloseSelection();
-                Show(_registry.DefaultTerminal, null);
+                var unavailable = CurrentTerminal;
+                if (TryPresent(_registry.DefaultTerminal, Screens, null))
+                {
+                    _states.Remove(unavailable);
+                    return;
+                }
             }
         }
+        _presenter.RefreshButtons();
+    }
 
-        _view.RefreshButtons();
+    /// <inheritdoc />
+    public void ChangeViewSize(TerminalSize size, Action save) => _changeViewSize?.Invoke(size, save);
+
+    /// <summary>Re-presents the committed view and logical screen stack with new layout inputs.</summary>
+    public bool RefreshLayout(TerminalSize size, UiMetricsSnapshot metrics, Action? save = null)
+    {
+        if (_active == null || !TryPresent(_active.Terminal, Screens, null, size, metrics)) return false;
+        save?.Invoke();
+        return true;
     }
 
     /// <inheritdoc />
     public void NotifySettingChanged(string settingName)
     {
-        _view.SettingChanged(settingName);
-        _view.RefreshButtons();
+        if (_preparing) _generation++;
+        _presenter.SettingChanged(settingName);
+        _presenter.RefreshButtons();
     }
 
-    /// <summary>Releases the sub-screens from the top down, then forgets every view state.</summary>
+    /// <summary>Invalidates candidates and releases the active page without navigating.</summary>
     public void Close()
     {
-        _fallbackOnReturn = false;
-        Docks.CloseSelection();
-        while (InSubScreen)
-        {
-            var screen = TopScreen!;
-            _screens.RemoveAt(_screens.Count - 1);
-            _view.CloseScreen(screen, TopScreen);
-        }
-
+        _open = false;
+        _session++;
+        _active = null;
+        _fallbackOnReturn = _invalidated = _returnRequested = false;
+        Docks.CloseFlyout();
+        _commits.Close();
         _states.Clear();
     }
 
-    private void Show(TerminalDefinition terminal, object? state)
-    {
-        if (_view.ShowTerminal(terminal, state))
-        {
-            CurrentTerminal = terminal.TerminalName;
-            return;
-        }
+    private UiBuildContext Identity => new(_windowId, _session, _generation);
 
-        _diagnostic($"terminal_view build=failed name={terminal.TerminalName}");
-        if (terminal.TerminalName == _registry.DefaultTerminalName) return;
-        // Fall back without writing the stored view, so the player's choice survives a broken view.
-        _states.Remove(terminal.TerminalName);
-        if (_view.ShowTerminal(_registry.DefaultTerminal, null))
-            CurrentTerminal = _registry.DefaultTerminalName;
-        else
-            _diagnostic($"terminal_view build=failed name={_registry.DefaultTerminalName}");
+    private TerminalContext ReadContext(string terminal, IReadOnlyList<ITerminalScreen> screens, bool includeSelection = true,
+        TerminalSize? size = null) =>
+        new(_installedModules().ToArray(), _testViewEnabled(), terminal, this, _window, _featureData,
+            screens.Count == 0 ? null : screens[screens.Count - 1].ScreenId, screens.Count,
+            includeSelection && screens.Count == 0 ? _presenter.Selection : null, size ?? _viewSize);
+
+    private bool TryPresent(TerminalDefinition terminal, IReadOnlyList<ITerminalScreen> screens, object? state,
+        TerminalSize? layoutSize = null, UiMetricsSnapshot? layoutMetrics = null)
+    {
+        if (!_open || _preparing || !_presenter.IsSessionCurrent) return false;
+        _preparing = true;
+        _generation++;
+        var previous = _active;
+        try
+        {
+            var refreshLayout = layoutSize.HasValue;
+            var proposed = new UiPageSnapshot(Identity, terminal, screens,
+                ReadContext(terminal.TerminalName, screens, includeSelection: refreshLayout, size: layoutSize), layoutMetrics);
+            var candidate = _presenter.Prepare(previous, proposed, refreshLayout ? _presenter.StoreState() : state);
+            if (candidate != null && _commits.TryCommit(candidate, () =>
+            {
+                _completing = true;
+                _active = proposed;
+                if (refreshLayout) _viewSize = layoutSize;
+                else
+                {
+                    if (screens.Count == 0) _fallbackOnReturn = false;
+                    Docks.CloseFlyout();
+                }
+            })) return ReferenceEquals(_active, proposed);
+            if (screens.Count > (previous?.Screens.Count ?? 0))
+                _diagnostic($"terminal_screen open=failed id={proposed.TopScreen?.ScreenId}");
+            else
+                _diagnostic($"terminal_view build=failed name={terminal.TerminalName}");
+            return false;
+        }
+        catch (Exception error)
+        {
+            _diagnostic($"terminal_page failed name={terminal.TerminalName} error={error.GetType().Name}");
+            return false;
+        }
+        finally
+        {
+            _completing = _preparing = false;
+            var invalidated = _invalidated;
+            _invalidated = false;
+            if (invalidated && !_processingInvalidation)
+            {
+                _processingInvalidation = true;
+                try { Invalidate(); }
+                finally { _processingInvalidation = false; }
+            }
+            if (_returnRequested)
+            {
+                _returnRequested = false;
+                PopScreen();
+            }
+        }
     }
 }

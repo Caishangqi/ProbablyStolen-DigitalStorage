@@ -143,10 +143,10 @@ internal sealed class GamePatchInstallerTests
     {
         var results = GamePatchInstaller.Install(new[]
         {
-            Group(GameFeature.BorrowedPanelBand, GamePatchTier.Enhancement, First).Requires("Handler.bandWindow", () => false)
+            Group(GameFeature.WindowBack, GamePatchTier.Enhancement, First).Requires("UIFamilyLayer.BringWindowsToFront", () => false)
         }, new RecordingApplier());
 
-        Assert.That(results[0].Describe(), Is.EqualTo("BorrowedPanelBand (Enhancement): unavailable, missing Handler.bandWindow"));
+        Assert.That(results[0].Describe(), Is.EqualTo("WindowBack (Enhancement): unavailable, missing UIFamilyLayer.BringWindowsToFront"));
     }
 
     private static GamePatchGroup Group(GameFeature feature, GamePatchTier tier, params MethodInfo[] targets) =>

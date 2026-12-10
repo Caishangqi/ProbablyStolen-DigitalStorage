@@ -16,17 +16,17 @@ public static class KeepOpenFeature
 
     /// <summary>Registers the window-level control and guard.</summary>
     public static void Register(TerminalRegistry registry, Func<bool> getValue, Action<bool> setValue,
-        TerminalActionPlacement? storagePlacement = null)
+        UiActionPlacement? storagePlacement = null)
     {
         if (registry == null) throw new ArgumentNullException(nameof(registry));
         if (getValue == null) throw new ArgumentNullException(nameof(getValue));
         if (setValue == null) throw new ArgumentNullException(nameof(setValue));
 
-        var rail = TerminalActionPlacement.Rail(TerminalRailSide.Left);
-        ButtonAppearance Appearance(TerminalContext context)
+        var rail = UiActionPlacement.Rail(TerminalRailSide.Left);
+        UiActionAppearance Appearance(TerminalContext context)
         {
             var keepOpen = getValue();
-            return new ButtonAppearance(keepOpen ? "button_keep_open_on" : "button_keep_open_off",
+            return new UiActionAppearance(keepOpen ? "button_keep_open_on" : "button_keep_open_off",
                 "terminal_keep_open_tip", keepOpen ? "terminal_keep_open_enabled" : "terminal_keep_open_disabled");
         }
 
@@ -35,15 +35,15 @@ public static class KeepOpenFeature
         registry.AddFinalBackGuard(GuardId, () => !getValue());
         if (storagePlacement == null)
         {
-            registry.AddAction(new TerminalAction(ActionId, 20, rail, TerminalActionScope.AllViews, _ => true, Appearance, Toggle));
+            registry.AddAction(new UiDockAction(ActionId, 20, rail, UiActionScope.AllViews, _ => true, Appearance, Toggle));
         }
         else
         {
             // The views derived from the storage view inherit its group, so only the others get the rail button.
-            var storageScope = TerminalActionScope.View(TerminalRegistry.StorageTerminalName);
-            registry.AddAction(new TerminalAction(ActionId, 20, storagePlacement, storageScope,
+            var storageScope = UiActionScope.View(TerminalRegistry.StorageTerminalName);
+            registry.AddAction(new UiDockAction(ActionId, 20, storagePlacement, storageScope,
                 _ => true, Appearance, Toggle));
-            registry.AddAction(new TerminalAction(ActionId + ".rail", 20, rail, TerminalActionScope.AllViews,
+            registry.AddAction(new UiDockAction(ActionId + ".rail", 20, rail, UiActionScope.AllViews,
                 context => !registry.CoversView(storageScope, context.CurrentTerminal), Appearance, Toggle));
         }
     }

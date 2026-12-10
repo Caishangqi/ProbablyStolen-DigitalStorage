@@ -1291,6 +1291,5 @@ public sealed class IntegrationHostTests
 
         public IExternalAccess ExternalAccess => throw new NotSupportedException();
 
-        public ProbablyStolen.DigitalStorage.Api.Client.ISlotMetricsProvider SlotMetrics => throw new NotSupportedException();
     }
 }

@@ -48,8 +48,11 @@ public enum GameFeature
     /// <summary>Prefers the first free bay among ties in registered machine grids.</summary>
     ForwardFill,
 
-    /// <summary>Box selection over native panels shown in mod windows.</summary>
-    BorrowedPanelBand,
+    /// <summary>Releases native machine pages after native window stack removal.</summary>
+    NativeMachinePages,
+
+    /// <summary>Includes the displayed workbench module bay in native box selection.</summary>
+    WorkbenchModuleBand,
 
     /// <summary>The back key closes mod windows in focus order.</summary>
     WindowBack,
@@ -94,5 +97,8 @@ public enum GameFeature
     GridPowerTooltip,
 
     /// <summary>Excludes stored items from the native valuation shown on cell tooltips.</summary>
-    CellTooltipValuation
+    CellTooltipValuation,
+
+    /// <summary>Prevents native box selection from starting inside marked UI panels.</summary>
+    NativeMarqueeStart
 }

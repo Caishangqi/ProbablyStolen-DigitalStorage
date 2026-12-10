@@ -60,10 +60,10 @@ public static class StackingFeature
         if (registry == null) throw new ArgumentNullException(nameof(registry));
         if (platform == null) throw new ArgumentNullException(nameof(platform));
         if (identities == null) throw new ArgumentNullException(nameof(identities));
-        var storage = TerminalActionScope.View(TerminalRegistry.StorageTerminalName);
-        var rules = new ButtonAppearance("button_stack", "terminal_button_stacking_tip");
+        var storage = UiActionScope.View(TerminalRegistry.StorageTerminalName);
+        var rules = new UiActionAppearance("button_stack", "terminal_button_stacking_tip");
         // After the sort order (0) and sort direction (10) buttons of the storage view.
-        registry.AddAction(new TerminalAction(ActionId, 20, TerminalActionPlacement.Rail(TerminalRailSide.Left), storage,
+        registry.AddAction(new UiDockAction(ActionId, 20, UiActionPlacement.Rail(TerminalRailSide.Left), storage,
             StackingModule.IsInstalled, _ => rules,
             context => context.Commands.PushScreen(platform.CreateRulesScreen(context.Window))));
 
@@ -113,9 +113,9 @@ public static class StackingFeature
     private static void AddQuick(TerminalRegistry registry, string id, int order,
         Func<StackingQuickSelection, TerminalContext, bool> shows, string icon, string tooltip, Action<TerminalContext> press)
     {
-        var appearance = new ButtonAppearance(icon, tooltip);
-        registry.AddAction(new TerminalAction(id, order, TerminalActionPlacement.Rail(TerminalRailSide.Right),
-            TerminalActionScope.View(TerminalRegistry.StorageTerminalName), context => shows(Classify(context), context),
+        var appearance = new UiActionAppearance(icon, tooltip);
+        registry.AddAction(new UiDockAction(id, order, UiActionPlacement.Rail(TerminalRailSide.Right),
+            UiActionScope.View(TerminalRegistry.StorageTerminalName), context => shows(Classify(context), context),
             _ => appearance, press));
     }
 

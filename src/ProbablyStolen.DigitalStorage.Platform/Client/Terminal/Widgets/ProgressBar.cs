@@ -13,14 +13,14 @@ internal static class ProgressBar
     /// <summary>Adds a bar as wide as its parent allows and returns its fill, sized by <see cref="Set"/>.</summary>
     internal static RectTransform Add(RectTransform parent, string name)
     {
-        var track = new GameObject(name, typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+        var track = UiComponentFactory.CreateImage(name).Image;
         track.transform.SetParent(parent, false);
         track.color = Track;
         track.raycastTarget = false;
         var layout = track.gameObject.AddComponent<LayoutElement>();
         layout.minHeight = layout.preferredHeight = Height;
         layout.flexibleWidth = 1f;
-        var fill = new GameObject("fill", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+        var fill = UiComponentFactory.CreateImage("fill").Image;
         fill.transform.SetParent(track.transform, false);
         fill.color = Fill;
         fill.raycastTarget = false;

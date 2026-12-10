@@ -56,19 +56,19 @@ public static class ExtractDestinationFeature
     /// <param name="setValue">Updates the shared priority.</param>
     /// <param name="placement">Optional placement on the storage view.</param>
     public static void Register(TerminalRegistry registry, Func<ExtractionPriority> getValue, Action<ExtractionPriority> setValue,
-        TerminalActionPlacement? placement = null)
+        UiActionPlacement? placement = null)
     {
         if (registry == null) throw new ArgumentNullException(nameof(registry));
         if (getValue == null) throw new ArgumentNullException(nameof(getValue));
         if (setValue == null) throw new ArgumentNullException(nameof(setValue));
 
-        registry.AddAction(new TerminalAction(ActionId, 15, placement ?? TerminalActionPlacement.Rail(TerminalRailSide.Left),
-            TerminalActionScope.View(TerminalRegistry.StorageTerminalName), _ => true, _ => Appearance(getValue()),
+        registry.AddAction(new UiDockAction(ActionId, 15, placement ?? UiActionPlacement.Rail(TerminalRailSide.Left),
+            UiActionScope.View(TerminalRegistry.StorageTerminalName), _ => true, _ => Appearance(getValue()),
             _ => setValue(ExtractionOrder.Next(getValue()))));
     }
 
     /// <summary>Uses the preferred inventory's icon and tooltip on the destination switch.</summary>
-    public static ButtonAppearance Appearance(ExtractionPriority priority) => priority == ExtractionPriority.CounterFirst
-        ? new ButtonAppearance("button_extract_counter", TooltipKey, "terminal_extract_counter_first")
-        : new ButtonAppearance("button_extract_warehouse", TooltipKey, "terminal_extract_warehouse_first");
+    public static UiActionAppearance Appearance(ExtractionPriority priority) => priority == ExtractionPriority.CounterFirst
+        ? new UiActionAppearance("button_extract_counter", TooltipKey, "terminal_extract_counter_first")
+        : new UiActionAppearance("button_extract_warehouse", TooltipKey, "terminal_extract_warehouse_first");
 }

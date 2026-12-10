@@ -29,7 +29,7 @@ public sealed class CategoryColumnModelTests
     [TestCase(SizeTier.Large, 198, 36)]
     public void Column_IsThreeSlotsWideWithHalfSlotRows(SizeTier tier, int column, int row)
     {
-        var slots = SlotMetrics.Create(tier, tier, IconMarginTier.Standard, SizeTier.Default);
+        var slots = UiMetricsSnapshot.Create(tier, tier, IconMarginTier.Standard, SizeTier.Default);
 
         Assert.That(CategoryColumnModel.GetWidth(slots), Is.EqualTo(column));
         Assert.That(CategoryColumnModel.GetRowHeight(slots), Is.EqualTo(row));

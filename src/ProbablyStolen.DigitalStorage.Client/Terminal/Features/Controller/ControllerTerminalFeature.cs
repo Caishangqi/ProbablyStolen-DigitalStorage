@@ -22,19 +22,17 @@ public static class ControllerTerminalFeature
     /// <summary>Creates and freezes the registry of one controller window.</summary>
     /// <param name="config">Stores registered setting values.</param>
     /// <param name="diagnostic">Receives refused registrations.</param>
-    /// <param name="createView">Creates the network status view for a window.</param>
-    /// <param name="createModulesScreen">Creates the module page for a window.</param>
+    /// <param name="openModules">Opens the native module page.</param>
     public static TerminalRegistry CreateRegistry(IConfigManager config, Action<string> diagnostic,
-        Func<object, object> createView, Func<object, ITerminalScreen> createModulesScreen)
+        Action<TerminalContext> openModules)
     {
         if (config == null) throw new ArgumentNullException(nameof(config));
         if (diagnostic == null) throw new ArgumentNullException(nameof(diagnostic));
-        if (createView == null) throw new ArgumentNullException(nameof(createView));
 
         var registry = new TerminalRegistry(config, diagnostic, TerminalName);
         registry.AddDock(TerminalRailSide.Left, StorageTerminalFeature.LeftDockTitleKey);
-        registry.AddTerminal(new TerminalDefinition(TerminalName, 0, "controller_name", _ => true, createView));
-        ModulesFeature.Register(registry, createModulesScreen);
+        registry.AddTerminal(new TerminalDefinition(TerminalName, 0, "controller_name", _ => true, _ => new object()));
+        ModulesFeature.Register(registry, openModules);
         registry.Freeze();
         return registry;
     }

@@ -1,3 +1,4 @@
+using System;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
 using TMPro;
@@ -10,7 +11,7 @@ internal sealed class TerminalLoadOverlay
 {
     private readonly Image _backdrop;
     private readonly RectTransform _fill;
-    private readonly CustomUIElement _phase;
+    private readonly UiText _phase;
     private readonly ModText _text;
     private TerminalLoadProgress? _lastProgress;
 
@@ -27,12 +28,12 @@ internal sealed class TerminalLoadOverlay
             new Vector2(0f, 8f), new Vector2(0f, 16f));
         _fill = AddImage(track.rectTransform, "fill", new Color32(163, 196, 178, 255)).rectTransform;
         Bounds(_fill, Vector2.zero, new Vector2(0f, 1f), Vector2.zero, Vector2.zero);
-        var builder = new CustomUIBuilder(CustomUIManager.Instance, window, _backdrop.rectTransform);
-        builder.AddLabel(string.Empty);
-        _phase = builder.Last;
-        Bounds(_phase.Rect, new Vector2(0.08f, 0.5f), new Vector2(0.92f, 0.5f),
+        var phase = new UiComponentFactory().CreateText(_backdrop.rectTransform, string.Empty, "terminal_load_phase");
+        if (phase.Value == null) throw new InvalidOperationException(phase.Error!.Message);
+        _phase = phase.Value;
+        Bounds((RectTransform)_phase.Root.transform, new Vector2(0.08f, 0.5f), new Vector2(0.92f, 0.5f),
             new Vector2(0f, -26f), new Vector2(0f, 4f));
-        if (_phase.text != null) _phase.text.alignment = TextAlignmentOptions.Center;
+        _phase.Text.alignment = TextAlignmentOptions.Center;
     }
 
     internal void Show()
@@ -59,13 +60,13 @@ internal sealed class TerminalLoadOverlay
         };
         _fill.anchorMax = new Vector2(progress.Total > 0 ? (float)progress.Completed / progress.Total : 0f, 1f);
         var phase = _text.Get(key);
-        _phase.SetText(progress.Total > 0 ? _text.Get("terminal_load_count", phase, progress.Completed, progress.Total) : phase);
+        _phase.Text.text = progress.Total > 0 ? _text.Get("terminal_load_count", phase, progress.Completed, progress.Total) : phase;
     }
 
     internal void Failed()
     {
         _fill.anchorMax = new Vector2(0f, 1f);
-        _phase.SetText(_text.Get("terminal_load_failed"));
+        _phase.Text.text = _text.Get("terminal_load_failed");
     }
 
     internal bool Covers(Vector2 point, Camera? camera) =>
@@ -75,7 +76,7 @@ internal sealed class TerminalLoadOverlay
 
     private static Image AddImage(Transform parent, string name, Color32 color, bool raycast = false)
     {
-        var image = new GameObject(name, typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+        var image = UiComponentFactory.CreateImage(name).Image;
         image.transform.SetParent(parent, false);
         image.color = color;
         image.raycastTarget = raycast;

@@ -20,13 +20,13 @@ public static class TerminalStyleFeature
         size =>
         {
             var name = size.ToString().ToLowerInvariant();
-            return new ButtonAppearance("button_size_" + name, "terminal_button_size_tip", "terminal_size_" + name);
+            return new UiActionAppearance("button_size_" + name, "terminal_button_size_tip", "terminal_size_" + name);
         });
 
     /// <summary>Registers the toggle after the modules button.</summary>
     public static void Register(TerminalRegistry registry)
     {
         if (registry == null) throw new ArgumentNullException(nameof(registry));
-        registry.AddSetting(TerminalStyle, 10, TerminalActionPlacement.Rail(TerminalRailSide.Left), TerminalActionScope.AllViews);
+        registry.AddViewSize(TerminalStyle, 10, UiActionPlacement.Rail(TerminalRailSide.Left), UiActionScope.AllViews);
     }
 }

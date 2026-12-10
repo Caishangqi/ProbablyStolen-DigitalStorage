@@ -94,14 +94,10 @@ internal sealed class NativeButtonTooltip
         var overlayRoot = manager.GetLayerRoot("overlay");
         if (overlayRoot == null || !overlayRoot.TryGetComponent<Canvas>(out var overlay)) return false;
 
-        var clone = Object.Instantiate(prefab, overlayRoot, false);
-        clone.name = "Digital Storage Button Tooltip";
-        clone.SetActive(false);
-        var canvasGroup = clone.GetComponent<CanvasGroup>() ?? clone.AddComponent<CanvasGroup>();
-        canvasGroup.blocksRaycasts = false;
-        clone.GetComponent<ContentSizeFitter>().horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
-        _popup = (RectTransform)clone.transform;
-        _label = _popup.GetChild(0).GetComponent<TextMeshProUGUI>();
+        var result = UiComponentFactory.CreateButtonTooltip(prefab, overlayRoot);
+        if (result.Value is not { } tooltip) return false;
+        _popup = tooltip.Rect;
+        _label = tooltip.Text;
         // The native prefab shrinks its text to fit; the hint grows to fit its text instead, at the largest size.
         if (_label.enableAutoSizing)
         {

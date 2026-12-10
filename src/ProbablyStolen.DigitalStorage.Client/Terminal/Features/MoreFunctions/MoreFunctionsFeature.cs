@@ -12,13 +12,13 @@ internal static class MoreFunctionsFeature
 {
     internal const string IconKey = "button_functions";
 
-    internal static TerminalActionPlacement Placement { get; } = TerminalActionPlacement.Group(TerminalActionGroupDefinition.MoreFunctionsId);
+    internal static UiActionPlacement Placement { get; } = UiActionPlacement.Group(UiActionGroupDefinition.MoreFunctionsId);
 
-    internal static TerminalActionGroupDefinition Definition { get; } = new(TerminalRailSide.Left,
-        TerminalActionScope.View(TerminalRegistry.StorageTerminalName), 15,
-        _ => new TerminalActionAppearance(TerminalActionIcon.Functions, "More functions"));
+    internal static UiActionGroupDefinition Definition { get; } = new(TerminalRailSide.Left,
+        UiActionScope.View(TerminalRegistry.StorageTerminalName), 15,
+        _ => new UiActionState(UiActionIcon.Functions, "More functions"));
 
-    internal static ButtonAppearance Appearance { get; } = new(IconKey, "terminal_button_functions_tip");
+    internal static UiActionAppearance Appearance { get; } = new(IconKey, "terminal_button_functions_tip");
 
     internal static void RegisterActions(TerminalRegistry registry, Func<object, ITerminalScreen> createDisplaySettings,
         Func<ExtractionPriority> getExtraction, Action<ExtractionPriority> setExtraction,

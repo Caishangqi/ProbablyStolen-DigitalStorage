@@ -18,6 +18,7 @@ internal sealed class CategoryConfigScreen : SubScreen
     private const float CountWidth = 72f;
     private readonly CategoryConfigEditor _editor;
     private ScrollRect? _scroll;
+    private readonly float? _returnScroll;
 
     internal CategoryConfigScreen(TerminalWindowHost window) : base(window)
     {
@@ -25,11 +26,17 @@ internal sealed class CategoryConfigScreen : SubScreen
         _editor = new CategoryConfigEditor(new CategoryConfigStore(data, window.WriteDiagnostic));
     }
 
+    private CategoryConfigScreen(CategoryConfigScreen previous) : base(previous.Window)
+    {
+        _editor = previous._editor;
+        _returnScroll = CategoryPageLayout.Offset(previous._scroll);
+    }
+
     public override string ScreenId => CategoryTerminalFeature.ConfigScreenId;
 
     internal override bool FitsContent => true;
 
-    protected override bool BuildContent(CustomUIBuilder builder)
+    protected override bool BuildContent(UiComposition builder)
     {
         var text = Window.Text;
         var config = _editor.Config;
@@ -44,9 +51,9 @@ internal sealed class CategoryConfigScreen : SubScreen
         foreach (var category in categories) BuildRow(builder, category, width, editable);
         if (categories.Count == 0)
         {
-            builder.AddLabel(text.Get("category_config_empty"));
-            RuleCardWidgets.FixWidth(builder.Last.root, width);
-            CategoryPageLayout.Muted(builder.Last);
+            var emptyLabel = builder.AddLabel(text.Get("category_config_empty"));
+            RuleCardWidgets.FixWidth(emptyLabel.Root, width);
+            CategoryPageLayout.Muted(emptyLabel);
         }
 
         builder.End();
@@ -55,7 +62,7 @@ internal sealed class CategoryConfigScreen : SubScreen
         builder.BeginRow(CategoryPageLayout.Gap, TextAnchor.MiddleLeft);
         RuleCardWidgets.FixWidth(builder.CurrentContainer.gameObject, CategoryPageLayout.BodyWidth);
         builder.AddFlexibleSpace();
-        var add = TerminalButtonView.AddIcon(builder, Window.ButtonIcons, ButtonIcons.Add, false, Add, RuleCardWidgets.ControlHeight);
+        var add = UiIconButton.AddIcon(builder, Window.ButtonIcons, ButtonIcons.Add, false, Add, RuleCardWidgets.ControlHeight);
         CategoryPageLayout.Enable(add, editable && config!.CanAdd);
         TerminalTooltipPresenter.SetButtonText(add, text.Get(editable && !config!.CanAdd ? "category_config_limit" : "category_config_add_tip"));
         builder.End();
@@ -64,10 +71,14 @@ internal sealed class CategoryConfigScreen : SubScreen
         return true;
     }
 
-    /// <summary>Shows the categories as the pages above left them.</summary>
-    internal override void OnRevealed() => Edit(() => true);
+    internal override SubScreen CreateReturnPage() => new CategoryConfigScreen(this);
 
-    private void BuildRow(CustomUIBuilder builder, TerminalCategory category, float width, bool editable)
+    internal override void FitPrepared()
+    {
+        if (_returnScroll is { } offset) CategoryPageLayout.RestoreScroll(_scroll, offset);
+    }
+
+    private void BuildRow(UiComposition builder, TerminalCategory category, float width, bool editable)
     {
         var text = Window.Text;
         var id = category.Id;
@@ -75,21 +86,21 @@ internal sealed class CategoryConfigScreen : SubScreen
         if (CategoryStripe.ColorOf(category) is { } color)
             CategoryStripe.Add(builder.CurrentContainer.gameObject, color, 1f, RuleCardWidgets.CardPadding);
         var buttons = 2 * (RuleCardWidgets.ControlHeight + CategoryPageLayout.Gap);
-        builder.AddInput(text.Get("category_name_placeholder"), category.Name ?? string.Empty,
+        var nameInput = builder.AddInput(text.Get("category_name_placeholder"), category.Name ?? string.Empty,
             name => Edit(() => _editor.Rename(id, name)));
-        RuleCardWidgets.SetSize(builder.Last, width - 2 * RuleCardWidgets.CardPadding - CountWidth - buttons - CategoryPageLayout.Gap,
+        RuleCardWidgets.SetSize(nameInput, width - 2 * RuleCardWidgets.CardPadding - CountWidth - buttons - CategoryPageLayout.Gap,
             RuleCardWidgets.ControlHeight);
-        InputEllipsis.Attach(builder.Last);
-        SearchInputs.AttachClear(builder.Last, focus: true);
-        CategoryPageLayout.Enable(builder.Last, editable);
-        builder.AddLabel(text.Get("category_rule_count", category.Rules.Count));
-        RuleCardWidgets.FixWidth(builder.Last.root, CountWidth);
-        CategoryPageLayout.Muted(builder.Last);
-        var edit = TerminalButtonView.AddIcon(builder, Window.ButtonIcons, "button_edit", false, () => Open(id),
+        InputEllipsis.Attach(nameInput);
+        SearchInputs.AttachClear(nameInput, focus: true);
+        CategoryPageLayout.Enable(nameInput, editable);
+        var countLabel = builder.AddLabel(text.Get("category_rule_count", category.Rules.Count));
+        RuleCardWidgets.FixWidth(countLabel.Root, CountWidth);
+        CategoryPageLayout.Muted(countLabel);
+        var edit = UiIconButton.AddIcon(builder, Window.ButtonIcons, "button_edit", false, () => Open(id),
             RuleCardWidgets.ControlHeight);
         CategoryPageLayout.Enable(edit, editable);
         TerminalTooltipPresenter.SetButtonText(edit, text.Get("category_edit_tip"));
-        var delete = TerminalButtonView.AddIcon(builder, Window.ButtonIcons, "button_delete", false,
+        var delete = UiIconButton.AddIcon(builder, Window.ButtonIcons, "button_delete", false,
             () => Edit(() => _editor.Remove(id)), RuleCardWidgets.ControlHeight);
         CategoryPageLayout.Enable(delete, editable);
         TerminalTooltipPresenter.SetButtonText(delete, text.Get("category_delete_tip"));
@@ -107,10 +118,8 @@ internal sealed class CategoryConfigScreen : SubScreen
 
     private void Edit(Func<bool> edit)
     {
-        var offset = CategoryPageLayout.Offset(_scroll);
+        if (!Window.IsTopScreen(this)) return;
         edit();
         RefreshContent();
-        Window.FitSubScreenContent(this);
-        CategoryPageLayout.RestoreScroll(_scroll, offset);
     }
 }

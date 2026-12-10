@@ -45,6 +45,7 @@ internal sealed class PopupDropdown
     private RectTransform? _popup;
     private RectTransform? _anchor;
     private RectTransform? _list;
+    private ScrollRect? _scroll;
     private float? _preferredWidth;
     private PopupDropdownHover? _hover;
     private IReadOnlyList<DropdownOption> _options = Array.Empty<DropdownOption>();
@@ -54,7 +55,7 @@ internal sealed class PopupDropdown
     private bool[]? _checks;
     private Action<IReadOnlyList<int>>? _confirm;
     private Func<int, string>? _confirmLabel;
-    private CustomUIElement? _confirmButton;
+    private UiButton? _confirmButton;
 
     internal PopupDropdown(CustomUIWindow window, ModText text, Func<string, string, bool> matches)
     {
@@ -65,60 +66,61 @@ internal sealed class PopupDropdown
 
     internal bool IsOpen => _popup != null;
 
-    internal bool IsOpenFor(CustomUIElement field) => _popup != null && _anchor == field.Rect;
+    internal bool IsOpenFor(UiButton field) => _popup != null && _anchor == field.Rect;
 
-    internal static CustomUIElement AddField(CustomUIBuilder builder, string value, float width, Action onClick)
+    internal bool IsAnchoredIn(RectTransform subtree) => _popup != null && _anchor != null && _anchor.IsChildOf(subtree);
+
+    internal static UiButton AddField(UiComposition builder, string value, float width, Action onClick)
     {
-        builder.AddPointerButton(value, onClick);
-        var field = builder.Last;
+        var field = builder.AddPointerButton(value, onClick);
         StyleField(field, width);
         return field;
     }
 
-    internal static void StyleField(CustomUIElement field, float width)
+    internal static void StyleField(UiButton field, float width)
     {
-        if (field.image != null)
+        if (field.Image != null)
         {
-            field.image.sprite = MachineryStyle.PlateNotched;
-            field.image.type = Image.Type.Sliced;
-            field.image.pixelsPerUnitMultiplier = 0.5f;
-            field.image.color = FieldHover;
+            field.Image.sprite = MachineryStyle.PlateNotched;
+            field.Image.type = Image.Type.Sliced;
+            field.Image.pixelsPerUnitMultiplier = 0.5f;
+            field.Image.color = FieldHover;
         }
 
-        if (field.button != null)
+        if (field.Button != null)
         {
-            field.button.transition = Selectable.Transition.ColorTint;
-            var colors = field.button.colors;
+            field.Button.transition = Selectable.Transition.ColorTint;
+            var colors = field.Button.colors;
             colors.normalColor = FieldNormalTint;
             colors.highlightedColor = Color.white;
             colors.pressedColor = Color.white;
             colors.selectedColor = FieldNormalTint;
             colors.disabledColor = new Color(0.45f, 0.45f, 0.45f, 1f);
-            field.button.colors = colors;
-            ShowNormalNow(field.button, colors.normalColor);
+            field.Button.colors = colors;
+            ShowNormalNow(field.Button, colors.normalColor);
         }
 
-        if (field.root.GetComponent<HorizontalLayoutGroup>() is { } layout)
+        if (field.Root.GetComponent<HorizontalLayoutGroup>() is { } layout)
         {
             layout.padding = new RectOffset(8, 22, 0, 0);
             layout.childAlignment = TextAnchor.MiddleLeft;
         }
 
-        if (field.text != null)
+        if (field.Text != null)
         {
-            field.text.color = MachineryStyle.BODY_TEXT;
-            field.text.alignment = TextAlignmentOptions.MidlineLeft;
-            field.text.overflowMode = TextOverflowModes.Ellipsis;
-            field.text.enableWordWrapping = false;
+            field.Text.color = MachineryStyle.BODY_TEXT;
+            field.Text.alignment = TextAlignmentOptions.MidlineLeft;
+            field.Text.overflowMode = TextOverflowModes.Ellipsis;
+            field.Text.enableWordWrapping = false;
             // The label takes the field's free width instead of its text width, so long values are cut with an ellipsis.
-            var label = field.text.GetComponent<LayoutElement>() ?? field.text.gameObject.AddComponent<LayoutElement>();
+            var label = field.Text.GetComponent<LayoutElement>() ?? field.Text.gameObject.AddComponent<LayoutElement>();
             label.layoutPriority = 2;
             label.preferredWidth = 0f;
             label.flexibleWidth = 1f;
         }
 
-        Size(field.root, width, 28f);
-        var arrow = PixelArrow.Add(field.root.transform, PixelArrow.Direction.Down, MachineryStyle.BODY_TEXT);
+        Size(field.Root, width, 28f);
+        var arrow = PixelArrow.Add(field.Root.transform, PixelArrow.Direction.Down, MachineryStyle.BODY_TEXT);
         arrow.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
         var rect = arrow.rectTransform;
         rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(1f, 0.5f);
@@ -129,7 +131,7 @@ internal sealed class PopupDropdown
     /// Opens a list where each row toggles a tick instead of choosing, with a confirm button under it. Ticks survive
     /// searching; confirming passes the ticked options in list order.
     /// </summary>
-    internal void OpenChecklist(CustomUIElement field, IReadOnlyList<DropdownOption> options, IReadOnlyList<bool> ticked,
+    internal void OpenChecklist(UiButton field, IReadOnlyList<DropdownOption> options, IReadOnlyList<bool> ticked,
         Func<int, string> confirmLabel, Action<IReadOnlyList<int>> confirm, string? searchPlaceholder = null,
         float? preferredWidth = null, string? searchHintKey = null)
     {
@@ -139,20 +141,27 @@ internal sealed class PopupDropdown
         _checks = ticked.ToArray();
         _confirm = confirm ?? throw new ArgumentNullException(nameof(confirm));
         _confirmLabel = confirmLabel ?? throw new ArgumentNullException(nameof(confirmLabel));
-        var builder = new CustomUIBuilder(CustomUIManager.Instance, _window, _popup);
-        builder.AddPointerButton(confirmLabel(_checks.Count(tick => tick)), Confirm);
-        _confirmButton = builder.Last;
-        _popup.sizeDelta += new Vector2(0f, LayoutUtility.GetPreferredHeight(_confirmButton.Rect) + Spacing);
-        Place(_popup.sizeDelta.x, _popup.sizeDelta.y);
-        RebuildList();
+        try
+        {
+            var builder = new UiComposition(_window, _popup);
+            _confirmButton = builder.AddPointerButton(confirmLabel(_checks.Count(tick => tick)), Confirm);
+            _popup.sizeDelta += new Vector2(0f, LayoutUtility.GetPreferredHeight(_confirmButton.Rect) + Spacing);
+            Place(_popup.sizeDelta.x, _popup.sizeDelta.y);
+            RebuildList(_search, _checks, opening: true);
+        }
+        catch
+        {
+            Close();
+            throw;
+        }
     }
 
-    internal void Open(CustomUIElement field, IReadOnlyList<DropdownOption> options, int selected, Action<int> choose,
+    internal void Open(UiButton field, IReadOnlyList<DropdownOption> options, int selected, Action<int> choose,
         string? searchPlaceholder = null, float? preferredWidth = null, IDropdownOptionHover? hover = null,
         string? searchHintKey = null)
     {
         Close();
-        if (!_window.IsAlive || field.root == null)
+        if (!_window.IsAlive || field.Root == null)
         {
             hover?.Dispose();
             return;
@@ -164,11 +173,26 @@ internal sealed class PopupDropdown
         _choose = choose;
         _search = string.Empty;
 
-        var root = new GameObject("digital_storage_dropdown_list", typeof(RectTransform));
+        try
+        {
+            BuildPopup(field.Rect, options, searchPlaceholder, searchHintKey, hover);
+        }
+        catch
+        {
+            if (_hover == null) hover?.Dispose();
+            Close();
+            throw;
+        }
+    }
+
+    private void BuildPopup(RectTransform anchor, IReadOnlyList<DropdownOption> options, string? searchPlaceholder,
+        string? searchHintKey, IDropdownOptionHover? hover)
+    {
+        var root = UiComponentFactory.CreateRect("digital_storage_dropdown_list").gameObject;
         _popup = (RectTransform)root.transform;
         _popup.SetParent(_window.Rect, false);
         root.AddComponent<LayoutElement>().ignoreLayout = true;
-        var background = root.AddComponent<Image>();
+        var background = UiComponentFactory.AttachImage((RectTransform)root.transform);
         background.sprite = MachineryStyle.Intake;
         background.type = Image.Type.Sliced;
         background.pixelsPerUnitMultiplier = 0.5f;
@@ -180,38 +204,39 @@ internal sealed class PopupDropdown
         column.childForceExpandWidth = true;
         column.childForceExpandHeight = false;
 
-        var builder = new CustomUIBuilder(CustomUIManager.Instance, _window, _popup);
+        var builder = new UiComposition(_window, _popup);
         var searchHeight = 0f;
         TMP_InputField? searchInput = null;
         if (searchPlaceholder != null)
         {
-            builder.AddInput(searchPlaceholder, string.Empty, null, null, typed =>
+            var search = builder.AddInput(searchPlaceholder, string.Empty, onTyping: typed =>
             {
-                _search = typed ?? string.Empty;
-                RebuildList();
+                if (_popup == null || _popup.gameObject != root) return;
+                if (!RebuildList(typed ?? string.Empty, _checks) && _popup != null && _popup.gameObject == root)
+                    searchInput?.SetTextWithoutNotify(_search);
             });
-            Size(builder.Last.root, -1f, 28f);
-            SearchInputs.AttachPlain(builder.Last, _text, searchHintKey == null ? searchPlaceholder : _text.Get(searchHintKey));
-            searchInput = builder.Last.input;
+            Size(search.Root, -1f, 28f);
+            SearchInputs.AttachPlain(search, _text, searchHintKey == null ? searchPlaceholder : _text.Get(searchHintKey));
+            searchInput = search.Input;
             searchHeight = 28f + column.spacing;
-            hover ??= new PopupOptionTooltip(options.Select(option => (option.Label, option.Detail ?? string.Empty, (string?)null)).ToArray());
         }
 
         var listHeight = Math.Min(Math.Max(options.Count, 1), VisibleRows) * RowHeight;
-        builder.BeginScroll(listHeight);
-        _list = builder.CurrentContainer;
+        var list = builder.BeginScroll(listHeight);
+        _list = list.Content;
+        _scroll = list.Scroll;
         builder.End();
-        if (hover != null)
+        if (hover != null || searchPlaceholder != null)
         {
-            var scroll = root.GetComponentInChildren<ScrollRect>();
-            _hover = (scroll != null ? scroll.gameObject : root).AddComponent<PopupDropdownHover>();
-            _hover.Initialize(_popup, scroll, hover, Close);
+            _hover = list.Scroll.gameObject.AddComponent<PopupDropdownHover>();
+            hover ??= new PopupOptionTooltip(options.Select(option => (option.Label, option.Detail ?? string.Empty, (string?)null)).ToArray());
+            _hover.Initialize(_popup, list.Scroll, hover, Close);
         }
-        RebuildList();
 
-        var width = Math.Max(_anchor.rect.width, MinimumWidth);
+        var width = Math.Max(anchor.rect.width, MinimumWidth);
         var height = searchHeight + listHeight + 2 * Padding;
         Place(width, height);
+        RebuildList(_search, _checks, opening: true);
         _popup.SetAsLastSibling();
         searchInput?.ActivateInputField();
     }
@@ -223,6 +248,7 @@ internal sealed class PopupDropdown
         _popup = null;
         _anchor = null;
         _list = null;
+        _scroll = null;
         _hover = null;
         _choose = null;
         _checks = null;
@@ -247,35 +273,104 @@ internal sealed class PopupDropdown
         Close();
     }
 
-    private void RebuildList()
+    private bool RebuildList(string search, bool[]? checks, bool opening = false)
     {
-        _hover?.InvalidateHover();
-        if (_list == null || !_window.IsAlive) return;
-        CustomUIBuilder.ClearContainer(_list);
-        var builder = new CustomUIBuilder(CustomUIManager.Instance, _window, _list);
-        var query = _search.Trim();
-        for (var index = 0; index < _options.Count; index++)
+        var previous = _list;
+        var scroll = _scroll;
+        if (previous == null || scroll == null || !_window.IsAlive) return false;
+        RectTransform? candidate = null;
+        UiStaging staging;
+        var prepared = false;
+        try
         {
-            var option = _options[index];
-            if (query.Length > 0 && !_matches(option.SearchLabel, query)) continue;
-            var chosen = index;
-            var label = option.Detail is { Length: > 0 } detail
-                ? option.Label + "  <color=" + MutedColor + ">" + detail + "</color>"
-                : option.Label;
-            builder.AddPointerButton(label, () => Choose(chosen));
-            ChecklistRowStyle.Apply(builder.Last, _checks != null ? _checks[index] : index == _selected, RowHeight - 2f);
-            _hover?.Bind(builder.Last.root, index);
+            candidate = UiComponentFactory.CreateRect(previous.name);
+            staging = new UiStaging(candidate.gameObject);
+            candidate.SetParent(previous.parent, false);
+            CopyListLayout(previous, candidate);
+            var builder = new UiComposition(_window, candidate);
+            var query = search.Trim();
+            for (var index = 0; index < _options.Count; index++)
+            {
+                var option = _options[index];
+                if (query.Length > 0 && !_matches(option.SearchLabel, query)) continue;
+                var chosen = index;
+                var label = option.Detail is { Length: > 0 } detail
+                    ? option.Label + "  <color=" + MutedColor + ">" + detail + "</color>"
+                    : option.Label;
+                var button = builder.AddPointerButton(label, () =>
+                {
+                    if (ReferenceEquals(_list, candidate) && candidate != null && candidate.gameObject.activeInHierarchy)
+                        Choose(chosen);
+                });
+                ChecklistRowStyle.Apply(button, checks != null ? checks[index] : index == _selected, RowHeight - 2f);
+                _hover?.Bind(button.Root, index);
+            }
+
+            var confirmText = checks != null && !ReferenceEquals(checks, _checks)
+                ? _confirmLabel?.Invoke(checks.Count(tick => tick)) : null;
+            LayoutRebuilder.ForceRebuildLayoutImmediate(candidate);
+            if (_list != previous || _scroll != scroll || !_window.IsAlive) return false;
+            var position = previous.anchoredPosition;
+            var maxOffset = Mathf.Max(0f, candidate.rect.height - scroll.viewport.rect.height);
+            candidate.anchoredPosition = new Vector2(position.x, Mathf.Clamp(position.y, 0f, maxOffset));
+            if (confirmText != null && _confirmButton?.Text != null) _confirmButton.Text.text = confirmText;
+            prepared = true;
         }
+        catch (Exception error) when (!opening)
+        {
+            Debug.LogWarning($"[Digital Storage] Dropdown list rebuild failed ({error.GetType().Name}): {error.Message}");
+            return false;
+        }
+        finally
+        {
+            if (!prepared && candidate != null) UiStaging.Destroy(candidate.gameObject);
+        }
+
+        candidate.SetSiblingIndex(previous.GetSiblingIndex());
+        scroll.content = candidate;
+        scroll.StopMovement();
+        _list = candidate;
+        _search = search;
+        _checks = checks;
+        _hover?.InvalidateHover();
+        UiStaging.Destroy(previous.gameObject);
+        staging.Remove();
+        return true;
+    }
+
+    private static void CopyListLayout(RectTransform source, RectTransform candidate)
+    {
+        var layout = UiMissingComponentException.Require(source.GetComponent<VerticalLayoutGroup>(), "dropdown list layout");
+        var fitter = UiMissingComponentException.Require(source.GetComponent<ContentSizeFitter>(), "dropdown list size fitter");
+        candidate.pivot = source.pivot;
+        candidate.anchorMin = source.anchorMin;
+        candidate.anchorMax = source.anchorMax;
+        candidate.sizeDelta = source.sizeDelta;
+        candidate.anchoredPosition = source.anchoredPosition;
+        var rows = candidate.gameObject.AddComponent<VerticalLayoutGroup>();
+        var padding = layout.padding;
+        rows.padding = new RectOffset(padding.left, padding.right, padding.top, padding.bottom);
+        rows.spacing = layout.spacing;
+        rows.childAlignment = layout.childAlignment;
+        rows.childControlWidth = layout.childControlWidth;
+        rows.childControlHeight = layout.childControlHeight;
+        rows.childForceExpandWidth = layout.childForceExpandWidth;
+        rows.childForceExpandHeight = layout.childForceExpandHeight;
+        rows.childScaleWidth = layout.childScaleWidth;
+        rows.childScaleHeight = layout.childScaleHeight;
+        rows.reverseArrangement = layout.reverseArrangement;
+        var size = candidate.gameObject.AddComponent<ContentSizeFitter>();
+        size.horizontalFit = fitter.horizontalFit;
+        size.verticalFit = fitter.verticalFit;
     }
 
     private void Choose(int index)
     {
         if (_checks != null)
         {
-            _checks[index] = !_checks[index];
-            if (_confirmButton?.text != null && _confirmLabel != null)
-                _confirmButton.text.text = _confirmLabel(_checks.Count(tick => tick));
-            RebuildList();
+            var checks = (bool[])_checks.Clone();
+            checks[index] = !checks[index];
+            RebuildList(_search, checks);
             return;
         }
 

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Api;
-using ProbablyStolen.DigitalStorage.Api.Client.Tooltips;
+using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Api.Content;
 using ProbablyStolen.DigitalStorage.Client.Initialization;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
@@ -35,7 +35,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Composition;
 public sealed class PlatformComposition : IDisposable
 {
     private readonly ButtonIcons _buttonIcons;
-    private readonly SlotMetricsService _slotMetrics;
+    private readonly UiMetricsService _slotMetrics;
     // Only for the startup and shutdown status lines, which players need in every report.
     private readonly ModLog _log;
     private readonly PlatformLogs _logs;
@@ -47,6 +47,7 @@ public sealed class PlatformComposition : IDisposable
     private readonly StorageContentRegistration _content;
     private readonly ItemContentService _itemContent;
     private readonly CellWorkbenchItem _workbench;
+    private readonly NativeItemWindows _nativeWindows;
     private readonly CellHealth _health;
     private readonly CellRecovery _recovery;
     private readonly LegacyMigration _migration;
@@ -94,10 +95,10 @@ public sealed class PlatformComposition : IDisposable
         DigitalStorageSettings settings, StorageVendors vendors, StorageManualItem manual, DigitalStorageNetwork network, NetworkSprites networkSprites,
         NetworkSprites logisticsSprites,
         NativeCustomerCatalog customers,
-        TerminalSearchComposition search, CellWorkbenchItem workbench,
+        TerminalSearchComposition search, CellWorkbenchItem workbench, NativeItemWindows nativeWindows,
         DigitalStorageContentService contentApi, TerminalRegistry terminalRegistry, DigitalStorageRuntime runtime,
         GridNetworkPowerCoordinator networkPower, IoPortCoordinator ioPortCoordinator,
-        BusTickManagerService buses, ButtonIcons buttonIcons, SlotMetricsService slotMetrics, CompatibilityDiagnostics compatibility,
+        BusTickManagerService buses, ButtonIcons buttonIcons, UiMetricsService slotMetrics, CompatibilityDiagnostics compatibility,
         IntegrationDecorationCatalog decorations, InventoryPolicies inventoryPolicies, StoredItemEvents storedItems)
     {
         _slotMetrics = slotMetrics ?? throw new ArgumentNullException(nameof(slotMetrics));
@@ -134,6 +135,7 @@ public sealed class PlatformComposition : IDisposable
         _content = content;
         _itemContent = itemContent;
         _workbench = workbench;
+        _nativeWindows = nativeWindows;
         _health = health;
         _recovery = recovery;
         _migration = migration;
@@ -206,7 +208,12 @@ public sealed class PlatformComposition : IDisposable
         var componentDefinition = new StorageComponent();
         var recipe = new StorageCellDisassemblyRecipe(componentDefinition);
         var inventory = new DriveCellInventory(recipe);
-        var slotMetrics = new SlotMetricsService(networkPowerSettings, logs.Ui.Sink(LogVerbosity.Warning, "slot_metrics"));
+        var slotMetrics = new UiMetricsService(networkPowerSettings,
+            logs.Ui.Sink(LogVerbosity.Warning, "slot_metrics"), () =>
+            {
+                var canvas = RenderHandler.current?.windowRoot?.rectTransform.GetComponentInParent<UnityEngine.Canvas>();
+                return (LetterboxManager.GameAreaWidth, LetterboxManager.GameAreaHeight, canvas == null ? 0f : canvas.scaleFactor);
+            }, () => UnityEngine.Time.unscaledTime);
         var compatibility = new CompatibilityDiagnostics(diagnosticLogger, categories.Comp);
         var decorations = new IntegrationDecorationCatalog(notificationFailed: compatibility.ReportDecorationNotificationFailure);
         var diagnostics = new StorageDiagnostics(logs.Content.Sink(LogVerbosity.Error, "content_failure"), () => false);
@@ -250,7 +257,8 @@ public sealed class PlatformComposition : IDisposable
             if (change.Reason is NetworkChangeReason.ConfigChanged or NetworkChangeReason.ItemMetadataChanged) networkPower.Storage.ForgetEntryTexts();
         });
         var contentApi = new DigitalStorageContentService(logs.Content.Sink(LogVerbosity.Warning, "content_api"), diagnostics);
-        var windows = new MachineContentWindow(text, networkPower, networkEvents);
+        var nativeWindows = new NativeItemWindows();
+        var windows = new MachineContentWindow(text, networkPower, networkEvents, nativeWindows);
         var contentSynchronization = new ItemContentSynchronization(ItemContentDefinitions.All, key => text.Get(key),
             logs.Content.Sink(LogVerbosity.Error, "item_content_failed"),
             (state, price) => ItemValueAdjustment.Adjust(state, price, contentApi.MaximumStage));
@@ -265,9 +273,9 @@ public sealed class PlatformComposition : IDisposable
             itemContent.Changed);
         var housing = new MaterialItem(cell);
         var drive = new DriveItem(appearance, windows, inventory, networkEvents, text,
-            () => DriveWindow.Create(text, networkPowerSettings, buttonIcons, slotMetrics, logs.Ui));
+            () => new DriveWindow(text, networkPowerSettings, buttonIcons, slotMetrics, logs.Ui));
         var controller = new ControllerItem(appearance, windows,
-            () => ControllerWindow.Create(text, networkPowerSettings, buttonIcons, slotMetrics, networkPower,
+            () => new ControllerWindow(text, networkPowerSettings, buttonIcons, slotMetrics, networkPower,
                 networkEvents, logs.Ui));
         var terminalRegistry = TerminalFeatures.Create(networkPowerSettings, logs.Ui.Sink(LogVerbosity.Verbose, "terminal_trace"),
             networkPowerSettings.GetItemIdentityLog, networkPowerSettings.GetTerminalKeepOpen,
@@ -283,7 +291,7 @@ public sealed class PlatformComposition : IDisposable
             target => PartitionWindow.Open(text, target, networkPowerSettings, search.Service, logs.Ui,
                 buttonIcons, slotMetrics),
             PartitionWindow.CloseFor,
-            logs.Ui.Sink(LogVerbosity.Warning, "workbench_failed"));
+            logs.Ui.Sink(LogVerbosity.Warning, "workbench_failed"), nativeWindows);
         var modules = new CellModuleFactory(appearance, itemContent.Changed, text, logs.Content.Sink(LogVerbosity.Error, "module_failed"));
         itemContent.SetModulePresenter(modules.Present);
         var goods = new StorageGoods(modules);
@@ -296,7 +304,7 @@ public sealed class PlatformComposition : IDisposable
             logs.Ui.Sink(LogVerbosity.Error, "tooltip_failed"),
             () => new IoPortTooltipContributor(text, networkPowerSettings, coordinator.ReadDisplay));
         var ioPort = new IoPortItem(appearance, windows,
-            _ => IoPortWindow.Create(text, networkPowerSettings, buttonIcons, slotMetrics, coordinator, logs.Ui),
+            _ => new IoPortWindow(text, networkPowerSettings, buttonIcons, slotMetrics, coordinator, logs.Ui),
             coordinator, text);
         var busTargets = new BusTargetResolver(text, () => UnityEngine.Time.frameCount, inventoryPolicies);
         networkPower.Storage.InventorySourceTransferred += () =>
@@ -331,9 +339,9 @@ public sealed class PlatformComposition : IDisposable
             networkPowerSettings, new StorageVendors(text, logs.Content, goods, customers, manualDistribution), manual,
             new DigitalStorageNetwork(identity.Id, text, goods, logs.Content,
                 new DigitalLogisticsNetwork(identity.Id, text, goods, logs.Content), manualDistribution), networkSprites, logisticsSprites,
-            customers, search, workbench,
+            customers, search, workbench, nativeWindows,
             contentApi, terminalRegistry,
-            new DigitalStorageRuntime(networkPower, networkScanner, slotMetrics, logs.Comp.Sink(LogVerbosity.Warning, "public_api"),
+            new DigitalStorageRuntime(networkPower, networkScanner, logs.Comp.Sink(LogVerbosity.Warning, "public_api"),
                 () => eventBus.Post(new TransferRetry())), networkPower, coordinator, buses,
             buttonIcons,
             slotMetrics, compatibility, decorations, inventoryPolicies, storedItems);
@@ -377,8 +385,14 @@ public sealed class PlatformComposition : IDisposable
         try
         {
             _moduleBayHooks = ModuleBayExpansionHooks.Attach(_contentApi);
-            _tooltip.Enable(() => _buttonIcons.Frame("window_frame", 4));
-            _cellLoreLayoutChanges = _contentApi.SubscribeLayoutChanged((item, _) => _tooltip.CellLore.Enqueue(item));
+            _tooltip.Enable(() => _buttonIcons.Frame("window_frame", 4), _slotMetrics);
+            _cellLoreLayoutChanges = _contentApi.SubscribeLayoutChanged((item, _) =>
+            {
+                _tooltip.CellLore.Enqueue(item);
+                if (item.parentInventory?.GetParentItem()?.contentWindow is CellWorkbenchPixelWindow workbench &&
+                    workbench.VisibleModuleBay is { } bay && ReferenceEquals(CellUpgradeInventory.Bay(item), bay))
+                    workbench.RefreshLayout();
+            });
             _content.Enable();
             _manual.Enable();
             _vendors.Enable();
@@ -400,7 +414,8 @@ public sealed class PlatformComposition : IDisposable
             ModHook.OnNewGameStarted += _itemContent.NewGame;
             ModHook.OnNewGameStarted += OnIoPortNewGameStarted;
             ModHook.OnNewGameStarted += OnBusNewGameStarted;
-            ModHook.OnGameLoadedNormal += OnGameLoaded;
+            ModHook.OnGameLoadedInit += CloseSessionWindows;
+        ModHook.OnGameLoadedNormal += OnGameLoaded;
             // Order matters: audit the restored pages, backfill item types, then migrate pending cells.
             ModHook.OnGameLoadedLate += _health.Run;
             ModHook.OnGameLoadedLate += _typeBackfill.Run;
@@ -435,7 +450,7 @@ public sealed class PlatformComposition : IDisposable
                 error => _logs.Storage.Warning("night_settlement_failed",
                     $"Stored items could not settle for the night ({error.GetType().Name}).")));
             ExposeRuntime(_runtime);
-            ExposeTooltipService(_tooltip.Service);
+            ExposeUiService(_tooltip.Service);
             ExposeContent(_contentApi);
             // Subscribed before the integrations, so a plugin ending a stopped run finds no cells of the previous game.
             ModHook.OnGameLoadedInit += _runtime.OnGameLoading;
@@ -471,6 +486,8 @@ public sealed class PlatformComposition : IDisposable
 
         _isEnabled = false;
         _isDisposed = true;
+        _nativeWindows.CloseAll(disabling: true);
+        PartitionWindow.CloseCurrent();
         _cellLoreLayoutChanges?.Dispose();
         _cellLoreLayoutChanges = null;
         _tooltip.Dispose();
@@ -490,6 +507,7 @@ public sealed class PlatformComposition : IDisposable
         ModHook.OnNewGameStarted -= _itemContent.NewGame;
         ModHook.OnNewGameStarted -= OnIoPortNewGameStarted;
         ModHook.OnNewGameStarted -= OnBusNewGameStarted;
+        ModHook.OnGameLoadedInit -= CloseSessionWindows;
         ModHook.OnGameLoadedNormal -= OnGameLoaded;
         ModHook.OnGameLoadedLate -= _health.Run;
         _health.Detach();
@@ -520,8 +538,6 @@ public sealed class PlatformComposition : IDisposable
         _networkPower.CloseRefills();
         _busHooks = null;
         _buses.Dispose();
-        TerminalWindow.CloseCurrent();
-        PartitionWindow.CloseCurrent();
         _buttonIcons.Dispose();
         ModHook.OnGameLoadedInit -= _runtime.OnGameLoading;
         if (_integrations != null)
@@ -534,7 +550,7 @@ public sealed class PlatformComposition : IDisposable
         _settings.ClearIntegrationUiStates();
 
         if (_runtimeExposed) ExposeRuntime(null);
-        ExposeTooltipService(null);
+        ExposeUiService(null);
         ExposeContent(null);
         _moduleBayHooks?.Dispose();
         _moduleBayHooks = null;
@@ -620,11 +636,16 @@ public sealed class PlatformComposition : IDisposable
         _ioPortCoordinator.StartRun(PlayerStore.Instance, StoreStation.Instance);
     }
 
+    private void CloseSessionWindows()
+    {
+        _nativeWindows.CloseAll();
+        PartitionWindow.CloseCurrent();
+    }
+
     private void OnGameLoaded()
     {
         _storedItems.Reset();
-        TerminalWindow.CloseCurrent();
-        PartitionWindow.CloseCurrent();
+        CloseSessionWindows();
     }
 
     private void OnIntegrationNewGameStarted(string scenarioId)
@@ -636,6 +657,7 @@ public sealed class PlatformComposition : IDisposable
     private void OnSceneUnloaded(Scene scene)
     {
         if (scene.name != "InventoryScene") return;
+        CloseSessionWindows();
         _storedItems.Reset();
         _runtime.OnGameLoading();
         _ioPortCoordinator.EndRun();
@@ -666,7 +688,7 @@ public sealed class PlatformComposition : IDisposable
             _integrations?.OnSettingsApplied();
             if (_settings.ReadBuiltInChanges())
             {
-                // Open windows rebuild when a slot, margin or dock button size changed.
+                // The native panel has already applied and saved its values. Refresh the open layouts from those values.
                 _slotMetrics.Refresh();
                 _pinyinLifecycle.OnConfigApplied();
                 _logs.Ui.Info("config_applied", "configuration applied; open network views refresh now.");
@@ -717,16 +739,15 @@ public sealed class PlatformComposition : IDisposable
         _contentApi.FreezeInventoryPolicies(_inventoryPolicies);
     }
 
-    private void ExposeTooltipService(ITooltipService? service)
+    private void ExposeUiService(IUiExtensionService? service)
     {
         try
         {
-            ModHelper.Expose(_modId, TooltipServiceKeys.ServiceKey, service);
-
+            ModHelper.Expose(_modId, UiExtensionServiceKeys.ServiceKey, service);
         }
         catch (Exception error)
         {
-            _logs.Comp.Warning("tooltip_api_exposure_failed", $"the tooltip API could not be {(service == null ? "withdrawn" : "exposed")} ({error.GetType().Name}: {error.Message}).");
+            _logs.Comp.Warning("ui_api_exposure_failed", $"the UI extension service could not be {(service == null ? "withdrawn" : "exposed")} ({error.GetType().Name}: {error.Message}).");
         }
     }
     private void ExposeContent(IDigitalStorageContentApi? content)

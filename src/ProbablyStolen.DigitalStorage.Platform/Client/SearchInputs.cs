@@ -22,9 +22,9 @@ internal static class SearchInputs
     /// <paramref name="focus"/> the box then takes the keyboard, for fields saved when they are left, so the cleared
     /// text is replaced rather than left blank.
     /// </summary>
-    internal static void AttachClear(CustomUIElement? element, bool focus = false)
+    internal static void AttachClear(UiInput? element, bool focus = false)
     {
-        var input = element?.input;
+        var input = element?.Input;
         if (input == null) return;
         // Unity's destroyed-object null does not survive "??", so the component is looked up explicitly.
         var clear = input.gameObject.GetComponent<RightClickClear>();
@@ -39,17 +39,17 @@ internal static class SearchInputs
     /// <param name="titleKey">What the box searches without any syntax.</param>
     /// <param name="search">The terminal search, which decides the active prefixes and pinyin.</param>
     /// <param name="syntax">Whether the box accepts prefixes and operators.</param>
-    internal static void Attach(CustomUIElement? element, ModText text, string titleKey, TerminalSearchService search,
+    internal static void Attach(UiInput? element, ModText text, string titleKey, TerminalSearchService search,
         bool syntax)
     {
-        if (element?.input == null) return;
+        if (element?.Input == null) return;
         AttachClear(element);
         TerminalTooltipPresenter.SetText(element, Hint(text, text.Get(titleKey), TerminalSearchHint.Lines(search, syntax)));
     }
 
-    internal static void AttachPlain(CustomUIElement element, ModText text, string title)
+    internal static void AttachPlain(UiInput element, ModText text, string title)
     {
-        if (element.input == null) return;
+        if (element.Input == null) return;
         AttachClear(element);
         TerminalTooltipPresenter.SetText(element, Hint(text, title, System.Array.Empty<SearchHintLine>()));
     }

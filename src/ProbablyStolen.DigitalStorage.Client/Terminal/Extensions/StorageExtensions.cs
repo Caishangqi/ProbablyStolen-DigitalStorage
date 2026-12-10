@@ -17,7 +17,7 @@ public interface IStorageStageProvider
     string Id { get; }
 
     /// <summary>Gets the views the stage runs in; a view scope covers the views derived from it. Never a screen scope.</summary>
-    TerminalActionScope Scope { get; }
+    UiActionScope Scope { get; }
 
     /// <summary>Creates the stage of one window.</summary>
     IStorageStage Attach(StorageStageHost host);
@@ -129,14 +129,14 @@ public static class StorageStages
     /// <summary>
     /// Gets a provider that gives every window the same stage. Disposing it when a window lets it go must leave it usable.
     /// </summary>
-    public static IStorageStageProvider Shared(string id, TerminalActionScope scope, IStorageStage stage) =>
+    public static IStorageStageProvider Shared(string id, UiActionScope scope, IStorageStage stage) =>
         new SharedProvider(id, scope, stage);
 
     private sealed class SharedProvider : IStorageStageProvider
     {
         private readonly IStorageStage _stage;
 
-        internal SharedProvider(string id, TerminalActionScope scope, IStorageStage stage)
+        internal SharedProvider(string id, UiActionScope scope, IStorageStage stage)
         {
             if (string.IsNullOrEmpty(id)) throw new ArgumentException("A stage id is required.", nameof(id));
             Id = id;
@@ -146,7 +146,7 @@ public static class StorageStages
 
         public string Id { get; }
 
-        public TerminalActionScope Scope { get; }
+        public UiActionScope Scope { get; }
 
         public IStorageStage Attach(StorageStageHost host) => _stage;
     }

@@ -32,10 +32,10 @@ public static class ScreenBackButton
     public static void Register(TerminalRegistry registry, string screenId, string dockTitleKey)
     {
         if (registry == null) throw new ArgumentNullException(nameof(registry));
-        var scope = TerminalActionScope.Screen(screenId);
-        var appearance = new ButtonAppearance(IconKey, TooltipKey);
+        var scope = UiActionScope.Screen(screenId);
+        var appearance = new UiActionAppearance(IconKey, TooltipKey);
         registry.AddDockTitle(TerminalRailSide.Left, scope, dockTitleKey);
-        registry.AddAction(new TerminalAction(ActionIdFor(screenId), 0, TerminalActionPlacement.Rail(TerminalRailSide.Left), scope, _ => true,
+        registry.AddAction(new UiDockAction(ActionIdFor(screenId), 0, UiActionPlacement.Rail(TerminalRailSide.Left), scope, _ => true,
             _ => appearance, context => context.Commands.PopScreen()));
     }
 
@@ -44,6 +44,6 @@ public static class ScreenBackButton
     {
         if (registry == null) throw new ArgumentNullException(nameof(registry));
         var id = ActionIdFor(screenId);
-        return registry.Buttons.Any(entry => entry.Button.Id == id);
+        return registry.Actions.Any(action => action.Id == id && action.GroupLayout == null);
     }
 }

@@ -17,7 +17,6 @@ using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.CategoryTerminal;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.DisplaySettings;
-using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Modules;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Stacking;
 using ProbablyStolen.DigitalStorage.Platform.Content;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
@@ -45,9 +44,9 @@ internal static class TerminalFeatures
         Func<object, object> storageView = window => ((TerminalWindowHost)window).CreateStorageView();
         StorageTerminalFeature.Register(registry, storageView);
         registry.AddStorageStage(StorageStages.Shared(UnverifiedEntryTooltip.ContributorId,
-            TerminalActionScope.View(TerminalRegistry.StorageTerminalName),
+            UiActionScope.View(TerminalRegistry.StorageTerminalName),
             new UnverifiedEntryTooltip(StorageIdentityDiagnostics.Instance)));
-        ModulesFeature.Register(registry, window => new TerminalModulesScreen((TerminalWindowHost)window));
+        ModulesFeature.Register(registry, context => context.Commands.PushScreen(NativeMachinePage.Modules()));
         TerminalStyleFeature.Register(registry);
         MoreFunctionsFeature.RegisterActions(registry, window => new DisplaySettingsScreen((TerminalWindowHost)window),
             extraction, setExtraction, keepOpen, setKeepOpen);
@@ -63,30 +62,30 @@ internal static class TerminalFeatures
 
     internal static void RegisterContent(RegistryRegistration registration)
     {
-        var id = TerminalActionGroupDefinition.MoreFunctionsId;
-        DeferredRegister<TerminalActionGroupDefinition>.Create(registration, DigitalStorageRegistries.TerminalActionGroup, id.Namespace)
+        var id = UiActionGroupDefinition.MoreFunctionsId;
+        DeferredRegister<UiActionGroupDefinition>.Create(registration, DigitalStorageRegistries.UiTerminalActionGroup, id.Namespace)
             .Register(id.Path, () => MoreFunctionsFeature.Definition);
     }
 
     internal static void Complete(TerminalRegistry registry, DigitalStorageContentService content)
     {
-        var moreFunctionsId = TerminalActionGroupDefinition.MoreFunctionsId;
+        var moreFunctionsId = UiActionGroupDefinition.MoreFunctionsId;
         var moreFunctions = MoreFunctionsFeature.Definition;
         if (!content.IsUnavailable)
         {
             // Bootstrap verifies the submitting mod before publishing contributions with its namespace.
-            var groups = content.GetRegistry<TerminalActionGroupDefinition>(DigitalStorageRegistries.TerminalActionGroup.EntryId);
+            var groups = content.GetRegistry<UiActionGroupDefinition>(DigitalStorageRegistries.UiTerminalActionGroup.EntryId);
             foreach (var entry in groups.Entries)
             {
                 if (entry.Key == moreFunctionsId) moreFunctions = entry.Value;
-                else TerminalContent.AddGroup(registry, entry.Key, entry.Value, ModHelper.IsModRunning);
+                else UiActionProjection.AddGroup(registry, entry.Key, entry.Value, ModHelper.IsModRunning);
             }
-            var actions = content.GetRegistry<TerminalActionDefinition>(DigitalStorageRegistries.TerminalAction.EntryId);
+            var actions = content.GetRegistry<UiActionDefinition>(DigitalStorageRegistries.UiTerminalAction.EntryId);
             foreach (var entry in actions.Entries)
-                TerminalContent.AddAction(registry, entry.Key, entry.Value, ModHelper.IsModRunning);
+                UiActionProjection.AddAction(registry, entry.Key, entry.Value, ModHelper.IsModRunning);
         }
 
-        TerminalContent.AddGroup(registry, moreFunctionsId, moreFunctions, _ => true, MoreFunctionsFeature.Appearance);
+        UiActionProjection.AddGroup(registry, moreFunctionsId, moreFunctions, _ => true, MoreFunctionsFeature.Appearance);
         registry.Freeze();
     }
 }

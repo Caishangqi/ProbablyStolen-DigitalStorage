@@ -20,10 +20,17 @@ internal interface ITerminalView
     /// <summary>Stops answering input and hides anything the view shows over other windows.</summary>
     void Suspend();
 
-    /// <summary>
-    /// Called instead of <see cref="Resume"/> when a sub-screen returns to this view.
-    /// </summary>
-    void OnReturnFromSubScreen();
+    /// <summary>Creates an independent view when returning needs updated controls.</summary>
+    ITerminalView? CreateReturnView();
+
+    /// <summary>Creates an independent body without effects associated with a navigation return.</summary>
+    ITerminalView? CreateLayoutView();
+
+    /// <summary>Whether replacing the body would interrupt an in-progress gesture.</summary>
+    bool HasLayoutGesture { get; }
+
+    /// <summary>Transfers bindings that only the published body may own.</summary>
+    void Publish();
 
     /// <summary>Gets the slots the view keeps selected; empty for a view without a selection.</summary>
     IReadOnlyList<DisplayEntry> Selection { get; }
@@ -63,7 +70,7 @@ internal interface ITerminalViewHost
     int Rows { get; }
 
     /// <summary>The slot measurements the window was built with.</summary>
-    ProbablyStolen.DigitalStorage.Api.Client.SlotMetrics SlotMetrics { get; }
+    ProbablyStolen.DigitalStorage.Api.Client.UiMetricsSnapshot Metrics { get; }
 
     /// <summary>Whether the window still belongs to the loaded game; closes the window when it does not.</summary>
     bool IsCurrentSession();

@@ -16,7 +16,7 @@ public interface IIOBusTerminalPlatform
     object CreateView(object window);
 
     /// <summary>Creates the module page for a window.</summary>
-    ITerminalScreen CreateModulesScreen(object window);
+    void OpenModules(TerminalContext context);
 
     /// <summary>Gets the list mode of the slot being edited, or null when it cannot be changed.</summary>
     PartitionMode? ReadMode(TerminalContext context);
@@ -86,24 +86,24 @@ public static class IOBusTerminalFeature
         registry.AddDock(TerminalRailSide.Right, StorageTerminalFeature.RightDockTitleKey);
         registry.AddTerminal(new TerminalDefinition(TerminalName, 0, kind == IOBusKind.Import ? "import_bus_name" : "export_bus_name",
             _ => true, platform.CreateView));
-        ModulesFeature.Register(registry, platform.CreateModulesScreen);
-        SlotDockActions.Register(registry, OverviewActionPrefix, TerminalActionScope.View(TerminalName), platform.Overview, offersClearLink: true);
+        ModulesFeature.Register(registry, platform.OpenModules);
+        SlotDockActions.Register(registry, OverviewActionPrefix, UiActionScope.View(TerminalName), platform.Overview, offersClearLink: true);
 
         if (kind == IOBusKind.Export)
-            registry.AddAction(new TerminalAction(SchedulingActionId, 1, TerminalActionPlacement.Rail(TerminalRailSide.Left),
-                TerminalActionScope.View(TerminalName), context => platform.ReadScheduling(context).HasValue,
+            registry.AddAction(new UiDockAction(SchedulingActionId, 1, UiActionPlacement.Rail(TerminalRailSide.Left),
+                UiActionScope.View(TerminalName), context => platform.ReadScheduling(context).HasValue,
                 context => SchedulingAppearance(platform.ReadScheduling(context) ?? BusSchedulingMode.Default),
                 platform.CycleScheduling));
 
-        var slotPage = TerminalActionScope.Screen(SlotScreenId);
+        var slotPage = UiActionScope.Screen(SlotScreenId);
         if (kind == IOBusKind.Import)
-            registry.AddAction(new TerminalAction(ModeActionId, 1, TerminalActionPlacement.Rail(TerminalRailSide.Left), slotPage,
+            registry.AddAction(new UiDockAction(ModeActionId, 1, UiActionPlacement.Rail(TerminalRailSide.Left), slotPage,
                 context => platform.ReadMode(context).HasValue,
-                context => new ButtonAppearance(platform.ReadMode(context) == PartitionMode.Blacklist ? "button_blacklist" : "button_whitelist",
+                context => new UiActionAppearance(platform.ReadMode(context) == PartitionMode.Blacklist ? "button_blacklist" : "button_whitelist",
                     "bus_mode_button", platform.ReadMode(context) == PartitionMode.Blacklist ? "bus_mode_blacklist" : "bus_mode_whitelist"),
                 platform.ToggleMode));
-        var addGlobal = new ButtonAppearance("button_add_global", "bus_add_global_tip");
-        registry.AddAction(new TerminalAction(AddGlobalActionId, 2, TerminalActionPlacement.Rail(TerminalRailSide.Left), slotPage,
+        var addGlobal = new UiActionAppearance("button_add_global", "bus_add_global_tip");
+        registry.AddAction(new UiDockAction(AddGlobalActionId, 2, UiActionPlacement.Rail(TerminalRailSide.Left), slotPage,
             context => platform.ReadMode(context).HasValue, _ => addGlobal, platform.AddGlobalRule));
         SlotDockActions.Register(registry, ListActionPrefix, slotPage, platform.List, offersClearLink: false);
 
@@ -122,7 +122,7 @@ public static class IOBusTerminalFeature
     };
 
     /// <summary>Uses the mode's icon and tooltip on the scheduling button.</summary>
-    public static ButtonAppearance SchedulingAppearance(BusSchedulingMode mode)
+    public static UiActionAppearance SchedulingAppearance(BusSchedulingMode mode)
     {
         var (icon, name) = mode switch
         {
@@ -130,6 +130,6 @@ public static class IOBusTerminalFeature
             BusSchedulingMode.Random => ("button_bus_schedule_random", "bus_scheduling_random"),
             _ => ("button_bus_schedule_sequential", "bus_scheduling_default"),
         };
-        return new ButtonAppearance(icon, "bus_scheduling_button", detailKeys: new[] { name, name + "_desc" });
+        return new UiActionAppearance(icon, "bus_scheduling_button", detailKeys: new[] { name, name + "_desc" });
     }
 }

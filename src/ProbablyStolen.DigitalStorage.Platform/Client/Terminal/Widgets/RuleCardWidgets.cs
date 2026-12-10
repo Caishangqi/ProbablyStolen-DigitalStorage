@@ -33,7 +33,7 @@ internal static class RuleCardWidgets
     /// Opens the intake that holds a rule list, shown even when empty so players see where rules will appear; the
     /// caller closes it.
     /// </summary>
-    internal static void BeginListBox(CustomUIBuilder builder, float gap, float width)
+    internal static void BeginListBox(UiComposition builder, float gap, float width)
     {
         var box = MachinerySection.BeginIntake(builder, width, gap).gameObject;
         var layout = box.GetComponent<LayoutElement>()!;
@@ -41,11 +41,11 @@ internal static class RuleCardWidgets
     }
 
     /// <summary>Opens a framed notice box for validation messages; the caller closes it.</summary>
-    internal static void BeginNoticeBox(CustomUIBuilder builder)
+    internal static void BeginNoticeBox(UiComposition builder)
     {
         builder.BeginColumn(2f);
         var box = builder.CurrentContainer;
-        var image = box.gameObject.AddComponent<Image>();
+        var image = UiComponentFactory.AttachImage(box);
         image.sprite = MachineryStyle.Intake;
         image.type = Image.Type.Sliced;
         image.pixelsPerUnitMultiplier = 0.5f;
@@ -54,7 +54,7 @@ internal static class RuleCardWidgets
     }
 
     /// <summary>Opens a card row of a fixed width; the caller closes it.</summary>
-    internal static void BeginCard(CustomUIBuilder builder, float gap, float width)
+    internal static void BeginCard(UiComposition builder, float gap, float width)
     {
         builder.BeginRow(gap, TextAnchor.MiddleLeft);
         Fill(builder.CurrentContainer.gameObject, CardFill);
@@ -64,11 +64,15 @@ internal static class RuleCardWidgets
     }
 
     /// <summary>Cuts a label with an ellipsis instead of wrapping it.</summary>
-    internal static void Ellipsis(CustomUIElement label)
+    internal static void Ellipsis(UiText label) => Ellipsis(label.Text);
+
+    internal static void Ellipsis(UiButton button) => Ellipsis(button.Text);
+
+    private static void Ellipsis(TMP_Text? text)
     {
-        if (label.text == null) return;
-        label.text.overflowMode = TextOverflowModes.Ellipsis;
-        label.text.enableWordWrapping = false;
+        if (text == null) return;
+        text.overflowMode = TextOverflowModes.Ellipsis;
+        text.enableWordWrapping = false;
     }
 
     /// <summary>
@@ -77,14 +81,11 @@ internal static class RuleCardWidgets
     /// rebuilt whenever its rows change, so the width only changes when the row count crosses the visible rows.
     /// Returns the row width.
     /// </summary>
-    internal static float ConfigureListScroll(GameObject view, float width, float gap, bool overflows = true)
+    internal static float ConfigureListScroll(UiScrollView view, float width, float gap, bool overflows = true)
     {
-        FixWidth(view, width);
-        if (view.GetComponentInChildren<ScrollRect>(true) is not { } scroll || scroll.viewport == null || scroll.content == null)
-            return width;
-
-        var gutter = overflows ? ScrollbarSpace(view) + 8f : 0f;
-        if (view != scroll.viewport.gameObject && view.GetComponent<Image>() is { } background)
+        FixWidth(view.Root, width);
+        var scroll = view.Scroll;
+        if (view.Rect != view.Viewport && view.Root.GetComponent<Image>() is { } background)
         {
             var color = background.color;
             color.a = 0;
@@ -93,18 +94,18 @@ internal static class RuleCardWidgets
         scroll.horizontal = false;
         if (scroll.verticalScrollbar != null)
             scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
-        scroll.viewport.anchorMin = Vector2.zero;
-        scroll.viewport.anchorMax = Vector2.one;
-        scroll.viewport.offsetMin = Vector2.zero;
-        scroll.viewport.offsetMax = new Vector2(-gutter, 0);
+        view.Viewport.anchorMin = Vector2.zero;
+        view.Viewport.anchorMax = Vector2.one;
+        view.Viewport.offsetMin = Vector2.zero;
+        var gutter = SetListGutter(scroll, view.Viewport, overflows);
         // The viewport Image still provides the mask geometry and the wheel hit area.
-        if (scroll.viewport.GetComponent<Mask>() is { } mask) mask.showMaskGraphic = false;
-        scroll.content.anchorMin = new Vector2(0, 1);
-        scroll.content.anchorMax = Vector2.one;
-        scroll.content.pivot = new Vector2(0, 1);
-        scroll.content.anchoredPosition = Vector2.zero;
-        scroll.content.sizeDelta = new Vector2(0, scroll.content.sizeDelta.y);
-        if (scroll.content.GetComponent<VerticalLayoutGroup>() is { } column)
+        if (view.Viewport.GetComponent<Mask>() is { } mask) mask.showMaskGraphic = false;
+        view.Content.anchorMin = new Vector2(0, 1);
+        view.Content.anchorMax = Vector2.one;
+        view.Content.pivot = new Vector2(0, 1);
+        view.Content.anchoredPosition = Vector2.zero;
+        view.Content.sizeDelta = new Vector2(0, view.Content.sizeDelta.y);
+        if (view.Content.GetComponent<VerticalLayoutGroup>() is { } column)
         {
             column.padding = new RectOffset();
             column.spacing = gap;
@@ -113,13 +114,19 @@ internal static class RuleCardWidgets
         return width - gutter;
     }
 
-    /// <summary>Gets the width a scroll view's vertical scrollbar takes beside its content.</summary>
-    private static float ScrollbarSpace(GameObject view)
+    internal static float SetListGutter(ScrollRect scroll, RectTransform viewport, bool overflows)
     {
-        var scroll = view.GetComponentInChildren<ScrollRect>(true);
-        var bar = scroll == null ? null : scroll.verticalScrollbar;
+        var gutter = overflows ? ScrollbarSpace(scroll) + 8f : 0f;
+        viewport.offsetMax = new Vector2(-gutter, 0f);
+        return gutter;
+    }
+
+    /// <summary>Gets the width a scroll view's vertical scrollbar takes beside its content.</summary>
+    private static float ScrollbarSpace(ScrollRect scroll)
+    {
+        var bar = scroll.verticalScrollbar;
         var width = bar == null ? 0f : ((RectTransform)bar.transform).rect.width;
-        return width > 0f ? width + Math.Max(0f, scroll!.verticalScrollbarSpacing) : ScrollGutter;
+        return width > 0f ? width + Math.Max(0f, scroll.verticalScrollbarSpacing) : ScrollGutter;
     }
 
     /// <summary>Fixes an object's layout width.</summary>
@@ -134,7 +141,7 @@ internal static class RuleCardWidgets
     /// <summary>Fills an object with a flat color that does not catch the pointer.</summary>
     internal static void Fill(GameObject target, Color color)
     {
-        var image = target.GetComponent<Image>() ?? target.AddComponent<Image>();
+        var image = UiComponentFactory.AttachImage((RectTransform)target.transform);
         image.sprite = MachineryStyle.White;
         image.type = Image.Type.Simple;
         image.color = color;
@@ -143,9 +150,9 @@ internal static class RuleCardWidgets
 
     // TMP_InputField reports its text size at priority 1; priority 2 keeps long values from widening the card.
     /// <summary>Fixes a control's size.</summary>
-    internal static void SetSize(CustomUIElement control, float width, float height)
+    internal static void SetSize(UiControl control, float width, float height)
     {
-        var layout = control.root.GetComponent<LayoutElement>() ?? control.root.AddComponent<LayoutElement>();
+        var layout = control.Layout;
         layout.layoutPriority = 2;
         layout.minWidth = layout.preferredWidth = width;
         layout.minHeight = layout.preferredHeight = height;

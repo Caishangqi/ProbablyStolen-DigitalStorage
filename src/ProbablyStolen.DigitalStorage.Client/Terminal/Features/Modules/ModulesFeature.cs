@@ -19,14 +19,14 @@ public static class ModulesFeature
 
     /// <summary>Registers the modules button and the module page's back button.</summary>
     /// <param name="registry">The registry.</param>
-    /// <param name="createScreen">Creates the platform modules sub-screen for a platform window.</param>
-    public static void Register(TerminalRegistry registry, Func<object, ITerminalScreen> createScreen)
+    /// <param name="openModules">Opens the native module route for this context.</param>
+    public static void Register(TerminalRegistry registry, Action<TerminalContext> openModules)
     {
         if (registry == null) throw new ArgumentNullException(nameof(registry));
-        if (createScreen == null) throw new ArgumentNullException(nameof(createScreen));
-        var appearance = new ButtonAppearance("button_modules", "terminal_button_modules_tip");
-        registry.AddAction(new TerminalAction(ActionId, 0, TerminalActionPlacement.Rail(TerminalRailSide.Left), TerminalActionScope.AllViews, _ => true, _ => appearance,
-            context => context.Commands.PushScreen(createScreen(context.Window))));
+        if (openModules == null) throw new ArgumentNullException(nameof(openModules));
+        var appearance = new UiActionAppearance("button_modules", "terminal_button_modules_tip");
+        registry.AddAction(new UiDockAction(ActionId, 0, UiActionPlacement.Rail(TerminalRailSide.Left), UiActionScope.AllViews, _ => true, _ => appearance,
+            openModules));
         ScreenBackButton.Register(registry, ScreenId, StorageTerminalFeature.RightDockTitleKey);
     }
 }

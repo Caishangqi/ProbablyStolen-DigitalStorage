@@ -50,10 +50,10 @@ public static class CategoryTerminalFeature
         registry.AddTerminal(new TerminalDefinition(TerminalName, 100, TranslationKey, IconKey,
             CategoryTerminalModule.IsInstalled, createView, TerminalRegistry.StorageTerminalName));
         registry.AddStorageStage(new StageProvider(attachStage));
-        var config = new ButtonAppearance("button_category_config", "terminal_button_category_config_tip");
+        var config = new UiActionAppearance("button_category_config", "terminal_button_category_config_tip");
         // After the inherited sort (0, 10) and stacking (20) buttons of the storage view.
-        registry.AddAction(new TerminalAction(ConfigActionId, 30, TerminalActionPlacement.Rail(TerminalRailSide.Left),
-            TerminalActionScope.View(TerminalName), _ => true, _ => config,
+        registry.AddAction(new UiDockAction(ConfigActionId, 30, UiActionPlacement.Rail(TerminalRailSide.Left),
+            UiActionScope.View(TerminalName), _ => true, _ => config,
             context => context.Commands.PushScreen(createConfigScreen(context.Window))));
         ScreenBackButton.Register(registry, ConfigScreenId, StorageTerminalFeature.RightDockTitleKey);
         ScreenBackButton.Register(registry, EditScreenId, StorageTerminalFeature.RightDockTitleKey);
@@ -68,7 +68,7 @@ public static class CategoryTerminalFeature
         public string Id => StageId;
 
         // Only this view; the storage view it extends never shows the column.
-        public TerminalActionScope Scope { get; } = TerminalActionScope.View(TerminalName);
+        public UiActionScope Scope { get; } = UiActionScope.View(TerminalName);
 
         public IStorageStage Attach(StorageStageHost host) => _attach(host);
     }

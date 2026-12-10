@@ -1,3 +1,4 @@
+using ProbablyStolen.DigitalStorage.Client.Ui;
 using ProbablyStolen.DigitalStorage.Api.Client;
 using System;
 using System.Collections.Generic;
@@ -32,7 +33,7 @@ public sealed class TerminalExtensionFlowTests
         _testView = true;
         _registry = new TerminalRegistry(_config, _log.Add);
         StorageTerminalFeature.Register(_registry, _ => "storage-view");
-        ModulesFeature.Register(_registry, _ => new NamedScreen(ModulesFeature.ScreenId));
+        ModulesFeature.Register(_registry, context => context.Commands.PushScreen(new NamedScreen(ModulesFeature.ScreenId)));
         TerminalStyleFeature.Register(_registry);
         DiagnosticsFeature.Register(_registry, _ => "diagnostics-view", _ => new NamedScreen(DiagnosticsFeature.ScreenId), _log.Add);
         _registry.Freeze();
@@ -79,14 +80,14 @@ public sealed class TerminalExtensionFlowTests
         Assert.That(Ids(host), Is.EqualTo(new[]
         {
             ModulesFeature.ActionId, TerminalStyleFeature.SettingName, StorageTerminalFeature.SortByName, StorageTerminalFeature.SortDirectionName,
-            TerminalSelectionButton.ButtonId
+            UiDockModel.ViewChooserId
         }));
 
         Choose(host, DiagnosticsFeature.TerminalName);
         Assert.That(Ids(host), Is.EqualTo(new[]
         {
             ModulesFeature.ActionId, TerminalStyleFeature.SettingName, DiagnosticsFeature.RailActionId,
-            DiagnosticsFeature.GroupId.ToString(), TerminalSelectionButton.ButtonId
+            DiagnosticsFeature.GroupId.ToString(), UiDockModel.ViewChooserId
         }));
     }
 
@@ -96,22 +97,39 @@ public sealed class TerminalExtensionFlowTests
         var item = new MemoryStore();
         var host = Open(item, out var view);
 
-        Left(host).Press(host.Context, ModulesFeature.ActionId, false);
+        host.Docks.Press(TerminalRailSide.Left, host.Context, ModulesFeature.ActionId, false);
         Assert.That(host.TopScreen?.ScreenId, Is.EqualTo(ModulesFeature.ScreenId));
         var backId = ScreenBackButton.ActionIdFor(ModulesFeature.ScreenId);
         Assert.That(Ids(host), Is.EqualTo(new[] { backId }));
-        Assert.That(Left(host).TitleKey(host.Context), Is.EqualTo(StorageTerminalFeature.RightDockTitleKey));
+        Assert.That(LeftDock(host).TitleKey, Is.EqualTo(StorageTerminalFeature.RightDockTitleKey));
 
-        Left(host).Press(host.Context, backId, false);
+        host.Docks.Press(TerminalRailSide.Left, host.Context, backId, false);
 
         Assert.That(host.TopScreen, Is.Null);
-        Assert.That(Left(host).TitleKey(host.Context), Is.EqualTo(StorageTerminalFeature.LeftDockTitleKey));
+        Assert.That(LeftDock(host).TitleKey, Is.EqualTo(StorageTerminalFeature.LeftDockTitleKey));
         Assert.That(view.Calls, Does.Contain("close:" + ModulesFeature.ScreenId));
         Assert.That(item.Written, Is.Empty, "Sub-screens do not write the stored view.");
 
-        Left(host).Press(host.Context, StorageTerminalFeature.SortByName, false);
+        host.Docks.Press(TerminalRailSide.Left, host.Context, StorageTerminalFeature.SortByName, false);
         Assert.That(_config.GetSetting(StorageTerminalFeature.SortBy), Is.EqualTo(TerminalSortOrder.Amount));
         Assert.That(view.Calls, Does.Contain("setting:" + StorageTerminalFeature.SortByName));
+    }
+
+    [Test]
+    public void ModulesPage_FailedOpenLeavesPreviousViewAndItsDocker()
+    {
+        var item = new MemoryStore();
+        var host = Open(item, out var view);
+        Choose(host, DiagnosticsFeature.TerminalName);
+        var before = Ids(host);
+        view.AcceptScreens = false;
+
+        host.Docks.Press(TerminalRailSide.Left, host.Context, ModulesFeature.ActionId, false);
+
+        Assert.That(host.TopScreen, Is.Null);
+        Assert.That(host.CurrentTerminal, Is.EqualTo(DiagnosticsFeature.TerminalName));
+        Assert.That(Ids(host), Is.EqualTo(before));
+        Assert.That(item.Value, Is.EqualTo(DiagnosticsFeature.TerminalName));
     }
 
     [Test]
@@ -119,18 +137,18 @@ public sealed class TerminalExtensionFlowTests
     {
         var host = Open(new MemoryStore(), out _);
         Choose(host, DiagnosticsFeature.TerminalName);
-        Left(host).Press(host.Context, DiagnosticsFeature.GroupId.ToString(), false);
-        Left(host).Select(host.Context, DiagnosticsFeature.PageActionId);
+        host.Docks.Press(TerminalRailSide.Left, host.Context, DiagnosticsFeature.GroupId.ToString(), false);
+        host.Docks.Select(host.Context, host.Docks.OpenFlyout!, DiagnosticsFeature.PageActionId);
 
         Assert.That(host.TopScreen?.ScreenId, Is.EqualTo(DiagnosticsFeature.ScreenId));
         var backId = ScreenBackButton.ActionIdFor(DiagnosticsFeature.ScreenId);
         Assert.That(Ids(host), Is.EqualTo(new[] { backId }));
-        Assert.That(Left(host).TitleKey(host.Context), Is.EqualTo(StorageTerminalFeature.RightDockTitleKey));
+        Assert.That(LeftDock(host).TitleKey, Is.EqualTo(StorageTerminalFeature.RightDockTitleKey));
 
-        Left(host).Press(host.Context, backId, false);
+        host.Docks.Press(TerminalRailSide.Left, host.Context, backId, false);
 
         Assert.That(host.TopScreen, Is.Null);
-        Assert.That(Left(host).TitleKey(host.Context), Is.EqualTo(StorageTerminalFeature.LeftDockTitleKey));
+        Assert.That(LeftDock(host).TitleKey, Is.EqualTo(StorageTerminalFeature.LeftDockTitleKey));
         Assert.That(host.CurrentTerminal, Is.EqualTo(DiagnosticsFeature.TerminalName));
     }
 
@@ -138,7 +156,7 @@ public sealed class TerminalExtensionFlowTests
     {
         view = new MemoryHostView();
         var handler = new UniversalTerminalHandler(_registry, item, _log.Add);
-        var docks = new TerminalDocks(_registry, handler, _log.Add);
+        var docks = new UiDockModel(_registry, handler, _log.Add);
         var host = new TerminalHost(_registry, handler, docks, view, Array.Empty<string>, () => _testView, _log.Add,
             new object());
         host.Open();
@@ -147,13 +165,14 @@ public sealed class TerminalExtensionFlowTests
 
     private static void Choose(TerminalHost host, string terminalName)
     {
-        Left(host).Press(host.Context, TerminalSelectionButton.ButtonId, false);
-        Left(host).Select(host.Context, terminalName);
+        host.Docks.Press(TerminalRailSide.Left, host.Context, UiDockModel.ViewChooserId, false);
+        host.Docks.Select(host.Context, host.Docks.OpenFlyout!, terminalName);
     }
 
-    private static VerticalButtonBar Left(TerminalHost host) => host.Docks.Find(TerminalRailSide.Left)!;
+    private static UiDockSnapshot LeftDock(TerminalHost host) =>
+        host.Docks.Project(host.Context).Single(dock => dock.Side == TerminalRailSide.Left);
 
-    private static string[] Ids(TerminalHost host) => Left(host).GetButtons(host.Context).Select(button => button.Id).ToArray();
+    private static string[] Ids(TerminalHost host) => LeftDock(host).Entries.Select(button => button.Id).ToArray();
 
     private sealed class NamedScreen : ITerminalScreen
     {
@@ -187,11 +206,28 @@ public sealed class TerminalExtensionFlowTests
         }
     }
 
-    private sealed class MemoryHostView : ITerminalHostView
+    private sealed class MemoryHostView : ITerminalPagePresenter
     {
         public List<string> Calls { get; } = new();
 
         public string? Shown { get; private set; }
+        public bool AcceptScreens { get; set; } = true;
+
+        public bool IsSessionCurrent => true;
+
+        public IUiPreparedPage? Prepare(UiPageSnapshot? current, UiPageSnapshot proposed, object? state)
+        {
+            if (proposed.Screens.Count > (current?.Screens.Count ?? 0) && !OpenScreen(proposed.TopScreen!, current?.TopScreen))
+                return null;
+            var transaction = new UiBuildTransaction(proposed.Identity, _ => { });
+            transaction.Ready(() => { }, () =>
+            {
+                if (proposed.Terminal != current?.Terminal) ShowTerminal(proposed.Terminal, state);
+                if (current != null && current.Screens.Count > proposed.Screens.Count) CloseScreen(current.TopScreen!, proposed.TopScreen);
+                RefreshButtons();
+            });
+            return transaction;
+        }
 
         public bool ShowTerminal(TerminalDefinition terminal, object? state)
         {
@@ -211,7 +247,7 @@ public sealed class TerminalExtensionFlowTests
         public bool OpenScreen(ITerminalScreen screen, ITerminalScreen? covered)
         {
             Calls.Add("open:" + screen.ScreenId);
-            return true;
+            return AcceptScreens;
         }
 
         public void CloseScreen(ITerminalScreen screen, ITerminalScreen? revealed) => Calls.Add("close:" + screen.ScreenId);

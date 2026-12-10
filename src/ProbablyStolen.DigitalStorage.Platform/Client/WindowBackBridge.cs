@@ -16,20 +16,26 @@ public static class WindowBackBridge
     {
         var entry = new WindowRegistration(window, viewport, tryBack);
         Windows.Add(entry);
-        entry.Focus();
         return entry;
     }
+
+    internal static bool IsFocused(PixelWindow window) => window.handler != null && window.IsVisible() &&
+        AboveOtherWindows(window.focusStamp, window);
 
     internal static bool IsFocused(CustomUIWindow window)
     {
         var registration = Windows.FirstOrDefault(entry => ReferenceEquals(entry.Window, window));
         if (registration == null || !registration.Active()) return false;
-        var stamp = registration.Stamp;
+        return AboveOtherWindows(registration.Stamp, null, registration);
+    }
+
+    private static bool AboveOtherWindows(long stamp, PixelWindow? nativeWindow, WindowRegistration? customWindow = null)
+    {
         var paper = PaperStamp(StoreUIManager.Instance);
         if (paper.HasValue && paper.Value >= stamp) return false;
         if (WindowsHandler.current != null && WindowsHandler.current.visibleWindows.Any(native =>
-                native.canMove && native.focusStamp >= stamp)) return false;
-        return !Windows.Any(entry => !ReferenceEquals(entry.Window, window) && entry.Active() && entry.Stamp > stamp);
+                !ReferenceEquals(native, nativeWindow) && native.canMove && native.focusStamp >= stamp)) return false;
+        return !Windows.Any(entry => !ReferenceEquals(entry, customWindow) && entry.Active() && entry.Stamp > stamp);
     }
 
     /// <summary>Handles back only when a registered window is ahead of every native escape target.</summary>

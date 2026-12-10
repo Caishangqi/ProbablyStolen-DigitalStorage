@@ -39,7 +39,7 @@ internal static class NativeWindowLayer
         var native = RenderHandler.current;
         if (window == null || native == null || native.windowRoot == null) return null;
         var parent = (raised ? RaisedRoot() : null) ?? native.windowRoot.rectTransform;
-        var viewport = new GameObject(viewportName, typeof(RectTransform)).GetComponent<RectTransform>();
+        var viewport = UiComponentFactory.CreateRect(viewportName);
         viewport.SetParent(parent, false);
         viewport.SetAsLastSibling();
         viewport.anchorMin = viewport.anchorMax = viewport.pivot = new Vector2(0.5f, 0.5f);
@@ -92,6 +92,17 @@ internal static class NativeWindowLayer
         }
     }
 
+    internal static void FitTerminalWindow(CustomUIWindow window) => window.root.GetComponent<NativeWindowSizer>()?.Apply();
+
+    internal static void SetTerminalDockExtents(CustomUIWindow window, float left, float right) =>
+        window.root.GetComponent<NativeWindowSizer>()?.SetDockExtents(left, right);
+
+    internal static void FocusTerminalWindow(CustomUIWindow window)
+    {
+        window.frame?.dragHandle?.MoveFront();
+        window.root.GetComponent<RaiseOnPress>()?.Focus();
+    }
+
     internal static void RebindTerminalDrag(CustomUIWindow window)
     {
         if (window?.root == null) return;
@@ -133,7 +144,7 @@ internal static class NativeWindowLayer
 
     /// <summary>
     /// Keeps pointer drags that start on <paramref name="target"/> from moving the window. A draggable window's
-    /// <c>UIDragHandler</c> sits on its root (CustomUIBuilder.SetDraggable), and Unity sends a drag to the nearest
+    /// <c>UIDragHandler</c> sits on its root (CustomWindowFrame.Create), and Unity sends a drag to the nearest
     /// object that handles it, so a control without drag handlers would drag the whole window.
     /// </summary>
     internal static void BlockWindowDrag(GameObject target)
@@ -290,7 +301,7 @@ internal static class NativeWindowLayer
             _registration = (WindowBackBridge.WindowRegistration)WindowBackBridge.Register(window, viewport, back);
         }
 
-        private void OnEnable() => _registration?.Focus();
+        internal void Focus() => _registration?.Focus();
 
         internal void Release()
         {

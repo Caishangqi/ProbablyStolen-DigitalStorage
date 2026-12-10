@@ -38,6 +38,15 @@ public sealed class SlotSelection
         _selected.Add(slot);
     }
 
+    /// <summary>Copies completed selections into a replacement body.</summary>
+    public void Restore(SlotSelection source)
+    {
+        if (source == null) throw new ArgumentNullException(nameof(source));
+        if (ReferenceEquals(this, source)) return;
+        Clear();
+        _selected.UnionWith(source._selected);
+    }
+
     /// <summary>Clears the selection and any marquee.</summary>
     public void Clear()
     {

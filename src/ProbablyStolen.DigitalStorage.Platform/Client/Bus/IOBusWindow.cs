@@ -12,7 +12,6 @@ using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 using ProbablyStolen.DigitalStorage.Platform.Client.Rules;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
-using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Modules;
 using ProbablyStolen.DigitalStorage.Platform.Content;
 using UnityEngine;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
@@ -43,7 +42,7 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
     private bool _subscribed;
 
     private IOBusWindow(IOBusDefinition definition, TerminalRegistry registry, ModText text, ITerminalViewSettings settings, ButtonIcons icons,
-        SlotMetricsService slotMetrics, BusTickManagerService service, IOBusDisplayReader display, BusTargetResolver resolver,
+        UiMetricsService slotMetrics, BusTickManagerService service, IOBusDisplayReader display, BusTargetResolver resolver,
         CategoryLog log)
         : base(registry, text, settings, () => false, log, null, icons, slotMetrics)
     {
@@ -61,7 +60,7 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
 
     /// <summary>Creates the window of one bus with its own registry.</summary>
     internal static IOBusWindow Create(IOBusDefinition definition, ModText text, ITerminalViewSettings settings, ButtonIcons icons,
-        SlotMetricsService slotMetrics, BusTickManagerService service, IOBusDisplayReader display, BusTargetResolver resolver,
+        UiMetricsService slotMetrics, BusTickManagerService service, IOBusDisplayReader display, BusTargetResolver resolver,
         CategoryLog log)
     {
         if (definition == null) throw new ArgumentNullException(nameof(definition));
@@ -217,8 +216,6 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
         SlotScreen = null;
     }
 
-    protected override void OnHostShown() => Overview?.Fit();
-
     private void Save()
     {
         if (_draft == null || _bus == null) return;
@@ -258,7 +255,7 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
 
     object IIOBusTerminalPlatform.CreateView(object window) => new IOBusOverviewView(this);
 
-    ITerminalScreen IIOBusTerminalPlatform.CreateModulesScreen(object window) => new TerminalModulesScreen(this);
+    void IIOBusTerminalPlatform.OpenModules(TerminalContext context) => context.Commands.PushScreen(NativeMachinePage.Modules());
 
     PartitionMode? IIOBusTerminalPlatform.ReadMode(TerminalContext context) =>
         _draft is { IsReadOnly: false, Editing: { } slot } ? slot.Mode : null;
@@ -288,8 +285,7 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
     {
         Draft.Open(ordinal);
         var screen = new IOBusSlotScreen(this);
-        SlotScreen = screen;
-        PushScreen(screen);
+        if (!PushScreen(screen)) Draft.Close();
     }
 
     internal sealed class OverviewDockActions : ISlotDockActions
@@ -322,7 +318,7 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
         private readonly Func<IIOBusTerminalPlatform> _window;
         internal DeferredPlatform(Func<IIOBusTerminalPlatform> window) => _window = window;
         public object CreateView(object window) => _window().CreateView(window);
-        public ITerminalScreen CreateModulesScreen(object window) => _window().CreateModulesScreen(window);
+        public void OpenModules(TerminalContext context) => _window().OpenModules(context);
         public PartitionMode? ReadMode(TerminalContext context) => _window().ReadMode(context);
         public void ToggleMode(TerminalContext context) => _window().ToggleMode(context);
         public BusSchedulingMode? ReadScheduling(TerminalContext context) => _window().ReadScheduling(context);

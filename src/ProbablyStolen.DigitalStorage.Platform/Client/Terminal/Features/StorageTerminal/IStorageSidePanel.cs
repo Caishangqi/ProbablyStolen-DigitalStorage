@@ -13,13 +13,13 @@ internal interface IStorageSidePanel : IStorageStage
     int Order { get; }
 
     /// <summary>Gets the column width for the window's slot size.</summary>
-    int GetWidth(SlotMetrics slots);
+    int GetWidth(UiMetricsSnapshot slots);
 
     /// <summary>Builds the column; the result lives as long as the storage view that built it.</summary>
     /// <param name="builder">The builder, inside the row that holds the columns and the search box and grid.</param>
     /// <param name="host">The window the storage view is built in.</param>
     /// <param name="layout">The rows the column runs beside.</param>
-    IStorageSidePanelView Build(CustomUIBuilder builder, ITerminalViewHost host, StorageSidePanelLayout layout);
+    IStorageSidePanelView Build(UiComposition builder, ITerminalViewHost host, StorageSidePanelLayout layout);
 }
 
 /// <summary>The rows of the storage view a side panel runs beside, in design units measured down from its top.</summary>
@@ -69,6 +69,6 @@ internal static class StorageSidePanels
         pipeline.Active<IStorageSidePanel>(context).OrderBy(panel => panel.Order).ToArray();
 
     /// <summary>Gets the width the panels and their gaps add left of the grid; zero without panels.</summary>
-    internal static int Span(IReadOnlyList<IStorageSidePanel> panels, SlotMetrics slots) =>
+    internal static int Span(IReadOnlyList<IStorageSidePanel> panels, UiMetricsSnapshot slots) =>
         panels.Sum(panel => panel.GetWidth(slots) + Gap);
 }

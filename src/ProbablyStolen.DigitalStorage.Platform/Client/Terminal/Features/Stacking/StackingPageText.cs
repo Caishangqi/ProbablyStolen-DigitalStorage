@@ -45,9 +45,9 @@ internal static class StackingPageText
     internal static string ModeKey(StackingMode mode) =>
         mode == StackingMode.Ignore ? "stacking_mode_ignore" : "stacking_mode_match";
 
-    internal static void Muted(CustomUIElement label)
+    internal static void Muted(UiText label)
     {
-        if (label.text != null) label.text.color = MachineryStyle.BUTTON_TEXT_DISABLED;
+        if (label.Text != null) label.Text.color = MachineryStyle.BUTTON_TEXT_DISABLED;
     }
 
     internal static Color Tint(StackingMarker marker) =>

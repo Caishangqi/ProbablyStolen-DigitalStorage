@@ -169,7 +169,7 @@ internal sealed partial class DigitalStorageContentService : IDigitalStorageCont
     private static bool IsBuiltinRegistry(Identifier id) => id == Identifier.Parse(DefinitionRegistryId)
         || id == Identifier.Parse(BindingRegistryId) || id == Identifier.Parse(ProviderRegistryId)
         || id == Identifier.Parse(CustomerRegistryId) || id == Identifier.Parse(VolatileFeatureRegistryId)
-        || id == DigitalStorageRegistries.TerminalActionGroup.EntryId || id == DigitalStorageRegistries.TerminalAction.EntryId
+        || id == DigitalStorageRegistries.UiTerminalActionGroup.EntryId || id == DigitalStorageRegistries.UiTerminalAction.EntryId
         || IsInventoryRegistry(id);
     private void InvalidateOwner(string owner)
     {

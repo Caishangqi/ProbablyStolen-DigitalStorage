@@ -1,3 +1,4 @@
+using ProbablyStolen.DigitalStorage.Client.Ui;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -38,7 +39,7 @@ public sealed class CategoryTerminalFlowTests
         _modules.Clear();
         _registry = new TerminalRegistry(new MemoryConfig(), _log.Add);
         StorageTerminalFeature.Register(_registry, _ => "storage-view");
-        ModulesFeature.Register(_registry, _ => new NamedScreen("modules-screen"));
+        ModulesFeature.Register(_registry, context => context.Commands.PushScreen(new NamedScreen("modules-screen")));
         CategoryTerminalFeature.Register(_registry, _ => "storage-view", _ => new NoStage(),
             _ => new NamedScreen(CategoryTerminalFeature.ConfigScreenId));
         _registry.Freeze();
@@ -153,7 +154,7 @@ public sealed class CategoryTerminalFlowTests
     {
         view = new MemoryHostView();
         var handler = new UniversalTerminalHandler(_registry, item, _log.Add);
-        var docks = new TerminalDocks(_registry, handler, _log.Add);
+        var docks = new UiDockModel(_registry, handler, _log.Add);
         var host = new TerminalHost(_registry, handler, docks, view, () => _modules.ToArray(), () => false, _log.Add,
             new object(), new MemoryData());
         host.Open();
@@ -162,13 +163,14 @@ public sealed class CategoryTerminalFlowTests
 
     private static void Choose(TerminalHost host, string terminalName)
     {
-        Left(host).Press(host.Context, TerminalSelectionButton.ButtonId, false);
-        Left(host).Select(host.Context, terminalName);
+        host.Docks.Press(TerminalRailSide.Left, host.Context, UiDockModel.ViewChooserId, false);
+        host.Docks.Select(host.Context, host.Docks.OpenFlyout!, terminalName);
     }
 
-    private static VerticalButtonBar Left(TerminalHost host) => host.Docks.Find(TerminalRailSide.Left)!;
+    private static UiDockSnapshot LeftDock(TerminalHost host) =>
+        host.Docks.Project(host.Context).Single(dock => dock.Side == TerminalRailSide.Left);
 
-    private static string[] Ids(TerminalHost host) => Left(host).GetButtons(host.Context).Select(button => button.Id).ToArray();
+    private static string[] Ids(TerminalHost host) => LeftDock(host).Entries.Select(button => button.Id).ToArray();
 
     private static PartitionRule TypeRule(PartitionRule rule, string type) => rule.With(conditions: new[]
     {
@@ -223,6 +225,8 @@ public sealed class CategoryTerminalFlowTests
         public void ShowMessage(string textKey) { }
         public void StoreState() { }
         public void Switch(string terminalName) { }
+        public void ChangeViewSize(TerminalSize size, Action save) { }
+
         public void NotifySettingChanged(string settingName) { }
     }
 
@@ -264,9 +268,25 @@ public sealed class CategoryTerminalFlowTests
         }
     }
 
-    private sealed class MemoryHostView : ITerminalHostView
+    private sealed class MemoryHostView : ITerminalPagePresenter
     {
         public string? Shown { get; private set; }
+
+        public bool IsSessionCurrent => true;
+
+        public IUiPreparedPage? Prepare(UiPageSnapshot? current, UiPageSnapshot proposed, object? state)
+        {
+            if (proposed.Screens.Count > (current?.Screens.Count ?? 0) && !OpenScreen(proposed.TopScreen!, current?.TopScreen))
+                return null;
+            var transaction = new UiBuildTransaction(proposed.Identity, _ => { });
+            transaction.Ready(() => { }, () =>
+            {
+                if (proposed.Terminal != current?.Terminal) ShowTerminal(proposed.Terminal, state);
+                if (current != null && current.Screens.Count > proposed.Screens.Count) CloseScreen(current.TopScreen!, proposed.TopScreen);
+                RefreshButtons();
+            });
+            return transaction;
+        }
 
         public bool ShowTerminal(TerminalDefinition terminal, object? state)
         {

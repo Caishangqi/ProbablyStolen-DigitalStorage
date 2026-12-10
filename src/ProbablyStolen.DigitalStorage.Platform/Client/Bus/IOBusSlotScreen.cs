@@ -51,13 +51,15 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
     private PointerPoint _marqueeOrigin;
     private int _landing = -1;
     private bool _iconLanding;
-    private ItemSlotGrid? _list;
-    private ItemSlotGrid? _icon;
-    private CustomUIElement? _targetButton;
-    private CustomUIElement? _message;
+    private UiItemGrid? _list;
+    private readonly string?[] _drawnRuleIds = new string?[ListCapacity];
+    private UiItemGrid? _icon;
+    private UiButton? _targetButton;
+    private UiText? _message;
     private bool _showingConfigNotice;
+    private string? _messageKey;
     private SampleDropHandler? _drops;
-    private FrameHandler? _frame;
+    private bool _sinkHovering;
     private int _generation;
     private bool _covered;
 
@@ -88,42 +90,41 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
 
     internal int SelectedCount => _covered || Draft.IsReadOnly || _selection.IsMarqueeActive ? 0 : _selection.Count;
 
-    protected override bool BuildContent(CustomUIBuilder builder)
+    protected override bool BuildContent(UiComposition builder)
     {
         if (Draft.Editing == null) return false;
-        _pointer.Cancel();
-        _selection.CancelMarquee();
-        _band?.Dispose();
-        _band = null;
-        _generation++;
         var text = _owner.Text;
         var slot = Slot;
         var icons = _owner.ButtonIcons;
         // Every panel is as wide as the list's intake, so their edges line up.
-        var body = TerminalWindowMetrics.GetGridWidth(_owner.SlotMetrics) + 2 * MachineryBox.RecessInset;
+        var body = TerminalWindowMetrics.GetGridWidth(_owner.Metrics) + 2 * MachineryBox.RecessInset;
 
         MachinerySection.BeginPanel(builder, SlotTitle(slot), body);
         builder.BeginRow(Gap, TextAnchor.MiddleLeft);
-        builder.BeginGrid(1, _owner.SlotMetrics.SlotPixels, _owner.SlotMetrics.SlotPixels, spacing: 0f);
-        _icon = new ItemSlotGrid(_owner.Pictures, showBadge: false, _owner.SlotMetrics);
+        builder.BeginGrid(1, _owner.Metrics.SlotPixels, _owner.Metrics.SlotPixels, spacing: 0f);
+        _icon = new UiItemGrid(_owner.Pictures, showBadge: false, _owner.Metrics);
         _icon.Build(builder, 1, _ => { }, _ => Edit(() => Draft.ClearAppearance()));
         builder.End();
         PaintIcon(slot);
         _icon.SetTooltip(0, text.Get("bus_icon_tip"));
-        _targetButton = TerminalButtonView.AddIcon(builder, icons, "button_bus_target", slot.Target != null, () => { }, Control * 1.5f);
-        _targetButton.root.AddComponent<TerminalSlotClick>().Initialize(() => Edit(() => Draft.ClearTarget()));
+        _targetButton = UiIconButton.AddIcon(builder, icons, "button_bus_target", slot.Target != null, () => { }, Control * 1.5f);
+        _targetButton.Root.AddComponent<TerminalSlotClick>().Initialize(() => Edit(() => Draft.ClearTarget()));
         RefreshTargetHint();
-        builder.AddInput(text.Get("bus_name_placeholder"), slot.Name ?? string.Empty, value => Draft.SetName(value), "bus_name");
-        RuleCardWidgets.SetSize(builder.Last, NameWidth, Control);
-        TerminalTooltipPresenter.SetText(builder.Last, text.Get("bus_name_tip"));
-        builder.AddImage(icons.Get("button_bus_keep"), Control, Control);
-        builder.AddInput("0", slot.Keep.ToString(CultureInfo.InvariantCulture), value =>
+        var nameInput = builder.AddInput(text.Get("bus_name_placeholder"), slot.Name ?? string.Empty, value =>
         {
+            if (Window.IsTopScreen(this)) Draft.SetName(value);
+        });
+        RuleCardWidgets.SetSize(nameInput, NameWidth, Control);
+        TerminalTooltipPresenter.SetText(nameInput, text.Get("bus_name_tip"));
+        builder.AddArtwork(icons.Get("button_bus_keep"), Control, Control);
+        var keepInput = builder.AddInput("0", slot.Keep.ToString(CultureInfo.InvariantCulture), value =>
+        {
+            if (!Window.IsTopScreen(this)) return;
             if (!int.TryParse(value?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var keep) || !Draft.SetKeep(keep))
                 ShowMessage("bus_keep_invalid");
-        }, "bus_keep");
-        RuleCardWidgets.SetSize(builder.Last, KeepWidth, Control);
-        TerminalTooltipPresenter.SetText(builder.Last,
+        });
+        RuleCardWidgets.SetSize(keepInput, KeepWidth, Control);
+        TerminalTooltipPresenter.SetText(keepInput,
             text.Get(Draft.Kind == IOBusKind.Export ? "bus_export_keep_tip" : "bus_keep_tip", BusSlotConfig.MaximumKeep));
         builder.End();
 
@@ -134,18 +135,18 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         MachinerySection.BeginPanel(builder, text.Get(slot.Mode == PartitionMode.Whitelist
             ? "partition_mode_whitelist" : "partition_mode_blacklist"), body);
         var listHint = text.Get(slot.Mode == PartitionMode.Whitelist ? "bus_list_whitelist" : "bus_list_blacklist");
-        builder.AddLabel(listHint);
-        RuleCardWidgets.FixWidth(builder.Last.root, body);
-        RuleCardWidgets.Ellipsis(builder.Last);
-        EllipsisHint.Attach(builder.Last, listHint);
-        if (builder.Last.text != null) builder.Last.text.color = MachineryStyle.BUTTON_TEXT_DISABLED;
+        var hint = builder.AddLabel(listHint);
+        RuleCardWidgets.FixWidth(hint.Root, body);
+        RuleCardWidgets.Ellipsis(hint);
+        EllipsisHint.Attach(hint, listHint);
+        if (hint.Text != null) hint.Text.color = MachineryStyle.BUTTON_TEXT_DISABLED;
         MachinerySection.BeginIntake(builder, body, 0f);
-        builder.BeginGrid(BusDraft.ListColumns, _owner.SlotMetrics.SlotPixels, _owner.SlotMetrics.SlotPixels,
+        builder.BeginGrid(BusDraft.ListColumns, _owner.Metrics.SlotPixels, _owner.Metrics.SlotPixels,
             spacing: TerminalWindowMetrics.CellSpacing);
-        _list = new ItemSlotGrid(_owner.Pictures, showBadge: false, _owner.SlotMetrics);
+        _list = new UiItemGrid(_owner.Pictures, showBadge: false, _owner.Metrics);
         _list.Build(builder, ListCapacity, _ => { });
         for (var index = 0; index < ListCapacity; index++)
-            if (_list.Button(index) is { } button) NativeWindowLayer.BlockWindowDrag(button.root);
+            if (_list.Button(index) is { } button) NativeWindowLayer.BlockWindowDrag(button.Root);
         _list.DisableClickTint();
         builder.End();
         builder.End();
@@ -155,40 +156,36 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         _iconLanding = false;
         FillList();
 
-        builder.AddLabel(string.Empty, "bus_slot_message");
-        _message = builder.Last;
-        if (_message.text != null) _message.text.enableWordWrapping = true;
-        if (_owner.ConfigNotice is { } notice)
-        {
-            ShowMessage(notice);
-            _showingConfigNotice = true;
-        }
-        else if (SlotWarning(slot) is { } warning) ShowMessage(warning);
+        _message = builder.AddLabel(string.Empty);
+        if (_message.Text != null) _message.Text.enableWordWrapping = true;
+        var notice = _owner.ConfigNotice;
+        _showingConfigNotice = _messageKey == null && notice != null;
+        var message = _messageKey ?? notice ?? SlotWarning(slot);
+        if (message != null) _message.SetText(text.Get(message));
 
-        _drops = Window.CustomWindow.root.GetComponent<SampleDropHandler>() ?? Window.CustomWindow.root.AddComponent<SampleDropHandler>();
+        _drops = builder.CurrentContainer.gameObject.AddComponent<SampleDropHandler>();
         _drops.Initialize(Window.CustomWindow, _owner.InputShield, OnSample, SampleTargetAt,
-            report: _owner.Log.Sink(LogVerbosity.Warning, "import_bus_sample_failed"));
-        _frame = builder.CurrentContainer.gameObject.AddComponent<FrameHandler>();
-        _frame.Initialize(Tick);
-        _sinkRegistration ??= TerminalSampleSinks.Register(this);
+            report: _owner.Log.Sink(LogVerbosity.Warning, "import_bus_sample_failed"), activePage: () => Window.IsTopScreen(this));
+        builder.CurrentContainer.gameObject.AddComponent<FrameHandler>().Initialize(Tick);
         _lore.Bind(builder.CurrentContainer.gameObject);
         SelectionFrames.Strip(builder.CurrentContainer);
         _band = new TerminalSelectionBandView(builder.CurrentContainer);
         return true;
     }
 
-    private void BuildColor(CustomUIBuilder builder, BusSlotConfig slot)
+    private void BuildColor(UiComposition builder, BusSlotConfig slot)
     {
         var text = _owner.Text;
         builder.BeginRow(Gap, TextAnchor.MiddleLeft);
         var current = new StackingMarker((slot.Color.R << 16) | (slot.Color.G << 8) | slot.Color.B);
-        builder.AddInput(text.Get("stacking_marker_placeholder"), current.Format(), value =>
+        var colorInput = builder.AddInput(text.Get("stacking_marker_placeholder"), current.Format(), value =>
         {
+            if (!Window.IsTopScreen(this)) return;
             if (StackingMarker.TryParse(value, out var marker)) SetColor(marker);
             else ShowMessage("bus_color_invalid");
-        }, "bus_color");
-        RuleCardWidgets.SetSize(builder.Last, ColorInputWidth, Control);
-        TerminalTooltipPresenter.SetText(builder.Last, text.Get("bus_color_tip"));
+        });
+        RuleCardWidgets.SetSize(colorInput, ColorInputWidth, Control);
+        TerminalTooltipPresenter.SetText(colorInput, text.Get("bus_color_tip"));
         ColorSwatches.AddPreview(builder, Swatch(current), Control);
         ColorSwatches.AddPresets(builder, current.Rgb, Control, Swatch, SetColor);
         builder.End();
@@ -206,7 +203,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         ? ProbablyStolen.DigitalStorage.Client.Tooltips.TooltipLiteralText.ForRichText(name)
         : _owner.Text.Get("bus_slot_unnamed", slot.Ordinal + 1);
 
-    private void BuildGlobalRules(CustomUIBuilder builder, BusSlotConfig slot, float body)
+    private void BuildGlobalRules(UiComposition builder, BusSlotConfig slot, float body)
     {
         var text = _owner.Text;
         if (slot.GlobalRules.Count == 0) return;
@@ -217,14 +214,14 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
             builder.BeginRow(Gap, TextAnchor.MiddleLeft);
             RuleCardWidgets.FixWidth(builder.CurrentContainer.gameObject, body);
             var summary = rule.Name ?? _owner.RuleText.Summary(rule);
-            builder.AddLabel(summary);
-            RuleCardWidgets.Ellipsis(builder.Last);
-            EllipsisHint.Attach(builder.Last, summary);
-            var layout = builder.Last.root.GetComponent<LayoutElement>() ?? builder.Last.root.AddComponent<LayoutElement>();
+            var summaryLabel = builder.AddLabel(summary);
+            RuleCardWidgets.Ellipsis(summaryLabel);
+            EllipsisHint.Attach(summaryLabel, summary);
+            var layout = summaryLabel.Root.GetComponent<LayoutElement>() ?? summaryLabel.Root.AddComponent<LayoutElement>();
             layout.flexibleWidth = 1f;
-            var edit = TerminalButtonView.AddIcon(builder, _owner.ButtonIcons, "button_edit", false, () => OpenGlobal(id), Control);
+            var edit = UiIconButton.AddIcon(builder, _owner.ButtonIcons, "button_edit", false, () => OpenGlobal(id), Control);
             TerminalTooltipPresenter.SetButtonText(edit, text.Get("bus_global_edit_tip"));
-            var delete = TerminalButtonView.AddIcon(builder, _owner.ButtonIcons, "button_delete_global", false,
+            var delete = UiIconButton.AddIcon(builder, _owner.ButtonIcons, "button_delete_global", false,
                 () => Edit(() => Draft.RemoveGlobal(id)), Control);
             TerminalTooltipPresenter.SetButtonText(delete, text.Get("bus_global_delete_tip"));
             builder.End();
@@ -243,7 +240,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
     // Changes that alter what the page draws redraw it; typed fields save without a redraw so they keep focus.
     private void Edit(Func<bool> change)
     {
-        if (change()) Redraw();
+        if (Window.IsTopScreen(this) && change()) Redraw();
     }
 
     /// <summary>Updates the target button's hint after the slot or its target changed.</summary>
@@ -262,6 +259,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         for (var index = 0; index < ListCapacity; index++)
         {
             var rule = list.At(index);
+            _drawnRuleIds[index] = rule?.RuleId;
             if (rule == null)
             {
                 _list.SetEmpty(index, interactable: !Draft.IsReadOnly);
@@ -416,10 +414,17 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         return SampleTargetAt(position) != null && SampleDropHandler.IsPointerOverWindow(Window.CustomWindow, _owner.InputShield, position);
     }
 
-    public void Hover(PointerPoint point, IReadOnlyList<ItemKey> samples) =>
+    public void Hover(PointerPoint point, IReadOnlyList<ItemKey> samples)
+    {
+        _sinkHovering = true;
         PreviewSample(new Vector2(point.X, point.Y), samples.Count > 0 ? samples[0] : null, SampleDropModifier.Detailed);
+    }
 
-    public void ClearHover() => ClearPreview();
+    public void ClearHover()
+    {
+        _sinkHovering = false;
+        ClearPreview();
+    }
 
     public Action? PrepareCommit(PointerPoint point, IReadOnlyList<TerminalRuleSample> samples, ItemPicture? representative)
     {
@@ -437,30 +442,28 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
     /// <summary>Redraws the page from the draft.</summary>
     internal void Redraw()
     {
-        if (_covered) return;
-        _selection.Retain(slot => Draft.List?.At(slot) != null);
-        RefreshContent();
-        Window.RefreshButtons();
+        if (!_covered) RefreshContent();
     }
 
     internal void RefreshConfigNotice()
     {
         if (!_showingConfigNotice || _owner.ConfigNotice != null) return;
         _showingConfigNotice = false;
-        if (_message?.text != null)
-            _message.text.text = SlotWarning(Slot) is { } warning ? _owner.Text.Get(warning) : string.Empty;
+        if (_message?.Text != null)
+            _message.Text.text = SlotWarning(Slot) is { } warning ? _owner.Text.Get(warning) : string.Empty;
     }
 
     internal void ShowMessage(string key)
     {
         _showingConfigNotice = false;
-        if (_message?.text != null) _message.text.text = _owner.Text.Get(key);
+        _messageKey = key;
+        _message?.SetText(_owner.Text.Get(key));
     }
 
     private void Tick()
     {
         var window = Window.CustomWindow;
-        if (_covered || !window.IsVisible || _list == null) return;
+        if (_covered || !Window.IsTopScreen(this) || !window.IsVisible || _list == null) return;
         if (Draft.IsReadOnly && _back.HasActiveGesture) EndListGesture();
         if (_drag.IsDragging)
         {
@@ -541,6 +544,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
 
             var button = (SlotPointerButton)Array.FindIndex(down, value => value);
             var rule = index < 0 ? null : list.At(index);
+            if (index >= 0 && _drawnRuleIds[index] != rule?.RuleId) return;
             if (button == SlotPointerButton.Left && rule == null)
             {
                 _pointer.Cancel();
@@ -569,6 +573,11 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         if (!Input.GetMouseButtonUp((int)pressed)) return;
         var source = _pointer.SourceSlot;
         var identity = list.At(_pointer.IsDragging ? source : index)?.RuleId;
+        if (_pointer.IsDragging && index >= 0 && _drawnRuleIds[index] != list.At(index)?.RuleId)
+        {
+            EndListGesture();
+            return;
+        }
         var gesture = _pointer.Release(pressed, index, identity, _generation, gate, false, Time.unscaledTime);
         EndListGesture();
         if (identity == null) return;
@@ -644,7 +653,8 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
 
     private SampleDropTarget? SampleTargetAt(Vector2 pointer)
     {
-        if (_covered || Draft.IsReadOnly || Draft.Editing is not { } slot || !ReferenceEquals(_owner.SlotScreen, this)) return null;
+        if (_covered || !Window.IsTopScreen(this) || Draft.IsReadOnly || Draft.Editing is not { } slot ||
+            !ReferenceEquals(_owner.SlotScreen, this)) return null;
         if (_icon != null && OverIcon(pointer)) return new SampleDropTarget(_icon, slot, IconTarget);
         if (_list != null && OverList(pointer)) return new SampleDropTarget(_list, slot, _list.IndexAt(pointer, Camera(), ListCapacity));
         return null;
@@ -678,7 +688,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
 
     private void OpenItemRule(int index)
     {
-        if (Draft.List?.At(index) is not { } rule) return;
+        if (Draft.List?.At(index) is not { } rule || _drawnRuleIds[index] != rule.RuleId) return;
         Window.PushScreen(new IOBusRuleScreen(_owner, rule, isGlobal: false, isNew: false));
     }
 
@@ -737,6 +747,20 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         return true;
     }
 
+
+    internal override bool HasLayoutGesture => _back.HasActiveGesture || _drag.IsDragging;
+
+    internal override bool HasTransientInteraction => _sinkHovering || _drops?.HasNativeRelease == true ||
+        (ItemMouseDragHandler.current?.IsDraggingItem == true && (_iconLanding || _landing >= 0 || _refused >= 0));
+
+    internal override SubScreen CreateLayoutPage()
+    {
+        var candidate = new IOBusSlotScreen(_owner) { _messageKey = _messageKey, _generation = _generation + 1 };
+        candidate._selection.Restore(_selection);
+        candidate._selection.Retain(slot => Draft.List?.At(slot) != null);
+        return candidate;
+    }
+
     internal override void OnCovered()
     {
         _covered = true;
@@ -749,10 +773,12 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         _band?.Hide();
     }
 
-    internal override void OnRevealed()
+    internal override SubScreen CreateReturnPage() => new IOBusSlotScreen(_owner);
+
+    internal override void Publish()
     {
-        _covered = false;
-        Redraw();
+        _sinkRegistration ??= TerminalSampleSinks.Register(this);
+        _owner.SlotScreen = this;
     }
 
     internal override void Dispose()
@@ -766,7 +792,6 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         _lore.Dispose();
         _sinkRegistration?.Dispose();
         _sinkRegistration = null;
-        if (_drops != null) UnityEngine.Object.Destroy(_drops);
         _drops = null;
         if (ReferenceEquals(_owner.SlotScreen, this)) _owner.SlotScreen = null;
         base.Dispose();

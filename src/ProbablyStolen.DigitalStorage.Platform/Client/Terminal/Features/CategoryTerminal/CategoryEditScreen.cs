@@ -53,6 +53,7 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
     private bool _sinkHovering;
     private GameItem? _hoverItem;
     private bool _hoverAccepted;
+    private float? _returnScroll;
 
     internal CategoryEditScreen(TerminalWindowHost window, CategoryConfigEditor editor, string categoryId) : base(window)
     {
@@ -67,7 +68,7 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
 
     internal override bool FitsContent => true;
 
-    protected override bool BuildContent(CustomUIBuilder builder)
+    protected override bool BuildContent(UiComposition builder)
     {
         var category = _editor.Find(_categoryId);
         if (category == null) return false;
@@ -77,7 +78,6 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
         _rendering = true;
         try
         {
-            _dropdown?.Close();
             _dropdown = new PopupDropdown(Window.CustomWindow, text,
                 (label, query) => label.IndexOf(query, StringComparison.CurrentCultureIgnoreCase) >= 0);
             CategoryPageLayout.BeginBox(builder, TooltipLiteral(category.Name ?? _categoryId),
@@ -97,9 +97,9 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
             _rendering = false;
         }
 
-        _drops = Window.CustomWindow.root.GetComponent<SampleDropHandler>() ?? Window.CustomWindow.root.AddComponent<SampleDropHandler>();
-        _drops.Initialize(Window.CustomWindow, Window.InputShield, OnSample, SampleTargetAt, report: Window.WriteWarning);
-        _sinkRegistration ??= TerminalSampleSinks.Register(this);
+        _drops = builder.CurrentContainer.gameObject.AddComponent<SampleDropHandler>();
+        _drops.Initialize(Window.CustomWindow, Window.InputShield, OnSample, SampleTargetAt, report: Window.WriteWarning,
+            activePage: () => Window.IsTopScreen(this));
         return true;
     }
 
@@ -110,7 +110,7 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
     public void Hover(PointerPoint point, IReadOnlyList<ItemKey> samples)
     {
         _sinkHovering = true;
-        ItemSlotGrid.SetDropHighlight(_panel.SampleHighlight, samples.Count > 0 && FallbackItemKey.HasIdentifier(samples[0])
+        UiItemGrid.SetDropHighlight(_panel.SampleHighlight, samples.Count > 0 && FallbackItemKey.HasIdentifier(samples[0])
             ? TerminalDropHighlight.Hover
             : TerminalDropHighlight.Rejected);
     }
@@ -118,7 +118,7 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
     public void ClearHover()
     {
         _sinkHovering = false;
-        ItemSlotGrid.SetDropHighlight(_panel.SampleHighlight, TerminalDropHighlight.Hidden);
+        UiItemGrid.SetDropHighlight(_panel.SampleHighlight, TerminalDropHighlight.Hidden);
     }
 
     public Action? PrepareCommit(PointerPoint point, IReadOnlyList<TerminalRuleSample> samples, ItemPicture? representative)
@@ -137,7 +137,7 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
 
     bool IRuleDetailHost.IsActive => _editor.IsEditable && _editor.Find(_categoryId) != null;
 
-    bool IRuleDetailHost.IsRendering => _rendering;
+    bool IRuleDetailHost.IsRendering => _rendering || !Window.IsTopScreen(this);
 
     CustomUIWindow? IRuleDetailHost.Window => Window.CustomWindow;
 
@@ -145,7 +145,7 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
 
     void IRuleDetailHost.Save()
     {
-        if (_rule == null || _stored == null || !_editor.IsEditable || _rule.Validate() != null) return;
+        if (_rule == null || _stored == null || !Window.IsTopScreen(this) || !_editor.IsEditable || _rule.Validate() != null) return;
         var edited = _rule.Complete();
         if (!_new && PartitionRuleCodec.Encode(new[] { edited }) == PartitionRuleCodec.Encode(new[] { _stored })) return;
         _noticeKey = null;
@@ -157,6 +157,10 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
     void IRuleDetailHost.Refresh() => Redraw();
 
     void IRuleDetailHost.Rerender() => Redraw();
+
+    Action IRuleDetailHost.CaptureGeometry() => Window.CaptureGeometry();
+
+    void IRuleDetailHost.WarnRedraw(string warning) => Window.WriteWarning(warning);
 
     void IRuleDetailHost.FitContent() => Window.FitSubScreenContent(this);
 
@@ -173,13 +177,34 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
         _dropdown?.Close();
     }
 
-    /// <summary>A category deleted while another page covered this one closes it.</summary>
-    internal override void OnRevealed()
+    internal override bool HasTransientInteraction => _dropdown?.IsOpen == true || _sinkHovering || _drops?.HasNativeRelease == true ||
+        (_panel.SampleHighlight != null && _panel.SampleHighlight.enabled && ItemMouseDragHandler.current?.IsDraggingItem == true);
+
+    internal override bool CanReveal => _editor.Find(_categoryId) != null;
+
+    internal override SubScreen CreateReturnPage()
     {
-        _covered = false;
-        if (_editor.Find(_categoryId) == null) Window.PopScreen();
-        else Redraw();
+        var page = new CategoryEditScreen(Window, _editor, _categoryId)
+        {
+            _rule = _rule?.Copy(),
+            _stored = _stored,
+            _new = _new,
+            _sample = _sample,
+            _sampleKey = _sampleKey,
+            _picture = _picture,
+            _noticeKey = _noticeKey,
+            _returnScroll = _panel.ScrollOffset
+        };
+        page._panel.ShowSample = _panel.ShowSample;
+        return page;
     }
+
+    internal override void FitPrepared()
+    {
+        if (_returnScroll is { } offset) _panel.RestoreScroll(offset);
+    }
+
+    internal override void Publish() => _sinkRegistration ??= TerminalSampleSinks.Register(this);
 
     internal override void Dispose()
     {
@@ -215,42 +240,42 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
     }
 
     /// <summary>The name field, saved when it is left; a right click clears it for a new name.</summary>
-    private void BuildName(CustomUIBuilder builder, TerminalCategory category, bool editable)
+    private void BuildName(UiComposition builder, TerminalCategory category, bool editable)
     {
         var text = Window.Text;
         BeginField(builder, text.Get("category_name_label"));
-        builder.AddInput(text.Get("category_name_placeholder"), category.Name ?? string.Empty, name =>
+        var nameInput = builder.AddInput(text.Get("category_name_placeholder"), category.Name ?? string.Empty, name =>
         {
-            if (_rendering) return;
+            if (_rendering || !Window.IsTopScreen(this)) return;
             _noticeKey = null;
             _editor.Rename(_categoryId, name);
             Redraw();
         });
-        RuleCardWidgets.SetSize(builder.Last, CategoryPageLayout.BodyWidth - FieldLabelWidth - CategoryPageLayout.Gap,
+        RuleCardWidgets.SetSize(nameInput, CategoryPageLayout.BodyWidth - FieldLabelWidth - CategoryPageLayout.Gap,
             RuleCardWidgets.ControlHeight);
-        InputEllipsis.Attach(builder.Last);
-        SearchInputs.AttachClear(builder.Last, focus: true);
-        CategoryPageLayout.Enable(builder.Last, editable);
+        InputEllipsis.Attach(nameInput);
+        SearchInputs.AttachClear(nameInput, focus: true);
+        CategoryPageLayout.Enable(nameInput, editable);
         builder.End();
     }
 
     /// <summary>The color of the category's bar: a #RGB or #RRGGBB input, a preview and the preset swatches.</summary>
-    private void BuildColor(CustomUIBuilder builder, TerminalCategory category, bool editable)
+    private void BuildColor(UiComposition builder, TerminalCategory category, bool editable)
     {
         var text = Window.Text;
         var current = new StackingMarker(category.Color ?? StackingMarker.Default.Rgb);
         BeginField(builder, text.Get("category_color_label"));
-        builder.AddInput(text.Get("stacking_marker_placeholder"), current.Format(), value =>
+        var colorInput = builder.AddInput(text.Get("stacking_marker_placeholder"), current.Format(), value =>
         {
-            if (_rendering) return;
+            if (_rendering || !Window.IsTopScreen(this)) return;
             _noticeKey = null;
             _editor.SetColor(_categoryId, value);
             Redraw();
         });
-        RuleCardWidgets.SetSize(builder.Last, ColorInputWidth, RuleCardWidgets.ControlHeight);
-        SearchInputs.AttachClear(builder.Last, focus: true);
-        TerminalTooltipPresenter.SetText(builder.Last, text.Get("category_color_tip"));
-        CategoryPageLayout.Enable(builder.Last, editable);
+        RuleCardWidgets.SetSize(colorInput, ColorInputWidth, RuleCardWidgets.ControlHeight);
+        SearchInputs.AttachClear(colorInput, focus: true);
+        TerminalTooltipPresenter.SetText(colorInput, text.Get("category_color_tip"));
+        CategoryPageLayout.Enable(colorInput, editable);
         ColorSwatches.AddPreview(builder, CategoryStripe.FromRgb(current.Rgb), RuleCardWidgets.ControlHeight);
         if (editable)
         {
@@ -266,21 +291,21 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
         builder.End();
     }
 
-    private static void BeginField(CustomUIBuilder builder, string label)
+    private static void BeginField(UiComposition builder, string label)
     {
         builder.BeginRow(CategoryPageLayout.Gap, TextAnchor.MiddleLeft);
         RuleCardWidgets.FixWidth(builder.CurrentContainer.gameObject, CategoryPageLayout.BodyWidth);
-        builder.AddLabel(label);
-        RuleCardWidgets.FixWidth(builder.Last.root, FieldLabelWidth);
-        RuleCardWidgets.Ellipsis(builder.Last);
-        EllipsisHint.Attach(builder.Last, label);
+        var fieldLabel = builder.AddLabel(label);
+        RuleCardWidgets.FixWidth(fieldLabel.Root, FieldLabelWidth);
+        RuleCardWidgets.Ellipsis(fieldLabel);
+        EllipsisHint.Attach(fieldLabel, label);
     }
 
     /// <summary>
     /// The card tabs, shown once there is more than one card, then the buttons that add an alternative card and delete
     /// the one shown.
     /// </summary>
-    private void BuildCards(CustomUIBuilder builder, TerminalCategory category, bool editable)
+    private void BuildCards(UiComposition builder, TerminalCategory category, bool editable)
     {
         var text = Window.Text;
         var cards = category.Rules.ToList();
@@ -297,11 +322,11 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
                 {
                     var card = cards[index];
                     var label = TooltipLiteral(card.Name ?? text.Get("category_rule_tab", index + 1));
-                    builder.AddPointerButton(label, () => Switch(card));
-                    RuleCardWidgets.SetSize(builder.Last, TabWidth, RuleCardWidgets.ControlHeight);
-                    RuleCardWidgets.Ellipsis(builder.Last);
-                    TabChoice.Style(builder.Last, card.RuleId == _stored?.RuleId);
-                    TerminalTooltipPresenter.SetButtonText(builder.Last, label);
+                    var button = builder.AddPointerButton(label, () => Switch(card));
+                    RuleCardWidgets.SetSize(button, TabWidth, RuleCardWidgets.ControlHeight);
+                    RuleCardWidgets.Ellipsis(button);
+                    TabChoice.Style(button, card.RuleId == _stored?.RuleId);
+                    TerminalTooltipPresenter.SetButtonText(button, label);
                 }
 
                 builder.End();
@@ -311,16 +336,16 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
         var canAdd = editable && !_new && category.Rules.Count < TerminalCategoryConfig.MaxRulesPerCategory;
         builder.BeginRow(CategoryPageLayout.Gap, TextAnchor.MiddleLeft);
         RuleCardWidgets.FixWidth(builder.CurrentContainer.gameObject, width);
-        builder.AddLabel(text.Get("category_edit_hint"));
-        RuleCardWidgets.FixWidth(builder.Last.root, width - 2 * (RuleCardWidgets.ControlHeight + CategoryPageLayout.Gap));
-        RuleCardWidgets.Ellipsis(builder.Last);
-        EllipsisHint.Attach(builder.Last, text.Get("category_edit_hint"));
-        CategoryPageLayout.Muted(builder.Last);
-        var add = TerminalButtonView.AddIcon(builder, Window.ButtonIcons, ButtonIcons.Add, false, AddCard, RuleCardWidgets.ControlHeight);
+        var hint = builder.AddLabel(text.Get("category_edit_hint"));
+        RuleCardWidgets.FixWidth(hint.Root, width - 2 * (RuleCardWidgets.ControlHeight + CategoryPageLayout.Gap));
+        RuleCardWidgets.Ellipsis(hint);
+        EllipsisHint.Attach(hint, text.Get("category_edit_hint"));
+        CategoryPageLayout.Muted(hint);
+        var add = UiIconButton.AddIcon(builder, Window.ButtonIcons, ButtonIcons.Add, false, AddCard, RuleCardWidgets.ControlHeight);
         CategoryPageLayout.Enable(add, canAdd);
         TerminalTooltipPresenter.SetButtonText(add, text.Get(editable && !_new && !canAdd ? "category_config_limit"
             : _new ? "category_rule_add_unfinished" : "category_rule_add_tip"));
-        var delete = TerminalButtonView.AddIcon(builder, Window.ButtonIcons, "button_delete", false, DeleteCard,
+        var delete = UiIconButton.AddIcon(builder, Window.ButtonIcons, "button_delete", false, DeleteCard,
             RuleCardWidgets.ControlHeight);
         CategoryPageLayout.Enable(delete, editable && (!_new || category.Rules.Count > 0));
         TerminalTooltipPresenter.SetButtonText(delete, text.Get("category_rule_delete_tip"));
@@ -366,7 +391,7 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
 
     // The whole page takes samples while it is the shown, editable page.
     private SampleDropTarget? SampleTargetAt(Vector2 pointer) =>
-        _covered || _rule == null || _stored == null || !((IRuleDetailHost)this).IsActive
+        _covered || !Window.IsTopScreen(this) || _rule == null || _stored == null || !((IRuleDetailHost)this).IsActive
             ? null
             : new SampleDropTarget(this, _stored, 0);
 
@@ -410,7 +435,7 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
     {
         if (_panel.SampleHighlight is not { } highlight) return;
         highlight.gameObject.AddComponent<TerminalInventoryRefreshHandler>().Initialize(TickDrop,
-            hidden: () => ItemSlotGrid.SetDropHighlight(highlight, TerminalDropHighlight.Hidden));
+            hidden: () => UiItemGrid.SetDropHighlight(highlight, TerminalDropHighlight.Hidden));
     }
 
     private void TickDrop()
@@ -420,7 +445,7 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
         if (ItemMouseDragHandler.current is { IsDraggingItem: true } drag && SampleTargetAt(Input.mousePosition) != null &&
             SampleDropHandler.IsPointerOverWindow(Window.CustomWindow, Window.InputShield))
             state = Acceptable(drag.GetCurrentItem()) ? TerminalDropHighlight.Hover : TerminalDropHighlight.Rejected;
-        ItemSlotGrid.SetDropHighlight(_panel.SampleHighlight, state);
+        UiItemGrid.SetDropHighlight(_panel.SampleHighlight, state);
     }
 
     // Identifying an item reads its whole state, so the answer is kept while the same item is held.
@@ -435,13 +460,7 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
         return _hoverAccepted;
     }
 
-    private void Redraw()
-    {
-        var offset = _panel.ScrollOffset;
-        RefreshContent();
-        _panel.RestoreScroll(offset);
-        Window.FitSubScreenContent(this);
-    }
+    private void Redraw() => RefreshContent();
 
     // Player text shown as-is, never as rich text tags.
     private static string TooltipLiteral(string value) =>

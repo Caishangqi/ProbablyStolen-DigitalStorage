@@ -21,6 +21,13 @@ public static class TerminalOpenRouter
         Windows.Add(terminal, window);
     }
 
+    internal static void Unregister(GameItem terminal) => Windows.Remove(terminal);
+
+    internal static void CloseAll()
+    {
+        foreach (var binding in Windows) binding.Value.CloseIfOpen();
+    }
+
     internal static void CloseForStored(ItemStored entry, Action<Action> tryClose)
     {
         foreach (var binding in Windows)

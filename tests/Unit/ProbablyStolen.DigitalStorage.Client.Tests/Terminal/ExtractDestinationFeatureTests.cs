@@ -37,19 +37,20 @@ public sealed class ExtractDestinationFeatureTests
         var priority = ExtractionPriority.WarehouseFirst;
         ExtractDestinationFeature.Register(registry, () => priority, value => priority = value);
         registry.Freeze();
+        var docks = DockModel(registry);
 
-        var button = registry.Buttons.Single(entry => entry.Button.Id == ExtractDestinationFeature.ActionId);
-        Assert.That(button.Scope, Is.EqualTo(TerminalActionScope.View(TerminalRegistry.StorageTerminalName)));
+        var button = registry.Actions.Single(entry => entry.Id == ExtractDestinationFeature.ActionId);
+        Assert.That(button.Scope, Is.EqualTo(UiActionScope.View(TerminalRegistry.StorageTerminalName)));
         Assert.That(button.Target.GroupId, Is.Null);
-        var appearance = button.Button.GetAppearance(Context());
+        var appearance = Rail(docks, Context(), TerminalRailSide.Left).Entries.Single(item => item.Id == button.Id).Appearance;
         Assert.That((appearance.IconKey, appearance.TooltipKey, appearance.TooltipArgKey),
             Is.EqualTo(("button_extract_warehouse", ExtractDestinationFeature.TooltipKey, "terminal_extract_warehouse_first")));
 
-        button.Button.OnPress(Context(), backwards: false);
+        docks.Press(TerminalRailSide.Left, Context(), button.Id, backwards: false);
         Assert.That(priority, Is.EqualTo(ExtractionPriority.CounterFirst));
-        Assert.That(button.Button.GetAppearance(Context()).IconKey, Is.EqualTo("button_extract_counter"));
+        Assert.That(Rail(docks, Context(), TerminalRailSide.Left).Entries.Single(item => item.Id == button.Id).Appearance.IconKey, Is.EqualTo("button_extract_counter"));
 
-        button.Button.OnPress(Context(), backwards: true);
+        docks.Press(TerminalRailSide.Left, Context(), button.Id, backwards: true);
         Assert.That(priority, Is.EqualTo(ExtractionPriority.WarehouseFirst));
     }
 

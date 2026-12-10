@@ -7,7 +7,7 @@ using ProbablyStolen.DigitalStorage.Platform.Localization;
 using ProbablyStolen.DigitalStorage.Platform.Network;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
 #if !DIGITAL_STORAGE_INTEGRATION_TESTS
-using ProbablyStolen.DigitalStorage.Api.Client.Tooltips;
+using ProbablyStolen.DigitalStorage.Api.Client;
 using UnityEngine;
 #endif
 
@@ -23,7 +23,7 @@ internal sealed class TooltipComposition : IDisposable
     private readonly HashSet<Identifier> _reportedFailures = new();
     private NativeTooltipDispatcher? _dispatcher;
 #if !DIGITAL_STORAGE_INTEGRATION_TESTS
-    private NativeTooltipService? _service;
+    private UiExtensionService? _service;
 #endif
     private GridNetworkTooltipPresenter? _networkPresenter;
     private IDisposable? _moduleProjection;
@@ -57,9 +57,9 @@ internal sealed class TooltipComposition : IDisposable
     }
 
 #if !DIGITAL_STORAGE_INTEGRATION_TESTS
-    internal ITooltipService Service => _service ?? throw new InvalidOperationException("Tooltip composition is not enabled.");
+    internal IUiExtensionService Service => _service ?? throw new InvalidOperationException("Tooltip composition is not enabled.");
 
-    internal void Enable(Func<Sprite?> rgbFrame)
+    internal void Enable(Func<Sprite?> rgbFrame, UiMetricsService metrics)
 #else
     internal void Enable()
 #endif
@@ -77,8 +77,9 @@ internal sealed class TooltipComposition : IDisposable
                 _registries.Get<INativeTooltipContributor>(ContributorsId)
                     .RegistrationEntries.Select(entry => entry.Value).ToArray(), ReportFailure);
 #if !DIGITAL_STORAGE_INTEGRATION_TESTS
-            _service = new NativeTooltipService(rgbFrame, _reportError);
-            TerminalTooltipPresenter.SetService(_service);
+            var tooltips = new NativeTooltipService(rgbFrame, _reportError);
+            _service = new UiExtensionService(metrics, tooltips);
+            TerminalTooltipPresenter.SetService(tooltips);
 #endif
             CellLore.Enable();
             _moduleProjection = TypeLimitModuleTooltipBridge.Register(_text, _reportError);

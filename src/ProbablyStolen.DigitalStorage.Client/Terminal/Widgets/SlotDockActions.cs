@@ -47,7 +47,7 @@ public static class SlotDockActions
     /// <param name="scope">The view or screen the buttons belong to.</param>
     /// <param name="actions">The page's slot actions.</param>
     /// <param name="offersClearLink">Whether the page has links to clear.</param>
-    public static void Register(TerminalRegistry registry, string idPrefix, TerminalActionScope scope, ISlotDockActions actions,
+    public static void Register(TerminalRegistry registry, string idPrefix, UiActionScope scope, ISlotDockActions actions,
         bool offersClearLink)
     {
         if (registry == null) throw new ArgumentNullException(nameof(registry));
@@ -57,21 +57,21 @@ public static class SlotDockActions
 
         bool Single(TerminalContext context) => actions.SelectedCount(context) == 1;
         bool Any(TerminalContext context) => actions.SelectedCount(context) > 0;
-        ButtonAppearance ForCount(TerminalContext context, string icon, string single, string many) =>
+        UiActionAppearance ForCount(TerminalContext context, string icon, string single, string many) =>
             new(icon, actions.SelectedCount(context) > 1 ? many : single);
 
-        var configure = new ButtonAppearance(ConfigureIcon, "slot_quick_configure_tip");
-        var copy = new ButtonAppearance(CopyIcon, "slot_quick_copy_tip");
-        registry.AddAction(new TerminalAction(idPrefix + ".configure", 0, TerminalActionPlacement.Rail(TerminalRailSide.Right), scope,
+        var configure = new UiActionAppearance(ConfigureIcon, "slot_quick_configure_tip");
+        var copy = new UiActionAppearance(CopyIcon, "slot_quick_copy_tip");
+        registry.AddAction(new UiDockAction(idPrefix + ".configure", 0, UiActionPlacement.Rail(TerminalRailSide.Right), scope,
             Single, _ => configure, actions.Configure));
         if (offersClearLink)
-            registry.AddAction(new TerminalAction(idPrefix + ".clear_link", 10, TerminalActionPlacement.Rail(TerminalRailSide.Right), scope,
+            registry.AddAction(new UiDockAction(idPrefix + ".clear_link", 10, UiActionPlacement.Rail(TerminalRailSide.Right), scope,
                 Any, context => ForCount(context, ClearLinkIcon, "slot_quick_unlink_tip", "slot_quick_unlink_many_tip"),
                 actions.ClearLink));
-        registry.AddAction(new TerminalAction(idPrefix + ".delete", 20, TerminalActionPlacement.Rail(TerminalRailSide.Right), scope,
+        registry.AddAction(new UiDockAction(idPrefix + ".delete", 20, UiActionPlacement.Rail(TerminalRailSide.Right), scope,
             Any, context => ForCount(context, DeleteIcon, "slot_quick_delete_tip", "slot_quick_delete_many_tip"),
             actions.Delete));
-        registry.AddAction(new TerminalAction(idPrefix + ".copy", 30, TerminalActionPlacement.Rail(TerminalRailSide.Right), scope,
+        registry.AddAction(new UiDockAction(idPrefix + ".copy", 30, UiActionPlacement.Rail(TerminalRailSide.Right), scope,
             Single, _ => copy, actions.Duplicate));
     }
 }

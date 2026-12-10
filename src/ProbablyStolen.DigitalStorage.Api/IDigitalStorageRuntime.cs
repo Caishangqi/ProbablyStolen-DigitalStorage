@@ -1,4 +1,3 @@
-using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Api.Networking;
 using ProbablyStolen.DigitalStorage.Api.Storage;
 
@@ -16,9 +15,6 @@ public interface IDigitalStorageRuntime
 
     /// <summary>Gets the scoped access for other mods' item scans.</summary>
     IExternalAccess ExternalAccess { get; }
-
-    /// <summary>Gets the slot measurements of the storage terminal and the partition editor.</summary>
-    ISlotMetricsProvider SlotMetrics { get; }
 }
 
 /// <summary>Keys under which the runtime is exposed.</summary>
@@ -27,6 +23,6 @@ public static class DigitalStorageRuntimeKeys
     /// <summary>Gets the mod id that exposes the runtime.</summary>
     public const string ModId = "digital_storage";
 
-    /// <summary>Gets the <c>ModHelper.Expose</c> key of the runtime for API major version 1.</summary>
-    public const string RuntimeServiceKey = "api.v1";
+    /// <summary>Gets the <c>ModHelper.Expose</c> key of the runtime for API major version 4.</summary>
+    public const string RuntimeServiceKey = "api.v2";
 }

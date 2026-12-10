@@ -4,6 +4,7 @@ using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Diagnostics;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Diagnostics;
 
@@ -23,8 +24,7 @@ internal sealed class DiagnosticTerminalView : ITerminalView
     public void Build(RectTransform container)
     {
         _container = container ?? throw new ArgumentNullException(nameof(container));
-        var builder = new CustomUIBuilder(CustomUIManager.Instance, _window.CustomWindow, container);
-        DiagnosticText.Add(builder, _window.Text.Get("terminal_diagnostics_view_text"), _window);
+        DiagnosticText.Add(container, _window.Text.Get("terminal_diagnostics_view_text"), _window);
     }
 
     /// <inheritdoc />
@@ -44,7 +44,13 @@ internal sealed class DiagnosticTerminalView : ITerminalView
     }
 
     /// <inheritdoc />
-    public void OnReturnFromSubScreen()
+    public ITerminalView? CreateReturnView() => null;
+
+    public ITerminalView? CreateLayoutView() => null;
+
+    public bool HasLayoutGesture => false;
+
+    public void Publish()
     {
     }
 
@@ -69,7 +75,7 @@ internal sealed class DiagnosticTerminalView : ITerminalView
     /// <inheritdoc />
     public void Dispose()
     {
-        if (_container != null) CustomUIBuilder.ClearContainer(_container);
+        if (_container != null) UiComposition.Clear(_container);
         _container = null;
     }
 }
@@ -83,10 +89,12 @@ internal sealed class DiagnosticScreen : SubScreen
 
     public override string ScreenId => DiagnosticsFeature.ScreenId;
 
+    internal override SubScreen CreateLayoutPage() => new DiagnosticScreen(Window);
+
     /// <inheritdoc />
-    protected override bool BuildContent(CustomUIBuilder builder)
+    protected override bool BuildContent(UiComposition builder)
     {
-        DiagnosticText.Add(builder, Window.Text.Get("terminal_diagnostics_screen_text"), Window);
+        DiagnosticText.Add(builder.CurrentContainer, Window.Text.Get("terminal_diagnostics_screen_text"), Window);
         return true;
     }
 }
@@ -94,13 +102,17 @@ internal sealed class DiagnosticScreen : SubScreen
 /// <summary>A wrapped placeholder line for the diagnostic view and page.</summary>
 internal static class DiagnosticText
 {
-    internal static void Add(CustomUIBuilder builder, string text, TerminalWindowHost window)
+    internal static void Add(Transform parent, string text, TerminalWindowHost window)
     {
-        builder.AddLabel(text);
-        TerminalControls.SetSize(builder.Last, TerminalWindowMetrics.GetGridWidth(window.SlotMetrics), 40f);
-        if (builder.Last.text == null) return;
-        builder.Last.text.fontSize = 14f;
-        builder.Last.text.enableWordWrapping = true;
-        builder.Last.text.alignment = TextAlignmentOptions.TopLeft;
+        var result = new UiComponentFactory().CreateText(parent, text, "label");
+        var label = result.Value ?? throw new InvalidOperationException(result.Error!.Message);
+        var layout = label.Root.GetComponent<LayoutElement>() ?? label.Root.AddComponent<LayoutElement>();
+        var width = TerminalWindowMetrics.GetGridWidth(window.Metrics);
+        layout.minWidth = layout.preferredWidth = width;
+        layout.minHeight = layout.preferredHeight = 40f;
+        layout.flexibleWidth = layout.flexibleHeight = 0f;
+        label.Text.fontSize = 14f;
+        label.Text.enableWordWrapping = true;
+        label.Text.alignment = TextAlignmentOptions.TopLeft;
     }
 }

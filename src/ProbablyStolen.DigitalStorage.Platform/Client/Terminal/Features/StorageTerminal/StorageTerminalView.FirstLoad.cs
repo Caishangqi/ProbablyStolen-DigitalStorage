@@ -456,6 +456,12 @@ internal sealed partial class StorageTerminalView
             SetContentInput(true);
             _loadOverlay?.Hide();
             _ready = true;
+            if (_layoutSelection is { } selection)
+            {
+                _layoutSelection = null;
+                _dragController?.RestoreSelection(page.Entries.Select(entry => entry.Id).Where(selection.Contains).ToArray());
+                NotifySelectionChanged();
+            }
             return true;
         }
     }

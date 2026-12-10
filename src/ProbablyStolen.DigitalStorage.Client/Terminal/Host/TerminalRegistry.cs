@@ -21,14 +21,13 @@ public sealed class TerminalRegistry
     private readonly IConfigManager _config;
     private readonly Action<string> _diagnostic;
     private readonly Registry<TerminalDefinition> _terminals = new(Identifier.Parse("digital_storage:terminals"));
-    private readonly Registry<RegisteredButton> _buttonRegistry = new(Identifier.Parse("digital_storage:terminal_buttons"));
-    private readonly Dictionary<Identifier, RegisteredActionGroup> _groups = new();
-    private IReadOnlyList<RegisteredButton>? _buttons;
+    private readonly Registry<UiDockAction> _actions = new(Identifier.Parse("digital_storage:terminal_actions"));
+    private IReadOnlyList<UiDockAction>? _frozenActions;
     private readonly List<IStorageStageProvider> _stages = new();
     private readonly List<TooltipPanelDefinition> _panels = new() { TooltipPanelDefinition.Hint };
     private readonly Dictionary<string, Func<bool>> _finalBackGuards = new(StringComparer.Ordinal);
     private readonly Dictionary<TerminalRailSide, DockDefinition> _docks = new();
-    private readonly List<(TerminalRailSide Side, TerminalActionScope Scope, string TitleKey)> _dockTitles = new();
+    private readonly List<(TerminalRailSide Side, UiActionScope Scope, string TitleKey)> _dockTitles = new();
     private IReadOnlyDictionary<string, HashSet<string>> _lineage = new Dictionary<string, HashSet<string>>();
     private bool _frozen;
 
@@ -54,10 +53,7 @@ public sealed class TerminalRegistry
     /// <summary>Gets the views by order, ties by name.</summary>
     public IReadOnlyList<TerminalDefinition> Terminals { get; private set; } = Array.Empty<TerminalDefinition>();
 
-    /// <summary>Gets the buttons in registration order.</summary>
-    public IReadOnlyList<RegisteredButton> Buttons => _buttons ?? _buttonRegistry.RegistrationEntries.Select(entry => entry.Value).ToArray();
-
-    internal IEnumerable<RegisteredActionGroup> Groups => _groups.Values;
+    internal IReadOnlyList<UiDockAction> Actions => _frozenActions ?? _actions.RegistrationEntries.Select(entry => entry.Value).ToArray();
 
     internal bool IsFrozen => _frozen;
 
@@ -107,7 +103,7 @@ public sealed class TerminalRegistry
     /// Gives a dock another title while <paramref name="scope"/> applies, for example on a sub-screen whose buttons on that
     /// side are actions rather than functions. A second title for the same side and scope is refused and logged.
     /// </summary>
-    public bool AddDockTitle(TerminalRailSide side, TerminalActionScope scope, string titleKey)
+    public bool AddDockTitle(TerminalRailSide side, UiActionScope scope, string titleKey)
     {
         if (side != TerminalRailSide.Left && side != TerminalRailSide.Right) throw new ArgumentOutOfRangeException(nameof(side));
         if (scope == null) throw new ArgumentNullException(nameof(scope));
@@ -145,7 +141,7 @@ public sealed class TerminalRegistry
     /// Whether an entry of <paramref name="scope"/> applies in <paramref name="context"/>. A view scope also covers the
     /// views derived from it once the registry is frozen.
     /// </summary>
-    public bool InScope(TerminalActionScope scope, TerminalContext context)
+    public bool InScope(UiActionScope scope, TerminalContext context)
     {
         if (scope == null) throw new ArgumentNullException(nameof(scope));
         if (context == null) throw new ArgumentNullException(nameof(context));
@@ -157,7 +153,7 @@ public sealed class TerminalRegistry
     /// Whether a view or all-views scope covers a view: the view itself, or a view derived from it once the registry is
     /// frozen. A screen scope covers no view.
     /// </summary>
-    public bool CoversView(TerminalActionScope scope, string terminalName)
+    public bool CoversView(UiActionScope scope, string terminalName)
     {
         if (scope == null) throw new ArgumentNullException(nameof(scope));
         if (scope.ScreenId != null) return false;
@@ -168,46 +164,62 @@ public sealed class TerminalRegistry
     /// <summary>
     /// Gets how specific a scope is: shared entries first, then those of a base view, then those of a view derived from it.
     /// </summary>
-    internal int ScopeDepth(TerminalActionScope scope)
+    internal int ScopeDepth(UiActionScope scope)
     {
         if (scope.IsAllViews) return -1;
         return scope.ViewId != null && _lineage.TryGetValue(scope.ViewId, out var ancestors) ? ancestors.Count : 0;
     }
 
-    /// <summary>Adds an action button; a repeated id is refused and logged.</summary>
-    public bool AddAction(TerminalAction action)
+    /// <summary>Adds a dock action. A repeated id is refused and logged.</summary>
+    public bool AddAction(UiDockAction action)
     {
         if (action == null) throw new ArgumentNullException(nameof(action));
-        return AddButton(new ActionButton(action), action.Order, action.Target, action.Scope, action.IsVisible);
+        EnsureOpen();
+        var key = RegistryKey.For(action.Id);
+        if (action.Id == UiDockModel.ViewChooserId || _actions.TryGetValue(key, out _))
+        {
+            var kind = action.GroupLayout.HasValue ? "group" : "button";
+            _diagnostic($"terminal_registry refused={kind} id={action.Id} reason=duplicate");
+            return false;
+        }
+
+        _actions.Register(key, action);
+        return true;
     }
 
     internal bool HasContentActions { get; private set; }
 
-    internal void AddContentAction(TerminalAction action)
+    internal void AddContentAction(UiDockAction action)
     {
         if (AddAction(action)) HasContentActions = true;
     }
 
-    internal bool AddActionGroup(RegisteredActionGroup group)
-    {
-        EnsureOpen();
-        if (_buttonRegistry.TryGetValue(RegistryKey.For(group.Id.ToString()), out _) || !_groups.TryAdd(group.Id, group))
-        {
-            _diagnostic($"terminal_registry refused=group id={group.Id} reason=duplicate");
-            return false;
-        }
-
-        return true;
-    }
-
     /// <summary>Adds a setting toggle to a rail or group. Its id is the setting name.</summary>
-    public bool AddSetting<T>(Setting<T> setting, int order, TerminalActionPlacement target, TerminalActionScope scope)
-        where T : struct, Enum
+    public bool AddSetting<T>(Setting<T> setting, int order, UiActionPlacement target, UiActionScope scope)
+        where T : struct, Enum => AddSettingAction(setting, order, target, scope);
+
+    /// <summary>Adds a size toggle whose candidate is presented before the setting is saved.</summary>
+    public bool AddViewSize(Setting<TerminalSize> setting, int order, UiActionPlacement target, UiActionScope scope) =>
+        AddSettingAction(setting, order, target, scope, context => context.ViewSize,
+            (context, size, save) => context.Commands.ChangeViewSize(size, save));
+
+    private bool AddSettingAction<T>(Setting<T> setting, int order, UiActionPlacement target, UiActionScope scope,
+        Func<TerminalContext, T?>? readPresented = null, Action<TerminalContext, T, Action>? apply = null) where T : struct, Enum
     {
         if (setting == null) throw new ArgumentNullException(nameof(setting));
-        if (target == null) throw new ArgumentNullException(nameof(target));
-        if (scope == null) throw new ArgumentNullException(nameof(scope));
-        return AddButton(new SettingToggleButton<T>(setting, _config), order, target, scope, _ => true);
+        T Read(TerminalContext context) => readPresented?.Invoke(context) ?? _config.GetSetting(setting);
+
+        return AddAction(new UiDockAction(setting.Name, order, target, scope, _ => true,
+            context => (setting.GetAppearance(Read(context)), true), (context, backwards) =>
+            {
+                var next = setting.NextValue(Read(context), backwards);
+                if (apply != null) apply(context, next, () => _config.PutSetting(setting, next));
+                else
+                {
+                    _config.PutSetting(setting, next);
+                    context.Commands.NotifySettingChanged(setting.Name);
+                }
+            }));
     }
 
     /// <summary>Adds a final window-close guard; a repeated id is refused and logged.</summary>
@@ -297,22 +309,21 @@ public sealed class TerminalRegistry
         EnsureOpen();
         if (Find(DefaultTerminalName) == null)
             throw new InvalidOperationException("The default terminal must be registered before freezing.");
-        var buttons = Buttons;
-        foreach (var entry in buttons)
+        var actions = Actions;
+        foreach (var action in actions)
         {
-            if (entry.Side is { } side && !_docks.ContainsKey(side))
-                throw new InvalidOperationException($"The button {entry.Button.Id} needs a dock on the {side} side.");
-            if (entry.Target.GroupId is { } group && !_groups.ContainsKey(group))
-                throw new InvalidOperationException($"The button {entry.Button.Id} refers to unknown group {group}.");
+            if (action.Target.Side is { } side && !_docks.ContainsKey(side))
+                throw new InvalidOperationException($"The action {action.Id} needs a dock on the {side} side.");
+            if (action.Target.GroupId is { } group &&
+                _actions.GetValueOrDefault(RegistryKey.For(group.ToString()))?.GroupLayout == null)
+                throw new InvalidOperationException($"The action {action.Id} refers to unknown group {group}.");
         }
-        if (_groups.Values.Any(group => !_docks.ContainsKey(group.Side)))
-            throw new InvalidOperationException("A group needs a dock on its side.");
         if (_dockTitles.Any(entry => !_docks.ContainsKey(entry.Side)))
             throw new InvalidOperationException("A dock title needs a dock on its side.");
         _lineage = BuildLineage();
         _terminals.Freeze();
-        _buttonRegistry.Freeze();
-        _buttons = Array.AsReadOnly(buttons.ToArray());
+        _actions.Freeze();
+        _frozenActions = Array.AsReadOnly(actions.ToArray());
         _frozen = true;
     }
 
@@ -337,22 +348,6 @@ public sealed class TerminalRegistry
     /// <summary>Gets a view by name, or null.</summary>
     public TerminalDefinition? Find(string terminalName) =>
         terminalName == null ? null : _terminals.GetValueOrDefault(RegistryKey.For(terminalName));
-
-    private bool AddButton(TerminalButton button, int order, TerminalActionPlacement target, TerminalActionScope scope,
-        Func<TerminalContext, bool> isVisible)
-    {
-        EnsureOpen();
-        var key = RegistryKey.For(button.Id);
-        if (_buttonRegistry.TryGetValue(key, out _) || Identifier.TryParse(button.Id, out var id) && _groups.ContainsKey(id))
-        {
-            _diagnostic($"terminal_registry refused=button id={button.Id} reason=duplicate");
-            return false;
-        }
-
-        var entry = new RegisteredButton(button, order, target, scope, isVisible);
-        _buttonRegistry.Register(key, entry);
-        return true;
-    }
 
     private void EnsureOpen()
     {

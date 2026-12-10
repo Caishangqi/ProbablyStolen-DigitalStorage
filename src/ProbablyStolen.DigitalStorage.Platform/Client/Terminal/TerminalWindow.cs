@@ -11,7 +11,7 @@ internal sealed class TerminalWindow : TerminalWindowHost
     private TerminalFlyoutInputHandler? _flyoutInput;
 
     internal TerminalWindow(TerminalRegistry registry, StorageTerminalServices storage, ITerminalViewSettings settings,
-        Func<bool> testViewEnabled, ButtonIcons icons, SlotMetricsService slotMetrics)
+        Func<bool> testViewEnabled, ButtonIcons icons, UiMetricsService slotMetrics)
         : base(registry, storage, settings, testViewEnabled, icons, slotMetrics)
     {
         _storage = storage;

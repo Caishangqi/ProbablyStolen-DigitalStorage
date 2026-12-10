@@ -38,7 +38,7 @@ public static class PartitionTerminalFeature
         size =>
         {
             var name = size.ToString().ToLowerInvariant();
-            return new ButtonAppearance("button_size_" + name, "terminal_button_size_tip",
+            return new UiActionAppearance("button_size_" + name, "terminal_button_size_tip",
                 "terminal_size_" + name);
         });
 
@@ -72,17 +72,17 @@ public static class PartitionTerminalFeature
         registry.AddDock(TerminalRailSide.Left, StorageTerminal.StorageTerminalFeature.LeftDockTitleKey);
         registry.AddDock(TerminalRailSide.Right, StorageTerminal.StorageTerminalFeature.RightDockTitleKey);
         registry.AddTerminal(new TerminalDefinition(TerminalName, 0, "partition_title", _ => true, createView));
-        registry.AddAction(new TerminalAction(ModeActionName, 0, TerminalActionPlacement.Rail(TerminalRailSide.Left), TerminalActionScope.AllViews, _ => true,
-            context => new ButtonAppearance(readMode(context) == PartitionMode.Blacklist
+        registry.AddAction(new UiDockAction(ModeActionName, 0, UiActionPlacement.Rail(TerminalRailSide.Left), UiActionScope.AllViews, _ => true,
+            context => new UiActionAppearance(readMode(context) == PartitionMode.Blacklist
                 ? "button_blacklist" : "button_whitelist", "partition_mode_button",
                 readMode(context) == PartitionMode.Blacklist ? "partition_mode_blacklist" : "partition_mode_whitelist"),
             toggleMode));
-        registry.AddSetting(ViewSize, 1, TerminalActionPlacement.Rail(TerminalRailSide.Left), TerminalActionScope.AllViews);
+        registry.AddViewSize(ViewSize, 1, UiActionPlacement.Rail(TerminalRailSide.Left), UiActionScope.AllViews);
         DisplaySettingsFeature.Register(registry, 2, createSettings);
-        registry.AddAction(new TerminalAction(ClearActionName, 3, TerminalActionPlacement.Rail(TerminalRailSide.Left), TerminalActionScope.View(TerminalName), _ => true,
-            _ => new ButtonAppearance("button_clear", "partition_clear"), clear));
+        registry.AddAction(new UiDockAction(ClearActionName, 3, UiActionPlacement.Rail(TerminalRailSide.Left), UiActionScope.View(TerminalName), _ => true,
+            _ => new UiActionAppearance("button_clear", "partition_clear"), clear));
         // Middle click and the copy button act only on one rule; several selected rules can only be deleted.
-        SlotDockActions.Register(registry, SlotActionPrefix, TerminalActionScope.View(TerminalName), slotActions, offersClearLink: false);
+        SlotDockActions.Register(registry, SlotActionPrefix, UiActionScope.View(TerminalName), slotActions, offersClearLink: false);
         ScreenBackButton.Register(registry, RuleScreenId, StorageTerminal.StorageTerminalFeature.RightDockTitleKey);
     }
 }
