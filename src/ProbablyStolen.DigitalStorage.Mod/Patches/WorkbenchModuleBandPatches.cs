@@ -31,9 +31,19 @@ internal static class WorkbenchModuleBandPatches
         new GamePatch("ItemMultiSelectHandler.IsPointerOverDragSurface", () => AccessTools.Method(typeof(ItemMultiSelectHandler),
                 "IsPointerOverDragSurface", new[] { typeof(Vector2) }),
             postfix: AccessTools.Method(typeof(WorkbenchModuleBandPatches), nameof(TrackPress))),
-        new GamePatch("ItemMultiSelectHandler workbench candidate scan", ResolveCandidateScan,
-            transpiler: AccessTools.Method(typeof(WorkbenchModuleBandPatches), nameof(AddCandidates))))
-        .Requires("one native window/grid band rule", () => WorkbenchModuleBand.HasWindowBand != WorkbenchModuleBand.HasGridBand);
+        CandidatePatch())
+        .Requires("one native window/grid/inventory-list band rule", () =>
+            (WorkbenchModuleBand.HasWindowBand ? 1 : 0) + (WorkbenchModuleBand.HasGridBand ? 1 : 0) +
+            (WorkbenchModuleBand.HasInventoryListBand ? 1 : 0) == 1);
+
+    private static GamePatch CandidatePatch() => WorkbenchModuleBand.HasInventoryListBand
+        ? new GamePatch("ItemMultiSelectHandler.CollectBandInventories",
+            () => AccessTools.Method(typeof(ItemMultiSelectHandler), "CollectBandInventories", Type.EmptyTypes),
+            postfix: AccessTools.Method(typeof(WorkbenchModuleBandPatches), nameof(AddVisibleBays)))
+        : new GamePatch("ItemMultiSelectHandler workbench candidate scan", ResolveCandidateScan,
+            transpiler: AccessTools.Method(typeof(WorkbenchModuleBandPatches), nameof(AddCandidates)));
+
+    private static void AddVisibleBays(List<GameInventory> ___bandInventories) => WorkbenchModuleBand.AddVisibleBays(___bandInventories);
 
     private static MethodBase? ResolveCandidateScan() => WorkbenchModuleBand.HasWindowBand
         ? AccessTools.Method(typeof(ItemMultiSelectHandler), "ComputeBandItems", new[] { typeof(Rect) })

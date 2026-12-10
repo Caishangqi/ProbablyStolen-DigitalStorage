@@ -16,10 +16,46 @@ namespace ProbablyStolen.DigitalStorage.GameBindingTests;
 internal sealed class NativeModuleWindowBindingTests
 {
     [Test]
-    public void BandSupplement_AddsCandidatesBeforeUnmodifiedNativeSelection()
+    public void BandSupplement_ExactlyOneNativeBandRuleMatchesThisBuild() =>
+        Assert.That(new[] { WorkbenchModuleBand.HasWindowBand, WorkbenchModuleBand.HasGridBand, WorkbenchModuleBand.HasInventoryListBand }
+            .Count(rule => rule), Is.EqualTo(1));
+
+    [Test]
+    public void BandSupplement_FitsTheNativeBandRuleOfThisBuild()
+    {
+        if (WorkbenchModuleBand.HasInventoryListBand) AssertBaysAddedAfterTheNativeCollectionAndBeforeItsUse();
+        else AssertCandidatesAddedBeforeUnmodifiedNativeSelection();
+    }
+
+    private static void AssertBaysAddedAfterTheNativeCollectionAndBeforeItsUse()
+    {
+        var collect = AccessTools.Method(typeof(ItemMultiSelectHandler), "CollectBandInventories", Type.EmptyTypes);
+        var inventories = AccessTools.Field(typeof(ItemMultiSelectHandler), "bandInventories");
+        var compute = PatchProcessor.GetOriginalInstructions(
+            AccessTools.Method(typeof(ItemMultiSelectHandler), "ComputeBandItems", new[] { typeof(Rect) })).ToList();
+        var collected = compute.FindIndex(instruction => instruction.Calls(collect));
+        Assert.That(collected, Is.GreaterThanOrEqualTo(0));
+        Assert.That(compute.Count(instruction => instruction.Calls(collect)), Is.EqualTo(1));
+        Assert.That(compute.FindIndex(instruction => instruction.LoadsField(inventories)), Is.GreaterThan(collected));
+        // The bays are offered to every caller of the collection, so only the band computation may call it.
+        var callers = AccessTools.GetDeclaredMethods(typeof(ItemMultiSelectHandler))
+            .Where(method => method.GetMethodBody() != null &&
+                PatchProcessor.GetOriginalInstructions(method).Any(instruction => instruction.Calls(collect)))
+            .Select(method => method.Name);
+        Assert.That(callers, Is.EqualTo(new[] { "ComputeBandItems" }));
+
+        var group = WorkbenchModuleBandPatches.Group();
+        var patches = (System.Collections.Generic.IReadOnlyList<GamePatch>)typeof(GamePatchGroup)
+            .GetProperty("Patches", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(group)!;
+        var candidate = patches.Single(patch => patch.Target == "ItemMultiSelectHandler.CollectBandInventories");
+        Assert.That(candidate.Transpiler, Is.Null);
+        Assert.That(candidate.Postfix?.GetParameters().Single().Name, Is.EqualTo("___bandInventories"));
+        Assert.That(candidate.Postfix?.GetParameters().Single().ParameterType, Is.EqualTo(inventories.FieldType));
+    }
+
+    private static void AssertCandidatesAddedBeforeUnmodifiedNativeSelection()
     {
         var byWindow = WorkbenchModuleBand.HasWindowBand;
-        Assert.That(byWindow, Is.Not.EqualTo(WorkbenchModuleBand.HasGridBand));
         var target = byWindow
             ? AccessTools.Method(typeof(ItemMultiSelectHandler), "ComputeBandItems", new[] { typeof(Rect) })
             : AccessTools.Method(typeof(ItemMultiSelectHandler), "FindFirstGridTouched", new[] { typeof(Rect), typeof(Vector2) });

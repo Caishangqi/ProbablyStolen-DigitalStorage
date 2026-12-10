@@ -6,7 +6,12 @@ using UnityEngine.EventSystems;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client;
 
-/// <summary>Offers the render-mounted bay only to the native band started in that workbench.</summary>
+/// <summary>
+/// Offers the render-mounted module bay to the native box selection. The bay hangs below the cell item, where the native
+/// candidate walk stops, so the native band never finds it on its own. Builds whose band picks one window or one grid
+/// get the bay only for a band started in that workbench; builds whose band spans every visible window get the bay of
+/// every visible workbench.
+/// </summary>
 public static class WorkbenchModuleBand
 {
     private const BindingFlags Instance = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -14,18 +19,33 @@ public static class WorkbenchModuleBand
     private static readonly List<RaycastResult> Hits = new();
 
     /// <summary>The public build selects from the window under the press.</summary>
-    public static bool HasWindowBand => typeof(ItemMultiSelectHandler).GetField("bandWindow", Instance)?.FieldType == typeof(PixelWindow);
+    public static bool HasWindowBand => Probe(() => typeof(ItemMultiSelectHandler).GetField("bandWindow", Instance)?.FieldType == typeof(PixelWindow));
 
     /// <summary>The beta build finds the first grid touched by the band.</summary>
-    public static bool HasGridBand => typeof(ItemMultiSelectHandler)
+    public static bool HasGridBand => Probe(() => typeof(ItemMultiSelectHandler)
         .GetMethod("FindFirstGridTouched", Instance, null, new[] { typeof(Rect), typeof(Vector2) }, null)?.ReturnType == typeof(GameInventory) &&
         typeof(ItemMultiSelectHandler).GetField("bandInventory", Instance)?.FieldType == typeof(GameInventory) &&
-        typeof(ItemMultiSelectHandler).GetField("bandLocksOnTouch", Instance)?.FieldType == typeof(bool);
+        typeof(ItemMultiSelectHandler).GetField("bandLocksOnTouch", Instance)?.FieldType == typeof(bool));
+
+    /// <summary>Builds that collect band candidates from the grids of every visible window.</summary>
+    public static bool HasInventoryListBand => Probe(() => typeof(ItemMultiSelectHandler).GetField("bandInventories", Instance)?.FieldType ==
+        typeof(List<GameInventory>) &&
+        typeof(ItemMultiSelectHandler).GetMethod("CollectBandInventories", Instance, null, Type.EmptyTypes, null)?.ReturnType == typeof(void));
+
+    private static readonly bool SpansWindows = HasInventoryListBand;
+
+    // The patch groups are built before any target is resolved; a build without the handler type must only turn this
+    // group off, so each probe runs in its own delegate and a load failure reads as "rule absent".
+    private static bool Probe(Func<bool> rule)
+    {
+        try { return rule(); }
+        catch (Exception) { return false; }
+    }
 
     /// <summary>Records the visible render mount at the native press.</summary>
     public static void TrackPress(Vector2 point, bool dragSurface)
     {
-        if (!Application.isFocused || ItemMouseDragHandler.current?.IsDraggingItem == true ||
+        if (SpansWindows || !Application.isFocused || ItemMouseDragHandler.current?.IsDraggingItem == true ||
             ItemMultiSelectHandler.current?.IsGroupDragging == true || TopHit(point) is not { } hit ||
             hit.GetComponent<TreeNodeRender>() is not { } node || node.FindParentElement<PixelWindow>() is not CellWorkbenchPixelWindow workbench ||
             workbench.VisibleModuleBay is not { } bay) return;
@@ -48,6 +68,15 @@ public static class WorkbenchModuleBand
     {
         if (window is CellWorkbenchPixelWindow workbench && CurrentBay(workbench) is { } bay && !grids.Contains(bay)) grids.Add(bay);
         return grids;
+    }
+
+    /// <summary>Adds the visible bay of each visible workbench to the native band candidates, before the native item checks.</summary>
+    public static void AddVisibleBays(List<GameInventory> inventories)
+    {
+        if (inventories == null || WindowsHandler.current?.visibleWindows is not { } windows) return;
+        foreach (var window in windows)
+            if (window is CellWorkbenchPixelWindow workbench && workbench.VisibleModuleBay is { } bay && !inventories.Contains(bay))
+                inventories.Add(bay);
     }
 
     private static GameGridInventory? CurrentBay(CellWorkbenchPixelWindow window)
