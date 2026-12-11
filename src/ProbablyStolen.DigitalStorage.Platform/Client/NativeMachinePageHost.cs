@@ -71,7 +71,7 @@ internal sealed class NativeMachinePageHost : IDisposable
             {
                 if (ReferenceEquals(item, _owner) && _window.CanUse(_owner)) Present();
             });
-        else DrivePriorityPanel.Of(_owner)?.Refresh();
+        else PriorityPanel.Of(_owner)?.Refresh();
         // Track the actual native window. A scene unload can deactivate its root without going through Hide.
         _lifetime = _window.handler.gameObject.AddComponent<TerminalInventoryRefreshHandler>();
         _lifetime.Initialize(() => { if (!_window.CanUse(_owner)) _window.Hide(); },

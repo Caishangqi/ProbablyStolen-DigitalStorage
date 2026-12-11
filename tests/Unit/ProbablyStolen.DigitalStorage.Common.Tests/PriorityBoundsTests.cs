@@ -1,10 +1,11 @@
 using NUnit.Framework;
+using ProbablyStolen.DigitalStorage.Common.Contracts.Storage;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 
 namespace ProbablyStolen.DigitalStorage.Common.Tests;
 
 [TestFixture]
-public sealed class DrivePriorityTests
+public sealed class PriorityBoundsTests
 {
     [TestCase(0, 0)]
     [TestCase(999, 999)]
@@ -15,7 +16,7 @@ public sealed class DrivePriorityTests
     [TestCase(long.MinValue, -999)]
     public void Clamp_KeepsRange(long value, int expected)
     {
-        Assert.That(DrivePriority.Clamp(value), Is.EqualTo(expected));
+        Assert.That(PriorityBounds.Clamp(value), Is.EqualTo(expected));
     }
 
     [TestCase("0", 0)]
@@ -28,7 +29,7 @@ public sealed class DrivePriorityTests
     [TestCase("-99999999999999999999999", -999)]
     public void TryParse_WholeNumbers_AreClamped(string text, int expected)
     {
-        Assert.That(DrivePriority.TryParse(text, out var priority), Is.True);
+        Assert.That(PriorityBounds.TryParse(text, out var priority), Is.True);
         Assert.That(priority, Is.EqualTo(expected));
     }
 
@@ -41,16 +42,7 @@ public sealed class DrivePriorityTests
     [TestCase("1e3")]
     public void TryParse_RejectsNonIntegers(string? text)
     {
-        Assert.That(DrivePriority.TryParse(text, out var priority), Is.False);
-        Assert.That(priority, Is.EqualTo(DrivePriority.Default));
-    }
-
-    [Test]
-    public void CellView_DefaultsToZeroAndClamps()
-    {
-        var rules = CellRules.For(StorageCellTier.All[0]);
-        var pages = new[] { PageView.Unslotted(PageGeometry.Anchor, 0) };
-        Assert.That(new CellView(rules, rules.Tier.GetTotalTypes(), CellTypeLimit.BasePartitionRuleLimit, pages, new CellUsage(), CellPartition.Unfiltered).Priority, Is.EqualTo(0));
-        Assert.That(new CellView(rules, rules.Tier.GetTotalTypes(), CellTypeLimit.BasePartitionRuleLimit, pages, new CellUsage(), CellPartition.Unfiltered, 4000).Priority, Is.EqualTo(999));
+        Assert.That(PriorityBounds.TryParse(text, out var priority), Is.False);
+        Assert.That(priority, Is.EqualTo(IStorageMounts.DefaultPriority));
     }
 }

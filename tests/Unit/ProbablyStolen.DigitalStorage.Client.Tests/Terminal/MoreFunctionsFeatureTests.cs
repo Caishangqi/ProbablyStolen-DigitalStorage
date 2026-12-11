@@ -23,19 +23,19 @@ public sealed class MoreFunctionsFeatureTests
     private TerminalHost _host = null!;
     private UiDockModel _rail = null!;
     private bool _keepOpen;
-    private ExtractionPriority _priority;
+    private ExtractionPreference _preference;
 
     [SetUp]
     public void OpenStorage()
     {
         _keepOpen = false;
-        _priority = ExtractionPriority.WarehouseFirst;
+        _preference = ExtractionPreference.WarehouseFirst;
         var registry = new TerminalRegistry(new MemoryConfig(), _ => { });
         StorageTerminalFeature.Register(registry, _ => new object());
         ModulesFeature.Register(registry, context => context.Commands.PushScreen(new TestScreen(ModulesFeature.ScreenId)));
         TerminalStyleFeature.Register(registry);
         MoreFunctionsFeature.RegisterActions(registry, _ => new TestScreen(DisplaySettingsFeature.ScreenId),
-            () => _priority, value => _priority = value, () => _keepOpen, value => _keepOpen = value);
+            () => _preference, value => _preference = value, () => _keepOpen, value => _keepOpen = value);
         UiActionProjection.AddGroup(registry, UiActionGroupDefinition.MoreFunctionsId, MoreFunctionsFeature.Definition,
             _ => true, MoreFunctionsFeature.Appearance);
         registry.AddAction(Action(StackingFeature.ActionId, 20, scope: UiActionScope.View(TerminalRegistry.StorageTerminalName)));
@@ -80,7 +80,7 @@ public sealed class MoreFunctionsFeatureTests
         SelectOpen(_rail, _host.Context, KeepOpenFeature.ActionId);
 
         Assert.That(_keepOpen, Is.True);
-        Assert.That(_priority, Is.EqualTo(ExtractionPriority.CounterFirst));
+        Assert.That(_preference, Is.EqualTo(ExtractionPreference.CounterFirst));
         Assert.That(_rail.OpenFlyout?.TriggerId, Is.EqualTo(GroupId));
         var appearances = FlyoutEntries(_rail, _host.Context, TerminalRailSide.Left).Select(button => button.Appearance).ToArray();
         Assert.That((appearances[1].IconKey, appearances[1].TooltipArgKey),

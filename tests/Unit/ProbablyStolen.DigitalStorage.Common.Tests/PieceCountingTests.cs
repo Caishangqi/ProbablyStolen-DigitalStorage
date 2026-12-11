@@ -66,8 +66,8 @@ public sealed class PieceCountingTests
         second.Insert(new MemoryInventory().With(OneByThree, "exotic_fuel", 1).With(OneByThree, "exotic_fuel", 1),
             Actionable.Modulate, Player);
         var network = new NetworkStorage();
-        network.Mount(0, first);
-        network.Mount(1, second);
+        network.Mount(first, 0);
+        network.Mount(second, 1);
         var limited = new PieceLimitSink(new MemoryInventory(), 2);
 
         network.Extract(Fuel, long.MaxValue, limited, Actionable.Modulate, Player);

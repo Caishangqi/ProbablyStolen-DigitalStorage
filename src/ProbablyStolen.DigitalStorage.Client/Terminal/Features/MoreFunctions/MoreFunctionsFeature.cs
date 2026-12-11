@@ -21,7 +21,7 @@ internal static class MoreFunctionsFeature
     internal static UiActionAppearance Appearance { get; } = new(IconKey, "terminal_button_functions_tip");
 
     internal static void RegisterActions(TerminalRegistry registry, Func<object, ITerminalScreen> createDisplaySettings,
-        Func<ExtractionPriority> getExtraction, Action<ExtractionPriority> setExtraction,
+        Func<ExtractionPreference> getExtraction, Action<ExtractionPreference> setExtraction,
         Func<bool> getKeepOpen, Action<bool> setKeepOpen)
     {
         DisplaySettingsFeature.Register(registry, 12, createDisplaySettings, Placement);

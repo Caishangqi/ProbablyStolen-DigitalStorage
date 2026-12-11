@@ -17,12 +17,12 @@ namespace ProbablyStolen.DigitalStorage.Common.Application.Storage;
 /// inside a group, preferred storage (<see cref="IRootStorage.IsPreferredStorageFor"/>) comes first, then the rest, in
 /// mount order. Extraction walks priority groups from low to high, so drives with higher priority keep items longest.
 /// </summary>
-public sealed class NetworkStorage : IRootStorage
+public sealed class NetworkStorage : IRootStorage, IStorageMounts
 {
     private readonly List<(int Priority, IRootStorage Storage)> _mounted = new();
 
-    /// <summary>Mounts a storage at a priority; mount order breaks ties.</summary>
-    public void Mount(int priority, IRootStorage inventory)
+    /// <inheritdoc />
+    public void Mount(IRootStorage inventory, int priority)
     {
         if (inventory == null) throw new ArgumentNullException(nameof(inventory));
         _mounted.Add((priority, inventory));

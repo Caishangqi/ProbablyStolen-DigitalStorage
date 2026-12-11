@@ -286,8 +286,8 @@ public sealed class PlatformComposition : IDisposable
                 networkEvents, logs.Ui));
         var terminalRegistry = TerminalFeatures.Create(networkPowerSettings, logs.Ui.Sink(LogVerbosity.Verbose, "terminal_trace"),
             networkPowerSettings.GetItemIdentityLog, networkPowerSettings.GetTerminalKeepOpen,
-            networkPowerSettings.SetTerminalKeepOpen, () => networkPowerSettings.ExtractionPriority,
-            value => networkPowerSettings.ExtractionPriority = value);
+            networkPowerSettings.SetTerminalKeepOpen, () => networkPowerSettings.ExtractionPreference,
+            value => networkPowerSettings.ExtractionPreference = value);
         var terminal = new TerminalItem(text, appearance, windows, networkPower,
             networkPowerSettings.GetItemIdentityLog, logs, networkEvents,
             search.Service,

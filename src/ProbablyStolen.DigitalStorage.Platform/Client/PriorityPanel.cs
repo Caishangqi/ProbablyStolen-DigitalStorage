@@ -1,33 +1,31 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using ProbablyStolen.DigitalStorage.Common.Contracts.Storage;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
-using ProbablyStolen.DigitalStorage.Platform.Storage;
 using TMPro;
 using UnityEngine;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client;
 
-/// <summary>
-/// The drive's native priority panel, titled like the game's own machine panels: step buttons above and below the value
-/// field, then how the priority orders storing and taking. It stays in the drive's native window when the page changes. Every change writes the priority tag at once; text that is not a whole number keeps the old
-/// value.
-/// </summary>
-internal sealed class DrivePriorityPanel
+/// <summary>Storage host priority controls and their live value.</summary>
+internal sealed class PriorityPanel
 {
     internal const string Role = "priority";
     private const int ButtonWidth = 36;
     private const int ControlHeight = 16;
     private const int Gap = 4;
     private static readonly int[] Steps = { 1, 10, 100, 1000 };
-    private static readonly ConditionalWeakTable<GameItem, DrivePriorityPanel> Panels = new();
-    private readonly GameItem _drive;
+    private static readonly ConditionalWeakTable<GameItem, PriorityPanel> Panels = new();
+    private readonly GameItem _owner;
+    private readonly IPriorityHost _host;
     private readonly EmptyPixelElement _fieldHost = new(RowWidth, ControlHeight);
     private TMP_InputField? _field;
 
-    private DrivePriorityPanel(GameItem drive, ModText text)
+    private PriorityPanel(GameItem owner, IPriorityHost host, ModText text)
     {
-        _drive = drive;
+        _owner = owner;
+        _host = host;
         var content = NativeControlFactory.Column(Row(1), _fieldHost, Row(-1),
             Note(text.Get("priority_insert_rule")), Note(text.Get("priority_extract_rule")));
         Panel = MachineHelper.Panel(text.Get("priority_title"), content, Role).SetHidden(true);
@@ -37,18 +35,23 @@ internal sealed class DrivePriorityPanel
 
     private static int RowWidth => Steps.Length * ButtonWidth + (Steps.Length - 1) * Gap;
 
-    /// <summary>Creates the panel of a drive and remembers it for the drive's priority page.</summary>
-    internal static DrivePriorityPanel Create(GameItem drive, ModText text)
+    /// <summary>Creates the panel of a machine window and remembers it for the machine's priority page.</summary>
+    /// <param name="owner">The machine whose native window shows the panel.</param>
+    /// <param name="host">Reads and stores the machine's priority.</param>
+    /// <param name="text">The localized texts.</param>
+    internal static PriorityPanel Create(GameItem owner, IPriorityHost host, ModText text)
     {
-        var panel = new DrivePriorityPanel(drive, text);
-        Panels.AddOrUpdate(drive, panel);
+        if (owner == null) throw new System.ArgumentNullException(nameof(owner));
+        if (host == null) throw new System.ArgumentNullException(nameof(host));
+        var panel = new PriorityPanel(owner, host, text);
+        Panels.AddOrUpdate(owner, panel);
         return panel;
     }
 
-    /// <summary>Gets the panel of a drive, or null for a drive created without one.</summary>
-    internal static DrivePriorityPanel? Of(GameItem drive) => Panels.TryGetValue(drive, out var panel) ? panel : null;
+    /// <summary>Gets the panel of a machine, or null for a machine created without one.</summary>
+    internal static PriorityPanel? Of(GameItem owner) => Panels.TryGetValue(owner, out var panel) ? panel : null;
 
-    /// <summary>Creates the value field on first use and shows the drive's current priority.</summary>
+    /// <summary>Creates the value field on first use and shows the current priority.</summary>
     internal void Refresh()
     {
         if (_field == null && CustomUIManager.Instance != null) CreateField();
@@ -57,7 +60,6 @@ internal sealed class DrivePriorityPanel
 
     private void CreateField()
     {
-        // EmptyPixelElement tracks pixel dimensions but does not apply them to its RectTransform.
         _fieldHost.rectTransform.sizeDelta = new Vector2(RowWidth, ControlHeight);
         var input = new UiComponentFactory().CreateInput(_fieldHost.handler.transform, string.Empty, string.Empty,
             name: "digital_storage_priority_input").Require();
@@ -108,18 +110,26 @@ internal sealed class DrivePriorityPanel
 
     private void Step(int delta)
     {
-        if (_drive.contentWindow is not MachinePixelWindow window || !window.CanUse(_drive)) return;
-        DrivePriorityTag.Write(_drive, DrivePriority.Clamp((long)DrivePriorityTag.Read(_drive) + delta));
-        ShowCurrent();
+        if (!CanEdit()) return;
+        Store(PriorityBounds.Clamp((long)_host.GetPriority() + delta));
     }
 
     private void Typed(string text)
     {
-        if (_drive.contentWindow is not MachinePixelWindow window || !window.CanUse(_drive)) return;
-        if (DrivePriority.TryParse(text, out var priority)) DrivePriorityTag.Write(_drive, priority);
+        if (!CanEdit()) return;
+        if (PriorityBounds.TryParse(text, out var priority)) Store(priority);
+        else ShowCurrent();
+    }
+
+    private bool CanEdit() => _owner.contentWindow is MachinePixelWindow window && window.CanUse(_owner);
+
+    // Writes only a changed value, so stepping past a bound or retyping the same number leaves the tag untouched.
+    private void Store(int priority)
+    {
+        if (priority != _host.GetPriority()) _host.SetPriority(priority);
         ShowCurrent();
     }
 
     private void ShowCurrent() =>
-        _field?.SetTextWithoutNotify(DrivePriorityTag.Read(_drive).ToString(CultureInfo.InvariantCulture));
+        _field?.SetTextWithoutNotify(_host.GetPriority().ToString(CultureInfo.InvariantCulture));
 }

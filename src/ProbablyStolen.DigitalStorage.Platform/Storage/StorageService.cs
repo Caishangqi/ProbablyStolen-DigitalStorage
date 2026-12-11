@@ -232,12 +232,14 @@ internal sealed partial class StorageService
         ReportFallbacks();
         var storage = new NetworkStorage();
         var inventories = new List<(GameItem, BasicCellInventory)>();
+        var handlers = new Dictionary<IRootStorage, BasicCellInventory>();
         // A native callback can reenter through another storage entry point before a draft's source debit.
         if (_sourceTransferActive)
             return new MountedNetwork(new Network(network.Anchor, network.Revision, network.Snapshot, network.Grid,
-                GridStorageStatus.StorageUnavailable, true, Array.Empty<GameItem>()), storage, inventories);
-        if (!network.Online) return new MountedNetwork(network, storage, inventories);
+                GridStorageStatus.StorageUnavailable, true, Array.Empty<GameItem>()), storage, inventories, handlers);
+        if (!network.Online) return new MountedNetwork(network, storage, inventories, handlers);
 
+        var drives = new List<(GameItem? Drive, List<IRootStorage> Inventories)>();
         foreach (var cell in network.Cells)
         {
             if (migratePending) _migrate(cell);
@@ -249,12 +251,22 @@ internal sealed partial class StorageService
             var inventory = BasicCellHandler.GetCellInventory(cell, _diagnostics, operation, StillMounted, notify);
             if (inventory == null) continue;
             var readOnly = inventory.View.WriteState == CellWriteState.ExtractOnly;
-            storage.Mount(inventory.View.Priority,
-                new InventoryHandler(inventory, inventory.View.Partition, allowInsertion: !readOnly));
+            var handler = new InventoryHandler(inventory, inventory.View.Partition, allowInsertion: !readOnly);
+            var drive = bay?.GetParentItem();
+            if (drives.Count == 0 || !ReferenceEquals(drives[drives.Count - 1].Drive, drive))
+                drives.Add((drive, new List<IRootStorage>()));
+            drives[drives.Count - 1].Inventories.Add(handler);
+            handlers.Add(handler, inventory);
             inventories.Add((cell, inventory));
         }
 
-        return new MountedNetwork(network, storage, inventories);
+        foreach (var (drive, opened) in drives)
+        {
+            if (drive != null) new DriveHost(drive, opened).MountInventories(storage);
+            // A cell caught without a drive, as while a save loads, keeps the default priority like an untagged drive.
+            else foreach (var handler in opened) storage.Mount(handler, IStorageMounts.DefaultPriority);
+        }
+        return new MountedNetwork(network, storage, inventories, handlers);
     }
 
     /// <summary>
@@ -490,10 +502,10 @@ internal sealed partial class StorageService
     }
 
     /// <summary>
-    /// Extracts up to <paramref name="pieces"/> whole items of one type. The chosen <paramref name="priority"/> sets
+    /// Extracts up to <paramref name="pieces"/> whole items of one type. The chosen <paramref name="preference"/> sets
     /// which inventory is tried first for each item. An item that neither inventory can fit stays in storage.
     /// </summary>
-    internal TerminalExtractionResult ExtractPieces(GameItem terminal, ItemKey key, long pieces, ExtractionPriority priority,
+    internal TerminalExtractionResult ExtractPieces(GameItem terminal, ItemKey key, long pieces, ExtractionPreference preference,
         TransferOperation operation)
     {
         if (pieces <= 0)
@@ -516,7 +528,7 @@ internal sealed partial class StorageService
         }
 
         // Extraction starts at the lowest priority, so drives with higher priority keep their items longest.
-        var destination = new PieceLimitSink(ClickDestinations(priority, operation), pieces);
+        var destination = new PieceLimitSink(ClickDestinations(preference, operation), pieces);
         _contentsUncertain = false;
         var failed = false;
         try
@@ -554,11 +566,11 @@ internal sealed partial class StorageService
     /// Uses the back counter only in the player's shop. Elsewhere the game can reuse that inventory for another
     /// trader's counter and clear it when the player leaves.
     /// </summary>
-    private static IRootSink ClickDestinations(ExtractionPriority priority, TransferOperation operation)
+    private static IRootSink ClickDestinations(ExtractionPreference preference, TransferOperation operation)
     {
         var store = EmporiumEntry.Instance;
         var sinks = new List<IRootSink>();
-        foreach (var destination in ExtractionOrder.For(priority))
+        foreach (var destination in ExtractionOrder.For(preference))
         {
             if (destination == ExtractionDestination.Warehouse)
                 sinks.Add(new InventoryRootSink(store.invElement, wholeRootOnly: true, operation: operation));
@@ -875,14 +887,22 @@ internal sealed class CellBayReference
 /// <summary>The storage mounted for one terminal operation.</summary>
 internal sealed class MountedNetwork
 {
+    private readonly IReadOnlyDictionary<IRootStorage, BasicCellInventory> _handlers;
+
     internal MountedNetwork(StorageService.Network network, NetworkStorage storage,
-        IReadOnlyList<(GameItem Cell, BasicCellInventory Inventory)> inventories)
+        IReadOnlyList<(GameItem Cell, BasicCellInventory Inventory)> inventories,
+        IReadOnlyDictionary<IRootStorage, BasicCellInventory> handlers)
     {
         Network = network;
         Storage = storage;
         Inventories = inventories;
+        _handlers = handlers;
         Cells = inventories.Select(pair => pair.Cell).ToArray();
     }
+
+    /// <summary>Gets the mounted cell inventories in the network's extraction order.</summary>
+    internal IReadOnlyList<BasicCellInventory> ExtractOrder() =>
+        Storage.ExtractOrder().Select(handler => _handlers[handler]).ToArray();
 
     internal StorageService.Network Network { get; }
 

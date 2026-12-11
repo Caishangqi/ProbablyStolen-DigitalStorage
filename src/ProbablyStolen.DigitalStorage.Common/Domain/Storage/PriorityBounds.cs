@@ -1,22 +1,20 @@
 using System;
 using System.Globalization;
+using ProbablyStolen.DigitalStorage.Common.Contracts.Storage;
 
 namespace ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 
 /// <summary>
-/// The storage priority of a drive, shared by every cell mounted in it; cells
-/// have none. Higher priorities receive items first and give them up last.
+/// The range players may give a storage priority. Higher priorities receive items first and give them up last; a
+/// host without a stored priority uses <see cref="IStorageMounts.DefaultPriority"/>.
 /// </summary>
-public static class DrivePriority
+public static class PriorityBounds
 {
     /// <summary>The lowest priority.</summary>
     public const int Min = -999;
 
     /// <summary>The highest priority.</summary>
     public const int Max = 999;
-
-    /// <summary>The priority of a drive that never had one set.</summary>
-    public const int Default = 0;
 
     /// <summary>Clamps a value to [<see cref="Min"/>, <see cref="Max"/>].</summary>
     public static int Clamp(long value) => (int)Math.Max(Min, Math.Min(Max, value));
@@ -27,7 +25,7 @@ public static class DrivePriority
     /// </summary>
     public static bool TryParse(string? text, out int priority)
     {
-        priority = Default;
+        priority = IStorageMounts.DefaultPriority;
         if (text == null) return false;
         var trimmed = text.Trim();
         if (!long.TryParse(trimmed, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value))

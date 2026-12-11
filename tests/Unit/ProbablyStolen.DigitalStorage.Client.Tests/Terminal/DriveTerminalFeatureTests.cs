@@ -3,6 +3,7 @@ using System.Linq;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Drive;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Modules;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Priority;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.StorageTerminal;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
@@ -18,18 +19,18 @@ public sealed class DriveTerminalFeatureTests
     {
         var registry = DriveTerminalFeature.CreateRegistry(new MemoryConfig(), _ => { },
             context => context.Commands.PushScreen(new TestScreen("modules")),
-            context => context.Commands.PushScreen(new TestScreen(DriveTerminalFeature.PriorityScreenId)));
+            context => context.Commands.PushScreen(new TestScreen(PriorityFeature.ScreenId)));
         var left = new UiDockModel(registry, new UniversalTerminalHandler(registry, new MemoryStore(), _ => { }), _ => { });
         var overView = TerminalFixtures.Context(DriveTerminalFeature.TerminalName);
-        var onPriority = TerminalFixtures.ScreenContext(DriveTerminalFeature.PriorityScreenId,
+        var onPriority = TerminalFixtures.ScreenContext(PriorityFeature.ScreenId,
             current: DriveTerminalFeature.TerminalName);
 
         Assert.That(registry.DefaultTerminal.TerminalName, Is.EqualTo(DriveTerminalFeature.TerminalName));
         Assert.That(Rail(left, overView, TerminalRailSide.Left).Entries.Select(button => button.Id),
-            Is.EqualTo(new[] { ModulesFeature.ActionId, DriveTerminalFeature.PriorityActionId }));
+            Is.EqualTo(new[] { ModulesFeature.ActionId, PriorityFeature.ActionId }));
         Assert.That(Rail(left, overView, TerminalRailSide.Left).TitleKey, Is.EqualTo(StorageTerminalFeature.LeftDockTitleKey));
         Assert.That(Rail(left, onPriority, TerminalRailSide.Left).Entries.Select(button => button.Id),
-            Is.EqualTo(new[] { DriveTerminalFeature.PriorityBackActionId }));
+            Is.EqualTo(new[] { PriorityFeature.BackActionId }));
         Assert.That(Rail(left, onPriority, TerminalRailSide.Left).TitleKey, Is.EqualTo(StorageTerminalFeature.RightDockTitleKey));
         Assert.That(registry.FindDock(TerminalRailSide.Right), Is.Null, "The drive window reserves no right dock.");
         var onModules = TerminalFixtures.ScreenContext(ModulesFeature.ScreenId, current: DriveTerminalFeature.TerminalName);
@@ -44,16 +45,16 @@ public sealed class DriveTerminalFeatureTests
     {
         var registry = DriveTerminalFeature.CreateRegistry(new MemoryConfig(), _ => { },
             context => context.Commands.PushScreen(new TestScreen("modules")),
-            context => context.Commands.PushScreen(new TestScreen(DriveTerminalFeature.PriorityScreenId)));
+            context => context.Commands.PushScreen(new TestScreen(PriorityFeature.ScreenId)));
         var left = new UiDockModel(registry, new UniversalTerminalHandler(registry, new MemoryStore(), _ => { }), _ => { });
         var commands = new RecordingCommands();
 
         left.Press(TerminalRailSide.Left, TerminalFixtures.Context(DriveTerminalFeature.TerminalName, commands: commands),
-            DriveTerminalFeature.PriorityActionId, false);
+            PriorityFeature.ActionId, false);
         var onPriority = new TerminalContext(System.Array.Empty<string>(), false, DriveTerminalFeature.TerminalName, commands,
-            TerminalFixtures.Window, screenId: DriveTerminalFeature.PriorityScreenId, screenDepth: 1);
-        left.Press(TerminalRailSide.Left, onPriority, DriveTerminalFeature.PriorityBackActionId, false);
+            TerminalFixtures.Window, screenId: PriorityFeature.ScreenId, screenDepth: 1);
+        left.Press(TerminalRailSide.Left, onPriority, PriorityFeature.BackActionId, false);
 
-        Assert.That(commands.Calls, Is.EqualTo(new[] { "screen:" + DriveTerminalFeature.PriorityScreenId, "pop" }));
+        Assert.That(commands.Calls, Is.EqualTo(new[] { "screen:" + PriorityFeature.ScreenId, "pop" }));
     }
 }

@@ -77,7 +77,7 @@ internal sealed class DriveItem
                 _events.AttachSlot(bay, NetworkChangeReason.CellInserted, NetworkChangeReason.CellRemoved);
             }
 
-            _windows.Attach(item, bays, additionalPanels: new[] { DrivePriorityPanel.Create(item, _text).Panel });
+            _windows.Attach(item, bays, additionalPanels: new[] { PriorityPanel.Create(item, new DriveHost(item), _text).Panel });
             NativeCellResolver.RegisterBays(item, slots);
             _createWindow().Attach(item);
             return item;

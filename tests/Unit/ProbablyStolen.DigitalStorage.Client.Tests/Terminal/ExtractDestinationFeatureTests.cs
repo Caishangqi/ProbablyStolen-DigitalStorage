@@ -14,28 +14,28 @@ public sealed class ExtractDestinationFeatureTests
     [Test]
     public void For_PutsThePreferredDestinationFirstAndKeepsTheOther()
     {
-        Assert.That(ExtractionOrder.For(ExtractionPriority.WarehouseFirst),
+        Assert.That(ExtractionOrder.For(ExtractionPreference.WarehouseFirst),
             Is.EqualTo(new[] { ExtractionDestination.Warehouse, ExtractionDestination.Counter }));
-        Assert.That(ExtractionOrder.For(ExtractionPriority.CounterFirst),
+        Assert.That(ExtractionOrder.For(ExtractionPreference.CounterFirst),
             Is.EqualTo(new[] { ExtractionDestination.Counter, ExtractionDestination.Warehouse }));
-        Assert.That(ExtractionOrder.For((ExtractionPriority)42),
+        Assert.That(ExtractionOrder.For((ExtractionPreference)42),
             Is.EqualTo(new[] { ExtractionDestination.Warehouse, ExtractionDestination.Counter }));
     }
 
     [Test]
-    public void Next_SwitchesBetweenBothPriorities()
+    public void Next_SwitchesBetweenBothPreferences()
     {
-        Assert.That(ExtractionOrder.Next(ExtractionPriority.WarehouseFirst), Is.EqualTo(ExtractionPriority.CounterFirst));
-        Assert.That(ExtractionOrder.Next(ExtractionPriority.CounterFirst), Is.EqualTo(ExtractionPriority.WarehouseFirst));
+        Assert.That(ExtractionOrder.Next(ExtractionPreference.WarehouseFirst), Is.EqualTo(ExtractionPreference.CounterFirst));
+        Assert.That(ExtractionOrder.Next(ExtractionPreference.CounterFirst), Is.EqualTo(ExtractionPreference.WarehouseFirst));
     }
 
     [Test]
-    public void Register_AddsAStorageRailButtonThatSwitchesTheSharedPriority()
+    public void Register_AddsAStorageRailButtonThatSwitchesTheSharedPreference()
     {
         var registry = Registry();
         registry.AddTerminal(Storage());
-        var priority = ExtractionPriority.WarehouseFirst;
-        ExtractDestinationFeature.Register(registry, () => priority, value => priority = value);
+        var preference = ExtractionPreference.WarehouseFirst;
+        ExtractDestinationFeature.Register(registry, () => preference, value => preference = value);
         registry.Freeze();
         var docks = DockModel(registry);
 
@@ -47,11 +47,11 @@ public sealed class ExtractDestinationFeatureTests
             Is.EqualTo(("button_extract_warehouse", ExtractDestinationFeature.TooltipKey, "terminal_extract_warehouse_first")));
 
         docks.Press(TerminalRailSide.Left, Context(), button.Id, backwards: false);
-        Assert.That(priority, Is.EqualTo(ExtractionPriority.CounterFirst));
+        Assert.That(preference, Is.EqualTo(ExtractionPreference.CounterFirst));
         Assert.That(Rail(docks, Context(), TerminalRailSide.Left).Entries.Single(item => item.Id == button.Id).Appearance.IconKey, Is.EqualTo("button_extract_counter"));
 
         docks.Press(TerminalRailSide.Left, Context(), button.Id, backwards: true);
-        Assert.That(priority, Is.EqualTo(ExtractionPriority.WarehouseFirst));
+        Assert.That(preference, Is.EqualTo(ExtractionPreference.WarehouseFirst));
     }
 
     [Test]
@@ -59,9 +59,9 @@ public sealed class ExtractDestinationFeatureTests
     {
         var registry = Registry();
         Assert.Throws<ArgumentNullException>(new Action(() =>
-            ExtractDestinationFeature.Register(null!, () => ExtractionPriority.WarehouseFirst, _ => { })));
+            ExtractDestinationFeature.Register(null!, () => ExtractionPreference.WarehouseFirst, _ => { })));
         Assert.Throws<ArgumentNullException>(new Action(() => ExtractDestinationFeature.Register(registry, null!, _ => { })));
         Assert.Throws<ArgumentNullException>(new Action(() =>
-            ExtractDestinationFeature.Register(registry, () => ExtractionPriority.WarehouseFirst, null!)));
+            ExtractDestinationFeature.Register(registry, () => ExtractionPreference.WarehouseFirst, null!)));
     }
 }

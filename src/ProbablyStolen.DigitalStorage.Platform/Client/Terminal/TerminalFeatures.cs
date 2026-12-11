@@ -37,8 +37,8 @@ internal static class TerminalFeatures
     };
 
     internal static TerminalRegistry Create(IConfigManager config, Action<string> log, Func<bool> identityLogEnabled,
-        Func<bool> keepOpen, Action<bool> setKeepOpen, Func<ExtractionPriority> extraction,
-        Action<ExtractionPriority> setExtraction)
+        Func<bool> keepOpen, Action<bool> setKeepOpen, Func<ExtractionPreference> extraction,
+        Action<ExtractionPreference> setExtraction)
     {
         var registry = new TerminalRegistry(config, log);
         Func<object, object> storageView = window => ((TerminalWindowHost)window).CreateStorageView();

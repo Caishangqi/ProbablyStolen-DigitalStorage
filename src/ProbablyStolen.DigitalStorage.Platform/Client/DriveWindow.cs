@@ -1,4 +1,5 @@
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Drive;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Priority;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
 using ProbablyStolen.DigitalStorage.Common.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
@@ -26,8 +27,8 @@ internal sealed class DriveWindow
         var diagnostic = _log.Sink(LogVerbosity.Verbose, "terminal_trace");
         var registry = DriveTerminalFeature.CreateRegistry((IConfigManager)_settings, diagnostic,
             context => context.Commands.PushScreen(NativeMachinePage.Modules()),
-            context => context.Commands.PushScreen(new NativeMachinePage(DriveTerminalFeature.PriorityScreenId, DrivePriorityPanel.Role)));
-        var priority = DrivePriorityPanel.Of(drive);
+            context => context.Commands.PushScreen(new NativeMachinePage(PriorityFeature.ScreenId, PriorityPanel.Role)));
+        var priority = PriorityPanel.Of(drive);
         window.ModUiDisabled += () => priority?.Detach();
         _ = new NativeMachineHomeHost(drive, registry, _text, _icons, _metrics, diagnostic, this,
             () => window.Present(panel => panel.role == MachineContentWindow.CellsPanelRole ||

@@ -14,6 +14,6 @@ internal static partial class CellPages
         var upgrades = CellUpgradeInventory.Read(cell);
         var limits = CellTypeLimit.Calculate(tier, upgrades);
         return new CellView(CellRules.For(tier), limits.StorageTypeLimit, limits.PartitionRuleLimit, pages, usage,
-            CellPartitionTags.Read(cell), DrivePriorityTag.ReadForCell(cell), writeState, upgrades);
+            CellPartitionTags.Read(cell), writeState, upgrades);
     }
 }

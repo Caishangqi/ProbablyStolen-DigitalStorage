@@ -42,7 +42,7 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
     internal const string SortDirectionKey = StorageTerminalFeature.SortDirectionName;
     internal const string SizeKey = TerminalStyleFeature.SettingName;
     internal const string PartitionSizeKey = PartitionTerminalFeature.SizeSettingName;
-    internal const string ExtractionPriorityKey = "terminal_extract_destination";
+    internal const string ExtractionPreferenceKey = "terminal_extract_destination";
     internal const string SlotSizeKey = "terminal_slot_size";
     internal const string IconMarginKey = "terminal_icon_margin";
     internal const string DockButtonSizeKey = "terminal_dock_button_size";
@@ -90,7 +90,7 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
     private readonly ConfigEntry<bool> _terminalKeepOpen;
     private readonly ConfigEntry<bool> _preparseOnLoad;
     private readonly ConfigEntry<bool> _mergeUnreadable;
-    private readonly ConfigEntry<ExtractionPriority> _extractionPriority;
+    private readonly ConfigEntry<ExtractionPreference> _extractionPreference;
     private readonly ConfigEntry<SizeTier> _slotSize;
     private readonly ConfigEntry<IconMarginTier> _iconMargin;
     private readonly ConfigEntry<SizeTier> _dockButtonSize;
@@ -185,7 +185,7 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
             () => text.Get("terminal_preparse_on_load_name"), tooltip: () => text.Get("terminal_preparse_on_load_desc"));
         _mergeUnreadable = config.Define("terminal_merge_unreadable", true, view,
             () => text.Get("terminal_merge_unreadable_name"), tooltip: () => text.Get("terminal_merge_unreadable_desc"));
-        _extractionPriority = config.DefineEnum(ExtractionPriorityKey, ExtractionPriority.WarehouseFirst, view,
+        _extractionPreference = config.DefineEnum(ExtractionPreferenceKey, ExtractionPreference.WarehouseFirst, view,
             () => text.Get("terminal_extract_destination_name"), () => text.Get("terminal_extract_destination_desc"));
         _size = config.DefineEnum(SizeKey, TerminalSize.Tall, view,
             () => text.Get("terminal_view_size_name"), () => text.Get("terminal_view_size_desc"));
@@ -209,7 +209,7 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
             (_tagSearchMode, search), (_typeSearchMode, search), (_descriptionSearchMode, search),
             (_identifierSearchMode, search), (_searchHighlighting, search),
             (_sortOrder, view), (_sortDirection, view), (_size, view), (_partitionSize, view), (_terminalKeepOpen, view), (_preparseOnLoad, view), (_mergeUnreadable, view),
-            (_extractionPriority, view), (_slotSize, view), (_iconMargin, view), (_dockButtonSize, view)
+            (_extractionPreference, view), (_slotSize, view), (_iconMargin, view), (_dockButtonSize, view)
         })
         {
             _sections.Add(new KeyValuePair<ConfigEntry, string>(entry, section));
@@ -481,13 +481,13 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
         set => SetTerminalOption(_size, value);
     }
 
-    /// <summary>Left-click destination priority. Unknown saved values use the warehouse first.</summary>
-    public ExtractionPriority ExtractionPriority
+    /// <summary>Left-click destination preference. Unknown saved values use the warehouse first.</summary>
+    public ExtractionPreference ExtractionPreference
     {
-        get => Enum.IsDefined(typeof(ExtractionPriority), _extractionPriority.Value)
-            ? _extractionPriority.Value
-            : ExtractionPriority.WarehouseFirst;
-        set => SetTerminalOption(_extractionPriority, value);
+        get => Enum.IsDefined(typeof(ExtractionPreference), _extractionPreference.Value)
+            ? _extractionPreference.Value
+            : ExtractionPreference.WarehouseFirst;
+        set => SetTerminalOption(_extractionPreference, value);
     }
 
     public TerminalSize PartitionSize

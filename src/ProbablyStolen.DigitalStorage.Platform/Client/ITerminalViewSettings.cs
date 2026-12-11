@@ -18,7 +18,7 @@ internal interface ITerminalViewSettings
 
     TerminalSize PartitionSize { get; set; }
 
-    ExtractionPriority ExtractionPriority { get; set; }
+    ExtractionPreference ExtractionPreference { get; set; }
 
     SizeTier SlotSize { get; set; }
 

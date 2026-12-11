@@ -97,7 +97,7 @@ internal sealed class TerminalItem
             var storage = new StorageTerminalServices(_text, _view,
                 () => _networkPower.BeginTerminalRead(item),
                 (entry, pieces, operation) =>
-                    _networkPower.ExtractPiecesToPlayer(item, entry.Key, pieces, _view.ExtractionPriority, operation),
+                    _networkPower.ExtractPiecesToPlayer(item, entry.Key, pieces, _view.ExtractionPreference, operation),
                 (batch, target, operation) => _networkPower.ExtractBatch(item, batch, target, operation),
                 TerminalFeatures.AttributeCaptures,
                 (items, diagnostic) => _networkPower.StoreSelected(item, items, diagnostic),

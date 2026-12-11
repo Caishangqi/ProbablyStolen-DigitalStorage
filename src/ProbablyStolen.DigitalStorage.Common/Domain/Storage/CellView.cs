@@ -170,7 +170,7 @@ public sealed class CellView
     /// <summary>Creates a cell projection.</summary>
     /// <exception cref="ArgumentException">The pages do not start with the anchor or either limit is not positive.</exception>
     public CellView(CellRules rules, int storageTypeLimit, int partitionRuleLimit, IEnumerable<PageView> pages, CellUsage usage,
-        CellPartition partition, int priority = DrivePriority.Default, CellWriteState writeState = CellWriteState.Writable,
+        CellPartition partition, CellWriteState writeState = CellWriteState.Writable,
         IUpgradeInventory? upgrades = null)
     {
         Upgrades = upgrades ?? UpgradeInventory.Empty;
@@ -186,7 +186,6 @@ public sealed class CellView
         for (var index = 0; index < _pages.Count; index++) Index(index);
         Usage = usage ?? throw new ArgumentNullException(nameof(usage));
         Partition = partition ?? throw new ArgumentNullException(nameof(partition));
-        Priority = DrivePriority.Clamp(priority);
         WriteState = writeState;
     }
 
@@ -213,9 +212,6 @@ public sealed class CellView
 
     /// <summary>Gets whether an equal distribution module limits each type to an equal share.</summary>
     public bool EqualDistribution => Upgrades.IsInstalled(CellModuleKind.EqualDistribution);
-
-    /// <summary>Gets the priority of the drive the cell is mounted in.</summary>
-    public int Priority { get; }
 
     /// <summary>Gets whether the cell accepts new items.</summary>
     public CellWriteState WriteState { get; }
@@ -262,7 +258,7 @@ public sealed class CellView
 
     /// <summary>Gets an independent copy for simulation; changes to the copy never reach this view.</summary>
     public CellView Clone() => new(Rules, StorageTypeLimit, PartitionRuleLimit, _pages.Select(page => page.Clone()), Usage.Clone(), Partition,
-        Priority, WriteState, Upgrades);
+        WriteState, Upgrades);
 
     /// <summary>Gets the strip slot a root occupies, or -1 for anchor and legacy pages.</summary>
     /// <exception cref="ArgumentException">The position is not a slot origin of a strip page.</exception>

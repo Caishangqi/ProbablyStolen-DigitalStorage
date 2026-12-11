@@ -42,7 +42,7 @@ internal sealed partial class StorageService
         {
             (_owner, _mounted, _operation) = (owner, mounted, operation);
             _run = run;
-            _sources = mounted.Inventories.Select(pair => pair.Inventory).OrderBy(inventory => inventory.View.Priority).ToArray();
+            _sources = mounted.ExtractOrder();
         }
 
         /// <summary>Gets whether the network is online.</summary>

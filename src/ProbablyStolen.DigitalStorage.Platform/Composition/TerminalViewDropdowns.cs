@@ -26,7 +26,7 @@ public static class TerminalViewDropdowns
         }),
         (DigitalStorageSettings.SizeKey, SizeLabels()),
         (DigitalStorageSettings.PartitionSizeKey, SizeLabels()),
-        (DigitalStorageSettings.ExtractionPriorityKey, new Dictionary<string, string>
+        (DigitalStorageSettings.ExtractionPreferenceKey, new Dictionary<string, string>
         {
             ["WarehouseFirst"] = "terminal_extract_warehouse", ["CounterFirst"] = "terminal_extract_counter"
         }),

@@ -67,8 +67,8 @@ internal sealed class GridNetworkPowerCoordinator
         _storage.StoreRefusals(terminal, items, amount, checkCapacity);
 
     internal TerminalExtractionResult ExtractPiecesToPlayer(GameItem terminal, ItemKey key, long pieces,
-        ExtractionPriority priority, TransferOperation operation) =>
-        _storage.ExtractPieces(terminal, key, pieces, priority, operation);
+        ExtractionPreference preference, TransferOperation operation) =>
+        _storage.ExtractPieces(terminal, key, pieces, preference, operation);
 
     internal TerminalExtractionResult ExtractBatch(GameItem terminal, TerminalDragBatch batch,
         InventoryDropTarget target, TransferOperation operation) => _storage.ExtractBatchTo(terminal, batch, target, operation);

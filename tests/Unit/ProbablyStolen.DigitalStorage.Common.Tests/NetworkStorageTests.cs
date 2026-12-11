@@ -38,7 +38,7 @@ public sealed class NetworkStorageTests
     private static (NetworkStorage Network, IRootStorage[] Cells) Mount(params (int Priority, IRootStorage Storage)[] cells)
     {
         var network = new NetworkStorage();
-        foreach (var (priority, storage) in cells) network.Mount(priority, storage);
+        foreach (var (priority, storage) in cells) network.Mount(storage, priority);
         return (network, cells.Select(cell => cell.Storage).ToArray());
     }
 
@@ -180,6 +180,33 @@ public sealed class NetworkStorageTests
     }
 
     [Test]
+    public void Providers_MountEveryInventoryAtTheHostPriority()
+    {
+        var low = new[] { Cell(CellPartition.Unfiltered), Cell(CellPartition.Unfiltered) };
+        var high = new[] { Cell(CellPartition.Unfiltered) };
+        var network = new NetworkStorage();
+        new Provider(-3, low).MountInventories(network);
+        new Provider(7, high).MountInventories(network);
+        var mounted = low.Concat(high).Cast<IRootStorage>().ToArray();
+
+        Assert.That(Order(network, mounted, Apple), Is.EqualTo(new[] { 2, 0, 1 }));
+        Assert.That(network.ExtractOrder().Select(storage => Array.IndexOf(mounted, storage)), Is.EqualTo(new[] { 0, 1, 2 }));
+    }
+
+    private sealed class Provider : IStorageProvider
+    {
+        private readonly int _priority;
+        private readonly IRootStorage[] _inventories;
+
+        internal Provider(int priority, params IRootStorage[] inventories) => (_priority, _inventories) = (priority, inventories);
+
+        public void MountInventories(IStorageMounts storageMounts)
+        {
+            foreach (var inventory in _inventories) storageMounts.Mount(inventory, _priority);
+        }
+    }
+
+    [Test]
     public void Extract_TakesFromLowPriorityFirstAndSpansCells()
     {
         var (network, cells) = Mount((5, Cell(CellPartition.Unfiltered, Apple)), (0, Cell(CellPartition.Unfiltered, Apple)));
@@ -218,7 +245,7 @@ public sealed class NetworkStorageTests
         var cell = new BasicCellInventory(
             MemoryCellPages.EmptyView(StorageCellTier.All[0]), new MemoryCellPages());
         var network = new NetworkStorage();
-        network.Mount(0, new InventoryHandler(cell, CellPartition.Unfiltered));
+        network.Mount(new InventoryHandler(cell, CellPartition.Unfiltered), 0);
         var items = new MemoryInventory();
         for (var index = 0; index < 307; index++)
             items.With(OneByOne, $"item.type_{index}", 1);

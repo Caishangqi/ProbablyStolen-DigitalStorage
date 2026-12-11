@@ -164,7 +164,7 @@ public sealed class UiMetricsServiceTests
         public TerminalSortDirection SortDirection { get; set; }
         public TerminalSize Size { get; set; } = TerminalSize.Medium;
         public TerminalSize PartitionSize { get; set; } = TerminalSize.Tall;
-        public ExtractionPriority ExtractionPriority { get; set; }
+        public ExtractionPreference ExtractionPreference { get; set; }
 
         public SizeTier SlotSize
         {

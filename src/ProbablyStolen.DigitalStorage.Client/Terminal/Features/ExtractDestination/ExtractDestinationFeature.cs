@@ -6,8 +6,8 @@ using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
 
 namespace ProbablyStolen.DigitalStorage.Client.Terminal.Features.ExtractDestination;
 
-/// <summary>Destination priority for left-click extraction from the storage terminal.</summary>
-public enum ExtractionPriority
+/// <summary>The preferred destination for left-click extraction from the storage terminal.</summary>
+public enum ExtractionPreference
 {
     /// <summary>The warehouse first, then the back counter.</summary>
     WarehouseFirst = 0,
@@ -32,19 +32,19 @@ public static class ExtractionOrder
     private static readonly ExtractionDestination[] WarehouseFirst = { ExtractionDestination.Warehouse, ExtractionDestination.Counter };
     private static readonly ExtractionDestination[] CounterFirst = { ExtractionDestination.Counter, ExtractionDestination.Warehouse };
 
-    /// <summary>Lists destinations in order. An unknown priority uses the warehouse first.</summary>
-    public static IReadOnlyList<ExtractionDestination> For(ExtractionPriority priority) =>
-        priority == ExtractionPriority.CounterFirst ? CounterFirst : WarehouseFirst;
+    /// <summary>Lists destinations in order. An unknown preference uses the warehouse first.</summary>
+    public static IReadOnlyList<ExtractionDestination> For(ExtractionPreference preference) =>
+        preference == ExtractionPreference.CounterFirst ? CounterFirst : WarehouseFirst;
 
     /// <summary>Switches the preferred destination between the warehouse and the back counter.</summary>
-    public static ExtractionPriority Next(ExtractionPriority priority) =>
-        priority == ExtractionPriority.CounterFirst ? ExtractionPriority.WarehouseFirst : ExtractionPriority.CounterFirst;
+    public static ExtractionPreference Next(ExtractionPreference preference) =>
+        preference == ExtractionPreference.CounterFirst ? ExtractionPreference.WarehouseFirst : ExtractionPreference.CounterFirst;
 }
 
-/// <summary>The storage terminal toolbar control for extraction priority.</summary>
+/// <summary>The storage terminal toolbar control for the extraction preference.</summary>
 public static class ExtractDestinationFeature
 {
-    /// <summary>The toolbar action key for switching extraction priority.</summary>
+    /// <summary>The toolbar action key for switching the extraction preference.</summary>
     public const string ActionId = "extract_destination";
 
     /// <summary>The tooltip key for the currently preferred inventory.</summary>
@@ -52,10 +52,10 @@ public static class ExtractDestinationFeature
 
     /// <summary>Adds the destination switch to the storage view toolbar.</summary>
     /// <param name="registry">The registry that owns the terminal actions.</param>
-    /// <param name="getValue">Reads the priority shared by all storage terminals.</param>
-    /// <param name="setValue">Updates the shared priority.</param>
+    /// <param name="getValue">Reads the preference shared by all storage terminals.</param>
+    /// <param name="setValue">Updates the shared preference.</param>
     /// <param name="placement">Optional placement on the storage view.</param>
-    public static void Register(TerminalRegistry registry, Func<ExtractionPriority> getValue, Action<ExtractionPriority> setValue,
+    public static void Register(TerminalRegistry registry, Func<ExtractionPreference> getValue, Action<ExtractionPreference> setValue,
         UiActionPlacement? placement = null)
     {
         if (registry == null) throw new ArgumentNullException(nameof(registry));
@@ -68,7 +68,7 @@ public static class ExtractDestinationFeature
     }
 
     /// <summary>Uses the preferred inventory's icon and tooltip on the destination switch.</summary>
-    public static UiActionAppearance Appearance(ExtractionPriority priority) => priority == ExtractionPriority.CounterFirst
+    public static UiActionAppearance Appearance(ExtractionPreference preference) => preference == ExtractionPreference.CounterFirst
         ? new UiActionAppearance("button_extract_counter", TooltipKey, "terminal_extract_counter_first")
         : new UiActionAppearance("button_extract_warehouse", TooltipKey, "terminal_extract_warehouse_first");
 }
