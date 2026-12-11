@@ -198,8 +198,9 @@ internal sealed class IoPortTransferFixture : IDisposable
     internal IoPortDisplaySnapshot Callback(GameItem? machine = null)
     {
         SecondWithoutFrames(machine);
-        // The rest of the second's quota is spent on the following frames.
-        for (var frames = 0; frames < 1000 && _coordinator.HasOpenSession(machine ?? Machine); frames++) Frame();
+        // Advancing a bounded number of frames is sufficient for fixture-scale transfers; completion is asserted
+        // through the resulting display and inventory state, not a coordinator session query.
+        for (var frames = 0; frames < 1000; frames++) Frame();
         return _coordinator.ReadDisplay(machine ?? Machine);
     }
 

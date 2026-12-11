@@ -380,7 +380,8 @@ internal sealed class GameSlotInventory : GameInventory
     internal Func<GameItem, bool>? AdmissionProbe { get; set; }
     internal bool MayHaveValidInventorySlot(GameItem item) =>
         (AdmissionProbe ?? throw new InvalidOperationException("unexpected single-slot admission probe"))(item);
-    internal override SlotMarker? TryFindOneValidInventorySlot(GameItem item) => childItem == null ? new SlotMarker(this) : null;
+    internal override SlotMarker? TryFindOneValidInventorySlot(GameItem item) =>
+        childItem == null && AdmissionProbe?.Invoke(item) != false ? new SlotMarker(this) : null;
 }
 
 internal static class GeneralHelper

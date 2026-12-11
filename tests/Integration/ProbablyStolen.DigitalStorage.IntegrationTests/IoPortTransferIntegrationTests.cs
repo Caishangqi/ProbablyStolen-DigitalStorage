@@ -5,7 +5,6 @@ using ProbablyStolen.DigitalStorage.Api.Config;
 using ProbablyStolen.DigitalStorage.Api.Networking.Energy;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Common.Diagnostics;
-using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Platform.Network;
@@ -282,31 +281,90 @@ public sealed class IoPortTransferIntegrationTests
     }
 
     [Test]
-    public void SessionStatus_IgnoresBatchesTheTimeSliceEndedBeforeAnyRootMoved()
+    public void SameFrameCallbacks_DoNotBypassAnExhaustedFrameBudget()
     {
-        var timeHalt = new IoPortBatchResult(0, IoPortRuntimeStatus.Working);
-        var refused = new IoPortBatchResult(0, IoPortRuntimeStatus.WaitingForCapacity, settled: true);
-        var moved = new IoPortBatchResult(1, IoPortRuntimeStatus.Working);
+        using var fixture = new IoPortTransferFixture(frameBudget: TimeSpan.FromTicks(1));
+        var source = fixture.Left[0].childItem!;
+        var roots = new[] { fixture.AddRoot(source, 97), fixture.AddRoot(source, 98), fixture.AddRoot(source, 99) };
 
-        var status = new[] { timeHalt, timeHalt, refused }
-            .Aggregate(IoPortRuntimeStatus.NoEligibleContent, IoPortCoordinator.MergeStatus);
+        fixture.SecondWithoutFrames();
+        var moved = fixture.Roots(fixture.DriveCell!);
+        Assert.That(moved, Has.Length.EqualTo(1));
 
-        Assert.That(status, Is.EqualTo(IoPortRuntimeStatus.WaitingForCapacity));
-        Assert.That(IoPortCoordinator.MergeStatus(status, moved), Is.EqualTo(IoPortRuntimeStatus.Working));
+        fixture.Coordinator.OnGameSecond(fixture.Machine);
+        fixture.Coordinator.OnFrame();
+
+        Assert.That(fixture.Roots(fixture.DriveCell!), Is.EqualTo(moved));
+        Assert.That(fixture.Roots(source), Is.EquivalentTo(roots.Except(moved)));
+        Assert.That(fixture.FeeDraws, Is.EqualTo(1));
+
+        fixture.Frame();
+        Assert.That(fixture.Roots(fixture.DriveCell!), Has.Length.EqualTo(2));
     }
 
     [Test]
-    public void SameFrameCallbacks_DoNotBypassFrameBudget()
+    public void Forward_BetweenSlices_ReportsCheckpointedCountsAndResumesTheJob()
     {
-        using var fixture = new IoPortTransferFixture(frameBudget: TimeSpan.Zero);
+        using var fixture = new IoPortTransferFixture(frameBudget: TimeSpan.FromTicks(1));
         var source = fixture.Left[0].childItem!;
-        var root = fixture.AddRoot(source, 97);
+        var roots = new[] { fixture.AddRoot(source, 91), fixture.AddRoot(source, 92), fixture.AddRoot(source, 93) };
 
-        fixture.SecondWithoutFrames();
-        fixture.Coordinator.OnGameSecond(fixture.Machine);
+        var first = fixture.SecondWithoutFrames();
+
+        Assert.That(first.Status, Is.EqualTo(IoPortRuntimeStatus.Working));
+        Assert.That(first.Progress.Value, Is.EqualTo(1d / 3));
+        Assert.That(fixture.State.CommittedRoots(0, source.uniqueId), Is.EqualTo(1));
+        Assert.That(fixture.Storage.ReadCell(source)!.GetStoredItemCount(), Is.EqualTo(4));
+        Assert.That(fixture.Storage.ReadCell(fixture.DriveCell!)!.GetStoredItemCount(), Is.EqualTo(2));
+
+        fixture.Frame();
         fixture.Frame();
 
-        Assert.That(fixture.Roots(source), Is.EqualTo(new[] { root }));
+        Assert.That(fixture.Roots(fixture.DriveCell!), Is.EquivalentTo(roots));
+        Assert.That(fixture.Roots(source), Is.Empty);
+        Assert.That(fixture.State.CommittedRoots(0, source.uniqueId), Is.EqualTo(3));
+        Assert.That(fixture.FeeDraws, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void OutsideCellChange_BetweenSlices_DropsHeldViewsUntilTheNextSecond()
+    {
+        using var fixture = new IoPortTransferFixture(frameBudget: TimeSpan.FromTicks(1));
+        var source = fixture.Left[0].childItem!;
+        var roots = new[] { fixture.AddRoot(source, 91), fixture.AddRoot(source, 92), fixture.AddRoot(source, 93) };
+        fixture.SecondWithoutFrames();
+        var moved = fixture.Roots(fixture.DriveCell!);
+        Assert.That(moved, Has.Length.EqualTo(1));
+        var outside = fixture.AddRoot(fixture.DriveCell!, 94);
+
+        fixture.Frame();
+
+        Assert.That(fixture.Roots(source), Is.EquivalentTo(roots.Except(moved)));
+        Assert.That(fixture.Roots(fixture.DriveCell!), Is.EquivalentTo(moved.Append(outside)));
+        Assert.That(fixture.State.CommittedRoots(0, source.uniqueId), Is.EqualTo(1));
+
+        fixture.Callback();
+
+        Assert.That(fixture.Roots(fixture.DriveCell!), Is.EquivalentTo(roots.Append(outside)));
+        Assert.That(fixture.Roots(source), Is.Empty);
+        Assert.That(fixture.FeeDraws, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void Forward_RefusedSlotAndEmptySlotAcrossSlices_ReportsWaitingForCapacity()
+    {
+        using var fixture = new IoPortTransferFixture(completion: IoPortCompletionMode.Full, frameBudget: TimeSpan.FromTicks(1));
+        var source = fixture.Left[0].childItem!;
+        fixture.AddCellToSlot(fixture.Left[1], 102);
+        var oversized = fixture.AddRoot(source, 100);
+        oversized.unitCount = 5000;
+
+        Assert.That(fixture.SecondWithoutFrames().Status, Is.EqualTo(IoPortRuntimeStatus.Working));
+        fixture.Frame();
+
+        Assert.That(fixture.Coordinator.ReadDisplay(fixture.Machine).Status, Is.EqualTo(IoPortRuntimeStatus.WaitingForCapacity));
+        Assert.That(fixture.Roots(source), Is.EqualTo(new[] { oversized }));
+        Assert.That(fixture.Roots(fixture.DriveCell!), Is.Empty);
         Assert.That(fixture.FeeDraws, Is.Zero);
     }
 
@@ -319,7 +377,6 @@ public sealed class IoPortTransferIntegrationTests
         var source = fixture.Left[0].childItem!;
         var roots = new[] { fixture.AddRoot(source, 97), fixture.AddRoot(source, 98), fixture.AddRoot(source, 99) };
         fixture.SecondWithoutFrames();
-        Assert.That(fixture.Coordinator.HasOpenSession(fixture.Machine), Is.True);
         var beforeNight = fixture.Roots(source);
         var movedBeforeNight = fixture.Roots(fixture.DriveCell!);
         Assert.That(movedBeforeNight, Is.Not.Empty);
@@ -333,11 +390,9 @@ public sealed class IoPortTransferIntegrationTests
         else CurrentConverterHelper.isNightCycle = true;
         try
         {
-            if (useNightHook) Assert.That(fixture.Coordinator.HasOpenSession(fixture.Machine), Is.False);
             fixture.Frame();
             for (var second = 0; second < 360; second++) fixture.Coordinator.OnGameSecond(fixture.Machine);
 
-            Assert.That(fixture.Coordinator.HasOpenSession(fixture.Machine), Is.False);
             Assert.That(fixture.Roots(source), Is.EqualTo(beforeNight));
             Assert.That(fixture.Roots(fixture.DriveCell!), Is.EqualTo(movedBeforeNight));
             Assert.That(fixture.Right[0].childItem, Is.Null);
@@ -370,7 +425,6 @@ public sealed class IoPortTransferIntegrationTests
         var remaining = fixture.AddRoot(waiting, 111);
 
         fixture.SecondWithoutFrames();
-        Assert.That(fixture.Coordinator.HasOpenSession(fixture.Machine), Is.True);
         Assert.That(fixture.Roots(drained), Is.Empty);
         Assert.That(fixture.Pages(drained), Has.Length.EqualTo(2));
         Assert.That(fixture.Roots(waiting), Is.EqualTo(new[] { remaining }));
@@ -401,7 +455,6 @@ public sealed class IoPortTransferIntegrationTests
         {
             fixture.SecondWithoutFrames();
             fixture.Frame();
-            Assert.That(fixture.Coordinator.HasOpenSession(fixture.Machine), Is.False);
             Assert.That(fixture.Roots(fixture.DriveCell!), Is.EqualTo(new[] { root }));
             Assert.That(fixture.Left[0].childItem, Is.SameAs(cell));
             Assert.That(fixture.Right[0].childItem, Is.Null);
@@ -501,12 +554,34 @@ public sealed class IoPortTransferIntegrationTests
     }
 
     [Test]
-    public void OutputBank_RefusesCellsTheMachineDidNotEject()
+    public void OutputBank_AdmitsOnlyTheCellBeingEjectedIntoThatSlot()
     {
-        using var fixture = new IoPortTransferFixture(IoPortDirection.Forward);
+        using var fixture = new IoPortTransferFixture(completion: IoPortCompletionMode.Empty);
         var cell = fixture.Left[0].childItem!;
+        var other = fixture.AddCellToSlot(fixture.Left[1], 102);
+        var root = fixture.AddRoot(other, 140);
+        root.unitCount = 5000; // Does not fit in the drive, so this cell stays in the input bank.
+        var output = fixture.Right[0];
+        var nextOutput = fixture.Right[1];
+        nextOutput.AdmissionProbe = candidate => fixture.Coordinator.IsEjecting(fixture.Machine, candidate, nextOutput);
+        bool? admittedWrongCell = null;
+        SlotMarker? wrongSlot = null;
+        output.AdmissionProbe = candidate =>
+        {
+            admittedWrongCell = fixture.Coordinator.IsEjecting(fixture.Machine, other, output);
+            wrongSlot = nextOutput.TryFindOneValidInventorySlot(candidate);
+            return fixture.Coordinator.IsEjecting(fixture.Machine, candidate, output);
+        };
 
-        Assert.That(fixture.Coordinator.IsEjecting(fixture.Machine, cell, fixture.Right[0]), Is.False);
+        Assert.That(output.TryFindOneValidInventorySlot(cell), Is.Null, "Manual placement is refused.");
+        fixture.Callback();
+
+        Assert.That(output.childItem, Is.SameAs(cell));
+        Assert.That(admittedWrongCell, Is.False);
+        Assert.That(wrongSlot, Is.Null);
+        Assert.That(nextOutput.childItem, Is.Null);
+        Assert.That(output.Expel(cell), Is.True);
+        Assert.That(output.TryFindOneValidInventorySlot(cell), Is.Null, "Authorization ends with ejection.");
     }
 
     [Test]

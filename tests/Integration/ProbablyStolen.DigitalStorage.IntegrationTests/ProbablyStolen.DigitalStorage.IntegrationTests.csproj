@@ -77,6 +77,7 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\NativeNetworkScanner.cs" Link="NativeNetwork\NativeNetworkScanner.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\NativeMachineLayout.cs" Link="NativeNetwork\NativeMachineLayout.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\IoPortCoordinator.cs" Link="NativeNetwork\IoPortCoordinator.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\IoPortSessionRunner.cs" Link="NativeNetwork\IoPortSessionRunner.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\IIoPortTuning.cs" Link="NativeNetwork\IIoPortTuning.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Events\NativeNetworkEvents.cs" Link="Events\NativeNetworkEvents.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Events\TransferRetry.cs" Link="Events\TransferRetry.cs" />
