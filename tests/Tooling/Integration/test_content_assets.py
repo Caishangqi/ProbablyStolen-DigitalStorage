@@ -349,15 +349,15 @@ class ContentContractTests(unittest.TestCase):
         self.assertNotIn("priority", window)
         self.assertNotIn("AddHeaderButton", window)
 
-        priority = (original / "Client/DrivePriorityPanel.cs").read_text(encoding="utf-8")
+        priority = (original / "Client/PriorityPanel.cs").read_text(encoding="utf-8")
         self.assertIn("Steps = { 1, 10, 100, 1000 }", priority)
         self.assertIn("TextAlignmentOptions.Center", priority)
         self.assertIn("MachineHelper.Panel(text.Get(\"priority_title\"), content, Role)", priority)
-        self.assertRegex(priority, r"if \(DrivePriority\.TryParse\(text, out var priority\)\) "
-                                   r"DrivePriorityTag\.Write\(_drive, priority\);")
-        self.assertIn("DrivePriority.Clamp((long)DrivePriorityTag.Read(_drive) + delta)", priority)
+        self.assertIn("if (PriorityBounds.TryParse(text, out var priority)) Store(priority);", priority)
+        self.assertIn("Store(PriorityBounds.Clamp((long)_host.GetPriority() + delta));", priority)
+        self.assertIn("if (priority != _host.GetPriority()) _host.SetPriority(priority);", priority)
         drive = (original / "Content/DriveItem.cs").read_text(encoding="utf-8")
-        self.assertIn("DrivePriorityPanel.Create(item, _text).Panel", drive)
+        self.assertIn("PriorityPanel.Create(item, new DriveHost(item), _text).Panel", drive)
         self.assertIn("_createWindow().Attach(item);", drive)
         self.assertIn("DriveWindow.HasLiveOwner(item) &&", drive)
         self.assertIn("ReferenceEquals(GraphUtils.FindParentType<GameItem>(bay), item) &&", drive)
@@ -384,7 +384,8 @@ class ContentContractTests(unittest.TestCase):
                             "Terminal/Widgets/NativeWindowSurface.cs"))
         for forbidden in ("NativeWindowLayer.Attach(", "UIDragHandler", "new CustomUIWindow", "SetRenderingParent("):
             self.assertNotIn(forbidden, native)
-        for retired in ("ModuleBayHost.cs", "TerminalModulesScreen.cs", "BorrowedPanelInput.cs", "DrivePriorityScreen.cs"):
+        for retired in ("ModuleBayHost.cs", "TerminalModulesScreen.cs", "BorrowedPanelInput.cs", "DrivePriorityScreen.cs",
+                        "DrivePriorityPanel.cs"):
             self.assertFalse(any(client.rglob(retired)))
         mount = (client / "WorkbenchModuleMount.cs").read_text(encoding="utf-8")
         self.assertIn("SetRenderingParent(this)", mount)
