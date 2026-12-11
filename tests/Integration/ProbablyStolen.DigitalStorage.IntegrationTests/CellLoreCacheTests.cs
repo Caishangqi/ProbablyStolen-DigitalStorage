@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
+using ProbablyStolen.DigitalStorage.Common.Domain.Machines;
 using ProbablyStolen.DigitalStorage.Common.Domain.Recipes;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Platform.Client;
@@ -79,8 +80,45 @@ internal sealed class CellLoreCacheTests
         Assert.That(work.Cache.Read(broken).Single().Key, Is.EqualTo("cell_storage_unavailable"));
     }
 
+    [TestCase(IoPortDirection.Forward)]
+    [TestCase(IoPortDirection.Reverse)]
+    public void ContinuousIoPortTransfersRefreshBothCellsBeforeWorkEnds(IoPortDirection direction)
+    {
+        using var work = new CellLoreTestWork();
+        using var port = new IoPortTransferFixture(direction, frameBudget: TimeSpan.FromTicks(1));
+        var local = port.Left[0].childItem!;
+        var drive = port.DriveCell!;
+        var (source, target) = direction == IoPortDirection.Forward ? (local, drive) : (drive, local);
+        for (var i = 0; i < 6; i++) port.AddRoot(source, 200 + i, new GameItem("material" + i));
+        work.Drain();
+
+        var sourcePage = port.Pages(source)[1];
+        var targetPage = port.Pages(target)[1];
+        work.NextFrame(() => port.SecondWithoutFrames());
+        Assert.That((work.StoredTypes(source), work.StoredTypes(target)), Is.EqualTo((6, 0)));
+
+        for (var moved = 2; moved <= 4; moved++)
+        {
+            (int Source, int Target) reads = default;
+            work.NextFrame(() =>
+            {
+                port.Frame();
+                reads = (sourcePage.childItems.SnapshotReads, targetPage.childItems.SnapshotReads);
+            });
+
+            Assert.That(port.State.CommittedRoots(0, local.uniqueId), Is.EqualTo(moved));
+            Assert.That(work.StoredTypes(source), Is.InRange(6 - moved, 6));
+            Assert.That(work.StoredTypes(target), Is.InRange(0, moved));
+            Assert.That((sourcePage.childItems.SnapshotReads, targetPage.childItems.SnapshotReads), Is.EqualTo(reads));
+        }
+
+        Assert.That(work.StoredTypes(source), Is.LessThan(6));
+        Assert.That(work.StoredTypes(target), Is.GreaterThan(0));
+        Assert.That(port.State.Settings.Running, Is.True);
+    }
+
     [Test]
-    public void QueuedChangesWaitForTheirOwnNextFrameAndDecodeToFinish()
+    public void QueuedChangesWaitForTheNextFrameAndDecodeToFinish()
     {
         using var work = new CellLoreTestWork();
         var first = CellInventoryFixture.Create();
@@ -91,6 +129,7 @@ internal sealed class CellLoreCacheTests
         {
             decoded = CellInventoryFixture.Create();
             work.NextFrame();
+            Assert.That(BasicCellHandler.TryGetContents(first, out _, out _), Is.False);
             Assert.That(BasicCellHandler.TryGetContents(decoded, out _, out _), Is.False);
         }
         finally { SaveManager.IsDecoding = false; }
@@ -200,9 +239,10 @@ internal sealed class CellLoreTestWork : IDisposable
         if (Pending.TryPeek(out var work) && !work.MoveNext()) Pending.Dequeue();
     }
 
-    internal void NextFrame()
+    internal void NextFrame(Action? update = null)
     {
         _frame++;
+        update?.Invoke();
         Advance();
     }
 

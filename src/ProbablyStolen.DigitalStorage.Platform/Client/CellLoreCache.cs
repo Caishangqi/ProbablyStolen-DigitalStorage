@@ -17,8 +17,8 @@ internal sealed class CellLoreCache : IDisposable
     private readonly Func<IEnumerator, bool> _start;
     private readonly Func<int> _frame;
     private readonly Action<Exception> _report;
-    private readonly LinkedList<GameItem> _queue = new();
-    private readonly Dictionary<GameItem, (LinkedListNode<GameItem> Node, int Frame)> _pendingCells = new();
+    private readonly Queue<(GameItem Cell, int EnqueuedFrame)> _queue = new();
+    private readonly HashSet<GameItem> _pendingCells = new();
     private ConditionalWeakTable<GameItem, IReadOnlyList<LoreLine>> _summaries = new();
     private bool _enabled;
     private bool _running;
@@ -47,15 +47,8 @@ internal sealed class CellLoreCache : IDisposable
         }
         if (!BasicCellHandler.TryGetContents(cell, out _, out _) || !CellHealth.Get(cell).IsMountable)
             _summaries.Remove(cell);
-        var frame = _frame();
-        // Decode may construct cells outside the store inventories. Remember them here and read after decoding.
-        if (_pendingCells.TryGetValue(cell, out var queued))
-        {
-            _queue.Remove(queued.Node);
-            _queue.AddLast(queued.Node);
-            _pendingCells[cell] = (queued.Node, frame);
-        }
-        else _pendingCells.Add(cell, (_queue.AddLast(cell), frame));
+        // Repeated changes must not postpone a refresh while a machine moves items every frame.
+        if (_pendingCells.Add(cell)) _queue.Enqueue((cell, _frame()));
         if (_running) return;
         _running = true;
         try { _running = _start(Drain(_run)); }
@@ -90,16 +83,15 @@ internal sealed class CellLoreCache : IDisposable
             // Native page callbacks see the move before its caller commits the new usage.
             yield return null;
             var start = Stopwatch.GetTimestamp();
-            while (run == _run && _queue.First is { } first)
+            while (run == _run && _queue.TryPeek(out var next))
             {
-                if (SaveManager.IsDecoding || _pendingCells[first.Value].Frame == _frame())
+                if (SaveManager.IsDecoding || next.EnqueuedFrame == _frame())
                 {
                     yield return null;
                     start = Stopwatch.GetTimestamp();
                     continue;
                 }
-                var cell = first.Value;
-                _queue.RemoveFirst();
+                var cell = _queue.Dequeue().Cell;
                 _pendingCells.Remove(cell);
                 var version = BasicCellHandler.Version(cell);
                 using var steps = Refresh(cell, version).GetEnumerator();
@@ -170,7 +162,7 @@ internal sealed class CellLoreCache : IDisposable
 
         if (BasicCellHandler.Version(cell) != version)
         {
-            if (!_pendingCells.ContainsKey(cell)) Enqueue(cell);
+            if (!_pendingCells.Contains(cell)) Enqueue(cell);
             yield break;
         }
         if (input.Health.Status == CellHealthStatus.Available && CellPages.HasExcludedRoots(cell))
