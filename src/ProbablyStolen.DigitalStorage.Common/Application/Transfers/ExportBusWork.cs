@@ -140,32 +140,40 @@ public static class ExportBusWork
         var tallies = new Dictionary<int, SlotTally>();
         var run = new RunState(mode, cursor, random, context, stock, latch, targetUnits, transfer);
         var order = BusScheduler.Order(mode, slots.Count, cursor.Slot, random).ToArray();
-        var visitedSlots = 0;
-        var cut = new Dictionary<int, List<List<ItemKey>>>();
+        var cut = new Dictionary<int, List<(int Entry, List<ItemKey> Keys)>>();
+        var lastWorkedSlot = -1;
         foreach (var index in order)
         {
             if (run.Offline || !context.HasOperationsLeft) break;
-            visitedSlots++;
             var slot = slots[index];
             var tally = tallies[slot.Ordinal] = new SlotTally();
+            var moved = tally.Moved;
             if (RunSlot(slot, run, tally) is { Count: > 0 } keys) cut[slot.Ordinal] = keys;
+            if (tally.Moved > moved) lastWorkedSlot = index;
         }
 
         // A per-visit limit yields to other slots, then resumes if more items can move.
         while (cut.Count > 0 && !run.Offline && context.HasOperationsLeft)
         {
-            var next = new Dictionary<int, List<List<ItemKey>>>();
+            var next = new Dictionary<int, List<(int Entry, List<ItemKey> Keys)>>();
             foreach (var index in order)
             {
                 var slot = slots[index];
                 if (run.Offline || !context.HasOperationsLeft) break;
                 if (!cut.TryGetValue(slot.Ordinal, out var visits)) continue;
                 var tally = tallies[slot.Ordinal];
-                var again = new List<List<ItemKey>>();
-                foreach (var keys in visits)
+                var again = new List<(int Entry, List<ItemKey> Keys)>();
+                foreach (var visit in visits)
                 {
                     if (tally.Failed || run.Offline || !context.HasOperationsLeft) break;
-                    if (RunVisit(slot, keys, run, tally) is { Count: > 0 } retry) again.Add(retry);
+                    var moved = tally.Moved;
+                    if (RunVisit(slot, visit.Keys, run, tally) is { Count: > 0 } retry)
+                        again.Add((visit.Entry, retry));
+                    if (tally.Moved > moved)
+                    {
+                        lastWorkedSlot = index;
+                        tally.LastWorkedEntry = visit.Entry;
+                    }
                 }
 
                 if (again.Count > 0) next[slot.Ordinal] = again;
@@ -174,28 +182,39 @@ public static class ExportBusWork
             cut = next;
         }
 
-        cursor.Slot = BusScheduler.Advance(mode, cursor.Slot, visitedSlots, slots.Count, context.HasDoneWork);
+        foreach (var (ordinal, tally) in tallies)
+        {
+            cursor.SetEntry(ordinal, mode == BusSchedulingMode.RoundRobin && tally.LastWorkedEntry >= 0
+                ? BusScheduler.Advance(mode, tally.LastWorkedEntry, 1, tally.EntryCount, true)
+                : BusScheduler.Advance(mode, tally.EntryPosition, 0, tally.EntryCount, false));
+        }
+
+        cursor.Slot = mode == BusSchedulingMode.RoundRobin && lastWorkedSlot >= 0
+            ? BusScheduler.Advance(mode, lastWorkedSlot, 1, slots.Count, true)
+            : BusScheduler.Advance(mode, cursor.Slot, 0, slots.Count, false);
         var results = tallies.ToDictionary(entry => entry.Key, entry => entry.Value.Result(context, run.Offline));
         return new ExportBusRun(results, context.HasDoneWork, context.HasDoneWork && !context.HasOperationsLeft);
     }
 
-    private static List<List<ItemKey>> RunSlot(ExportSlotInput slot, RunState run, SlotTally tally)
+    private static List<(int Entry, List<ItemKey> Keys)> RunSlot(ExportSlotInput slot, RunState run, SlotTally tally)
     {
         var entries = new List<PartitionRule>(slot.Filter.ItemRules.Count + slot.Filter.GlobalRules.Count);
         entries.AddRange(slot.Filter.ItemRules);
         entries.AddRange(slot.Filter.GlobalRules);
         var handled = new HashSet<ItemKey>();
-        var visited = 0;
-        var cut = new List<List<ItemKey>>();
+        var cut = new List<(int Entry, List<ItemKey> Keys)>();
         var position = run.Cursor.EntryOf(slot.Ordinal);
+        tally.EntryPosition = position;
+        tally.EntryCount = entries.Count;
         foreach (var entryIndex in BusScheduler.Order(run.Mode, entries.Count, position, run.Random))
         {
             if (tally.Failed || run.Offline || !run.Context.HasOperationsLeft) break;
-            visited++;
-            if (RunVisit(slot, MatchingKeys(entries[entryIndex]), run, tally) is { Count: > 0 } keys) cut.Add(keys);
+            var moved = tally.Moved;
+            if (RunVisit(slot, MatchingKeys(entries[entryIndex]), run, tally) is { Count: > 0 } keys)
+                cut.Add((entryIndex, keys));
+            if (tally.Moved > moved) tally.LastWorkedEntry = entryIndex;
         }
 
-        run.Cursor.SetEntry(slot.Ordinal, BusScheduler.Advance(run.Mode, position, visited, entries.Count, tally.Moved > 0));
         return cut;
 
         IEnumerable<ItemKey> MatchingKeys(PartitionRule rule)
@@ -358,6 +377,9 @@ public static class ExportBusWork
         private readonly Dictionary<ItemKey, BusQuantityPolicy> _policies = new();
 
         internal long Moved { get; set; }
+        internal int EntryPosition { get; set; }
+        internal int EntryCount { get; set; }
+        internal int LastWorkedEntry { get; set; } = -1;
         internal long Stuck { get; set; }
         internal bool Full { get; set; }
         internal bool Failed { get; set; }

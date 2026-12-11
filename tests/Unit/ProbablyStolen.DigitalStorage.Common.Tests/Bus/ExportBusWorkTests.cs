@@ -28,6 +28,7 @@ public sealed class ExportBusWorkTests
     {
         internal readonly Dictionary<ItemKey, Queue<long>> Roots = new();
         internal readonly Dictionary<int, int> Room = new();
+        internal int? SharedRoom { get; set; }
         internal readonly List<(int Slot, ItemKey Key, long Units)> Moves = new();
         internal readonly HashSet<int> Failing = new();
         internal readonly Dictionary<(int Slot, string ItemId), long> Held = new();
@@ -66,7 +67,9 @@ public sealed class ExportBusWorkTests
             {
                 if (roots.Count == 0) return new ExportStep(pieces, units, ExportStop.SourceEmpty);
                 if (units + roots.Peek() > maxUnits) return new ExportStep(pieces, units, ExportStop.LimitReached);
-                if (Room.TryGetValue(slot, out var room) && room <= 0) return new ExportStep(pieces, units, ExportStop.Room);
+                if (SharedRoom is <= 0 || Room.TryGetValue(slot, out var room) && room <= 0)
+                    return new ExportStep(pieces, units, ExportStop.Room);
+                if (SharedRoom is { } shared) SharedRoom = shared - 1;
                 if (Room.ContainsKey(slot)) Room[slot]--;
                 var root = roots.Dequeue();
                 Moves.Add((slot, key, root));
@@ -139,6 +142,65 @@ public sealed class ExportBusWorkTests
         var stuck = new BusScheduleCursor { Slot = 1 };
         Run(empty, slots, BusSchedulingMode.RoundRobin, stuck, budget: 1);
         Assert.That(stuck.Slot, Is.EqualTo(1), "A run that moved nothing does not move the cursor.");
+    }
+
+    [Test]
+    public void Default_DoesNotRewriteRoundRobinCursors()
+    {
+        var world = new World().With(Apple, 1).With(Pear, 1);
+        var slots = new[] { Slot(0, new[] { ItemRule(0, Apple), ItemRule(1, Pear) }), Slot(1, new[] { ItemRule(0, Apple) }) };
+        var cursor = new BusScheduleCursor { Slot = 0 };
+        cursor.SetEntry(0, 0);
+
+        Run(world, slots, BusSchedulingMode.Default, cursor);
+
+        Assert.That((cursor.Slot, cursor.EntryOf(0)), Is.EqualTo((0, 0)));
+    }
+
+    [Test]
+    public void Chunk_RetryMovesCursorPastTheLastRetriedEntry()
+    {
+        var world = new World().With(Apple, 2).With(Pear, 1);
+        var limits = Limits(new AdvancedLogisticsNode("i0", transferChunk: QuantityLimit.Of(1)));
+        var cursor = new BusScheduleCursor();
+
+        Run(world, new[] { Slot(0, new[] { ItemRule(0, Apple), ItemRule(1, Pear) }, limits: limits) },
+            BusSchedulingMode.RoundRobin, cursor, budget: 3);
+
+        Assert.That(world.Moves.Select(move => move.Key), Is.EqualTo(new[] { Apple, Pear, Apple }));
+        Assert.That(cursor.EntryOf(0), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void RoundRobin_UsesTheLastWorkedEntryWhenSharedTargetHasOneSpace()
+    {
+        var world = new World().With(Apple, 10).With(Pear, 10);
+        var slots = new[] { Slot(0, new[] { ItemRule(0, Apple), ItemRule(1, Pear) }) };
+        var cursor = new BusScheduleCursor();
+
+        for (var i = 0; i < 3; i++)
+        {
+            world.SharedRoom = 1;
+            Run(world, slots, BusSchedulingMode.RoundRobin, cursor);
+        }
+
+        Assert.That(world.Moves.Select(move => move.Key), Is.EqualTo(new[] { Apple, Pear, Apple }));
+    }
+
+    [Test]
+    public void RoundRobin_UsesTheLastWorkedSlotWhenSharedTargetHasOneSpace()
+    {
+        var world = new World().With(Apple, 10).With(Pear, 10);
+        var slots = new[] { Slot(0, new[] { ItemRule(0, Apple) }), Slot(1, new[] { ItemRule(0, Pear) }) };
+        var cursor = new BusScheduleCursor();
+
+        for (var i = 0; i < 3; i++)
+        {
+            world.SharedRoom = 1;
+            Run(world, slots, BusSchedulingMode.RoundRobin, cursor);
+        }
+
+        Assert.That(world.Moves.Select(move => move.Key), Is.EqualTo(new[] { Apple, Pear, Apple }));
     }
 
     [Test]
