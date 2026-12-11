@@ -14,7 +14,7 @@ public sealed class LocalListRedrawTests
     {
         var popup = ReadSource("PopupDropdown.cs");
         var rowStyle = ReadSource("ChecklistRowStyle.cs");
-        var quantityScreen = ReadSource("Bus/QuantityRulesScreen.cs");
+        var quantityScreen = ReadSource("Terminal/Features/AdvancedLogistics/QuantityRulesScreen.cs");
         var hover = ReadSource("PopupDropdownHover.cs");
 
         using var assertions = Assert.EnterMultipleScope();
@@ -69,6 +69,15 @@ public sealed class LocalListRedrawTests
         var refresh = Method(source, "private void Refresh");
         Assert.That(refresh, Does.Match(@"(?s)if \(_rowHost == null\).*?Rebuild\(reading\).*?return;.*?RebuildRows\(_query, proposed: reading\).*?RetryRows\(\)"));
         Assert.That(refresh, Does.Match(@"(?s)if \(reading == null\)\s*\{\s*RetryRows\(\);\s*return;\s*\}"));
+    }
+
+    [TestCase("Bus/IOBusWindow.cs")]
+    [TestCase("Bus/IOBusSlotScreen.cs")]
+    [TestCase("Bus/IOBusRuleScreen.cs")]
+    [TestCase("../Logistics/IOBusPart.cs")]
+    public void BusHosts_DoNotDependOnTheAdvancedLogisticsModule(string host)
+    {
+        Assert.That(ReadSource(host), Does.Not.Match("AdvancedLogistics|QuantityRulesScreen|QuantityRuleEditor"));
     }
 
     [Test]

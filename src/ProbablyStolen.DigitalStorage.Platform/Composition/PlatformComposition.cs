@@ -17,6 +17,7 @@ using ProbablyStolen.DigitalStorage.Platform.Api;
 using ProbablyStolen.DigitalStorage.Platform.Client;
 using ProbablyStolen.DigitalStorage.Platform.Client.Bus;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
+using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.AdvancedLogistics;
 using ProbablyStolen.DigitalStorage.Platform.Compatibility;
 using ProbablyStolen.DigitalStorage.Platform.Content;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
@@ -324,13 +325,15 @@ public sealed class PlatformComposition : IDisposable
             logs.Transfer, networkEvents, eventBus);
         var quantityRules = new AdvancedLogisticsConfigStore(buses.MarkAll);
         buses.RegisterQuantityPolicies(new AdvancedLogisticsPolicyProvider(quantityRules));
+        var advancedLogistics = new AdvancedLogisticsPlatform(quantityRules,
+            new AdvancedLogisticsRuleChanges(quantityRules, logs.Transfer, logs.Ui));
         var busDisplay = new IOBusDisplayReader(buses, networkPower, networkScanner);
         var importBus = new IOBusItem(IOBusDefinition.Import, appearance, windows, text, buses,
             _ => IOBusWindow.Create(IOBusDefinition.Import, text, networkPowerSettings, buttonIcons, slotMetrics, buses, busDisplay, busTargets,
-                quantityRules, logs.Ui));
+                advancedLogistics, logs.Ui));
         var exportBus = new IOBusItem(IOBusDefinition.Export, appearance, windows, text, buses,
             _ => IOBusWindow.Create(IOBusDefinition.Export, text, networkPowerSettings, buttonIcons, slotMetrics, buses, busDisplay, busTargets,
-                quantityRules, logs.Ui));
+                advancedLogistics, logs.Ui));
         var manual = new StorageManualItem(identity!.Id, appearance, text, logs.Ui, buttonIcons);
         var content = new StorageContentRegistration(terminal, drive, cell, controller, component, housing, workbench,
             modules, new TerminalModuleFactory(appearance), ioPort, importBus, exportBus, new BusModuleFactory(appearance), manual,

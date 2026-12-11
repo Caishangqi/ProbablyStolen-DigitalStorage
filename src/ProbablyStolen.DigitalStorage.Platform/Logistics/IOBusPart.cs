@@ -122,23 +122,7 @@ internal abstract class IOBusPart
         return true;
     }
 
-    /// <summary>Saves quantity nodes for new rule IDs before publishing the base configuration that uses them.</summary>
-    internal bool SaveCopy(BusTags expected, BusConfig config, AdvancedLogisticsConfigStore quantities,
-        IReadOnlyList<(string Source, string Copy)> copies)
-    {
-        if (!BusNativeState.ReadTags(Bus, Configs.Format).Equals(expected)) return false;
-        if (quantities.Read(Bus).Config is not { } stored) return false;
-        var next = stored.CopyRules(copies);
-        if (next.Equals(stored)) return Save(expected, config);
-        if (!quantities.TryCommit(Bus, next)) return false;
-        if (Save(expected, config)) return true;
-
-        // New IDs are inert while the base tags are unchanged. If the base write is uncertain, keep their limits.
-        if (BusNativeState.ReadTags(Bus, Configs.Format).Equals(expected) && next.Equals(quantities.Read(Bus).Config) &&
-            !quantities.TryCommit(Bus, stored))
-            Service.Transfers.Warning("bus_quantity_copy_rollback_failed", "Could not remove quantity nodes from an unsuccessful bus copy.");
-        return false;
-    }
+    internal bool HasTags(BusTags expected) => BusNativeState.ReadTags(Bus, Configs.Format).Equals(expected);
 
     /// <summary>Gets the target callbacks that make a slot of this bus run again.</summary>
     internal abstract BusWatchEvents WatchEvents { get; }

@@ -5,12 +5,14 @@ using ProbablyStolen.DigitalStorage.Client.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.AdvancedLogistics;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus.Quantity;
+using ProbablyStolen.DigitalStorage.Platform.Client.Bus;
 using ProbablyStolen.DigitalStorage.Platform.Client.Rules;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Widgets;
+using ProbablyStolen.DigitalStorage.Platform.Logistics;
 using UnityEngine;
 
-namespace ProbablyStolen.DigitalStorage.Platform.Client.Bus;
+namespace ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.AdvancedLogistics;
 
 /// <summary>
 /// The quantity limits of one item rule. Adding, removing and entering a valid number store the limits at once; a field
@@ -27,14 +29,16 @@ internal sealed class QuantityRulesScreen : SubScreen
     private static readonly Color MarkedFill = WithAlpha(MachineryStyle.PROGRESS_FILL_DANGER, 0.35f);
 
     private readonly IOBusWindow _owner;
+    private readonly AdvancedLogisticsConfigStore _store;
     private readonly string _ruleId;
     private readonly Session _session;
     private readonly Dictionary<QuantityKind, UiInput> _fields = new();
     private PopupDropdown? _dropdown;
 
-    internal QuantityRulesScreen(IOBusWindow owner, string ruleId) : base(owner)
+    internal QuantityRulesScreen(IOBusWindow owner, AdvancedLogisticsConfigStore store, string ruleId) : base(owner)
     {
         _owner = owner;
+        _store = store;
         _ruleId = ruleId ?? throw new ArgumentNullException(nameof(ruleId));
         _session = new Session();
     }
@@ -42,6 +46,7 @@ internal sealed class QuantityRulesScreen : SubScreen
     private QuantityRulesScreen(QuantityRulesScreen source) : base(source._owner)
     {
         _owner = source._owner;
+        _store = source._store;
         _ruleId = source._ruleId;
         _session = source._session;
     }
@@ -65,7 +70,7 @@ internal sealed class QuantityRulesScreen : SubScreen
         builder.CurrentContainer.gameObject.AddComponent<TerminalInventoryRefreshHandler>()
             .Initialize(() => _dropdown?.CloseOnOutsidePress(), hidden: Leave);
 
-        var read = _owner.Quantities.Read(_owner.Bus);
+        var read = _store.Read(_owner.Bus);
         if (read.Config == null) _session.Editor = null;
         else _session.Editor ??= new QuantityRuleEditor(read.Config.NodeOf(_ruleId));
 
@@ -216,8 +221,8 @@ internal sealed class QuantityRulesScreen : SubScreen
         try
         {
             var bus = _owner.Bus;
-            var stored = _owner.Quantities.Read(bus).Config;
-            if (stored != null && _owner.Quantities.TryCommit(bus, stored.With(editor.Node)))
+            var stored = _store.Read(bus).Config;
+            if (stored != null && _store.TryCommit(bus, stored.With(editor.Node)))
             {
                 _session.Message = null;
                 return;
@@ -225,7 +230,7 @@ internal sealed class QuantityRulesScreen : SubScreen
 
             _owner.Log.Warning("bus_quantity_save_failed", "Quantity limits were not saved.");
             _session.Message = "bus_quantity_save_failed";
-            var reread = _owner.Quantities.Read(bus).Config;
+            var reread = _store.Read(bus).Config;
             if (reread == null) _session.Editor = null;
             else editor.Reset(reread.NodeOf(_ruleId));
         }

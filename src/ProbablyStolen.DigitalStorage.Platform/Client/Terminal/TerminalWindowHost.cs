@@ -55,6 +55,7 @@ internal partial class TerminalWindowHost : ITerminalPagePresenter, ITerminalVie
     private RectTransform? _viewContainer;
     private UiStaging? _viewStaging;
     private UiPageSnapshot? _building;
+    private SubScreen? _buildingScreen;
     private StoragePresentationPipeline? _buildingPipeline;
     private RectTransform? _bodyToFit;
     private ITerminalView? _currentView;
@@ -234,9 +235,7 @@ internal partial class TerminalWindowHost : ITerminalPagePresenter, ITerminalVie
     /// <summary>Gets whether the left dock holds the back button of a screen.</summary>
     internal bool HasDockedBack(string screenId) => ScreenBackButton.IsRegistered(_registry, screenId);
 
-    internal SubScreen? TopScreen => _building is { } building
-        ? FindPage(building.TopScreen)?.Screen ?? building.TopScreen as SubScreen
-        : FindPage(_host?.TopScreen)?.Screen;
+    internal SubScreen? CurrentScreen => _building != null ? _buildingScreen : FindPage(_host?.TopScreen)?.Screen;
 
     /// <summary>Gets whether <paramref name="screen"/> is the page on top.</summary>
     internal bool IsTopScreen(SubScreen screen) => ReferenceEquals(FindPage(_host?.TopScreen)?.Screen, screen);

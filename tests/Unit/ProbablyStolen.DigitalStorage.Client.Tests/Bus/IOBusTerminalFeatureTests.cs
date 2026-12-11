@@ -147,20 +147,57 @@ public sealed class IOBusTerminalFeatureTests
         Assert.That(Rail(docks, rulePage, TerminalRailSide.Left).Entries.Select(button => button.Id),
             Is.EqualTo(new[] { ScreenBackButton.ActionIdFor(IOBusTerminalFeature.RuleScreenId) }));
         Assert.That(Rail(docks, slotPage, TerminalRailSide.Right).Entries.Select(button => button.Id),
-            Has.No.Member(AdvancedLogisticsFeature.ActionId));
+            Has.No.Member(AdvancedLogisticsFeature.SlotActionId));
 
         docks.Press(TerminalRailSide.Right, rulePage, AdvancedLogisticsFeature.ActionId, false);
         Assert.That(quantities.Opened, Is.EqualTo(1));
     }
 
+    [TestCase(IOBusKind.Import)]
+    [TestCase(IOBusKind.Export)]
+    public void QuantityRulesShortcut_SingleEditableSelection_OpensFromTheRightDock(IOBusKind kind)
+    {
+        var quantities = new FakeQuantities { SelectedItemRule = true };
+        var (_, docks, platform) = Create(kind, quantities);
+        platform.ListActions.Count = 1;
+        var context = ScreenContext(IOBusTerminalFeature.SlotScreenId, current: IOBusTerminalFeature.TerminalName);
+
+        Assert.That(_log, Is.Empty);
+        var entries = Rail(docks, context, TerminalRailSide.Right).Entries;
+        Assert.That(entries.Select(button => button.Id), Is.EqualTo(new[]
+        {
+            "import_bus.list.configure", AdvancedLogisticsFeature.SlotActionId, "import_bus.list.delete", "import_bus.list.copy"
+        }));
+        var shortcut = entries.Single(button => button.Id == AdvancedLogisticsFeature.SlotActionId);
+        Assert.That(shortcut.Appearance.IconKey, Is.EqualTo(AdvancedLogisticsFeature.IconKey));
+        docks.Press(TerminalRailSide.Right, context, shortcut.Id, false);
+        Assert.That(quantities.Opened, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void QuantityRulesShortcut_LostSelection_RejectsAStalePress()
+    {
+        var quantities = new FakeQuantities { SelectedItemRule = true };
+        var (_, docks, _) = Create(quantities: quantities);
+        var context = ScreenContext(IOBusTerminalFeature.SlotScreenId, current: IOBusTerminalFeature.TerminalName);
+        var button = Rail(docks, context, TerminalRailSide.Right).Entries.Single();
+        quantities.SelectedItemRule = false;
+
+        docks.Press(TerminalRailSide.Right, context, button.Id, false);
+        Assert.That(quantities.Opened, Is.Zero);
+        Assert.That(Rail(docks, context, TerminalRailSide.Right).Entries, Is.Empty);
+    }
+
     [Test]
     public void QuantityRules_HideWhenThePageCannotEditThem()
     {
-        var quantities = new FakeQuantities { Editable = false };
+        var quantities = new FakeQuantities { Editable = false, SelectedItemRule = true };
         var (_, docks, _) = Create(quantities: quantities);
         var rulePage = ScreenContext(IOBusTerminalFeature.RuleScreenId, current: IOBusTerminalFeature.TerminalName);
+        var slotPage = ScreenContext(IOBusTerminalFeature.SlotScreenId, current: IOBusTerminalFeature.TerminalName);
 
         Assert.That(Rail(docks, rulePage, TerminalRailSide.Right).Entries, Is.Empty);
+        Assert.That(Rail(docks, slotPage, TerminalRailSide.Right).Entries, Is.Empty);
     }
 
     [Test]
@@ -177,8 +214,10 @@ public sealed class IOBusTerminalFeatureTests
     private sealed class FakeQuantities : IAdvancedLogisticsPlatform
     {
         public bool Editable { get; set; } = true;
+        public bool SelectedItemRule { get; set; }
         public int Opened { get; private set; }
-        public bool CanEditQuantities(TerminalContext context) => Editable;
+        public bool CanEditQuantities(TerminalContext context) => Editable &&
+            (context.ScreenId != IOBusTerminalFeature.SlotScreenId || SelectedItemRule);
         public void OpenQuantityRules(TerminalContext context) => Opened++;
     }
 

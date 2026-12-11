@@ -65,6 +65,7 @@ internal partial class TerminalWindowHost
                 window.root.SetActive(true);
             }
             _building = proposed;
+            _buildingScreen = page?.Screen ?? logicalScreen;
             var returnedView = changedView ? null : returning && logicalScreen == null
                 ? previousView?.CreateReturnView() : staleView ? previousView?.CreateLayoutView() : null;
             var replaceView = changedView || staleView || returnedView != null;
@@ -114,6 +115,7 @@ internal partial class TerminalWindowHost
                 if (refreshed != null)
                 {
                     newScreen = refreshed;
+                    _buildingScreen = refreshed;
                     transaction.Abandon(() => TryRun(refreshed.DiscardCandidate, "discard"));
                     page = null;
                 }
@@ -248,6 +250,7 @@ internal partial class TerminalWindowHost
         finally
         {
             _building = null;
+            _buildingScreen = null;
             _buildingPipeline = null;
             _bodyToFit = null;
         }

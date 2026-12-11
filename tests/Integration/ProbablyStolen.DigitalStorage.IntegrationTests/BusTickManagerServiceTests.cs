@@ -42,8 +42,9 @@ public sealed class BusTickManagerServiceTests
         var original = AdvancedLogisticsConfig.Of(new[] { new AdvancedLogisticsNode("apple", targetCeiling: QuantityLimit.Of(5)) });
         Assert.That(quantities.TryCommit(part.Bus, original), Is.True);
         var read = part.ReadConfig(out var tags);
+        var ruleChanges = new AdvancedLogisticsRuleChanges(quantities, buses.Transfers, buses.Transfers);
         var draft = new BusDraft(part.Kind, read.Config, false, () => new[] { (0, 0, 0), (1, 1, 0) }, () => "copy",
-            (config, copies) => part.SaveCopy(tags, config, quantities, copies));
+            (config, copies) => ruleChanges.SaveCopies(part, tags, config, copies));
         draft.Open(0);
         var writes = new List<string>();
         part.Bus.BeforeTagWrite = key =>

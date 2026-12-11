@@ -127,6 +127,7 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\ExternalStorageFacade.cs" Link="Logistics\ExternalStorageFacade.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\IBusQuantityPolicyProvider.cs" Link="Logistics\IBusQuantityPolicyProvider.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\AdvancedLogisticsConfigStore.cs" Link="Logistics\AdvancedLogisticsConfigStore.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\AdvancedLogisticsRuleChanges.cs" Link="Logistics\AdvancedLogisticsRuleChanges.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\AdvancedLogisticsPolicyProvider.cs" Link="Logistics\AdvancedLogisticsPolicyProvider.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\IOBusHooks.cs" Link="Logistics\IOBusHooks.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\IOBusPart.cs" Link="Logistics\IOBusPart.cs" />

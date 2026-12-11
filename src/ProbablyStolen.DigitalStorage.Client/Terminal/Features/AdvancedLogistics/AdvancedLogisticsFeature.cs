@@ -10,24 +10,23 @@ namespace ProbablyStolen.DigitalStorage.Client.Terminal.Features.AdvancedLogisti
 /// <summary>What a bus window provides to the quantity rules button.</summary>
 public interface IAdvancedLogisticsPlatform
 {
-    /// <summary>
-    /// Gets whether the page on top edits an item rule whose quantity limits can be changed: the module is installed
-    /// and the bus configuration is writable. Global rules carry no limits.
-    /// </summary>
+    /// <summary>Checks whether the current page has a single item rule that can use quantity settings.</summary>
     bool CanEditQuantities(TerminalContext context);
 
-    /// <summary>Opens the quantity rules page of the item rule on top.</summary>
+    /// <summary>Opens the quantity settings of the selected or edited item rule.</summary>
     void OpenQuantityRules(TerminalContext context);
 }
 
 /// <summary>
-/// The advanced logistics module's part of a bus window: a quantity rules button on the right dock of an item rule's
-/// page, and the back button of the quantity rules page.
+/// Adds a quantity rules button to the right dock of the slot and rule pages, and a back button to the quantity page.
 /// </summary>
 public static class AdvancedLogisticsFeature
 {
     /// <summary>The quantity rules button id.</summary>
     public const string ActionId = "io_bus.quantity_rules";
+
+    /// <summary>The quantity rules shortcut on the slot page.</summary>
+    public const string SlotActionId = ActionId + ".selected";
 
     /// <summary>The screen id of the quantity rules page.</summary>
     public const string ScreenId = "io_bus.quantity_rules";
@@ -44,9 +43,12 @@ public static class AdvancedLogisticsFeature
         if (registry == null) throw new ArgumentNullException(nameof(registry));
         if (platform == null) throw new ArgumentNullException(nameof(platform));
         var appearance = new UiActionAppearance(IconKey, "bus_quantity_rules_tip");
-        registry.AddAction(new UiDockAction(ActionId, 0, UiActionPlacement.Rail(TerminalRailSide.Right),
-            UiActionScope.Screen(IOBusTerminalFeature.RuleScreenId), platform.CanEditQuantities, _ => appearance,
-            platform.OpenQuantityRules));
+        AddAction(ActionId, IOBusTerminalFeature.RuleScreenId, 0);
+        AddAction(SlotActionId, IOBusTerminalFeature.SlotScreenId, 5);
         ScreenBackButton.Register(registry, ScreenId, StorageTerminalFeature.RightDockTitleKey);
+
+        void AddAction(string id, string screenId, int order) =>
+            registry.AddAction(new UiDockAction(id, order, UiActionPlacement.Rail(TerminalRailSide.Right),
+                UiActionScope.Screen(screenId), platform.CanEditQuantities, _ => appearance, platform.OpenQuantityRules));
     }
 }

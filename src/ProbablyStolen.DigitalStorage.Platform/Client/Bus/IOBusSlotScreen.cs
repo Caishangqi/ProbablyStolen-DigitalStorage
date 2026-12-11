@@ -60,6 +60,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
     private bool _sinkHovering;
     private int _generation;
     private bool _covered;
+    private string? _returnRuleId;
 
     internal IOBusSlotScreen(IOBusWindow owner) : base(owner)
     {
@@ -87,6 +88,10 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
     private BusSlotConfig Slot => Draft.Editing ?? BusSlotConfig.New(Math.Max(0, Draft.EditingOrdinal));
 
     internal int SelectedCount => _covered || Draft.IsReadOnly || _selection.IsMarqueeActive ? 0 : _selection.Count;
+
+    internal string? SelectedItemRuleId => SelectedCount == 1 && RuleDrawnAt(_selection.Single) is { } rule
+        ? rule.RuleId
+        : null;
 
     protected override bool BuildContent(UiComposition builder)
     {
@@ -243,7 +248,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
     private void FillList()
     {
         if (_list == null || Draft.List is not { } list) return;
-        var badges = _owner.QuantityBadges();
+        var badges = _owner.RuleBadges();
         for (var index = 0; index < ListCapacity; index++)
         {
             var rule = list.At(index);
@@ -674,9 +679,14 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         if (stillValid()) AddSamples(target.Position, new[] { new TerminalRuleSample(key, picture) }, detailed);
     }
 
+    private PartitionRule? RuleDrawnAt(int index) =>
+        index >= 0 && index < ListCapacity && Draft.List?.At(index) is { } rule && _drawnRuleIds[index] == rule.RuleId
+            ? rule
+            : null;
+
     private void OpenItemRule(int index)
     {
-        if (Draft.List?.At(index) is not { } rule || _drawnRuleIds[index] != rule.RuleId) return;
+        if (RuleDrawnAt(index) is not { } rule) return;
         Window.PushScreen(new IOBusRuleScreen(_owner, rule, isGlobal: false, isNew: false));
     }
 
@@ -743,9 +753,10 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
 
     internal override SubScreen CreateLayoutPage()
     {
+        if (_covered) return CreateReturnPage();
         var candidate = new IOBusSlotScreen(_owner) { _messageKey = _messageKey, _generation = _generation + 1 };
         candidate._selection.Restore(_selection);
-        candidate._selection.Retain(slot => Draft.List?.At(slot) != null);
+        candidate._selection.Retain(slot => RuleDrawnAt(slot) != null);
         return candidate;
     }
 
@@ -761,7 +772,16 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         _band?.Hide();
     }
 
-    internal override SubScreen CreateReturnPage() => new IOBusSlotScreen(_owner);
+    internal void RememberSelectionOnReturn(string? ruleId) => _returnRuleId = ruleId;
+
+    internal override SubScreen CreateReturnPage()
+    {
+        var candidate = new IOBusSlotScreen(_owner);
+        if (_returnRuleId != null && !Draft.IsReadOnly && Draft.List?.Rules.FirstOrDefault(rule => rule.RuleId == _returnRuleId)
+            is { Slot: >= 0 and < ListCapacity } selected)
+            candidate._selection.Select(selected.Slot);
+        return candidate;
+    }
 
     internal override void Publish()
     {
