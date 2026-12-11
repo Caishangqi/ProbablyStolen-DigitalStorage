@@ -315,7 +315,8 @@ internal sealed class StackingRulesScreen : SubScreen
                 if (added) _pendingGlobalQuery = null;
                 return added;
             }, revealGlobal: true),
-            text.Get("stacking_search"), hover: new PopupOptionTooltip(details), searchHintKey: "stacking_rule_search_tip");
+            settings: new PopupDropdownSettings(searchPlaceholder: text.Get("stacking_search"),
+                searchHintKey: "stacking_rule_search_tip"), hover: new PopupOptionTooltip(details));
     }
 
     private void AddBulk(UiComposition builder, string labelKey, bool enabled, Func<bool> edit)
@@ -433,8 +434,9 @@ internal sealed class StackingRulesScreen : SubScreen
         var existing = Window.Text.Get("stacking_item_has_rule");
         var labels = items.Select(id => new DropdownOption(TooltipLiteralText.ForRichText(names.Of(id)),
             config.Find(id) != null ? existing : TooltipLiteralText.ForRichText(id), names.Of(id) + " " + id)).ToArray();
-        _dropdown.Open(anchor, labels, -1, choice => OpenEditor(items[choice]), Window.Text.Get("stacking_item_search"),
-            searchHintKey: "stacking_item_search_tip");
+        _dropdown.Open(anchor, labels, -1, choice => OpenEditor(items[choice]),
+            settings: new PopupDropdownSettings(searchPlaceholder: Window.Text.Get("stacking_item_search"),
+                searchHintKey: "stacking_item_search_tip"));
     }
 
     private void OpenEditor(string itemId)

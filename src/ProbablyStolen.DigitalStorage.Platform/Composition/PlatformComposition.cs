@@ -322,13 +322,15 @@ public sealed class PlatformComposition : IDisposable
         };
         var buses = new BusTickManagerService(networkPower, networkScanner, busTargets, BuiltinBusLayouts.Create(),
             logs.Transfer, networkEvents, eventBus);
+        var quantityRules = new AdvancedLogisticsConfigStore(buses.MarkAll);
+        buses.RegisterQuantityPolicies(new AdvancedLogisticsPolicyProvider(quantityRules));
         var busDisplay = new IOBusDisplayReader(buses, networkPower, networkScanner);
         var importBus = new IOBusItem(IOBusDefinition.Import, appearance, windows, text, buses,
             _ => IOBusWindow.Create(IOBusDefinition.Import, text, networkPowerSettings, buttonIcons, slotMetrics, buses, busDisplay, busTargets,
-                logs.Ui));
+                quantityRules, logs.Ui));
         var exportBus = new IOBusItem(IOBusDefinition.Export, appearance, windows, text, buses,
             _ => IOBusWindow.Create(IOBusDefinition.Export, text, networkPowerSettings, buttonIcons, slotMetrics, buses, busDisplay, busTargets,
-                logs.Ui));
+                quantityRules, logs.Ui));
         var manual = new StorageManualItem(identity!.Id, appearance, text, logs.Ui, buttonIcons);
         var content = new StorageContentRegistration(terminal, drive, cell, controller, component, housing, workbench,
             modules, new TerminalModuleFactory(appearance), ioPort, importBus, exportBus, new BusModuleFactory(appearance), manual,
@@ -832,6 +834,7 @@ public sealed class PlatformComposition : IDisposable
             _appearance.EnsureReady(IOBusDefinition.Import.SpriteKey);
             _appearance.EnsureReady(IOBusDefinition.Export.SpriteKey);
             _appearance.EnsureReady(BusModuleFactory.SlotExpansionSprite);
+            _appearance.EnsureReady(BusModuleFactory.AdvancedLogisticsSprite);
             _appearance.EnsureReady(MaterialItem.SpriteKey);
             foreach (var tier in StorageCellTier.All)
             {

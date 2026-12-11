@@ -1,14 +1,17 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.AdvancedLogistics;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.IOBus;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
 using ProbablyStolen.DigitalStorage.Common.Diagnostics;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
+using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus.Quantity;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 using ProbablyStolen.DigitalStorage.Platform.Client.Rules;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
@@ -24,12 +27,13 @@ namespace ProbablyStolen.DigitalStorage.Platform.Client.Bus;
 /// The import bus window, which replaces the machine's native window like the terminal's does. It holds the editing
 /// draft and saves every change at once through the bus part, which refuses to overwrite unreadable tags.
 /// </summary>
-internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
+internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform, IAdvancedLogisticsPlatform
 {
     private readonly IOBusDefinition _definition;
     private readonly BusTickManagerService _service;
     private readonly IOBusDisplayReader _display;
     private readonly BusTargetResolver _resolver;
+    private readonly AdvancedLogisticsConfigStore _quantities;
     private readonly MemoryTerminalStore _currentView = new();
     private readonly Dictionary<ItemKey, ItemPicture> _pictureCache = new();
     private readonly Dictionary<BusSlotAppearance, ItemPicture> _appearancePictures = new();
@@ -43,13 +47,14 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
 
     private IOBusWindow(IOBusDefinition definition, TerminalRegistry registry, ModText text, ITerminalViewSettings settings, ButtonIcons icons,
         UiMetricsService slotMetrics, BusTickManagerService service, IOBusDisplayReader display, BusTargetResolver resolver,
-        CategoryLog log)
+        AdvancedLogisticsConfigStore quantities, CategoryLog log)
         : base(registry, text, settings, () => false, log, null, icons, slotMetrics)
     {
         _definition = definition;
         _service = service;
         _display = display;
         _resolver = resolver;
+        _quantities = quantities ?? throw new ArgumentNullException(nameof(quantities));
         _log = log;
         RuleText = new RuleText(text);
         Pictures = new ItemPictureCapture(new PictureSourceChain<GameItem>(_ => null),
@@ -61,14 +66,14 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
     /// <summary>Creates the window of one bus with its own registry.</summary>
     internal static IOBusWindow Create(IOBusDefinition definition, ModText text, ITerminalViewSettings settings, ButtonIcons icons,
         UiMetricsService slotMetrics, BusTickManagerService service, IOBusDisplayReader display, BusTargetResolver resolver,
-        CategoryLog log)
+        AdvancedLogisticsConfigStore quantities, CategoryLog log)
     {
         if (definition == null) throw new ArgumentNullException(nameof(definition));
         IOBusWindow? window = null;
         var platform = new DeferredPlatform(() => window!);
         var registry = IOBusTerminalFeature.CreateRegistry((IConfigManager)settings, log.Sink(LogVerbosity.Verbose, "terminal_trace"), platform,
-            definition.Kind);
-        window = new IOBusWindow(definition, registry, text, settings, icons, slotMetrics, service, display, resolver, log);
+            definition.Kind, extended => AdvancedLogisticsFeature.Register(extended, platform));
+        window = new IOBusWindow(definition, registry, text, settings, icons, slotMetrics, service, display, resolver, quantities, log);
         return window;
     }
 
@@ -109,6 +114,15 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
 
     /// <summary>Gets which way the bus moves items.</summary>
     internal IOBusKind Kind => _definition.Kind;
+
+    internal AdvancedLogisticsConfigStore Quantities => _quantities;
+
+    internal Func<string, string?>? QuantityBadges()
+    {
+        if (!QuantitiesApply) return null;
+        var config = _quantities.Read(Bus).Config;
+        return config == null ? null : ruleId => config.TryGet(ruleId, out var node) ? QuantityRuleEditor.BadgeOf(node) : null;
+    }
 
     protected override string HostWindowId => "digital_storage_" + _definition.SpriteKey;
     protected override string HostTitleKey => _definition.NameKey;
@@ -173,8 +187,10 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
     private BusDraft CreateDraft()
     {
         var read = Track(Part.ReadConfig(out _draftTags));
-        var draft = new BusDraft(Kind, read.Config, !read.Usable, CurrentSlots, () => Guid.NewGuid().ToString("N"));
-        draft.Changed += Save;
+        BusDraft? draft = null;
+        draft = new BusDraft(Kind, read.Config, !read.Usable, CurrentSlots, () => Guid.NewGuid().ToString("N"),
+            (config, copies) => ReferenceEquals(_draft, draft) && Save(config, copies));
+        draft.Changed += RefreshAfterSave;
         if (!read.Usable)
             _log.Warning("import_bus_config_unreadable", $"Import bus configuration is unreadable ({read.Failure}); the panel is read-only.");
         else if (read.DroppedRules > 0)
@@ -209,31 +225,31 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
         }
 
         if (!actualClose) return;
-        if (_draft != null) _draft.Changed -= Save;
+        if (_draft != null) _draft.Changed -= RefreshAfterSave;
         _draft = null;
         _appearancePictures.Clear();
         _pictureCache.Clear();
         SlotScreen = null;
     }
 
-    private void Save()
+    private bool Save(BusConfig config, IReadOnlyList<(string Source, string Copy)> copies)
     {
-        if (_draft == null || _bus == null) return;
-        if (Part.Save(_draftTags, _draft.Config))
+        if (_draft == null || _bus == null) return false;
+        var part = Part;
+        var saved = copies.Count == 0 ? part.Save(_draftTags, config) : part.SaveCopy(_draftTags, config, _quantities, copies);
+        if (saved)
         {
-            Track(Part.ReadConfig(out _draftTags));
-            Overview?.Refresh();
-            SlotScreen?.RefreshConfigNotice();
-            return;
+            var written = Track(part.ReadConfig(out _draftTags));
+            if (copies.Count == 0 && written.Usable) PruneQuantities(written.Config);
+            return true;
         }
 
-        // The stored tags changed or cannot be written; show what is stored instead of a copy that was not saved.
-        _log.Warning("import_bus_save_failed", "Import bus configuration was not saved.");
-        var read = Track(Part.ReadConfig(out _draftTags));
+        _log.Warning("import_bus_save_failed", "Bus configuration was not saved.");
+        var read = Track(part.ReadConfig(out _draftTags));
         if (_draft.IsReadOnly == read.Usable)
         {
             var ordinal = _draft.EditingOrdinal;
-            _draft.Changed -= Save;
+            _draft.Changed -= RefreshAfterSave;
             _draft = CreateDraft();
             if (ordinal >= 0) _draft.Open(ordinal);
         }
@@ -242,6 +258,22 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
         Overview?.ShowMessage("bus_save_failed");
         SlotScreen?.ShowMessage("bus_save_failed");
         SlotScreen?.Redraw();
+        return false;
+    }
+
+    private void RefreshAfterSave()
+    {
+        Overview?.Refresh();
+        SlotScreen?.RefreshConfigNotice();
+    }
+
+    private void PruneQuantities(BusConfig config)
+    {
+        if (_bus == null || _quantities.Read(_bus).Config is not { } stored) return;
+        var rules = new HashSet<string>(config.Slots.SelectMany(slot => slot.ItemRules).Select(rule => rule.RuleId), StringComparer.Ordinal);
+        var next = stored.Retain(rules.Contains);
+        if (!next.Equals(stored) && !_quantities.TryCommit(_bus, next))
+            _log.Warning("bus_quantity_follow_failed", "Quantity limits did not follow the bus's item rules.");
     }
 
     private void OnBusChanged(GameItem bus)
@@ -280,6 +312,21 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
 
     ISlotDockActions IIOBusTerminalPlatform.List => ListActions;
 
+    bool IAdvancedLogisticsPlatform.CanEditQuantities(TerminalContext context) => EditedItemRule() != null;
+
+    void IAdvancedLogisticsPlatform.OpenQuantityRules(TerminalContext context)
+    {
+        if (EditedItemRule() is { } ruleId) PushScreen(new QuantityRulesScreen(this, ruleId));
+    }
+
+    private string? EditedItemRule() =>
+        _draft is { IsReadOnly: false } && TopScreen is IOBusRuleScreen { ItemRuleId: { } ruleId } && QuantitiesApply
+            ? ruleId
+            : null;
+
+    private bool QuantitiesApply => _bus != null && AdvancedLogisticsPolicyProvider.IsInstalled(_bus) &&
+        _draft?.Editing is { } slot && QuantityRuleEditor.AppliesTo(slot);
+
     /// <summary>Opens a slot's configuration page.</summary>
     internal void OpenSlot(int ordinal)
     {
@@ -313,19 +360,22 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
     }
 
     /// <summary>Lets the registry be built before the window that answers its callbacks exists.</summary>
-    private sealed class DeferredPlatform : IIOBusTerminalPlatform
+    private sealed class DeferredPlatform : IIOBusTerminalPlatform, IAdvancedLogisticsPlatform
     {
-        private readonly Func<IIOBusTerminalPlatform> _window;
-        internal DeferredPlatform(Func<IIOBusTerminalPlatform> window) => _window = window;
-        public object CreateView(object window) => _window().CreateView(window);
-        public void OpenModules(TerminalContext context) => _window().OpenModules(context);
-        public PartitionMode? ReadMode(TerminalContext context) => _window().ReadMode(context);
-        public void ToggleMode(TerminalContext context) => _window().ToggleMode(context);
-        public BusSchedulingMode? ReadScheduling(TerminalContext context) => _window().ReadScheduling(context);
-        public void CycleScheduling(TerminalContext context) => _window().CycleScheduling(context);
-        public void AddGlobalRule(TerminalContext context) => _window().AddGlobalRule(context);
-        public ISlotDockActions Overview => new Forward(() => _window().Overview);
-        public ISlotDockActions List => new Forward(() => _window().List);
+        private readonly Func<IOBusWindow> _window;
+        internal DeferredPlatform(Func<IOBusWindow> window) => _window = window;
+        public bool CanEditQuantities(TerminalContext context) => ((IAdvancedLogisticsPlatform)_window()).CanEditQuantities(context);
+        public void OpenQuantityRules(TerminalContext context) => ((IAdvancedLogisticsPlatform)_window()).OpenQuantityRules(context);
+        private IIOBusTerminalPlatform Bus => _window();
+        public object CreateView(object window) => Bus.CreateView(window);
+        public void OpenModules(TerminalContext context) => Bus.OpenModules(context);
+        public PartitionMode? ReadMode(TerminalContext context) => Bus.ReadMode(context);
+        public void ToggleMode(TerminalContext context) => Bus.ToggleMode(context);
+        public BusSchedulingMode? ReadScheduling(TerminalContext context) => Bus.ReadScheduling(context);
+        public void CycleScheduling(TerminalContext context) => Bus.CycleScheduling(context);
+        public void AddGlobalRule(TerminalContext context) => Bus.AddGlobalRule(context);
+        public ISlotDockActions Overview => new Forward(() => Bus.Overview);
+        public ISlotDockActions List => new Forward(() => Bus.List);
 
         private sealed class Forward : ISlotDockActions
         {

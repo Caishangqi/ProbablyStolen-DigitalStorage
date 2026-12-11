@@ -223,6 +223,17 @@ internal sealed partial class StorageService
     /// </summary>
     internal MountedNetwork Mount(GameItem machine) => GetInventory(machine, migratePending: false);
 
+    /// <summary>Reads the units of every key in a machine's network, or null when the network is offline.</summary>
+    internal KeyCounter? ReadStock(GameItem machine)
+    {
+        var mounted = Mount(machine);
+        if (!mounted.Network.Online) return null;
+        var counter = new KeyCounter();
+        try { mounted.Storage.GetAvailableStacks(counter); }
+        finally { Settle(mounted.Inventories); }
+        return counter;
+    }
+
     // Simulations pass false because checking availability must not trigger a migration that moves items.
     private MountedNetwork GetInventory(GameItem terminal, bool migratePending, TransferOperation? operation = null) =>
         Mount(Connect(terminal), migratePending, operation);
@@ -346,7 +357,7 @@ internal sealed partial class StorageService
 
     /// <summary>Stores each item independently in selection order; stored items are never rolled back.</summary>
     internal TerminalInsertionResult Store(GameItem terminal, IReadOnlyList<GameItem> items, TransferOperation? operation,
-        int? amount = null, IReadOnlyDictionary<GameItem, ImportRequest>? imports = null, int keep = 0)
+        int? amount = null, IReadOnlyDictionary<GameItem, ImportRequest>? imports = null)
     {
         if (_sourceTransferActive) return TerminalInsertionResult.Create(TerminalInsertionStatus.Rejected, 0, SourceLockedKey);
         if (SaveManager.IsDecoding) return TerminalInsertionResult.Create(TerminalInsertionStatus.Offline, 0, RestoreUnavailableKey);
@@ -400,7 +411,7 @@ internal sealed partial class StorageService
 
                 if (!SameRun(run) || imports == null && sourceRevision != InventoryPolicies.Revision)
                     return TerminalInsertionResult.Create(TerminalInsertionStatus.Failed, stored, SourceFailedKey);
-                var result = StoreInput(mounted, item, request, imports != null, keep, operation);
+                var result = StoreInput(mounted, item, request, imports != null, operation);
                 stored += result.Units;
                 storedOnMount |= result.Units > 0;
                 sourceTransferred |= result.Units > 0 && request.Match.Claimed;

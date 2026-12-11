@@ -372,7 +372,8 @@ internal sealed class StackingItemEditorScreen : SubScreen
                 _revealedFieldId = _draft.Rules[selected].FieldId;
                 return true;
             }, reveal: true);
-        }, text.Get("stacking_search"), hover: new PopupOptionTooltip(details), searchHintKey: "stacking_rule_search_tip");
+        }, settings: new PopupDropdownSettings(searchPlaceholder: text.Get("stacking_search"),
+            searchHintKey: "stacking_rule_search_tip"), hover: new PopupOptionTooltip(details));
     }
 
     private void Toggle(UiButton field, IReadOnlyList<DropdownOption> options, int selected, Action<int> choose)

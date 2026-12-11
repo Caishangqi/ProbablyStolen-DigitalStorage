@@ -18,7 +18,10 @@ public enum DraftAddStatus
     Duplicate = 1,
 
     /// <summary>The rule count reached the effective type limit; nothing was added.</summary>
-    Full = 2
+    Full = 2,
+
+    /// <summary>The copy could not be saved; nothing was added to the draft.</summary>
+    NotSaved = 3
 }
 
 /// <summary>The outcome of an add: what happened and which slot to highlight.</summary>

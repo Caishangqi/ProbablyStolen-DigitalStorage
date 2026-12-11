@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.AdvancedLogistics;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.IOBus;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Modules;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
@@ -20,11 +21,13 @@ public sealed class IOBusTerminalFeatureTests
 {
     private readonly List<string> _log = new();
 
-    private (TerminalRegistry Registry, UiDockModel Docks, FakePlatform Platform) Create(IOBusKind kind = IOBusKind.Import)
+    private (TerminalRegistry Registry, UiDockModel Docks, FakePlatform Platform) Create(IOBusKind kind = IOBusKind.Import,
+        FakeQuantities? quantities = null)
     {
         _log.Clear();
         var platform = new FakePlatform();
-        var registry = IOBusTerminalFeature.CreateRegistry(new MemoryConfig(), _log.Add, platform, kind);
+        var registry = IOBusTerminalFeature.CreateRegistry(new MemoryConfig(), _log.Add, platform, kind,
+            extended => { if (quantities != null) AdvancedLogisticsFeature.Register(extended, quantities); });
         var docks = new UiDockModel(registry, new UniversalTerminalHandler(registry, new MemoryStore(), _log.Add), _log.Add);
         return (registry, docks, platform);
     }
@@ -96,7 +99,7 @@ public sealed class IOBusTerminalFeatureTests
     {
         _log.Clear();
         var platform = new FakePlatform();
-        var registry = IOBusTerminalFeature.CreateRegistry(new MemoryConfig(), _log.Add, platform, IOBusKind.Export);
+        var registry = IOBusTerminalFeature.CreateRegistry(new MemoryConfig(), _log.Add, platform, IOBusKind.Export, _ => { });
         var docks = new UiDockModel(registry, new UniversalTerminalHandler(registry, new MemoryStore(), _log.Add), _log.Add);
         var overview = Context(IOBusTerminalFeature.TerminalName);
         var slotPage = ScreenContext(IOBusTerminalFeature.SlotScreenId, current: IOBusTerminalFeature.TerminalName);
@@ -125,6 +128,58 @@ public sealed class IOBusTerminalFeatureTests
 
         Assert.That(Rail(docks, context, TerminalRailSide.Left).Entries.Select(button => button.Id),
             Is.EqualTo(new[] { ScreenBackButton.ActionIdFor(IOBusTerminalFeature.SlotScreenId) }));
+    }
+
+    [TestCase(IOBusKind.Import)]
+    [TestCase(IOBusKind.Export)]
+    public void QuantityRules_SitOnTheRightDockOfAnEditableItemRulePage(IOBusKind kind)
+    {
+        var quantities = new FakeQuantities();
+        var (_, docks, _) = Create(kind, quantities);
+        var rulePage = ScreenContext(IOBusTerminalFeature.RuleScreenId, current: IOBusTerminalFeature.TerminalName);
+        var slotPage = ScreenContext(IOBusTerminalFeature.SlotScreenId, current: IOBusTerminalFeature.TerminalName);
+
+        Assert.That(_log, Is.Empty);
+        Assert.That(Rail(docks, rulePage, TerminalRailSide.Right).Entries.Select(button => button.Id),
+            Is.EqualTo(new[] { AdvancedLogisticsFeature.ActionId }));
+        Assert.That(Rail(docks, rulePage, TerminalRailSide.Right).Entries.Single().Appearance.IconKey,
+            Is.EqualTo(AdvancedLogisticsFeature.IconKey));
+        Assert.That(Rail(docks, rulePage, TerminalRailSide.Left).Entries.Select(button => button.Id),
+            Is.EqualTo(new[] { ScreenBackButton.ActionIdFor(IOBusTerminalFeature.RuleScreenId) }));
+        Assert.That(Rail(docks, slotPage, TerminalRailSide.Right).Entries.Select(button => button.Id),
+            Has.No.Member(AdvancedLogisticsFeature.ActionId));
+
+        docks.Press(TerminalRailSide.Right, rulePage, AdvancedLogisticsFeature.ActionId, false);
+        Assert.That(quantities.Opened, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void QuantityRules_HideWhenThePageCannotEditThem()
+    {
+        var quantities = new FakeQuantities { Editable = false };
+        var (_, docks, _) = Create(quantities: quantities);
+        var rulePage = ScreenContext(IOBusTerminalFeature.RuleScreenId, current: IOBusTerminalFeature.TerminalName);
+
+        Assert.That(Rail(docks, rulePage, TerminalRailSide.Right).Entries, Is.Empty);
+    }
+
+    [Test]
+    public void QuantityRulesPage_ReturnsThroughTheLeftDock()
+    {
+        var (registry, docks, _) = Create(quantities: new FakeQuantities());
+        var page = ScreenContext(AdvancedLogisticsFeature.ScreenId, current: IOBusTerminalFeature.TerminalName);
+
+        Assert.That(ScreenBackButton.IsRegistered(registry, AdvancedLogisticsFeature.ScreenId), Is.True);
+        Assert.That(Rail(docks, page, TerminalRailSide.Left).Entries.Select(button => button.Id),
+            Is.EqualTo(new[] { AdvancedLogisticsFeature.BackActionId }));
+    }
+
+    private sealed class FakeQuantities : IAdvancedLogisticsPlatform
+    {
+        public bool Editable { get; set; } = true;
+        public int Opened { get; private set; }
+        public bool CanEditQuantities(TerminalContext context) => Editable;
+        public void OpenQuantityRules(TerminalContext context) => Opened++;
     }
 
     private sealed class FakePlatform : IIOBusTerminalPlatform

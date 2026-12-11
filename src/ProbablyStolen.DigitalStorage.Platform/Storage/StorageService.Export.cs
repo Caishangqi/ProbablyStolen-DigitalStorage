@@ -103,7 +103,7 @@ internal sealed partial class StorageService
                 }
 
                 if (stop.Outcome == TransferOutcome.SourceEmpty) return new ExportStep(pieces, units, ExportStop.SourceEmpty);
-                if (stop.Rejection == StoreRejection.RequestFilled) return new ExportStep(pieces, units, ExportStop.KeepReached);
+                if (stop.Rejection == StoreRejection.RequestFilled) return new ExportStep(pieces, units, ExportStop.LimitReached);
                 return new ExportStep(pieces, units, ExportStop.Room);
             }
 

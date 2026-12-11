@@ -20,7 +20,7 @@ internal interface IBusTagFormat
 }
 
 /// <summary>
-/// The import bus record: <c>v3</c> text in the data tag. Records from the <c>v1</c> and <c>v2</c> builds are
+/// The import bus record: <c>v4</c> text in the data tag; <c>v3</c> text still reads. Records from the <c>v1</c> and <c>v2</c> builds are
 /// recognised with their matching schema tag and start over unconfigured; anything else unreadable stays untouched.
 /// </summary>
 internal sealed class ImportBusTagFormat : IBusTagFormat
@@ -53,7 +53,7 @@ internal sealed class ImportBusTagFormat : IBusTagFormat
             return new BusReadResult(BusConfigState.LegacyReset, BusConfig.Empty);
         }
 
-        // The previous v3 writer left any existing schema tag untouched.
+        // The v3 and v4 writers leave any existing schema tag untouched.
         return ImportBusConfigCodec.TryDecode(tags.Data, out var config, out var failure, out var dropped)
             ? new BusReadResult(BusConfigState.Readable, config, droppedRules: dropped)
             : Unreadable(failure);
@@ -66,7 +66,7 @@ internal sealed class ImportBusTagFormat : IBusTagFormat
         new(BusConfigState.Unreadable, BusConfig.Empty, failure);
 }
 
-/// <summary>The export bus record: <c>e1</c> text in the data tag; the version is part of the text.</summary>
+/// <summary>The export bus record: <c>e2</c> text in the data tag, <c>e1</c> still reads; the version is part of the text.</summary>
 internal sealed class ExportBusTagFormat : IBusTagFormat
 {
     private ExportBusTagFormat()

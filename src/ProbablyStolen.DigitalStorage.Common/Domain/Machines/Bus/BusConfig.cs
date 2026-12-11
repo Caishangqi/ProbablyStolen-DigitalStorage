@@ -8,26 +8,22 @@ namespace ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 /// <summary>Configuration of one bus slot. A slot without configuration is simply absent.</summary>
 public sealed class BusSlotConfig
 {
-    /// <summary>The largest number of items kept back per item type.</summary>
-    public const int MaximumKeep = 20;
-
     /// <summary>The number of item rules a slot list holds, matching its 9 × 2 grid.</summary>
     public const int ItemRuleCapacity = 18;
 
     /// <summary>Creates a validated slot configuration.</summary>
-    public BusSlotConfig(int ordinal, BusTargetKey? target, string? lastPath, PartitionMode mode, int keep,
+    public BusSlotConfig(int ordinal, BusTargetKey? target, string? lastPath, PartitionMode mode,
         BusSlotColor color, BusSlotAppearance? appearance, string? name, IEnumerable<PartitionRule> itemRules, IEnumerable<PartitionRule> globalRules)
-        : this(ordinal, target, lastPath, mode, keep, color, appearance, name, itemRules, globalRules, null)
+        : this(ordinal, target, lastPath, mode, color, appearance, name, itemRules, globalRules, null)
     {
     }
 
-    internal BusSlotConfig(int ordinal, BusTargetKey? target, string? lastPath, PartitionMode mode, int keep,
+    internal BusSlotConfig(int ordinal, BusTargetKey? target, string? lastPath, PartitionMode mode,
         BusSlotColor color, BusSlotAppearance? appearance, string? name, IEnumerable<PartitionRule> itemRules,
         IEnumerable<PartitionRule> globalRules, string? opaqueAppearance)
     {
         if (ordinal < 0) throw new ArgumentOutOfRangeException(nameof(ordinal));
         if (!Enum.IsDefined(typeof(PartitionMode), mode)) throw new ArgumentOutOfRangeException(nameof(mode));
-        if (keep < 0 || keep > MaximumKeep) throw new ArgumentOutOfRangeException(nameof(keep));
         var items = (itemRules ?? throw new ArgumentNullException(nameof(itemRules))).ToArray();
         var globals = (globalRules ?? throw new ArgumentNullException(nameof(globalRules))).ToArray();
         if (items.Length > ItemRuleCapacity) throw new ArgumentException("A slot holds at most 18 item rules.", nameof(itemRules));
@@ -41,7 +37,6 @@ public sealed class BusSlotConfig
         Target = target;
         LastPath = lastPath;
         Mode = mode;
-        Keep = keep;
         Color = color;
         Appearance = appearance;
         OpaqueAppearance = opaqueAppearance;
@@ -51,7 +46,7 @@ public sealed class BusSlotConfig
     }
 
     /// <summary>Creates the configuration of a slot the player has just configured.</summary>
-    public static BusSlotConfig New(int ordinal) => new(ordinal, null, null, PartitionMode.Whitelist, 0,
+    public static BusSlotConfig New(int ordinal) => new(ordinal, null, null, PartitionMode.Whitelist,
         BusSlotColor.Default, null, null, Array.Empty<PartitionRule>(), Array.Empty<PartitionRule>());
 
     /// <summary>Gets the slot ordinal.</summary>
@@ -65,9 +60,6 @@ public sealed class BusSlotConfig
 
     /// <summary>Gets whether matching items are moved (whitelist) or kept (blacklist).</summary>
     public PartitionMode Mode { get; }
-
-    /// <summary>Gets the number of items of each type left in the target.</summary>
-    public int Keep { get; }
 
     /// <summary>Gets the slot color used for its icon frame and target highlight.</summary>
     public BusSlotColor Color { get; }
@@ -91,14 +83,13 @@ public sealed class BusSlotConfig
 
     /// <summary>Returns a copy with selected fields replaced.</summary>
     public BusSlotConfig With(int? ordinal = null, BusTargetKey? target = null, bool clearTarget = false,
-        string? lastPath = null, bool clearLastPath = false, PartitionMode? mode = null, int? keep = null,
+        string? lastPath = null, bool clearLastPath = false, PartitionMode? mode = null,
         BusSlotColor? color = null, BusSlotAppearance? appearance = null, bool clearAppearance = false, string? name = null, bool clearName = false,
         IEnumerable<PartitionRule>? itemRules = null, IEnumerable<PartitionRule>? globalRules = null) =>
         new(ordinal ?? Ordinal,
             clearTarget ? null : target ?? Target,
             clearLastPath ? null : lastPath ?? LastPath,
             mode ?? Mode,
-            keep ?? Keep,
             color ?? Color,
             clearAppearance ? null : appearance ?? Appearance,
             clearName ? null : name ?? Name,

@@ -125,7 +125,7 @@ public sealed class BusNativeStateTests
     }
 
     [Test]
-    public void ExportBus_WritesAndReadsE1Text()
+    public void ExportBus_WritesAndReadsE2Text()
     {
         var bus = new GameItem("bus");
         var cache = new BusConfigCache(ExportBusTagFormat.Instance, IOBusKind.Export);
@@ -135,7 +135,7 @@ public sealed class BusNativeStateTests
         Assert.That(BusNativeState.TryWrite(bus, ExportBusTagFormat.Instance, raw, config), Is.True);
 
         var result = cache.Read(bus, out var written);
-        Assert.That(written.Data, Does.StartWith("e1\nS\tR\n"));
+        Assert.That(written.Data, Does.StartWith("e2\nS\tR\n"));
         Assert.That(written.HasSchema, Is.False);
         Assert.That(result.State, Is.EqualTo(BusConfigState.Readable));
         Assert.That(result.Config.Scheduling, Is.EqualTo(BusSchedulingMode.RoundRobin));

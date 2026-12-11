@@ -589,9 +589,10 @@
         {"type": "text", "loc": "manual_bus_in_mode", "x": 94, "y": 171, "w": 188, "h": 67, "style": "title", "fontSize": 7.5, "color": "#373541"},
 
         {"type": "image", "id": "import_bus_section_3", "sprite": "notebook_manual_section", "x": 57.9, "y": 242, "w": 223.25, "h": 14},
-        {"type": "text", "loc": "manual_bus_in_keep_heading", "x": 60.4, "y": 242, "w": 218.25, "h": 14, "style": "label", "fontSize": 10, "color": "#D5D2B8", "align": "center", "valign": "middle", "wrap": false},
-        {"type": "image", "x": 55, "y": 262, "w": 19, "h": 19, "fit": "fit", "id": "button_bus_keep@import_bus_2_0"},
-        {"type": "text", "loc": "manual_bus_in_keep", "x": 94, "y": 262, "w": 188, "h": 77, "style": "title", "fontSize": 7.5, "color": "#373541"},
+        {"type": "text", "loc": "manual_bus_in_quantity_heading", "x": 60.4, "y": 242, "w": 218.25, "h": 14, "style": "label", "fontSize": 10, "color": "#D5D2B8", "align": "center", "valign": "middle", "wrap": false},
+        {"type": "image", "x": 49, "y": 262, "w": 26, "h": 26, "fit": "fit", "sprite": "digital_storage:module_advanced_logistics"},
+        {"type": "image", "x": 68, "y": 262, "w": 19, "h": 19, "fit": "fit", "id": "button_bus_quantity_rules@import_bus_2_0"},
+        {"type": "text", "loc": "manual_bus_in_quantity", "x": 94, "y": 262, "w": 188, "h": 77, "style": "title", "fontSize": 7.5, "color": "#373541"},
 
         {"type": "button", "id": "import_bus_link_bus_rules", "sprite": "notebook_manual_section", "x": 53, "y": 350, "w": 113, "h": 14, "action": "goto:bus_rules"},
         {"type": "text", "loc": "manual_bus_rules", "x": 55, "y": 350, "w": 109, "h": 14, "style": "label", "fontSize": 9.5, "color": "#D5D2B8", "align": "center", "valign": "middle", "wrap": false},
@@ -611,9 +612,10 @@
         {"type": "text", "loc": "manual_bus_out_link", "x": 94, "y": 80, "w": 188, "h": 67, "style": "title", "fontSize": 7.5, "color": "#373541"},
 
         {"type": "image", "id": "export_bus_section_2", "sprite": "notebook_manual_section", "x": 57.9, "y": 151, "w": 223.25, "h": 14},
-        {"type": "text", "loc": "manual_bus_out_keep_heading", "x": 60.4, "y": 151, "w": 218.25, "h": 14, "style": "label", "fontSize": 10, "color": "#D5D2B8", "align": "center", "valign": "middle", "wrap": false},
-        {"type": "image", "x": 55, "y": 171, "w": 19, "h": 19, "fit": "fit", "id": "button_bus_keep@export_bus_1_0"},
-        {"type": "text", "loc": "manual_bus_out_keep", "x": 94, "y": 171, "w": 188, "h": 67, "style": "title", "fontSize": 7.5, "color": "#373541"},
+        {"type": "text", "loc": "manual_bus_out_quantity_heading", "x": 60.4, "y": 151, "w": 218.25, "h": 14, "style": "label", "fontSize": 10, "color": "#D5D2B8", "align": "center", "valign": "middle", "wrap": false},
+        {"type": "image", "x": 49, "y": 171, "w": 26, "h": 26, "fit": "fit", "sprite": "digital_storage:module_advanced_logistics"},
+        {"type": "image", "x": 68, "y": 171, "w": 19, "h": 19, "fit": "fit", "id": "button_bus_quantity_rules@export_bus_1_0"},
+        {"type": "text", "loc": "manual_bus_out_quantity", "x": 94, "y": 171, "w": 188, "h": 67, "style": "title", "fontSize": 7.5, "color": "#373541"},
 
         {"type": "image", "id": "export_bus_section_3", "sprite": "notebook_manual_section", "x": 57.9, "y": 242, "w": 223.25, "h": 14},
         {"type": "text", "loc": "manual_bus_out_schedule_heading", "x": 60.4, "y": 242, "w": 218.25, "h": 14, "style": "label", "fontSize": 10, "color": "#D5D2B8", "align": "center", "valign": "middle", "wrap": false},

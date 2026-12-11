@@ -619,6 +619,8 @@ import_bus_name,输入总线
 import_bus_desc,把连接的店内格区中的物品搬进存储网络。双击打开连接槽面板，装入槽位拓展模块可增加连接槽。销毁机器前请先取出所有模块。
 module_slot_expansion_name,槽位拓展模块
 module_slot_expansion_desc,为本模组的设备增加槽位。装进支持它的设备的模块槽，每装一个升一阶；输入总线用它增加连接槽。
+module_advanced_logistics_name,高级物流模块
+module_advanced_logistics_desc,给总线物品规则添加数量限制。装入总线模块舱后，可从物品规则打开数量规则页面。拆下模块时设置保留，但暂停生效。
 network_power_import_bus_name,输入总线耗电
 network_power_import_bus_desc,每晚结算时，每台接入网络的输入总线消耗的游戏功率单位。默认: 2。
 export_bus_name,输出总线
@@ -659,8 +661,6 @@ bus_hint_delete,右键: 删除配置
 bus_icon_tip,拖入物品设为图标、右键: 恢复默认
 bus_info_no_run,尚未搬运
 bus_info_slots,配置: {0}/{1} 槽
-bus_keep_invalid,保留量应为 0 到 20 的整数
-bus_keep_tip,每种物品在连接的库存中至少保留多少（0 到 {0}）。输入总线只搬整堆。
 bus_scheduling_button,调度模式：
 bus_scheduling_default,默认
 bus_scheduling_default_desc,从第一项开始，尽量送货，再试下一项。
@@ -669,12 +669,11 @@ bus_scheduling_round_robin_desc,从上次成功送货的下一项开始。
 bus_scheduling_random,随机
 bus_scheduling_random_desc,每次随机选一项作为起点。
 bus_info_scheduling,模式：{0}
-bus_slot_export_whitelist,白名单：{0} 条物品规则、{1} 条全局规则。网络保留：{2}
+bus_slot_export_whitelist,白名单：{0} 条物品规则、{1} 条全局规则
 bus_whitelist_empty,添加白名单规则后才会输出物品。
 bus_loop_warning,同一网络的输入和输出总线都连着这个库存，物品可能来回搬运。
 bus_state_whitelist_empty,已连接，白名单为空
 bus_export_target_full,目标放不下，物品留在网络中。
-bus_export_keep_tip,每种物品在网络中至少保留多少（0 到 {0}）。可补入目标已有的堆叠，空位只接收整堆。
 bus_list_blacklist,黑名单：搬运名单以外的物品
 bus_list_full,名单已满
 bus_list_whitelist,白名单：只搬运名单中的物品
@@ -704,10 +703,35 @@ bus_refuse_not_grid,这里不能连接
 bus_refuse_not_owned,不是你的物品
 bus_refuse_pinned,物品已钉住
 bus_refuse_inventory_unavailable,此库存对应的模组联动当前不可用
+bus_quantity_blocked,数量限制尚未填写或存在冲突，修正前这条规则暂停搬运
+bus_quantity_target_level,目标已达到数量上限
+bus_quantity_rules_tip,数量规则
+bus_quantity_rules_title,数量规则
+bus_quantity_rules_empty,尚未设置数量限制，匹配的物品不受数量限制
+bus_quantity_add,添加数量规则
+bus_quantity_placeholder,0-999
+bus_quantity_remove_tip,移除这条数量规则
+bus_quantity_invalid,请输入 0 到 999 的整数，已恢复上次有效值
+bus_quantity_save_failed,数量规则未保存
+bus_quantity_unreadable,已保存的数量规则无法读取。设置会保留，且不能在此修改
+bus_quantity_issue_pending,请为每项限制填写数值。填好前这条规则不会搬运物品
+bus_quantity_issue_restock_above_ceiling,「低于此数才补货」不能超过「目标最多存放」。修正前这条规则暂停搬运
+bus_quantity_source_floor,来源至少保留
+bus_quantity_source_floor_import_desc,连接格区至少保留这么多单位
+bus_quantity_source_floor_export_desc,网络至少保留这么多单位
+bus_quantity_target_ceiling,目标最多存放
+bus_quantity_target_ceiling_import_desc,网络最多存放这么多单位
+bus_quantity_target_ceiling_export_desc,连接格区最多存放这么多单位
+bus_quantity_restock_threshold,低于此数才补货
+bus_quantity_restock_threshold_import_desc,网络中的物品少于此数时才开始存入。若设置目标上限，会继续补到上限
+bus_quantity_restock_threshold_export_desc,连接格区中的物品少于此数时才开始供货。若设置目标上限，会继续补到上限
+bus_quantity_transfer_chunk,单次搬运量
+bus_quantity_transfer_chunk_import_desc,本次最多从连接格区搬这么多单位，再让下一条规则执行。有剩余空间时会在后续轮次继续
+bus_quantity_transfer_chunk_export_desc,本次最多向连接格区搬这么多单位，再让下一条规则执行。有剩余空间时会在后续轮次继续
 bus_run_failed,搬运出错，物品留在原处
 bus_save_failed,配置未保存
 bus_icon_unsupported,此物品外观无法保存为槽位图标
-bus_slot_blacklist,黑名单: {0} 条物品规则, {1} 条全局规则, 保留 {2}
+bus_slot_blacklist,"黑名单: {0} 条物品规则, {1} 条全局规则"
 bus_slot_empty,空槽
 bus_slot_last_path,最后位置: {0}
 bus_slot_last_run,最近搬运: 搬入 {0} 件, 卡住 {1} 件
@@ -715,7 +739,7 @@ bus_slot_name,{0}
 bus_slot_needs_modules,需要 {0} 个槽位拓展模块
 bus_slot_path,目标: {0}
 bus_slot_unnamed,连接槽 {0}
-bus_slot_whitelist,白名单: {0} 条物品规则, {1} 条全局规则, 保留 {2}
+bus_slot_whitelist,"白名单: {0} 条物品规则, {1} 条全局规则"
 bus_state_connected,已连接
 bus_state_lost,目标失效
 bus_state_out_of_stage,超出当前阶数
@@ -878,12 +902,12 @@ manual_bus_in_link_heading,连接进货来源
 manual_bus_in_link,把输入总线接到有电的网络。双击连接槽，将目标按钮拖到店内格区或已打开的容器格区。右键目标按钮可清除连接。
 manual_bus_in_mode_heading,选择白名单或黑名单
 manual_bus_in_mode,连接槽页面左栏可切换模式。白名单搬入命中项，黑名单留下命中项。<color=#9C3738><b>空输入名单会尝试搬运所有可存入的物品。</b></color>
-manual_bus_in_keep_heading,给来源留货
-manual_bus_in_keep,「保留」按物品 ID 计算，要在连接的来源格区留下多少个。输入总线只搬整件，网络无法接收的物品留在来源格区。
+manual_bus_in_quantity_heading,数量规则
+manual_bus_in_quantity,装上高级物流模块后，打开物品规则并选择「数量规则」。可以设置来源最低库存、网络上限、补货阈值或单次搬运量。总线只搬整件物品。
 manual_bus_out_link_heading,连接供货目标
 manual_bus_out_link,打开连接槽，把目标按钮拖到需要补料的格区。将指定物品或合适的全局规则加入白名单。<b>输出白名单为空时不供货。</b>
-manual_bus_out_keep_heading,给网络留货
-manual_bus_out_keep,按物品 ID 在整个网络中保留规定的个数。目标有可合并的堆叠时，可以只补它能收下的数量。目标只有空格时只放整件。其余物品留在网络。
+manual_bus_out_quantity_heading,数量规则
+manual_bus_out_quantity,装上高级物流模块后，打开物品规则并选择「数量规则」。可以设置网络最低库存、目标上限、补货阈值或单次搬运量。未送出的物品仍留在网络中。
 manual_bus_out_schedule_heading,调度
 manual_bus_out_schedule,在总览左栏切换。默认从第一项开始，轮询从上次成功的位置之后继续，随机为每轮选择起点。设置同时用于连接槽和槽内规则。
 manual_bus_rule_item_heading,物品规则

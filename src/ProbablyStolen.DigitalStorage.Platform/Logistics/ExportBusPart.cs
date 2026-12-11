@@ -36,7 +36,7 @@ internal sealed class ExportBusPart : IOBusPart
     internal override BusWorkOutcome DoBusWork(IReadOnlyList<int> slots, Func<bool> hasTime)
     {
         var run = Run(slots, BatchSize);
-        return new BusWorkOutcome(run?.DidWork == true, run?.BudgetSpent == true ? slots : Array.Empty<int>());
+        return new BusWorkOutcome(run?.DidWork == true, run?.HasMore == true ? slots : Array.Empty<int>());
     }
 
     /// <inheritdoc />
@@ -70,25 +70,30 @@ internal sealed class ExportBusPart : IOBusPart
     }
 
     /// <summary>A different number of slots invalidates the round-robin position.</summary>
-    internal override void OnLayoutChanged() => _cursor.Reset();
+    internal override void OnLayoutChanged()
+    {
+        base.OnLayoutChanged();
+        _cursor.Reset();
+    }
 
     private ExportBusRun? Run(IReadOnlyList<int> ordinals, int budget)
     {
         var read = ReadConfig();
         if (read.State != BusConfigState.Readable) return null;
         var inputs = new List<ExportSlotInput>();
+        var policies = QuantityPolicies;
         var targets = new Dictionary<int, GameInventory>();
         foreach (var ordinal in ordinals.Distinct().OrderBy(ordinal => ordinal))
         {
             if (!read.Config.TryGet(ordinal, out var config)) continue;
             var filter = Configs.Filter(Bus, config);
             if (!TryResolveSlot(ordinal, out var slot, out var grid, watchTarget: !filter.IsEmpty) || filter.IsEmpty) continue;
-            inputs.Add(new ExportSlotInput(ordinal, filter, slot.Keep, CanonicalAttributeSource.Instance));
+            inputs.Add(new ExportSlotInput(ordinal, filter, CanonicalAttributeSource.Instance, policies));
             targets[ordinal] = grid;
         }
 
         if (inputs.Count == 0) return null;
-        var run = _strategy.Run(Bus, inputs, targets, read.Config.Scheduling, _cursor, _random, budget);
+        var run = _strategy.Run(Bus, inputs, targets, read.Config.Scheduling, _cursor, _random, Latch, budget);
         foreach (var (ordinal, result) in run.Results) Record(ordinal, result);
         return run;
     }

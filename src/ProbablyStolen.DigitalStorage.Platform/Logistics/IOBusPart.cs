@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
+using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus.Quantity;
 using ProbablyStolen.DigitalStorage.Platform.Content;
 using ProbablyStolen.DigitalStorage.Platform.Network;
 
@@ -57,6 +59,11 @@ internal abstract class IOBusPart
     /// <summary>Gets the bus item.</summary>
     internal GameItem Bus { get; }
 
+    protected RestockLatch Latch { get; } = new();
+
+    /// <summary>Gets the quantity limits used for this bus's transfers.</summary>
+    protected IBusQuantityPolicySource QuantityPolicies => Service.QuantityPoliciesOf(Bus);
+
     /// <summary>Gets the bus definition.</summary>
     internal IOBusDefinition Definition { get; }
 
@@ -101,6 +108,8 @@ internal abstract class IOBusPart
     internal bool Save(BusTags expected, BusConfig config)
     {
         if (!BusNativeState.TryWrite(Bus, Configs.Format, expected, config)) return false;
+        // A slot may now point at another target or hold other rules, so no refill carries over.
+        Latch.Clear();
         // Slots that lost their link stop watching their old grid now; linked ones are watched again when they run.
         foreach (var slot in Enumerable.Range(0, Service.Layout.Stages[Service.Layout.MaxStage].SlotCount))
             if (!config.TryGet(slot, out var stored) || stored.Target == null)
@@ -111,6 +120,24 @@ internal abstract class IOBusPart
             }
         Service.MarkAll(Bus);
         return true;
+    }
+
+    /// <summary>Saves quantity nodes for new rule IDs before publishing the base configuration that uses them.</summary>
+    internal bool SaveCopy(BusTags expected, BusConfig config, AdvancedLogisticsConfigStore quantities,
+        IReadOnlyList<(string Source, string Copy)> copies)
+    {
+        if (!BusNativeState.ReadTags(Bus, Configs.Format).Equals(expected)) return false;
+        if (quantities.Read(Bus).Config is not { } stored) return false;
+        var next = stored.CopyRules(copies);
+        if (next.Equals(stored)) return Save(expected, config);
+        if (!quantities.TryCommit(Bus, next)) return false;
+        if (Save(expected, config)) return true;
+
+        // New IDs are inert while the base tags are unchanged. If the base write is uncertain, keep their limits.
+        if (BusNativeState.ReadTags(Bus, Configs.Format).Equals(expected) && next.Equals(quantities.Read(Bus).Config) &&
+            !quantities.TryCommit(Bus, stored))
+            Service.Transfers.Warning("bus_quantity_copy_rollback_failed", "Could not remove quantity nodes from an unsuccessful bus copy.");
+        return false;
     }
 
     /// <summary>Gets the target callbacks that make a slot of this bus run again.</summary>
@@ -128,9 +155,7 @@ internal abstract class IOBusPart
     }
 
     /// <summary>Called after the installed slot expansion modules changed.</summary>
-    internal virtual void OnLayoutChanged()
-    {
-    }
+    internal virtual void OnLayoutChanged() => Latch.Clear();
 
     /// <summary>Marks lost targets that can resolve again.</summary>
     internal void QueueRecoverableLostTargets()

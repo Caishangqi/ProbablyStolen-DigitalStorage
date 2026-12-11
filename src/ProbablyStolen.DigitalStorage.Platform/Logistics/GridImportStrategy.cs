@@ -7,6 +7,8 @@ using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 using ProbablyStolen.DigitalStorage.Platform.Integration;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
+using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus.Quantity;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Events;
@@ -39,11 +41,11 @@ internal sealed class GridImportStrategy
     }
 
     /// <summary>
-    /// Stores up to <paramref name="limit"/> planned items. <c>More</c> is true when the batch was full and stored
-    /// something, so more items may be waiting.
+    /// Stores up to <paramref name="limit"/> planned items. <c>More</c> is true when something was stored and the batch
+    /// was full or a transfer chunk left items for the next visit.
     /// </summary>
     internal (BusRunResult Result, bool More) Run(GameItem bus, GameInventory grid, BusSlotConfig slot,
-        BusFilter filter, int limit, Func<bool> links)
+        BusFilter filter, IBusQuantityPolicySource policies, RestockLatch latch, int limit, Func<bool> links)
     {
         try
         {
@@ -95,16 +97,39 @@ internal sealed class GridImportStrategy
                 candidates.Add(new BusCandidate<GameItem>(root, root.GetUniqueID(), type, key, root.unitCount, splitLimit, shared));
             }
 
-            var plan = ImportBusTransferPlanner.PlanQuantities(candidates, filter, slot.Keep, root => refusals[root]);
-            if (plan.Candidates.Count == 0) return (new BusRunResult(0, plan.RefusedUnits, plan.FirstRefusalKey), false);
+            Dictionary<string, long>? unitsById = null;
+            var stockRead = false;
+            long? NetworkUnits(string itemId)
+            {
+                if (!stockRead)
+                {
+                    stockRead = true;
+                    unitsById = storage.ReadStock(bus)?.Snapshot().GroupBy(entry => entry.Key.Identifier, StringComparer.Ordinal)
+                        .ToDictionary(group => group.Key, group => group.Sum(entry => entry.Value), StringComparer.Ordinal);
+                }
+
+                if (unitsById == null) return null;
+                return unitsById.TryGetValue(itemId, out var units) ? units : 0;
+            }
+
+            var quantities = new ImportQuantityInput(slot.Ordinal,
+                key => BusQuantityPolicy.ForItem(filter.ItemRules, CanonicalAttributeSource.Instance.Read(key), policies),
+                latch, NetworkUnits);
+            var plan = ImportBusTransferPlanner.Plan(candidates, filter, quantities, root => refusals[root]);
+            if (plan.Unreadable) return (new BusRunResult(0, plan.HeldUnits, "terminal_storage_unavailable"), false);
+            var held = (int)Math.Min(int.MaxValue, (long)plan.RefusedUnits + plan.HeldUnits);
+            var firstReason = plan.FirstRefusalKey ?? plan.QuantityReason;
+            if (plan.Candidates.Count == 0) return (new BusRunResult(0, held, firstReason), false);
 
             var batch = new List<GameItem>();
             var requests = new Dictionary<GameItem, StorageService.ImportRequest>();
             var units = 0L;
+            var submitted = new Dictionary<string, long>(StringComparer.Ordinal);
             var budget = limit;
-            var more = false;
-            foreach (var (root, planned) in plan.Candidates)
+            var more = plan.ChunkCut;
+            foreach (var candidate in plan.Candidates)
             {
+                var (root, planned) = (candidate.Item, candidate.Units);
                 if (budget == 0)
                 {
                     more = true;
@@ -116,17 +141,19 @@ internal sealed class GridImportStrategy
                 budget -= split ? amount : 1;
                 more |= amount < planned;
                 batch.Add(root);
-                requests.Add(root, new StorageService.ImportRequest(amount, match, grid, key, LinkInCurrentRun));
+                requests.Add(root, new StorageService.ImportRequest(amount, match, grid, key, LinkInCurrentRun, candidate.SourceFloor));
                 units += amount;
+                submitted[candidate.ItemId] = submitted.TryGetValue(candidate.ItemId, out var sum) ? sum + amount : amount;
             }
 
             TerminalInsertionResult result;
             using (_scope.Enter(IOBusKind.Import))
                 result = storage.Store(bus, batch, new TransferOperation(++_operations, "import_bus", units),
-                    imports: requests, keep: slot.Keep);
+                    imports: requests);
             var moved = (int)Math.Min(int.MaxValue, Math.Max(0, result.StoredAmount));
-            var stuck = (int)Math.Min(int.MaxValue, plan.RefusedUnits + Math.Max(0, units - moved));
-            var reason = moved < units ? result.MessageKey : plan.FirstRefusalKey;
+            var stuck = (int)Math.Min(int.MaxValue, held + Math.Max(0, units - moved));
+            var reason = moved < units ? result.MessageKey : firstReason;
+            if (moved == units) plan.EndRefills(submitted);
             if (moved > 0) RetryTransfers();
             _transfers.Verbose("bus_run", $"Import bus slot {slot.Ordinal} stored {moved} of {units} units ({result.Status}).");
             return (new BusRunResult(moved, stuck, reason), moved > 0 && more && result.Status != TerminalInsertionStatus.Failed);

@@ -24,7 +24,7 @@ public sealed class ImportBusOverflowRouterTests
         var replacement = new GameGridInventory { identifier = source.identifier };
         var unlinked = BusSlotConfig.New(0);
         var target = BusTargetKey.Item(17, 2);
-        var linked = unlinked.With(target: target, keep: 5);
+        var linked = unlinked.With(target: target);
 
         Assert.That(ImportBusOverflowRouter.LinksSource(unlinked, source, _ => source), Is.False);
         Assert.That(ImportBusOverflowRouter.LinksSource(linked, source, _ => replacement), Is.False);

@@ -57,6 +57,9 @@ internal sealed class IOBusRuleScreen : SubScreen, IRuleDetailHost
 
     internal override bool FitsContent => true;
 
+    /// <summary>Gets the identifier of the item rule being edited, or null for a global rule.</summary>
+    internal string? ItemRuleId => _global ? null : Stored.RuleId;
+
     private ItemAttributeSet? Sample { get; }
 
     private PartitionRule Stored { get; set; }

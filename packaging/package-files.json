@@ -1187,7 +1187,7 @@
       }
     },
     {
-      "path": "Textures/button_bus_keep.png",
+      "path": "Textures/button_bus_quantity_rules.png",
       "image": {
         "source": [16, 16],
         "runtime": [16, 16],
@@ -1260,6 +1260,18 @@
     },
     {
       "path": "Textures/Items/module_slot_expansion.png",
+      "image": {
+        "source": [32, 32],
+        "runtime": [32, 32],
+        "interface": false,
+        "visible": false,
+        "sheetCells": 0,
+        "openCenters": false,
+        "sheetCellSize": null
+      }
+    },
+    {
+      "path": "Textures/Items/module_advanced_logistics.png",
       "image": {
         "source": [32, 32],
         "runtime": [32, 32],

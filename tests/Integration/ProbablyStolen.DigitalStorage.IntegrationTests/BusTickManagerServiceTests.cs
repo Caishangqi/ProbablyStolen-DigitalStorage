@@ -1,13 +1,17 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Api.Integration;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
+using ProbablyStolen.DigitalStorage.Client.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
+using ProbablyStolen.DigitalStorage.Client.Workbench;
 using ProbablyStolen.DigitalStorage.Common.Application.Events;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Diagnostics;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
+using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus.Quantity;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 using ProbablyStolen.DigitalStorage.Platform.Content;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
@@ -22,6 +26,55 @@ namespace ProbablyStolen.DigitalStorage.IntegrationTests;
 [TestFixture]
 public sealed class BusTickManagerServiceTests
 {
+    [TestCase(false, 0)]
+    [TestCase(false, 1)]
+    [TestCase(false, 2)]
+    [TestCase(true, 0)]
+    [TestCase(true, 1)]
+    [TestCase(true, 2)]
+    public void SaveCopy_PublishesTheCopyOnlyAfterBothWritesSucceed(bool copyRule, int failedWrite)
+    {
+        using var fixture = new IoPortTransferFixture();
+        var targets = CreateTargets();
+        using var buses = Create(fixture, targets);
+        var part = Attach(buses, targets, fixture, IOBusDefinition.Import, 50, new GameGridInventory(), null, "apple");
+        var quantities = new AdvancedLogisticsConfigStore(buses.MarkAll);
+        var original = AdvancedLogisticsConfig.Of(new[] { new AdvancedLogisticsNode("apple", targetCeiling: QuantityLimit.Of(5)) });
+        Assert.That(quantities.TryCommit(part.Bus, original), Is.True);
+        var read = part.ReadConfig(out var tags);
+        var draft = new BusDraft(part.Kind, read.Config, false, () => new[] { (0, 0, 0), (1, 1, 0) }, () => "copy",
+            (config, copies) => part.SaveCopy(tags, config, quantities, copies));
+        draft.Open(0);
+        var writes = new List<string>();
+        part.Bus.BeforeTagWrite = key =>
+        {
+            writes.Add(key);
+            if (writes.Count == failedWrite) throw new InvalidOperationException("injected write failure");
+        };
+
+        var result = copyRule ? draft.DuplicateRule(0) : draft.Duplicate(0);
+
+        if (failedWrite == 0)
+        {
+            Assert.That(result.Status, Is.EqualTo(DraftAddStatus.Added));
+            var saved = part.ReadConfig().Config;
+            Assert.That(saved.TryGet(copyRule ? 0 : 1, out var slot), Is.True);
+            Assert.That(slot.ItemRules.Select(rule => rule.RuleId), Does.Contain("copy"));
+            Assert.That(quantities.Read(part.Bus).Config, Is.EqualTo(original.CopyRules(new[] { ("apple", "copy") })));
+            Assert.That(writes, Is.EqualTo(new[] { AdvancedLogisticsConfigStore.Tag, ImportBusTagFormat.Instance.DataTag }));
+            return;
+        }
+
+        Assert.That(result.Status, Is.EqualTo(DraftAddStatus.NotSaved));
+        Assert.That(draft.At(1), Is.Null);
+        Assert.That(draft.List!.Rules.Select(rule => rule.RuleId), Is.EqualTo(new[] { "apple" }));
+        part.ReadConfig(out var actual);
+        Assert.That(actual, Is.EqualTo(tags));
+        Assert.That(quantities.Read(part.Bus).Config, Is.EqualTo(original));
+        Assert.That(writes, Is.EqualTo(failedWrite == 1 ? new[] { AdvancedLogisticsConfigStore.Tag } :
+            new[] { AdvancedLogisticsConfigStore.Tag, ImportBusTagFormat.Instance.DataTag, AdvancedLogisticsConfigStore.Tag }));
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void ConfirmedTerminalOrOverflowStore_WakesItemsAndRoomOnlyInItsOwnNetwork(bool overflow)

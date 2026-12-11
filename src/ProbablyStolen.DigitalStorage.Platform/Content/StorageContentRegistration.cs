@@ -61,6 +61,7 @@ internal sealed class StorageContentRegistration : IDisposable
         Add(IOBusDefinition.ImportItemId, () => Create(importBus.Create));
         Add(BusModuleFactory.SlotExpansionId, () => Create(busModules.CreateSlotExpansion));
         Add(IOBusDefinition.ExportItemId, () => Create(exportBus.Create));
+        Add(BusModuleFactory.AdvancedLogisticsId, () => Create(busModules.CreateAdvancedLogistics));
         var manualHandle = deferred.Register<FactoryBinding>(StorageManualItem.ItemId,
             () => new FactoryBinding(StorageManualItem.ItemId, order, () => Create(manual.Create)));
         _manager.CreateRegistries();

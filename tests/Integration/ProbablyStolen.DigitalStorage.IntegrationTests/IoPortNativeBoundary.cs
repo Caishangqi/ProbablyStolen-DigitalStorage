@@ -67,7 +67,7 @@ internal sealed class StoreStation
 internal static class MachineHelper
 {
     internal static GameSlotInventory? GetBatterySlot(GameItem controller) => controller.BatterySlot;
-    internal static GameInventory? GetModuleInv(GameItem machine) => null;
+    internal static GameInventory? GetModuleInv(GameItem machine) => machine.ModuleInventory;
     internal static GraphNodeStorage? GetBodyStorage(GameItem machine, int index) => null;
     internal static MachineryPanel Panel(string label, MachineryTabs tabs, string role)
     {

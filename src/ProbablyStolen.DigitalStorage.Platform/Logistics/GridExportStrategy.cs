@@ -36,7 +36,7 @@ internal sealed class GridExportStrategy
 
     /// <summary>Runs the slots of one export bus whose targets resolved.</summary>
     internal ExportBusRun Run(GameItem bus, IReadOnlyList<ExportSlotInput> slots, IReadOnlyDictionary<int, GameInventory> targets,
-        BusSchedulingMode mode, BusScheduleCursor cursor, Random random, int budget)
+        BusSchedulingMode mode, BusScheduleCursor cursor, Random random, RestockLatch latch, int budget)
     {
         var context = new BusTransferContext(budget);
         try
@@ -47,7 +47,9 @@ internal sealed class GridExportStrategy
             {
                 if (!session.Online) return Offline(slots);
                 var stock = new ExportStock(session.ReadStock());
-                run = ExportBusWork.Run(slots, mode, cursor, random, context, stock,
+                var targetsView = new ExternalStorageFacade(_power.Storage.InventoryPolicies, _transfers);
+                run = ExportBusWork.Run(slots, mode, cursor, random, context, stock, latch,
+                    (ordinal, itemId) => targetsView.UnitsOf(targets[ordinal], itemId),
                     (ordinal, key, pieces, units) => session.Export(key, targets[ordinal], pieces, units));
             }
 

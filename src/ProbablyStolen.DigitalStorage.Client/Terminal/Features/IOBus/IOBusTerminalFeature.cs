@@ -73,13 +73,19 @@ public static class IOBusTerminalFeature
     public const string ListActionPrefix = "import_bus.list";
 
     /// <summary>Creates and freezes the registry of one bus window.</summary>
+    /// <param name="config">Bus view settings.</param>
+    /// <param name="diagnostic">Receives registration errors.</param>
+    /// <param name="platform">Handles bus actions.</param>
+    /// <param name="kind">The direction of item movement.</param>
+    /// <param name="extend">Registers module-provided actions.</param>
     public static TerminalRegistry CreateRegistry(IConfigManager config, Action<string> diagnostic, IIOBusTerminalPlatform platform,
-        IOBusKind kind)
+        IOBusKind kind, Action<TerminalRegistry> extend)
     {
         if (!Enum.IsDefined(typeof(IOBusKind), kind)) throw new ArgumentOutOfRangeException(nameof(kind));
         if (config == null) throw new ArgumentNullException(nameof(config));
         if (diagnostic == null) throw new ArgumentNullException(nameof(diagnostic));
         if (platform == null) throw new ArgumentNullException(nameof(platform));
+        if (extend == null) throw new ArgumentNullException(nameof(extend));
 
         var registry = new TerminalRegistry(config, diagnostic, TerminalName);
         registry.AddDock(TerminalRailSide.Left, StorageTerminalFeature.LeftDockTitleKey);
@@ -109,6 +115,7 @@ public static class IOBusTerminalFeature
 
         ScreenBackButton.Register(registry, SlotScreenId, StorageTerminalFeature.RightDockTitleKey);
         ScreenBackButton.Register(registry, RuleScreenId, StorageTerminalFeature.RightDockTitleKey);
+        extend(registry);
         registry.Freeze();
         return registry;
     }

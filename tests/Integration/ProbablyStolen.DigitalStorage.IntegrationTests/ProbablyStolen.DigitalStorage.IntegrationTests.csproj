@@ -123,6 +123,10 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\BusTickManagerService.cs" Link="Logistics\BusTickManagerService.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\GridImportStrategy.cs" Link="Logistics\GridImportStrategy.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\GridExportStrategy.cs" Link="Logistics\GridExportStrategy.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\ExternalStorageFacade.cs" Link="Logistics\ExternalStorageFacade.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\IBusQuantityPolicyProvider.cs" Link="Logistics\IBusQuantityPolicyProvider.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\AdvancedLogisticsConfigStore.cs" Link="Logistics\AdvancedLogisticsConfigStore.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\AdvancedLogisticsPolicyProvider.cs" Link="Logistics\AdvancedLogisticsPolicyProvider.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\IOBusHooks.cs" Link="Logistics\IOBusHooks.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\IOBusPart.cs" Link="Logistics\IOBusPart.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\ImportBusPart.cs" Link="Logistics\ImportBusPart.cs" />

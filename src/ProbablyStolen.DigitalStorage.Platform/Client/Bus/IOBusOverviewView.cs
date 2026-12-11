@@ -6,6 +6,7 @@ using ProbablyStolen.DigitalStorage.Client.Interaction.Slots;
 using ProbablyStolen.DigitalStorage.Client.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
+using ProbablyStolen.DigitalStorage.Client.Workbench;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Platform.Client.Drag;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
@@ -491,7 +492,7 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
     private void Duplicate(int slot)
     {
         ClearMessage();
-        if (_owner.Draft.Duplicate(slot) < 0) ShowMessage("bus_copy_no_space");
+        if (_owner.Draft.Duplicate(slot).Status == DraftAddStatus.Full) ShowMessage("bus_copy_no_space");
         _selection.Clear();
     }
 

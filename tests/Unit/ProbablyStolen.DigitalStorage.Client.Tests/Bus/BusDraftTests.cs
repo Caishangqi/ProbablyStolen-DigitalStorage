@@ -4,6 +4,7 @@ using System.Linq;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Machines.Bus;
+using ProbablyStolen.DigitalStorage.Client.Workbench;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 
@@ -15,10 +16,11 @@ public sealed class BusDraftTests
     // A row of four slots: 0 1 2 3 at x = 0..3.
     private static readonly IReadOnlyList<(int Ordinal, int X, int Y)> Row = new[] { (0, 0, 0), (1, 1, 0), (2, 2, 0), (3, 3, 0) };
 
-    private static BusDraft Draft(BusConfig? config = null, bool readOnly = false)
+    private static BusDraft Draft(BusConfig? config = null, bool readOnly = false,
+        Func<BusConfig, IReadOnlyList<(string Source, string Copy)>, bool>? save = null)
     {
         var next = 0;
-        return new BusDraft(IOBusKind.Import, config ?? BusConfig.Empty, readOnly, () => Row, () => $"id{next++}");
+        return new BusDraft(IOBusKind.Import, config ?? BusConfig.Empty, readOnly, () => Row, () => $"id{next++}", save);
     }
 
     private static BusSlotConfig Linked(int ordinal) =>
@@ -49,7 +51,7 @@ public sealed class BusDraftTests
 
         var copy = draft.Duplicate(1);
 
-        Assert.That(copy, Is.EqualTo(0));
+        Assert.That((copy.Status, copy.Slot), Is.EqualTo((DraftAddStatus.Added, 0)));
         Assert.That(draft.At(0)!.Target, Is.Null);
         Assert.That(draft.At(0)!.LastPath, Is.Null);
         Assert.That(draft.At(0)!.Name, Is.EqualTo("slot1"));
@@ -63,7 +65,7 @@ public sealed class BusDraftTests
         var changes = 0;
         draft.Changed += () => changes++;
 
-        Assert.That(draft.Duplicate(1), Is.EqualTo(-1));
+        Assert.That(draft.Duplicate(1).Status, Is.EqualTo(DraftAddStatus.Full));
         Assert.That(changes, Is.Zero);
     }
 
@@ -106,13 +108,11 @@ public sealed class BusDraftTests
         var appearance = Appearance("red");
         draft.SetAppearance(appearance);
         draft.ToggleMode();
-        Assert.That(draft.SetKeep(21), Is.False);
-        draft.SetKeep(5);
 
         var slot = draft.At(1)!;
-        Assert.That((slot.Target, slot.LastPath, slot.Color, slot.Appearance, slot.Mode, slot.Keep),
+        Assert.That((slot.Target, slot.LastPath, slot.Color, slot.Appearance, slot.Mode),
             Is.EqualTo(((BusTargetKey?)BusTargetKey.Store(StoreGrid.Back), "back room", new BusSlotColor(1, 2, 3), appearance,
-                PartitionMode.Blacklist, 5)));
+                PartitionMode.Blacklist)));
         draft.ClearAppearance();
         draft.ClearTarget();
         Assert.That((draft.At(1)!.Appearance, draft.At(1)!.Target), Is.EqualTo(((BusSlotAppearance?)null, (BusTargetKey?)null)));
@@ -125,7 +125,7 @@ public sealed class BusDraftTests
         var second = Appearance("green");
         var draft = Draft(BusConfig.Of(new[] { Linked(0).With(appearance: first), Linked(1).With(appearance: second) }));
 
-        Assert.That(draft.Duplicate(1), Is.EqualTo(2));
+        Assert.That(draft.Duplicate(1).Slot, Is.EqualTo(2));
         Assert.That(draft.Move(0, 1), Is.True);
         Assert.That(draft.At(0)!.Appearance, Is.SameAs(second));
         Assert.That(draft.At(1)!.Appearance, Is.SameAs(first));
@@ -195,6 +195,60 @@ public sealed class BusDraftTests
     }
 
     [Test]
+    public void DuplicateSlot_SavesEachCopiedItemRuleWithTheNewSlot()
+    {
+        var events = new List<string>();
+        IReadOnlyList<(string Source, string Copy)>? copied = null;
+        var draft = Draft(save: (_, pairs) =>
+        {
+            events.Add("save");
+            copied = pairs;
+            return true;
+        });
+        draft.Open(1);
+        draft.List!.AddSample(new ItemKey("apple"), 0, detailed: false);
+        draft.List.AddSample(new ItemKey("pear"), 1, detailed: false);
+        Assert.That(draft.AddGlobal(Global()), Is.True);
+        draft.Close();
+        var sources = draft.At(1)!.ItemRules.Select(rule => rule.RuleId).ToArray();
+        events.Clear();
+        draft.Changed += () => events.Add("changed");
+
+        Assert.That(draft.Duplicate(1).Slot, Is.EqualTo(0));
+
+        Assert.That(events, Is.EqualTo(new[] { "save", "changed" }));
+        Assert.That(copied!.Select(pair => pair.Source), Is.EqualTo(sources));
+        Assert.That(copied!.Select(pair => pair.Copy), Is.EqualTo(draft.At(0)!.ItemRules.Select(rule => rule.RuleId)));
+        Assert.That(copied!.Select(pair => pair.Copy), Has.No.AnyOf(sources));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void DuplicateRule_OnlyAddsTheNewRuleAfterSaving(bool saved)
+    {
+        var slot = Linked(0).With(itemRules: new[] { PartitionRule.ForSample("source", 0, new ItemKey("apple")) });
+        IReadOnlyList<(string Source, string Copy)>? copied = null;
+        var draft = Draft(BusConfig.Of(new[] { slot }), save: (_, pairs) =>
+        {
+            copied = pairs;
+            return saved;
+        });
+        draft.Open(0);
+        var list = draft.List!;
+        var changes = 0;
+        draft.Changed += () => changes++;
+
+        var result = draft.DuplicateRule(0);
+
+        var expected = saved ? new[] { "source", "id0" } : new[] { "source" };
+        Assert.That(copied, Is.EqualTo(new[] { ("source", "id0") }));
+        Assert.That(result.Status, Is.EqualTo(saved ? DraftAddStatus.Added : DraftAddStatus.NotSaved));
+        Assert.That(draft.At(0)!.ItemRules.Select(rule => rule.RuleId), Is.EqualTo(expected));
+        Assert.That(list.Rules.Select(rule => rule.RuleId), Is.EqualTo(expected));
+        Assert.That(changes, Is.EqualTo(saved ? 1 : 0));
+    }
+
+    [Test]
     public void ReadOnlyDraft_RefusesEveryWrite()
     {
         var stored = BusConfig.Of(new[] { Linked(0) });
@@ -206,7 +260,7 @@ public sealed class BusDraftTests
         Assert.That(draft.SetName("x"), Is.False);
         Assert.That(draft.Delete(new[] { 0 }), Is.False);
         Assert.That(draft.ClearLinks(new[] { 0 }), Is.False);
-        Assert.That(draft.Duplicate(0), Is.EqualTo(-1));
+        Assert.That(draft.Duplicate(0).Status, Is.EqualTo(DraftAddStatus.NotSaved));
         Assert.That(draft.Move(0, 1), Is.False);
         Assert.That(draft.AddGlobal(Global()), Is.False);
         draft.List!.AddSample(new ItemKey("apple"), 0, detailed: false);

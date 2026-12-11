@@ -117,6 +117,7 @@ public class GameItem : GraphNodeStorage
     internal bool Stuck = false;
     internal bool ReceivingModuleBonus = false;
     internal bool ContainerTooltip = false;
+    internal GameInventory? ModuleInventory;
     internal bool Owned = true;
     internal Func<bool>? RemovalProbe;
     internal int? RemovalLimit;
@@ -127,6 +128,7 @@ public class GameItem : GraphNodeStorage
     internal Func<GameItem, GameItem, bool>? mayStackItemFunc;
     internal Func<GameItem, GameItem, int, int>? maxSlotAmountItemFunc;
     internal int TagWrites;
+    internal Action<string>? BeforeTagWrite { get; set; }
     internal int uniqueId = 0;
     internal int GetUniqueID() => uniqueId;
     internal GridShape modifiedShape = new(0, 0);
@@ -156,6 +158,7 @@ public class GameItem : GraphNodeStorage
     internal void ModifyTag(string key, Action<TagState> change, bool skipValidate = false)
     {
         TagWrites++;
+        BeforeTagWrite?.Invoke(key);
         change(state.GetTag(key));
         // As in the game, only validation rebuilds the derived view; an added tag stays invisible until then.
         if (!skipValidate) modifiedState = state.Clone();

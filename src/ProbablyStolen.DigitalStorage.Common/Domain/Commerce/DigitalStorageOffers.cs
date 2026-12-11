@@ -36,7 +36,10 @@ public enum StorageGood
     ExportBus,
 
     /// <summary>The category terminal module.</summary>
-    CategoryTerminalModule
+    CategoryTerminalModule,
+
+    /// <summary>The advanced logistics module that adds quantity limits to a bus's item rules.</summary>
+    AdvancedLogisticsModule
 }
 
 /// <summary>One good offered for sale.</summary>
@@ -82,6 +85,9 @@ public sealed class StorageOffer
     /// <summary>Gets a slot expansion module offer.</summary>
     public static StorageOffer SlotExpansion { get; } = new(StorageGood.SlotExpansionModule, null, ModuleQuality.Common);
 
+    /// <summary>Gets an advanced logistics module offer.</summary>
+    public static StorageOffer AdvancedLogistics { get; } = new(StorageGood.AdvancedLogisticsModule, null, ModuleQuality.Common);
+
     /// <summary>Creates a component offer.</summary>
     public static StorageOffer Component(StorageCellTier tier) =>
         new(StorageGood.Component, tier ?? throw new ArgumentNullException(nameof(tier)), ModuleQuality.Common);
@@ -98,6 +104,7 @@ public sealed class StorageOffer
         StorageGood.ImportBus => "Import Bus",
         StorageGood.ExportBus => "Export Bus",
         StorageGood.SlotExpansionModule => "Slot Expansion",
+        StorageGood.AdvancedLogisticsModule => "Advanced Logistics",
         _ => Good.ToString()
     };
 }
@@ -153,9 +160,9 @@ public static class DigitalStorageOffers
     public static IReadOnlyList<StorageOffer> ExpertStock() =>
         new[] { StorageOffer.Component(Tier("256k")), StorageOffer.IoPort };
 
-    /// <summary>Gets the buses and slot expansion module granted by the logistics upgrade and offered after it.</summary>
+    /// <summary>Gets the buses and bus modules granted by the logistics upgrade and offered after it.</summary>
     public static IReadOnlyList<StorageOffer> LogisticsStock() =>
-        new[] { StorageOffer.ImportBus, StorageOffer.ExportBus, StorageOffer.SlotExpansion };
+        new[] { StorageOffer.ImportBus, StorageOffer.ExportBus, StorageOffer.SlotExpansion, StorageOffer.AdvancedLogistics };
 
     /// <summary>
     /// Gets the module and the component Dr. Jackson tries to stock on every visit once the second digital storage

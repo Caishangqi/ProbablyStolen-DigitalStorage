@@ -25,12 +25,39 @@ internal readonly struct DropdownOption
     internal string SearchLabel { get; }
 }
 
+internal sealed class PopupDropdownSettings
+{
+    internal const int DefaultMaxVisibleRows = 8;
+    internal static readonly PopupDropdownSettings Default = new();
+
+    internal PopupDropdownSettings(int maxVisibleRows = DefaultMaxVisibleRows, bool fitOptionWidth = true,
+        string? searchPlaceholder = null, float? preferredWidth = null, string? searchHintKey = null)
+    {
+        if (maxVisibleRows < 1) throw new ArgumentOutOfRangeException(nameof(maxVisibleRows));
+        if (preferredWidth is <= 0f) throw new ArgumentOutOfRangeException(nameof(preferredWidth));
+        MaxVisibleRows = maxVisibleRows;
+        FitOptionWidth = fitOptionWidth;
+        SearchPlaceholder = searchPlaceholder;
+        PreferredWidth = preferredWidth;
+        SearchHintKey = searchHintKey;
+    }
+
+    internal int MaxVisibleRows { get; }
+
+    internal bool FitOptionWidth { get; }
+
+    internal string? SearchPlaceholder { get; }
+
+    internal float? PreferredWidth { get; }
+
+    internal string? SearchHintKey { get; }
+}
+
 // CustomUIMachineryStyle.Reskin replaces every native dropdown image, including its arrow, with the same plate.
 // Keeping the popup on the window root also prevents the list from moving the surrounding controls.
 internal sealed class PopupDropdown
 {
     private const float RowHeight = 26f;
-    private const int VisibleRows = 8;
     private const float Padding = 4f;
     private const float Spacing = 2f;
     private const float MinimumWidth = 180f;
@@ -47,6 +74,9 @@ internal sealed class PopupDropdown
     private RectTransform? _list;
     private ScrollRect? _scroll;
     private float? _preferredWidth;
+    private PopupDropdownSettings _settings = PopupDropdownSettings.Default;
+    private float _searchHeight;
+    private float _confirmHeight;
     private PopupDropdownHover? _hover;
     private IReadOnlyList<DropdownOption> _options = Array.Empty<DropdownOption>();
     private int _selected;
@@ -132,11 +162,10 @@ internal sealed class PopupDropdown
     /// searching; confirming passes the ticked options in list order.
     /// </summary>
     internal void OpenChecklist(UiButton field, IReadOnlyList<DropdownOption> options, IReadOnlyList<bool> ticked,
-        Func<int, string> confirmLabel, Action<IReadOnlyList<int>> confirm, string? searchPlaceholder = null,
-        float? preferredWidth = null, string? searchHintKey = null)
+        Func<int, string> confirmLabel, Action<IReadOnlyList<int>> confirm, PopupDropdownSettings? settings = null)
     {
         if (ticked == null || ticked.Count != options.Count) throw new ArgumentException("Every option needs a tick state.", nameof(ticked));
-        Open(field, options, -1, _ => { }, searchPlaceholder, preferredWidth, searchHintKey: searchHintKey);
+        Open(field, options, -1, _ => { }, settings: settings);
         if (_popup == null) return;
         _checks = ticked.ToArray();
         _confirm = confirm ?? throw new ArgumentNullException(nameof(confirm));
@@ -145,8 +174,7 @@ internal sealed class PopupDropdown
         {
             var builder = new UiComposition(_window, _popup);
             _confirmButton = builder.AddPointerButton(confirmLabel(_checks.Count(tick => tick)), Confirm);
-            _popup.sizeDelta += new Vector2(0f, LayoutUtility.GetPreferredHeight(_confirmButton.Rect) + Spacing);
-            Place(_popup.sizeDelta.x, _popup.sizeDelta.y);
+            _confirmHeight = LayoutUtility.GetPreferredHeight(_confirmButton.Rect) + Spacing;
             RebuildList(_search, _checks, opening: true);
         }
         catch
@@ -157,8 +185,7 @@ internal sealed class PopupDropdown
     }
 
     internal void Open(UiButton field, IReadOnlyList<DropdownOption> options, int selected, Action<int> choose,
-        string? searchPlaceholder = null, float? preferredWidth = null, IDropdownOptionHover? hover = null,
-        string? searchHintKey = null)
+        PopupDropdownSettings? settings = null, IDropdownOptionHover? hover = null)
     {
         Close();
         if (!_window.IsAlive || field.Root == null)
@@ -167,7 +194,11 @@ internal sealed class PopupDropdown
             return;
         }
         _anchor = field.Rect;
-        _preferredWidth = preferredWidth ?? (searchPlaceholder == null ? null : SearchableWidth);
+        _settings = settings ?? PopupDropdownSettings.Default;
+        _preferredWidth = _settings.PreferredWidth ??
+            (_settings.SearchPlaceholder == null ? null : SearchableWidth);
+        _searchHeight = 0f;
+        _confirmHeight = 0f;
         _options = options;
         _selected = selected;
         _choose = choose;
@@ -175,7 +206,7 @@ internal sealed class PopupDropdown
 
         try
         {
-            BuildPopup(field.Rect, options, searchPlaceholder, searchHintKey, hover);
+            BuildPopup(field.Rect, options, hover);
         }
         catch
         {
@@ -185,8 +216,7 @@ internal sealed class PopupDropdown
         }
     }
 
-    private void BuildPopup(RectTransform anchor, IReadOnlyList<DropdownOption> options, string? searchPlaceholder,
-        string? searchHintKey, IDropdownOptionHover? hover)
+    private void BuildPopup(RectTransform anchor, IReadOnlyList<DropdownOption> options, IDropdownOptionHover? hover)
     {
         var root = UiComponentFactory.CreateRect("digital_storage_dropdown_list").gameObject;
         _popup = (RectTransform)root.transform;
@@ -197,6 +227,8 @@ internal sealed class PopupDropdown
         background.type = Image.Type.Sliced;
         background.pixelsPerUnitMultiplier = 0.5f;
         background.color = Color.white;
+        background.raycastTarget = true;
+        NativeWindowLayer.AttachInputShield(_popup, "digital_storage_dropdown_input_shield");
         var column = root.AddComponent<VerticalLayoutGroup>();
         column.padding = new RectOffset((int)Padding, (int)Padding, (int)Padding, (int)Padding);
         column.spacing = Spacing;
@@ -205,28 +237,37 @@ internal sealed class PopupDropdown
         column.childForceExpandHeight = false;
 
         var builder = new UiComposition(_window, _popup);
-        var searchHeight = 0f;
         TMP_InputField? searchInput = null;
-        if (searchPlaceholder != null)
+        if (_settings.SearchPlaceholder != null)
         {
-            var search = builder.AddInput(searchPlaceholder, string.Empty, onTyping: typed =>
+            var search = builder.AddInput(_settings.SearchPlaceholder, string.Empty, onTyping: typed =>
             {
                 if (_popup == null || _popup.gameObject != root) return;
                 if (!RebuildList(typed ?? string.Empty, _checks) && _popup != null && _popup.gameObject == root)
                     searchInput?.SetTextWithoutNotify(_search);
             });
             Size(search.Root, -1f, 28f);
-            SearchInputs.AttachPlain(search, _text, searchHintKey == null ? searchPlaceholder : _text.Get(searchHintKey));
+            SearchInputs.AttachPlain(search, _text, _settings.SearchHintKey == null
+                ? _settings.SearchPlaceholder : _text.Get(_settings.SearchHintKey));
             searchInput = search.Input;
-            searchHeight = 28f + column.spacing;
+            _searchHeight = 28f + column.spacing;
         }
 
-        var listHeight = Math.Min(Math.Max(options.Count, 1), VisibleRows) * RowHeight;
+        var listHeight = Math.Min(Math.Max(options.Count, 1), _settings.MaxVisibleRows) * RowHeight;
         var list = builder.BeginScroll(listHeight);
         _list = list.Content;
+        if (_list.GetComponent<VerticalLayoutGroup>() is { } rows)
+        {
+            rows.padding = new RectOffset();
+            rows.spacing = Spacing;
+            rows.childControlWidth = rows.childControlHeight = true;
+            rows.childForceExpandWidth = true;
+            rows.childForceExpandHeight = false;
+        }
         _scroll = list.Scroll;
+        _scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
         builder.End();
-        if (hover != null || searchPlaceholder != null)
+        if (hover != null || _settings.SearchPlaceholder != null)
         {
             _hover = list.Scroll.gameObject.AddComponent<PopupDropdownHover>();
             hover ??= new PopupOptionTooltip(options.Select(option => (option.Label, option.Detail ?? string.Empty, (string?)null)).ToArray());
@@ -234,7 +275,7 @@ internal sealed class PopupDropdown
         }
 
         var width = Math.Max(anchor.rect.width, MinimumWidth);
-        var height = searchHeight + listHeight + 2 * Padding;
+        var height = _searchHeight + listHeight + 2 * Padding;
         Place(width, height);
         RebuildList(_search, _checks, opening: true);
         _popup.SetAsLastSibling();
@@ -255,6 +296,8 @@ internal sealed class PopupDropdown
         _confirm = null;
         _confirmLabel = null;
         _confirmButton = null;
+        _settings = PopupDropdownSettings.Default;
+        _searchHeight = _confirmHeight = 0f;
         hover?.Release();
         if (popup == null) return;
         popup.gameObject.SetActive(false);
@@ -289,10 +332,12 @@ internal sealed class PopupDropdown
             CopyListLayout(previous, candidate);
             var builder = new UiComposition(_window, candidate);
             var query = search.Trim();
+            var visibleOptions = 0;
             for (var index = 0; index < _options.Count; index++)
             {
                 var option = _options[index];
                 if (query.Length > 0 && !_matches(option.SearchLabel, query)) continue;
+                visibleOptions++;
                 var chosen = index;
                 var label = option.Detail is { Length: > 0 } detail
                     ? option.Label + "  <color=" + MutedColor + ">" + detail + "</color>"
@@ -302,13 +347,33 @@ internal sealed class PopupDropdown
                     if (ReferenceEquals(_list, candidate) && candidate != null && candidate.gameObject.activeInHierarchy)
                         Choose(chosen);
                 });
-                ChecklistRowStyle.Apply(button, checks != null ? checks[index] : index == _selected, RowHeight - 2f);
+                ChecklistRowStyle.Apply(button, checks != null ? checks[index] : index == _selected, RowHeight - 2f,
+                    preserveFontSize: true);
                 _hover?.Bind(button.Root, index);
             }
 
             var confirmText = checks != null && !ReferenceEquals(checks, _checks)
                 ? _confirmLabel?.Invoke(checks.Count(tick => tick)) : null;
+            var listHeight = Math.Min(Math.Max(visibleOptions, 1), _settings.MaxVisibleRows) * RowHeight;
+            Size(scroll.gameObject, -1f, listHeight);
+            var overflows = visibleOptions > _settings.MaxVisibleRows;
+            scroll.vertical = overflows;
+            if (scroll.verticalScrollbar != null)
+            {
+                scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
+                scroll.verticalScrollbar.gameObject.SetActive(overflows);
+            }
+            var popupHeight = _searchHeight + listHeight + _confirmHeight + 2 * Padding;
+            Place(_popup?.sizeDelta.x ?? 0f, popupHeight);
+            if (_settings.FitOptionWidth && _anchor != null && _popup != null)
+            {
+                var widest = candidate.GetComponentsInChildren<TextMeshProUGUI>(false)
+                    .Select(label => label.GetPreferredValues(label.text).x).DefaultIfEmpty(0f).Max();
+                _preferredWidth = Mathf.Max(_preferredWidth ?? 0f, widest + 38f);
+                Place(_popup.sizeDelta.x, popupHeight);
+            }
             LayoutRebuilder.ForceRebuildLayoutImmediate(candidate);
+            if (_popup != null) LayoutRebuilder.ForceRebuildLayoutImmediate(_popup);
             if (_list != previous || _scroll != scroll || !_window.IsAlive) return false;
             var position = previous.anchoredPosition;
             var maxOffset = Mathf.Max(0f, candidate.rect.height - scroll.viewport.rect.height);
@@ -332,7 +397,7 @@ internal sealed class PopupDropdown
         _list = candidate;
         _search = search;
         _checks = checks;
-        _hover?.InvalidateHover();
+        _hover?.ResetForRebuild();
         UiStaging.Destroy(previous.gameObject);
         staging.Remove();
         return true;

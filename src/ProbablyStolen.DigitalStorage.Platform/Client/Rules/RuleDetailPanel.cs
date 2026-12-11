@@ -422,7 +422,7 @@ internal sealed class RuleDetailPanel
                     rule.SetTarget(index, ticked.Count == 0 ? null : PartitionValue.OfAny(ticked.Select(choice => types[choice])));
                     _host.Save();
                     _host.Refresh();
-                }, _text.Get("partition_search_value"));
+                }, settings: new PopupDropdownSettings(searchPlaceholder: _text.Get("partition_search_value")));
         });
         TerminalTooltipPresenter.SetButtonText(field, label);
     }
@@ -457,7 +457,8 @@ internal sealed class RuleDetailPanel
                 edited.AddConditions(chosen.Select(index => offered[index].Condition));
                 _host.Save();
                 _host.Refresh();
-            }, _text.Get("partition_search"), searchHintKey: "partition_attribute_search_tip");
+            }, settings: new PopupDropdownSettings(searchPlaceholder: _text.Get("partition_search"),
+                searchHintKey: "partition_attribute_search_tip"));
     }
 
     /// <summary>Opens the field list for a condition, or for a new condition when <paramref name="row"/> is -1.</summary>
@@ -484,16 +485,17 @@ internal sealed class RuleDetailPanel
             else detail.ChangeField(row, id);
             _host.Save();
             _host.Refresh();
-        }, _text.Get("partition_search"), "partition_attribute_search_tip");
+        }, settings: new PopupDropdownSettings(searchPlaceholder: _text.Get("partition_search"),
+            searchHintKey: "partition_attribute_search_tip"));
     }
 
     private void Toggle(UiButton field, IReadOnlyList<DropdownOption> options, int selected, Action<int> choose,
-        string? searchPlaceholder = null, string? searchHintKey = null)
+        PopupDropdownSettings? settings = null)
     {
         var dropdown = _host.Dropdown;
         if (dropdown == null || !_host.IsActive || _host.IsRendering) return;
         if (dropdown.IsOpenFor(field)) dropdown.Close();
-        else dropdown.Open(field, options, selected, choose, searchPlaceholder, searchHintKey: searchHintKey);
+        else dropdown.Open(field, options, selected, choose, settings: settings);
     }
 
     private void CommitValue(UiInput? input, string stored)

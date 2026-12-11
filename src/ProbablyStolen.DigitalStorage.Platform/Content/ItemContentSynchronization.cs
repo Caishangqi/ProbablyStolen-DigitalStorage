@@ -216,6 +216,8 @@ internal static class ItemContentDefinitions
             [IOBusDefinition.ExportItemId] = new(IOBusDefinition.ExportItemId, IOBusDefinition.Export.NameKey, IOBusDefinition.Export.DescriptionKey, ItemPrices.ExportBus),
             [BusModuleFactory.SlotExpansionId] = new(BusModuleFactory.SlotExpansionId, BusModuleFactory.SlotExpansionNameKey,
                 BusModuleFactory.SlotExpansionDescriptionKey, ItemPrices.SlotExpansionModule),
+            [BusModuleFactory.AdvancedLogisticsId] = new(BusModuleFactory.AdvancedLogisticsId, BusModuleFactory.AdvancedLogisticsNameKey,
+                BusModuleFactory.AdvancedLogisticsDescriptionKey, ItemPrices.AdvancedLogisticsModule),
             [MaterialItem.ItemId] = new(MaterialItem.ItemId, MaterialItem.NameKey, MaterialItem.DescriptionKey, ItemPrices.CellHousing),
             [CellWorkbenchItem.ItemId] = new(CellWorkbenchItem.ItemId, CellWorkbenchItem.NameKey, CellWorkbenchItem.DescriptionKey,
                 ItemPrices.Workbench),

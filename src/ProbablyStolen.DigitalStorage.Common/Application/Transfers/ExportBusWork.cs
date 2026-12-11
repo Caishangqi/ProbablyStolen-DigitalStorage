@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
+using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus.Quantity;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 
 namespace ProbablyStolen.DigitalStorage.Common.Application.Transfers;
@@ -16,8 +18,8 @@ public enum ExportStop
     /// <summary>The network has no more of the key.</summary>
     SourceEmpty,
 
-    /// <summary>What is left of the item id is what the slot keeps in the network.</summary>
-    KeepReached,
+    /// <summary>The transfer reached the units it was allowed to move.</summary>
+    LimitReached,
 
     /// <summary>The target has no room for the next root item.</summary>
     Room,
@@ -58,14 +60,13 @@ public readonly struct ExportStep
 public sealed class ExportSlotInput
 {
     /// <summary>Creates a slot input.</summary>
-    public ExportSlotInput(int ordinal, BusFilter filter, int keep, IItemAttributeSource attributes)
+    public ExportSlotInput(int ordinal, BusFilter filter, IItemAttributeSource attributes, IBusQuantityPolicySource policies)
     {
         if (ordinal < 0) throw new ArgumentOutOfRangeException(nameof(ordinal));
-        if (keep < 0) throw new ArgumentOutOfRangeException(nameof(keep));
         Ordinal = ordinal;
         Filter = filter ?? throw new ArgumentNullException(nameof(filter));
-        Keep = keep;
         Attributes = attributes ?? throw new ArgumentNullException(nameof(attributes));
+        Policies = policies ?? throw new ArgumentNullException(nameof(policies));
     }
 
     /// <summary>Gets the slot ordinal.</summary>
@@ -74,22 +75,22 @@ public sealed class ExportSlotInput
     /// <summary>Gets the slot's whole filter, which every key must also pass.</summary>
     public BusFilter Filter { get; }
 
-    /// <summary>Gets the units of each item id the slot leaves in the network.</summary>
-    public int Keep { get; }
-
     /// <summary>Gets the attribute source the slot's rules read.</summary>
     public IItemAttributeSource Attributes { get; }
+
+    /// <summary>Gets the quantity limits of the bus's item rules.</summary>
+    public IBusQuantityPolicySource Policies { get; }
 }
 
 /// <summary>What one export run did.</summary>
 public sealed class ExportBusRun
 {
     /// <summary>Creates a run result.</summary>
-    public ExportBusRun(IReadOnlyDictionary<int, BusRunResult> results, bool didWork, bool budgetSpent)
+    public ExportBusRun(IReadOnlyDictionary<int, BusRunResult> results, bool didWork, bool hasMore)
     {
         Results = results;
         DidWork = didWork;
-        BudgetSpent = budgetSpent;
+        HasMore = hasMore;
     }
 
     /// <summary>Gets the result of each slot the run reached.</summary>
@@ -99,15 +100,10 @@ public sealed class ExportBusRun
     public bool DidWork { get; }
 
     /// <summary>Gets whether the run stopped because its budget ran out, so more may be waiting.</summary>
-    public bool BudgetSpent { get; }
+    public bool HasMore { get; }
 }
 
-/// <summary>
-/// One run of an export bus, without touching native objects. Slots are visited in scheduling order and, inside a
-/// slot, its list entries too: item rules in list order, then global rules. Each entry sends the network's keys it
-/// matches until the network runs out of them, the slot's keep is reached, the target is full or the run's budget is
-/// spent.
-/// </summary>
+/// <summary>Runs matching network items through export slots, applying quantity limits and per-visit scheduling.</summary>
 public static class ExportBusWork
 {
     /// <summary>The localization key of a slot whose move could not be confirmed.</summary>
@@ -116,93 +112,208 @@ public static class ExportBusWork
     /// <summary>The localization key of a slot whose target had no room.</summary>
     public const string RoomReason = "bus_export_target_full";
 
-    /// <summary>Runs the slots.</summary>
+    /// <summary>Visits item rules before global rules, using each list's scheduling mode.</summary>
     /// <param name="slots">The usable slots in ordinal order.</param>
     /// <param name="mode">The bus's scheduling mode.</param>
     /// <param name="cursor">Where a round-robin run starts; moved on after the run.</param>
     /// <param name="random">Picks the start of a random run.</param>
     /// <param name="context">The run's budget of root items.</param>
     /// <param name="stock">The network's units, booked as the run moves them.</param>
+    /// <param name="latch">The destination refill state for this run.</param>
+    /// <param name="targetUnits">Reads current units in a slot target; null means the count is unavailable.</param>
     /// <param name="transfer">
     /// Moves up to the given root items and units of a key into a slot's target and reports what left the network.
     /// </param>
     public static ExportBusRun Run(IReadOnlyList<ExportSlotInput> slots, BusSchedulingMode mode, BusScheduleCursor cursor,
-        Random random, BusTransferContext context, ExportStock stock, Func<int, ItemKey, int, long, ExportStep> transfer)
+        Random random, BusTransferContext context, ExportStock stock, RestockLatch latch, Func<int, string, long?> targetUnits,
+        Func<int, ItemKey, int, long, ExportStep> transfer)
     {
         if (slots == null) throw new ArgumentNullException(nameof(slots));
         if (cursor == null) throw new ArgumentNullException(nameof(cursor));
         if (random == null) throw new ArgumentNullException(nameof(random));
         if (context == null) throw new ArgumentNullException(nameof(context));
         if (stock == null) throw new ArgumentNullException(nameof(stock));
+        if (latch == null) throw new ArgumentNullException(nameof(latch));
+        if (targetUnits == null) throw new ArgumentNullException(nameof(targetUnits));
         if (transfer == null) throw new ArgumentNullException(nameof(transfer));
 
-        var results = new Dictionary<int, BusRunResult>();
+        var tallies = new Dictionary<int, SlotTally>();
+        var run = new RunState(mode, cursor, random, context, stock, latch, targetUnits, transfer);
+        var order = BusScheduler.Order(mode, slots.Count, cursor.Slot, random).ToArray();
         var visitedSlots = 0;
-        var offline = false;
-        foreach (var index in BusScheduler.Order(mode, slots.Count, cursor.Slot, random))
+        var cut = new Dictionary<int, List<List<ItemKey>>>();
+        foreach (var index in order)
         {
-            if (offline || !context.HasOperationsLeft) break;
+            if (run.Offline || !context.HasOperationsLeft) break;
             visitedSlots++;
             var slot = slots[index];
-            results[slot.Ordinal] = RunSlot(slot, mode, cursor, random, context, stock, transfer, out offline);
+            var tally = tallies[slot.Ordinal] = new SlotTally();
+            if (RunSlot(slot, run, tally) is { Count: > 0 } keys) cut[slot.Ordinal] = keys;
+        }
+
+        // A per-visit limit yields to other slots, then resumes if more items can move.
+        while (cut.Count > 0 && !run.Offline && context.HasOperationsLeft)
+        {
+            var next = new Dictionary<int, List<List<ItemKey>>>();
+            foreach (var index in order)
+            {
+                var slot = slots[index];
+                if (run.Offline || !context.HasOperationsLeft) break;
+                if (!cut.TryGetValue(slot.Ordinal, out var visits)) continue;
+                var tally = tallies[slot.Ordinal];
+                var again = new List<List<ItemKey>>();
+                foreach (var keys in visits)
+                {
+                    if (tally.Failed || run.Offline || !context.HasOperationsLeft) break;
+                    if (RunVisit(slot, keys, run, tally) is { Count: > 0 } retry) again.Add(retry);
+                }
+
+                if (again.Count > 0) next[slot.Ordinal] = again;
+            }
+
+            cut = next;
         }
 
         cursor.Slot = BusScheduler.Advance(mode, cursor.Slot, visitedSlots, slots.Count, context.HasDoneWork);
+        var results = tallies.ToDictionary(entry => entry.Key, entry => entry.Value.Result(context, run.Offline));
         return new ExportBusRun(results, context.HasDoneWork, context.HasDoneWork && !context.HasOperationsLeft);
     }
 
-    private static BusRunResult RunSlot(ExportSlotInput slot, BusSchedulingMode mode, BusScheduleCursor cursor, Random random,
-        BusTransferContext context, ExportStock stock, Func<int, ItemKey, int, long, ExportStep> transfer, out bool offline)
+    private static List<List<ItemKey>> RunSlot(ExportSlotInput slot, RunState run, SlotTally tally)
     {
-        offline = false;
         var entries = new List<PartitionRule>(slot.Filter.ItemRules.Count + slot.Filter.GlobalRules.Count);
         entries.AddRange(slot.Filter.ItemRules);
         entries.AddRange(slot.Filter.GlobalRules);
         var handled = new HashSet<ItemKey>();
-        var attributes = new Dictionary<ItemKey, ItemAttributeSet>();
-        long moved = 0;
-        long stuck = 0;
-        var full = false;
-        var failed = false;
         var visited = 0;
-        var position = cursor.EntryOf(slot.Ordinal);
-        foreach (var entryIndex in BusScheduler.Order(mode, entries.Count, position, random))
+        var cut = new List<List<ItemKey>>();
+        var position = run.Cursor.EntryOf(slot.Ordinal);
+        foreach (var entryIndex in BusScheduler.Order(run.Mode, entries.Count, position, run.Random))
         {
-            if (failed || offline || !context.HasOperationsLeft) break;
+            if (tally.Failed || run.Offline || !run.Context.HasOperationsLeft) break;
             visited++;
-            var rule = entries[entryIndex];
-            foreach (var key in CandidateKeys(rule, stock))
-            {
-                if (!context.HasOperationsLeft) break;
-                if (stock.UnitsOf(key) <= 0 || handled.Contains(key)) continue;
-                if (!attributes.TryGetValue(key, out var read)) attributes[key] = read = slot.Attributes.Read(key);
-                if (rule.Evaluate(read) != PartitionMatch.Match || !slot.Filter.Admits(key)) continue;
-                handled.Add(key);
-                var allowed = Math.Min(stock.UnitsOf(key), stock.UnitsOfId(key.Identifier) - slot.Keep);
-                if (allowed <= 0) continue;
-
-                var step = transfer(slot.Ordinal, key, context.OperationsRemaining, allowed);
-                if (step.Pieces > 0 || step.Units > 0)
-                {
-                    context.ReduceOperations(step.Pieces);
-                    stock.Take(key, step.Units);
-                    moved += step.Units;
-                }
-                stuck += step.StuckUnits;
-                if (step.Stop == ExportStop.Room) full = true;
-                else if (step.Stop == ExportStop.Failed) failed = true;
-                else if (step.Stop == ExportStop.Offline) offline = true;
-                if (failed || offline) break;
-            }
+            if (RunVisit(slot, MatchingKeys(entries[entryIndex]), run, tally) is { Count: > 0 } keys) cut.Add(keys);
         }
 
-        cursor.SetEntry(slot.Ordinal, BusScheduler.Advance(mode, position, visited, entries.Count, moved > 0));
-        var wait = failed ? BusWait.Fault
-            : offline ? BusWait.Items
-            : !context.HasOperationsLeft ? BusWait.None
-            : full ? BusWait.Room : BusWait.Items;
-        var reason = wait == BusWait.Fault ? FailedReason : wait == BusWait.Room ? RoomReason : null;
-        return new BusRunResult((int)Math.Min(int.MaxValue, moved), (int)Math.Min(int.MaxValue, stuck), reason, wait);
+        run.Cursor.SetEntry(slot.Ordinal, BusScheduler.Advance(run.Mode, position, visited, entries.Count, tally.Moved > 0));
+        return cut;
+
+        IEnumerable<ItemKey> MatchingKeys(PartitionRule rule)
+        {
+            foreach (var key in CandidateKeys(rule, run.Stock))
+            {
+                if (run.Stock.UnitsOf(key) <= 0 || handled.Contains(key)) continue;
+                if (rule.Evaluate(tally.Attributes(slot, key)) != PartitionMatch.Match || !slot.Filter.Admits(key)) continue;
+                handled.Add(key);
+                yield return key;
+            }
+        }
+    }
+
+    private static List<ItemKey> RunVisit(ExportSlotInput slot, IEnumerable<ItemKey> keys, RunState run, SlotTally tally)
+    {
+        var movedById = new Dictionary<string, long>(StringComparer.Ordinal);
+        var cut = new List<ItemKey>();
+        foreach (var key in keys)
+        {
+            if (tally.Failed || run.Offline || !run.Context.HasOperationsLeft) break;
+            movedById.TryGetValue(key.Identifier, out var moved);
+            var step = Send(slot, key, run, tally, moved, wholeRoot: false);
+            movedById[key.Identifier] = moved + step.Units;
+            if (step.ChunkCut) cut.Add(key);
+        }
+
+        // Only fall back to an oversized root when no variant of the item id moved inside the chunk.
+        var retry = new List<ItemKey>();
+        foreach (var key in cut)
+        {
+            if (tally.Failed || run.Offline || !run.Context.HasOperationsLeft) break;
+            if (movedById[key.Identifier] == 0)
+            {
+                var step = Send(slot, key, run, tally, 0, wholeRoot: true);
+                movedById[key.Identifier] = step.Units;
+                if (!step.ChunkCut) continue;
+            }
+
+            retry.Add(key);
+        }
+
+        // A fresh visit may have more allowance even when the previous one underfilled its chunk.
+        return retry.Where(key => movedById[key.Identifier] > 0 && run.Stock.UnitsOf(key) > 0).ToList();
+    }
+
+    private static (long Units, bool ChunkCut) Send(ExportSlotInput slot, ItemKey key, RunState run, SlotTally tally,
+        long movedThisVisit, bool wholeRoot)
+    {
+        var policy = tally.Policy(slot, key, tally.Attributes(slot, key));
+        long target = 0;
+        if (policy.ReadsTarget)
+        {
+            if (run.TargetUnits(slot.Ordinal, key.Identifier) is not { } units)
+            {
+                tally.Failed = true;
+                return default;
+            }
+
+            target = units;
+        }
+
+        var restocking = run.Latch.IsRestocking(slot.Ordinal, key.Identifier);
+        var plan = QuantityPlanner.Plan(policy.WithoutChunk(), run.Stock.UnitsOfId(key.Identifier), target, restocking);
+        if (policy.ReadsTarget) run.Latch.Set(slot.Ordinal, key.Identifier, plan.Restocking);
+        switch (plan.Stop)
+        {
+            case QuantityStop.Blocked:
+                tally.Blocked = true;
+                return default;
+            case QuantityStop.SourceFloor:
+                return default;
+            case QuantityStop.TargetLevel:
+                tally.AtLevel = true;
+                return default;
+        }
+
+        var hard = Math.Min(run.Stock.UnitsOf(key), plan.Allowed);
+        if (hard <= 0) return default;
+        var allowed = !wholeRoot && policy.TransferChunk is { } chunk ? Math.Min(hard, Math.Max(0, chunk - movedThisVisit)) : hard;
+        var step = allowed > 0
+            ? run.Transfer(slot.Ordinal, key, wholeRoot ? 1 : run.Context.OperationsRemaining, allowed)
+            : new ExportStep(0, 0, ExportStop.LimitReached);
+        var stoppedAtLimit = step.Stop is ExportStop.None or ExportStop.LimitReached;
+        var chunkCut = stoppedAtLimit && (wholeRoot ? step.Units > 0 && hard > step.Units : hard > allowed);
+        if (QuantityPlanner.IsFilled(policy, target + step.Units))
+        {
+            run.Latch.Set(slot.Ordinal, key.Identifier, false);
+            tally.AtLevel = true;
+        }
+
+        if (!chunkCut && step.Units == 0 && step.Stop == ExportStop.LimitReached) tally.AtLevel = true;
+        Account(key, step, run, tally);
+        return (step.Units, chunkCut);
+    }
+
+    private static void Account(ItemKey key, ExportStep step, RunState run, SlotTally tally)
+    {
+        if (step.Pieces > 0 || step.Units > 0)
+        {
+            run.Context.ReduceOperations(step.Pieces);
+            run.Stock.Take(key, step.Units);
+            tally.Moved += step.Units;
+        }
+
+        tally.Stuck += step.StuckUnits;
+        switch (step.Stop)
+        {
+            case ExportStop.Room:
+                tally.Full = true;
+                break;
+            case ExportStop.Failed:
+                tally.Failed = true;
+                break;
+            case ExportStop.Offline:
+                run.Offline = true;
+                break;
+        }
     }
 
     private static IReadOnlyList<ItemKey> CandidateKeys(PartitionRule rule, ExportStock stock)
@@ -213,5 +324,74 @@ public static class ExportBusWork
                 condition.Target?.Text is { } identifier)
                 return stock.KeysWithId(identifier);
         return stock.AllKeys;
+    }
+
+    private sealed class RunState
+    {
+        internal RunState(BusSchedulingMode mode, BusScheduleCursor cursor, Random random, BusTransferContext context,
+            ExportStock stock, RestockLatch latch, Func<int, string, long?> targetUnits, Func<int, ItemKey, int, long, ExportStep> transfer)
+        {
+            Mode = mode;
+            Cursor = cursor;
+            Random = random;
+            Context = context;
+            Stock = stock;
+            Latch = latch;
+            TargetUnits = targetUnits;
+            Transfer = transfer;
+        }
+
+        internal BusSchedulingMode Mode { get; }
+        internal BusScheduleCursor Cursor { get; }
+        internal Random Random { get; }
+        internal BusTransferContext Context { get; }
+        internal ExportStock Stock { get; }
+        internal RestockLatch Latch { get; }
+        internal Func<int, string, long?> TargetUnits { get; }
+        internal Func<int, ItemKey, int, long, ExportStep> Transfer { get; }
+        internal bool Offline { get; set; }
+    }
+
+    private sealed class SlotTally
+    {
+        private readonly Dictionary<ItemKey, ItemAttributeSet> _attributes = new();
+        private readonly Dictionary<ItemKey, BusQuantityPolicy> _policies = new();
+
+        internal long Moved { get; set; }
+        internal long Stuck { get; set; }
+        internal bool Full { get; set; }
+        internal bool Failed { get; set; }
+        internal bool Blocked { get; set; }
+        internal bool AtLevel { get; set; }
+
+        internal ItemAttributeSet Attributes(ExportSlotInput slot, ItemKey key)
+        {
+            if (!_attributes.TryGetValue(key, out var read)) _attributes[key] = read = slot.Attributes.Read(key);
+            return read;
+        }
+
+        internal BusQuantityPolicy Policy(ExportSlotInput slot, ItemKey key, ItemAttributeSet read)
+        {
+            if (!_policies.TryGetValue(key, out var policy))
+                _policies[key] = policy = BusQuantityPolicy.ForItem(slot.Filter.ItemRules, read, slot.Policies);
+            return policy;
+        }
+
+        internal BusRunResult Result(BusTransferContext context, bool offline)
+        {
+            // A reached destination limit waits for inventory changes. A full target waits for room.
+            var wait = Failed ? BusWait.Fault
+                : offline ? BusWait.Items
+                : !context.HasOperationsLeft ? BusWait.None
+                : Full ? BusWait.Room
+                : Blocked && Moved == 0 && !AtLevel ? BusWait.None
+                : BusWait.Items;
+            var reason = wait == BusWait.Fault ? FailedReason
+                : Full ? (wait == BusWait.Room ? RoomReason : null)
+                : AtLevel && wait == BusWait.Items && !offline ? QuantityPlanner.TargetLevelReason
+                : Blocked ? QuantityPlanner.BlockedReason
+                : null;
+            return new BusRunResult((int)Math.Min(int.MaxValue, Moved), (int)Math.Min(int.MaxValue, Stuck), reason, wait);
+        }
     }
 }

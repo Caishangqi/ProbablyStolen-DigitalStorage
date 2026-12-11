@@ -12,7 +12,7 @@ internal static class ChecklistRowStyle
     private static readonly Color Accent = MachineryStyle.TAB_TEXT_HOVER;
 
     /// <summary>Styles a newly built row.</summary>
-    internal static void Apply(UiButton row, bool selected, float height)
+    internal static void Apply(UiButton row, bool selected, float height, bool preserveFontSize = false)
     {
         if (row.Image != null)
         {
@@ -40,6 +40,11 @@ internal static class ChecklistRowStyle
 
         if (row.Text != null)
         {
+            if (preserveFontSize && row.Text.enableAutoSizing)
+            {
+                row.Text.fontSize = row.Text.fontSizeMax;
+                row.Text.enableAutoSizing = false;
+            }
             row.Text.alignment = TextAlignmentOptions.MidlineLeft;
             row.Text.overflowMode = TextOverflowModes.Ellipsis;
             row.Text.enableWordWrapping = false;

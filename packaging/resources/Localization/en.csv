@@ -619,6 +619,8 @@ import_bus_name,Import Bus
 import_bus_desc,Moves items from linked shop grids into the storage network. Double-click to open its connection slots; slot expansion modules add more. Remove all modules before destroying the machine.
 module_slot_expansion_name,Slot Expansion Module
 module_slot_expansion_desc,Adds slots to a Digital Storage device. Install it in the module bay of a device that supports it; each one adds a stage. The Import Bus uses it for connection slots.
+module_advanced_logistics_name,Advanced Logistics Module
+module_advanced_logistics_desc,"Lets bus item rules set quantity limits. Install it in a bus's module bay, then open an item rule to configure its limits. Removing the module keeps the settings but pauses them."
 network_power_import_bus_name,Import Bus power draw
 network_power_import_bus_desc,Game power units used by each connected Import Bus each night. Default: 2.
 export_bus_name,Export Bus
@@ -659,8 +661,6 @@ bus_hint_delete,Right click: delete configuration
 bus_icon_tip,Drop an item to use it as the icon; right click: reset
 bus_info_no_run,Nothing moved yet
 bus_info_slots,Configured: {0}/{1} slots
-bus_keep_invalid,Keep must be a whole number from 0 to 20
-bus_keep_tip,Minimum to leave in the linked inventory per item type (0 to {0}). The Import Bus moves whole stacks.
 bus_scheduling_button,Scheduling mode:
 bus_scheduling_default,Default
 bus_scheduling_default_desc,Start with the first entry and send as much as possible before trying the next.
@@ -669,12 +669,11 @@ bus_scheduling_round_robin_desc,Start after the last entry that moved items.
 bus_scheduling_random,Random
 bus_scheduling_random_desc,Start at a random entry each time.
 bus_info_scheduling,Mode: {0}
-bus_slot_export_whitelist,"Whitelist: {0} item rules, {1} global rules. Keep in network: {2}"
+bus_slot_export_whitelist,"Whitelist: {0} item rules, {1} global rules"
 bus_whitelist_empty,Add a whitelist rule to start exporting.
 bus_loop_warning,An Import Bus and an Export Bus on this network link to the same inventory. Items may move back and forth.
 bus_state_whitelist_empty,"Connected, empty whitelist"
 bus_export_target_full,No room at the destination. Items stay in the network.
-bus_export_keep_tip,Minimum to keep in the network per item type (0 to {0}). The bus can top up an existing stack. Empty slots take whole stacks.
 bus_list_blacklist,Blacklist: moves items not listed
 bus_list_full,The list is full
 bus_list_whitelist,Whitelist: moves only listed items
@@ -704,10 +703,35 @@ bus_refuse_not_grid,This place cannot be linked
 bus_refuse_not_owned,Not your item
 bus_refuse_pinned,Item is pinned
 bus_refuse_inventory_unavailable,Integration for this inventory is unavailable
+bus_quantity_blocked,A quantity limit needs a value or has a conflict. This rule is paused until fixed.
+bus_quantity_target_level,The destination has reached its quantity limit.
+bus_quantity_rules_tip,Quantity rules
+bus_quantity_rules_title,Quantity rules
+bus_quantity_rules_empty,No limits are set. Matching items move without quantity restrictions.
+bus_quantity_add,Add quantity rule
+bus_quantity_placeholder,0-999
+bus_quantity_remove_tip,Remove this quantity rule
+bus_quantity_invalid,Enter a whole number from 0 to 999. The last saved value remains.
+bus_quantity_save_failed,The quantity rules were not saved
+bus_quantity_unreadable,"These saved quantity rules cannot be read. They are preserved, and editing is disabled."
+bus_quantity_issue_pending,Enter a value for each limit. This rule will not move items until then.
+bus_quantity_issue_restock_above_ceiling,"Restock below must not exceed Destination at most. This rule is paused until corrected."
+bus_quantity_source_floor,Source keeps at least
+bus_quantity_source_floor_import_desc,Keep at least this many units in the linked grid.
+bus_quantity_source_floor_export_desc,Keep at least this many units in the network.
+bus_quantity_target_ceiling,Destination at most
+bus_quantity_target_ceiling_import_desc,Limit the network to this many units.
+bus_quantity_target_ceiling_export_desc,Limit the linked grid to this many units.
+bus_quantity_restock_threshold,Restock below
+bus_quantity_restock_threshold_import_desc,Import only when the network has fewer units than this. With a destination limit, refill up to that limit.
+bus_quantity_restock_threshold_export_desc,Export only when the linked grid has fewer units than this. With a destination limit, refill up to that limit.
+bus_quantity_transfer_chunk,Move per visit
+bus_quantity_transfer_chunk_import_desc,Move up to this many units from the linked grid before trying the next rule. Continue on the next visit if room remains.
+bus_quantity_transfer_chunk_export_desc,Move up to this many units into the linked grid before trying the next rule. Continue on the next visit if room remains.
 bus_run_failed,The run failed and the items stayed where they were
 bus_save_failed,The configuration was not saved
 bus_icon_unsupported,This item picture cannot be saved as a slot icon
-bus_slot_blacklist,Blacklist: {0} item rules, {1} global rules, keep {2}
+bus_slot_blacklist,"Blacklist: {0} item rules, {1} global rules"
 bus_slot_empty,Empty slot
 bus_slot_last_path,Last place: {0}
 bus_slot_last_run,Last run: {0} moved, {1} stuck
@@ -715,7 +739,7 @@ bus_slot_name,{0}
 bus_slot_needs_modules,Needs {0} slot expansion modules
 bus_slot_path,Target: {0}
 bus_slot_unnamed,Slot {0}
-bus_slot_whitelist,Whitelist: {0} item rules, {1} global rules, keep {2}
+bus_slot_whitelist,"Whitelist: {0} item rules, {1} global rules"
 bus_state_connected,Connected
 bus_state_lost,Target lost
 bus_state_out_of_stage,Beyond the current stage
@@ -878,12 +902,12 @@ manual_bus_in_link_heading,Connect an import source
 manual_bus_in_link,Connect the bus to a powered network. Double-click a connection slot, then drag its target button onto a shop grid or an open container grid. Right-click the target button to unlink it.
 manual_bus_in_mode_heading,Whitelist or blacklist
 manual_bus_in_mode,Use the left-rail button in the slot page to switch modes. A whitelist imports matches and a blacklist leaves matches behind. <color=#9C3738><b>An empty import list can move any accepted item.</b></color>
-manual_bus_in_keep_heading,Keep stock at the source
-manual_bus_in_keep,The Keep setting reserves units of each item ID in the linked grid. The Import Bus only moves whole pieces. If the network cannot take a piece, it stays in that grid.
+manual_bus_in_quantity_heading,Quantity rules
+manual_bus_in_quantity,"Install the Advanced Logistics Module, open an item rule, and choose Quantity Rules. Set a source minimum, a network cap, a refill threshold, or a per-visit limit. The bus moves whole pieces."
 manual_bus_out_link_heading,Choose a supply target
 manual_bus_out_link,Open a connection slot, then drag its target button onto the grid to feed. Add the exact goods or a suitable global rule to the whitelist. <b>An empty export list sends nothing.</b>
-manual_bus_out_keep_heading,Keep stock in the network
-manual_bus_out_keep,Keep reserves units by item ID across the network. The bus can top up an existing stack when it fits. With only empty slots available, it moves whole pieces. Unsent goods stay stored.
+manual_bus_out_quantity_heading,Quantity rules
+manual_bus_out_quantity,"Install the Advanced Logistics Module, then open an item rule and choose Quantity Rules. Set a network minimum, a target cap, a refill threshold, or a per-visit limit. Unsent goods stay stored."
 manual_bus_out_schedule_heading,Scheduling
 manual_bus_out_schedule,Use the left-rail switch on the overview. Default starts from the first entry. Round Robin starts after the last successful one. Random chooses a starting entry for each pass. The setting covers slots and their rules.
 manual_bus_rule_item_heading,Item rules

@@ -5,18 +5,14 @@ using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 
 namespace ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 
-/// <summary>
-/// Encodes export bus configuration as versioned text for one item tag:
-/// <c>e1</c>, then <c>S TAB scheduling</c> with <c>D</c>, <c>R</c> or <c>X</c>, then one configured slot per line in
-/// ordinal order in the form of <see cref="BusSlotLineCodec"/>. Export slots are whitelists only, so a slot line with
-/// any other list mode is damaged text. The round-robin position is not saved.
-/// </summary>
+/// <summary>Export settings use e2. Earlier e1 settings still load with their Keep value discarded.</summary>
 public static class ExportBusConfigCodec
 {
-    private const string Version = "e1";
+    private const string Version = "e2";
+    private const string KeepVersion = "e1";
     private const string SettingsPrefix = "S\t";
 
-    /// <summary>Encodes a configuration in the current <c>e1</c> format.</summary>
+    /// <summary>Encodes a configuration in the current <c>e2</c> format.</summary>
     public static string Encode(BusConfig config)
     {
         if (config == null) throw new ArgumentNullException(nameof(config));
@@ -42,7 +38,7 @@ public static class ExportBusConfigCodec
         }
 
         var lines = text.Split('\n');
-        if (lines[0] != Version)
+        if (lines[0] != Version && lines[0] != KeepVersion)
         {
             failure = BusConfigFailure.UnknownVersion;
             return false;
@@ -55,7 +51,7 @@ public static class ExportBusConfigCodec
             return false;
         }
 
-        failure = BusSlotLineCodec.DecodeSlots(lines, 2, out var slots, out droppedRules);
+        failure = BusSlotLineCodec.DecodeSlots(lines, 2, lines[0] == KeepVersion, out var slots, out droppedRules);
         if (failure != BusConfigFailure.None) return false;
         if (slots.Any(slot => slot.Mode != PartitionMode.Whitelist))
         {

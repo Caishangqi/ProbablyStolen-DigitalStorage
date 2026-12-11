@@ -253,7 +253,7 @@ public sealed class BusPanelState
             lines.Add(new PanelText(state == BusSlotState.Lost ? "bus_slot_last_path" : "bus_slot_path", config.LastPath));
         lines.Add(new PanelText(kind == IOBusKind.Export ? "bus_slot_export_whitelist"
                 : config.Mode == PartitionMode.Whitelist ? "bus_slot_whitelist" : "bus_slot_blacklist",
-            config.ItemRules.Count, config.GlobalRules.Count, config.Keep));
+            config.ItemRules.Count, config.GlobalRules.Count));
         if (moves) lines.Add(new PanelText(PanelTone.Warning, "bus_moves_everything"));
         if (kind == IOBusKind.Export && config.ItemRules.Count == 0 && config.GlobalRules.Count == 0)
             lines.Add(new PanelText(PanelTone.Warning, "bus_whitelist_empty"));

@@ -21,6 +21,7 @@ internal sealed class PopupDropdownHover : MonoBehaviour
     private IDropdownOptionHover? _detail;
     private Action? _close;
     private PopupDropdownRowHover? _hovered;
+    private int? _displayedIndex;
     private int? _refreshAfterFrame;
 
     internal void Initialize(RectTransform popup, ScrollRect? scroll, IDropdownOptionHover detail, Action close)
@@ -37,25 +38,33 @@ internal sealed class PopupDropdownHover : MonoBehaviour
 
     internal void Enter(PopupDropdownRowHover row)
     {
-        if (_popup == null || _detail == null || _refreshAfterFrame.HasValue || ReferenceEquals(_hovered, row)) return;
+        if (_popup == null || _detail == null || _refreshAfterFrame.HasValue) return;
+        if (_displayedIndex == row.Index)
+        {
+            _hovered = row;
+            return;
+        }
         _hovered = row;
         _detail.Show(_popup, row.Index);
+        _displayedIndex = row.Index;
     }
 
     internal void Exit(PopupDropdownRowHover row)
     {
+        if (_refreshAfterFrame.HasValue) return;
         if (ReferenceEquals(_hovered, row)) Clear();
     }
 
     private void Clear()
     {
         _hovered = null;
-        _detail?.Hide();
+        if (_displayedIndex.HasValue) _detail?.Hide();
+        _displayedIndex = null;
     }
 
-    internal void InvalidateHover()
+    internal void ResetForRebuild()
     {
-        Clear();
+        _hovered = null;
         _refreshAfterFrame = Time.frameCount;
     }
 
@@ -84,7 +93,7 @@ internal sealed class PopupDropdownHover : MonoBehaviour
         _popup = null;
     }
 
-    private void OnListMoved(Vector2 _) => InvalidateHover();
+    private void OnListMoved(Vector2 _) => _refreshAfterFrame = Time.frameCount;
 
     private void LateUpdate()
     {
@@ -92,11 +101,16 @@ internal sealed class PopupDropdownHover : MonoBehaviour
         if (_refreshAfterFrame is not { } frame || frame == Time.frameCount) return;
         _refreshAfterFrame = null;
         var events = EventSystem.current;
-        if (events == null) return;
+        if (events == null)
+        {
+            Clear();
+            return;
+        }
         events.RaycastAll(new PointerEventData(events) { position = Input.mousePosition }, _hits);
         var row = _hits.Count > 0 ? _hits[0].gameObject.GetComponentInParent<PopupDropdownRowHover>() : null;
         _hits.Clear();
         if (row != null && row.isActiveAndEnabled && row.Owner == this) Enter(row);
+        else Clear();
     }
 
     private void OnDisable() => _close?.Invoke();

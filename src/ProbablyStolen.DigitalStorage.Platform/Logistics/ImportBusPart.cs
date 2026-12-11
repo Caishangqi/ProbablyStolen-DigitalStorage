@@ -117,7 +117,8 @@ internal sealed class ImportBusPart : IOBusPart
                 read.Config.TryGet(ordinal, out var current) && ReferenceEquals(slot, current) && slot.Target is { } key &&
                 Service.Resolver.TryResolve(key, Kind, out var linked, out _) && ReferenceEquals(grid, linked);
         }
-        var (result, more) = _strategy.Run(Bus, grid, slot, Configs.Filter(Bus, slot), limit, Links);
+        var (result, more) = _strategy.Run(Bus, grid, slot, Configs.Filter(Bus, slot), QuantityPolicies, Latch,
+            limit, Links);
         Record(ordinal, result);
         return (result.MovedUnits > 0, more);
     }

@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Common.Application.Events;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
+using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus.Quantity;
 using ProbablyStolen.DigitalStorage.Common.Domain.Network;
 using ProbablyStolen.DigitalStorage.Platform.Content;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
@@ -39,6 +40,7 @@ internal sealed class BusTickManagerService : IDisposable
     private readonly Dictionary<GameItem, IOBusPart> _parts = new();
     private readonly BusWorkQueue<IOBusPart> _dirty = new();
     private readonly HashSet<GameItem> _changed = new();
+    private IBusQuantityPolicyProvider? _quantities;
 
     private bool _postLoadPending;
     private bool _recheckLost;
@@ -127,6 +129,27 @@ internal sealed class BusTickManagerService : IDisposable
         _changed.Remove(bus);
         // The queued part is skipped when dequeued, as it no longer has dirty slots.
         _dirty.Remove(part);
+    }
+
+    internal void RegisterQuantityPolicies(IBusQuantityPolicyProvider provider)
+    {
+        if (_quantities != null) throw new InvalidOperationException("Quantity policies are already registered.");
+        _quantities = provider ?? throw new ArgumentNullException(nameof(provider));
+    }
+
+    /// <summary>If quantity limits cannot be read, item-rule transfers stop rather than risk breaking them.</summary>
+    internal IBusQuantityPolicySource QuantityPoliciesOf(GameItem bus)
+    {
+        if (_quantities == null) return BusQuantityPolicySource.Unlimited;
+        try
+        {
+            return _quantities.PoliciesOf(bus);
+        }
+        catch (Exception error)
+        {
+            Transfers.Error("bus_quantity_policy_failed", $"Reading bus quantity limits failed ({error.GetType().Name}).");
+            return BusQuantityPolicySource.Unreadable;
+        }
     }
 
     /// <summary>Gets the part of a tracked bus, or null.</summary>

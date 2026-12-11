@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Interaction.Drag;
@@ -34,7 +33,6 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
     private const float Gap = 4f;
     private const float Control = RuleCardWidgets.ControlHeight;
     private const float NameWidth = 150f;
-    private const float KeepWidth = 44f;
     private const float ColorInputWidth = 76f;
     private const int ListCapacity = BusSlotConfig.ItemRuleCapacity;
     private readonly IOBusWindow _owner;
@@ -116,16 +114,6 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         });
         RuleCardWidgets.SetSize(nameInput, NameWidth, Control);
         TerminalTooltipPresenter.SetText(nameInput, text.Get("bus_name_tip"));
-        builder.AddArtwork(icons.Get("button_bus_keep"), Control, Control);
-        var keepInput = builder.AddInput("0", slot.Keep.ToString(CultureInfo.InvariantCulture), value =>
-        {
-            if (!Window.IsTopScreen(this)) return;
-            if (!int.TryParse(value?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var keep) || !Draft.SetKeep(keep))
-                ShowMessage("bus_keep_invalid");
-        });
-        RuleCardWidgets.SetSize(keepInput, KeepWidth, Control);
-        TerminalTooltipPresenter.SetText(keepInput,
-            text.Get(Draft.Kind == IOBusKind.Export ? "bus_export_keep_tip" : "bus_keep_tip", BusSlotConfig.MaximumKeep));
         builder.End();
 
         BuildColor(builder, slot);
@@ -143,7 +131,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         MachinerySection.BeginIntake(builder, body, 0f);
         builder.BeginGrid(BusDraft.ListColumns, _owner.Metrics.SlotPixels, _owner.Metrics.SlotPixels,
             spacing: TerminalWindowMetrics.CellSpacing);
-        _list = new UiItemGrid(_owner.Pictures, showBadge: false, _owner.Metrics);
+        _list = new UiItemGrid(_owner.Pictures, showBadge: true, _owner.Metrics);
         _list.Build(builder, ListCapacity, _ => { }, clickTint: false);
         for (var index = 0; index < ListCapacity; index++)
             if (_list.Button(index) is { } button) NativeWindowLayer.BlockWindowDrag(button.Root);
@@ -255,6 +243,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
     private void FillList()
     {
         if (_list == null || Draft.List is not { } list) return;
+        var badges = _owner.QuantityBadges();
         for (var index = 0; index < ListCapacity; index++)
         {
             var rule = list.At(index);
@@ -266,7 +255,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
             }
 
             var picture = _owner.RulePicture(rule);
-            _list.SetEntry(index, picture, showPicture: picture != null, interactable: true, badgeText: null);
+            _list.SetEntry(index, picture, showPicture: picture != null, interactable: true, badgeText: badges?.Invoke(rule.RuleId));
         }
         _hint.Hide();
         ApplyTones();
@@ -606,7 +595,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
     private void DuplicateRule(int index)
     {
         if (Draft.List == null) return;
-        if (Draft.List.Duplicate(index).Status == DraftAddStatus.Full) ShowMessage("bus_list_full");
+        if (Draft.DuplicateRule(index).Status == DraftAddStatus.Full) ShowMessage("bus_list_full");
         _selection.Clear();
         Redraw();
     }

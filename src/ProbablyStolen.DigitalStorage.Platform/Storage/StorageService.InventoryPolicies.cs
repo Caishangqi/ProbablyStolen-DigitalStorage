@@ -23,12 +23,16 @@ internal sealed partial class StorageService
     internal readonly struct ImportRequest
     {
         internal ImportRequest(int? amount, InventoryPolicies.Match match, GameInventory? grid = null,
-            ItemKey? key = null, Func<bool>? links = null) => (Amount, Match, Grid, Key, Links) = (amount, match, grid, key, links);
+            ItemKey? key = null, Func<bool>? links = null, int sourceFloor = 0) =>
+            (Amount, Match, Grid, Key, Links, SourceFloor) = (amount, match, grid, key, links, Math.Max(0, sourceFloor));
         internal int? Amount { get; }
         internal InventoryPolicies.Match Match { get; }
         internal GameInventory? Grid { get; }
         internal ItemKey? Key { get; }
         internal Func<bool>? Links { get; }
+
+        /// <summary>Gets the units of the item id a bus leaves in its target grid; storing rechecks it live.</summary>
+        internal int SourceFloor { get; }
     }
 
     private string? InputRefusal(GameItem root, InventoryPolicies.Match match, int? amount)
@@ -80,8 +84,9 @@ internal sealed partial class StorageService
     }
 
     private (int Units, string? Refusal, bool Stopped) StoreInput(MountedNetwork mounted, GameItem root,
-        ImportRequest request, bool automated, int keep, TransferOperation? operation)
+        ImportRequest request, bool automated, TransferOperation? operation)
     {
+        var floor = automated ? request.SourceFloor : 0;
         if (AdmissionRefusal(mounted.Network, root) is { } rejected) return (0, rejected, false);
         var expected = request.Match;
         if (!InventoryPolicies.IsCurrent(expected)) return (0, SourceLockedKey, expected.Claimed);
@@ -144,13 +149,13 @@ internal sealed partial class StorageService
             var requested = Math.Min(request.Amount ?? root.unitCount, root.unitCount);
             var limit = Math.Min(requested, root.MaxNumRemove());
             var logical = match.Ledger?.GetImportStock(source, root.identifier);
-            if (automated) limit = Math.Min(limit, StockAboveKeep(source, root.identifier, logical, keep));
+            if (automated) limit = Math.Min(limit, StockAboveFloor(source, root.identifier, logical, floor));
             if (limit <= 0) return (0, SourceLockedKey, false);
             if (match.Transfer == InventoryTransferMode.Whole)
             {
                 if (limit < root.unitCount) return (0, SourceLockedKey, false);
                 return StoreNativeWhole(mounted, root, source, match, operation, ApproveManagedSource, request.Links,
-                    automated ? keep : 0, run, inspectedRevision);
+                    floor, run, inspectedRevision);
             }
 
             if (root.contentWindow != null || NativeItemIdentityReader.ReadFromSource(root, source, exact: true).Identity is not { } identity)
@@ -163,10 +168,10 @@ internal sealed partial class StorageService
                 if (root.unitCount == 1)
                 {
                     var last = StoreNativeWhole(mounted, root, source, match, operation, ApproveManagedSource, request.Links,
-                        automated ? keep : 0, run, inspectedRevision);
+                        floor, run, inspectedRevision);
                     return (moved + last.Units, last.Refusal, last.Stopped);
                 }
-                var unit = StoreSplitUnit(mounted, root, source, identity, match, automated ? keep : 0, operation,
+                var unit = StoreSplitUnit(mounted, root, source, identity, match, floor, operation,
                     inspectedRevision, ApproveManagedSource, request.Links);
                 moved += unit.Units;
                 if (unit.Refusal != null || unit.Stopped) return (moved, unit.Refusal, unit.Stopped);
@@ -207,7 +212,7 @@ internal sealed partial class StorageService
 
     private (int Units, string? Refusal, bool Stopped) StoreNativeWhole(MountedNetwork mounted, GameItem root,
         GameInventory source, InventoryPolicies.Match match, TransferOperation? operation, Func<bool>? approveImport,
-        Func<bool>? linked, int keep, long run, long inspectedRevision)
+        Func<bool>? linked, int floor, long run, long inspectedRevision)
     {
         var units = root.unitCount;
         var uniqueId = root.uniqueId;
@@ -221,7 +226,7 @@ internal sealed partial class StorageService
         {
             debit = null;
             if (!InventoryPolicies.IsCurrent(match) || !root.MayRemove() || root.MaxNumRemove() < units ||
-                keep > 0 && StockAboveKeep(source, root.identifier, match.Ledger?.GetImportStock(source, root.identifier), keep) < units)
+                floor > 0 && StockAboveFloor(source, root.identifier, match.Ledger?.GetImportStock(source, root.identifier), floor) < units)
                 return false;
             if (match.Ledger is { } offers)
             {
@@ -300,7 +305,7 @@ internal sealed partial class StorageService
     }
 
     private (int Units, string? Refusal, bool Stopped) StoreSplitUnit(MountedNetwork mounted, GameItem root,
-        GameInventory source, ItemKey identity, InventoryPolicies.Match match, int keep, TransferOperation? operation,
+        GameInventory source, ItemKey identity, InventoryPolicies.Match match, int floor, TransferOperation? operation,
         long inspectedRevision, Func<bool>? approveImport = null, Func<bool>? linked = null)
     {
         var before = root.unitCount;
@@ -322,7 +327,7 @@ internal sealed partial class StorageService
             if (draft.Identify() == null) return (0, SourceIdentityKey, false);
             if (mounted.Cells.Count == 0) return (0, "terminal_storage_reject_no_cell", false);
             if (!root.MayRemove() || root.MaxNumRemove() < 1 ||
-                keep > 0 && StockAboveKeep(source, root.identifier, match.Ledger?.GetImportStock(source, root.identifier), keep) == 0 ||
+                floor > 0 && StockAboveFloor(source, root.identifier, match.Ledger?.GetImportStock(source, root.identifier), floor) == 0 ||
                 approveImport?.Invoke() == false)
                 return (0, SourceLockedKey, false);
 
@@ -440,12 +445,12 @@ internal sealed partial class StorageService
         HasRoot(source, root) && root.unitCount == units && root.uniqueId == uniqueId &&
         identity.Equals(NativeItemIdentityReader.ReadFromSource(root, source, exact: true).Identity);
 
-    private static int StockAboveKeep(GameInventory source, string itemId, int? logical, int keep)
+    private static int StockAboveFloor(GameInventory source, string itemId, int? logical, int floor)
     {
-        if (keep == 0 && !logical.HasValue) return int.MaxValue;
+        if (floor == 0 && !logical.HasValue) return int.MaxValue;
         var total = logical ?? source.childItems.Where(item => item != null && ReferenceEquals(item.parentInventory, source) &&
             item.identifier == itemId && item.unitCount > 0).Sum(item => (long)item.unitCount);
-        return (int)Math.Min(int.MaxValue, Math.Max(0, total - keep));
+        return (int)Math.Min(int.MaxValue, Math.Max(0, total - floor));
     }
 
     private static bool HasRoot(GameInventory source, GameItem root) => DetachedOverflowRoot.IsLive(root) &&

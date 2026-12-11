@@ -3,15 +3,13 @@ using System.Text;
 
 namespace ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 
-/// <summary>
-/// Encodes import bus configuration as versioned text for one item tag. Current writes emit <c>v3</c>; each further
-/// line is one configured slot in ordinal order, in the form of <see cref="BusSlotLineCodec"/>.
-/// </summary>
+/// <summary>Import settings use v4. Earlier v3 settings still load with their Keep value discarded.</summary>
 public static class ImportBusConfigCodec
 {
-    private const string Version = "v3";
+    private const string Version = "v4";
+    private const string KeepVersion = "v3";
 
-    /// <summary>Encodes a configuration in the current <c>v3</c> format.</summary>
+    /// <summary>Encodes a configuration in the current <c>v4</c> format.</summary>
     public static string Encode(BusConfig config)
     {
         if (config == null) throw new ArgumentNullException(nameof(config));
@@ -35,13 +33,13 @@ public static class ImportBusConfigCodec
         }
 
         var lines = text.Split('\n');
-        if (lines[0] != Version)
+        if (lines[0] != Version && lines[0] != KeepVersion)
         {
             failure = BusConfigFailure.UnknownVersion;
             return false;
         }
 
-        failure = BusSlotLineCodec.DecodeSlots(lines, 1, out var slots, out droppedRules);
+        failure = BusSlotLineCodec.DecodeSlots(lines, 1, lines[0] == KeepVersion, out var slots, out droppedRules);
         if (failure != BusConfigFailure.None) return false;
         config = BusConfig.Of(slots);
         return true;

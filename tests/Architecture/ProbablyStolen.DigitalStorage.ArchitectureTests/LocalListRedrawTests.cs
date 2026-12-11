@@ -10,6 +10,36 @@ namespace ProbablyStolen.DigitalStorage.ArchitectureTests;
 public sealed class LocalListRedrawTests
 {
     [Test]
+    public void PopupDropdown_ConfiguresContentFitScrollingAndStableHover()
+    {
+        var popup = ReadSource("PopupDropdown.cs");
+        var rowStyle = ReadSource("ChecklistRowStyle.cs");
+        var quantityScreen = ReadSource("Bus/QuantityRulesScreen.cs");
+        var hover = ReadSource("PopupDropdownHover.cs");
+
+        using var assertions = Assert.EnterMultipleScope();
+        Assert.That(quantityScreen, Does.Contain("_dropdown.Open(anchor, names.Select(name => new DropdownOption(name)).ToArray(), -1"));
+        Assert.That(popup, Does.Match(@"(?s)_settings\.FitOptionWidth.*?GetPreferredValues\(label\.text\).*?Place\(_popup\.sizeDelta\.x, popupHeight\)"));
+        Assert.That(popup, Does.Contain("visibleOptions > _settings.MaxVisibleRows"));
+        Assert.That(popup, Does.Contain("scroll.vertical = overflows"));
+        Assert.That(popup, Does.Contain("scroll.verticalScrollbar.gameObject.SetActive(overflows)"));
+        Assert.That(popup, Does.Contain("Size(scroll.gameObject, -1f, listHeight)"));
+        Assert.That(popup, Does.Contain("_settings.SearchPlaceholder != null"));
+        Assert.That(popup, Does.Contain("ScrollRect.ScrollbarVisibility.AutoHide"));
+        Assert.That(rowStyle, Does.Match(@"(?s)fontSize = row\.Text\.fontSizeMax;.*?enableAutoSizing = false;"));
+        Assert.That(popup, Does.Contain("background.raycastTarget = true"));
+        Assert.That(popup, Does.Contain("NativeWindowLayer.AttachInputShield(_popup"));
+        var enter = Method(hover, "internal void Enter");
+        var reset = Method(hover, "internal void ResetForRebuild");
+        Assert.That(enter, Does.Match(@"(?s)if \(_displayedIndex == row\.Index\)\s*\{\s*_hovered = row;\s*return;\s*\}"));
+        Assert.That(reset, Does.Not.Contain("Clear()"));
+        Assert.That(reset, Does.Not.Contain("Hide()"));
+        Assert.That(reset, Does.Not.Contain("_displayedIndex = null"));
+        Assert.That(hover, Does.Contain("if (_refreshAfterFrame.HasValue) return;"));
+        Assert.That(hover, Does.Match(@"(?s)private void OnListMoved\(Vector2 _\) => _refreshAfterFrame = Time\.frameCount;.*?else Clear\(\);"));
+    }
+
+    [Test]
     public void RebuildList_ValidatesRowsAndBindingsBeforePublishingOrInvalidatingHover()
     {
         var source = ReadSource("PopupDropdown.cs");
@@ -17,7 +47,7 @@ public sealed class LocalListRedrawTests
 
         using var assertions = Assert.EnterMultipleScope();
         Assert.That(rebuild, Does.Not.Contain("UiComposition.Clear"));
-        Assert.That(rebuild, Does.Match(@"(?s)new UiStaging\(candidate\.gameObject\).*?new UiComposition\(_window, candidate\).*?_hover\?\.Bind\(button\.Root, index\).*?ForceRebuildLayoutImmediate\(candidate\).*?finally.*?UiStaging\.Destroy\(candidate\.gameObject\).*?scroll\.content = candidate;.*?_search = search;.*?_checks = checks;.*?_hover\?\.InvalidateHover\(\);.*?UiStaging\.Destroy\(previous\.gameObject\);.*?staging\.Remove\(\);"));
+        Assert.That(rebuild, Does.Match(@"(?s)new UiStaging\(candidate\.gameObject\).*?new UiComposition\(_window, candidate\).*?_hover\?\.Bind\(button\.Root, index\).*?ForceRebuildLayoutImmediate\(candidate\).*?finally.*?UiStaging\.Destroy\(candidate\.gameObject\).*?scroll\.content = candidate;.*?_search = search;.*?_checks = checks;.*?_hover\?\.ResetForRebuild\(\);.*?UiStaging\.Destroy\(previous\.gameObject\);.*?staging\.Remove\(\);"));
         Assert.That(rebuild, Does.Contain("ReferenceEquals(_list, candidate) && candidate != null && candidate.gameObject.activeInHierarchy"));
         Assert.That(Method(source, "private void Choose"), Does.Match(@"(?s)var checks = \(bool\[\]\)_checks\.Clone\(\);.*?RebuildList\(_search, checks\);"));
         Assert.That(source, Does.Match(@"(?s)if \(!RebuildList\(typed \?\? string\.Empty, _checks\).*?searchInput\?\.SetTextWithoutNotify\(_search\);"));

@@ -9,6 +9,7 @@ using ProbablyStolen.DigitalStorage.Common.Application.Storage;
 using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
+using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus.Quantity;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 
@@ -29,7 +30,16 @@ public sealed class ExportBusWorkTests
         internal readonly Dictionary<int, int> Room = new();
         internal readonly List<(int Slot, ItemKey Key, long Units)> Moves = new();
         internal readonly HashSet<int> Failing = new();
+        internal readonly Dictionary<(int Slot, string ItemId), long> Held = new();
+        internal readonly HashSet<int> Unreadable = new();
         internal bool Offline;
+
+        internal long? TargetUnits(int slot, string itemId)
+        {
+            if (Unreadable.Contains(slot)) return null;
+            Held.TryGetValue((slot, itemId), out var held);
+            return held + Moves.Where(move => move.Slot == slot && move.Key.Identifier == itemId).Sum(move => move.Units);
+        }
 
         internal World With(ItemKey key, int roots, long unitsEach = 1)
         {
@@ -55,7 +65,7 @@ public sealed class ExportBusWorkTests
             while (pieces < maxPieces)
             {
                 if (roots.Count == 0) return new ExportStep(pieces, units, ExportStop.SourceEmpty);
-                if (units + roots.Peek() > maxUnits) return new ExportStep(pieces, units, ExportStop.KeepReached);
+                if (units + roots.Peek() > maxUnits) return new ExportStep(pieces, units, ExportStop.LimitReached);
                 if (Room.TryGetValue(slot, out var room) && room <= 0) return new ExportStep(pieces, units, ExportStop.Room);
                 if (Room.ContainsKey(slot)) Room[slot]--;
                 var root = roots.Dequeue();
@@ -74,14 +84,21 @@ public sealed class ExportBusWorkTests
         new("g" + position, position, null, null,
             new[] { new PartitionCondition(PartitionFieldRegistry.Item, PartitionOperator.Is, PartitionValue.Of(identifier)) });
 
-    private static ExportSlotInput Slot(int ordinal, PartitionRule[] items, PartitionRule[]? globals = null, int keep = 0) =>
+    private static ExportSlotInput Slot(int ordinal, PartitionRule[] items, PartitionRule[]? globals = null,
+        IBusQuantityPolicySource? limits = null) =>
         new(ordinal, new BusFilter(IOBusKind.Export, BusSlotConfig.New(ordinal).With(itemRules: items, globalRules: globals ?? Array.Empty<PartitionRule>()),
-            CanonicalAttributeSource.Instance), keep, CanonicalAttributeSource.Instance);
+            CanonicalAttributeSource.Instance), CanonicalAttributeSource.Instance, limits ?? BusQuantityPolicySource.Unlimited);
+
+    private static IBusQuantityPolicySource Limits(params AdvancedLogisticsNode[] nodes) =>
+        BusQuantityPolicySource.Of(AdvancedLogisticsConfig.Of(nodes));
+
+    private static IBusQuantityPolicySource Floor(int units, params string[] rules) =>
+        Limits(rules.Select(rule => new AdvancedLogisticsNode(rule, sourceFloor: QuantityLimit.Of(units))).ToArray());
 
     private static ExportBusRun Run(World world, IReadOnlyList<ExportSlotInput> slots, BusSchedulingMode mode = BusSchedulingMode.Default,
-        BusScheduleCursor? cursor = null, int budget = 64, ExportStock? stock = null) =>
+        BusScheduleCursor? cursor = null, int budget = 64, ExportStock? stock = null, RestockLatch? latch = null) =>
         ExportBusWork.Run(slots, mode, cursor ?? new BusScheduleCursor(), new Random(7), new BusTransferContext(budget),
-            stock ?? world.Stock(), world.Transfer);
+            stock ?? world.Stock(), latch ?? new RestockLatch(), world.TargetUnits, world.Transfer);
 
     [Test]
     public void Default_SendsTheFirstEntryUntilTheNetworkRunsOutThenTheNext()
@@ -101,7 +118,7 @@ public sealed class ExportBusWorkTests
         var run = Run(world, new[] { Slot(0, new[] { ItemRule(0, Apple) }) }, budget: 4);
 
         Assert.That(world.Moves, Has.Count.EqualTo(4));
-        Assert.That((run.DidWork, run.BudgetSpent), Is.EqualTo((true, true)));
+        Assert.That((run.DidWork, run.HasMore), Is.EqualTo((true, true)));
         Assert.That(run.Results[0].MovedUnits, Is.EqualTo(4));
         Assert.That(run.Results[0].Wait, Is.EqualTo(BusWait.None));
     }
@@ -137,17 +154,17 @@ public sealed class ExportBusWorkTests
     }
 
     [Test]
-    public void Keep_CountsEveryKeyOfTheItemId()
+    public void SourceFloor_CountsEveryKeyOfTheItemId()
     {
         var world = new World().With(Apple, 3).With(RedApple, 3);
 
-        Run(world, new[] { Slot(0, new[] { ItemRule(0, Apple) }, keep: 4) });
+        Run(world, new[] { Slot(0, new[] { ItemRule(0, Apple) }, limits: Floor(4, "i0")) });
 
         Assert.That(world.Moves.Sum(move => move.Units), Is.EqualTo(2), "Six apples of any kind minus four kept.");
     }
 
     [Test]
-    public void Keep_AfterPartialMerge_UsesLiveUnitsForTheNextKey()
+    public void SourceFloor_AfterPartialMerge_UsesLiveUnitsForTheNextKey()
     {
         var pages = new MemoryCellPages();
         var cell = new BasicCellInventory(MemoryCellPages.EmptyView(StorageCellTier.All[0]), pages);
@@ -160,10 +177,10 @@ public sealed class ExportBusWorkTests
         var first = new StackMergeSink(pages, 2);
         var second = new StackMergeSink(pages, 5);
         var allowances = new List<long>();
-        var slots = new[] { Slot(0, new[] { ItemRule(0, Apple) }, keep: 5) };
+        var slots = new[] { Slot(0, new[] { ItemRule(0, Apple) }, limits: Floor(5, "i0")) };
 
         var run = ExportBusWork.Run(slots, BusSchedulingMode.Default, new BusScheduleCursor(), new Random(7),
-            new BusTransferContext(64), stock, (_, key, _, allowance) =>
+            new BusTransferContext(64), stock, new RestockLatch(), (_, _) => 0, (_, key, _, allowance) =>
             {
                 var sink = allowances.Count == 0 ? first : second;
                 allowances.Add(allowance);
@@ -207,11 +224,11 @@ public sealed class ExportBusWorkTests
     }
 
     [Test]
-    public void Keep_WithWholeRoots_CanKeepMore()
+    public void SourceFloor_WithWholeRoots_CanKeepMore()
     {
         var world = new World().With(Apple, 2, unitsEach: 5);
 
-        Run(world, new[] { Slot(0, new[] { ItemRule(0, Apple) }, keep: 3) });
+        Run(world, new[] { Slot(0, new[] { ItemRule(0, Apple) }, limits: Floor(3, "i0")) });
 
         Assert.That(world.Moves.Sum(move => move.Units), Is.EqualTo(5), "The second root would leave fewer than three.");
     }
@@ -239,16 +256,16 @@ public sealed class ExportBusWorkTests
 
         Assert.That(run.Results[0].MovedUnits, Is.EqualTo(1));
         Assert.That(run.Results[0].Wait, Is.EqualTo(BusWait.Items));
-        Assert.That(run.BudgetSpent, Is.False);
+        Assert.That(run.HasMore, Is.False);
         Assert.That(Run(world.With(Apple, 1), slots).Results[0].MovedUnits, Is.EqualTo(1));
     }
 
     [Test]
-    public void PartialDaytimeRun_ThatReachesKeepWaitsForItems()
+    public void PartialDaytimeRun_ThatReachesTheSourceFloorWaitsForItems()
     {
         var world = new World().With(Apple, 3, unitsEach: 2);
 
-        var run = Run(world, new[] { Slot(0, new[] { ItemRule(0, Apple) }, keep: 3) });
+        var run = Run(world, new[] { Slot(0, new[] { ItemRule(0, Apple) }, limits: Floor(3, "i0")) });
 
         Assert.That(run.Results[0].MovedUnits, Is.EqualTo(2));
         Assert.That(run.Results[0].Wait, Is.EqualTo(BusWait.Items));
@@ -308,7 +325,7 @@ public sealed class ExportBusWorkTests
 
         ExportBusWork.Run(new[] { Slot(0, new[] { ItemRule(0, Apple) }), Slot(1, new[] { ItemRule(0, Apple) }) },
             BusSchedulingMode.Default, new BusScheduleCursor(), new Random(1), new BusTransferContext(64), stock,
-            (slot, key, pieces, units) => { asked.Add(units); return world.Transfer(slot, key, pieces, units); });
+            new RestockLatch(), (_, _) => 0, (slot, key, pieces, units) => { asked.Add(units); return world.Transfer(slot, key, pieces, units); });
 
         Assert.That(asked, Is.EqualTo(new[] { 3L }), "The second slot sees nothing left.");
     }
@@ -322,7 +339,7 @@ public sealed class ExportBusWorkTests
 
         ExportBusWork.Run(new[] { Slot(0, new[] { ItemRule(0, Apple) }, new[] { GlobalRule(0, "apple") }) },
             BusSchedulingMode.Default, new BusScheduleCursor(), new Random(1), new BusTransferContext(64), world.Stock(),
-            (slot, key, pieces, units) => { calls++; return world.Transfer(slot, key, pieces, units); });
+            new RestockLatch(), (_, _) => 0, (slot, key, pieces, units) => { calls++; return world.Transfer(slot, key, pieces, units); });
 
         Assert.That(calls, Is.EqualTo(1));
     }
@@ -359,7 +376,7 @@ public sealed class ExportBusWorkTests
         var world = new World().With(Apple, 4, unitsEach: 3).With(Pear, 2, unitsEach: 2);
         var stock = world.Stock();
 
-        Run(world, new[] { Slot(0, new[] { ItemRule(0, Apple), ItemRule(1, Pear) }, keep: 1) }, stock: stock);
+        Run(world, new[] { Slot(0, new[] { ItemRule(0, Apple), ItemRule(1, Pear) }, limits: Floor(1, "i0", "i1")) }, stock: stock);
 
         var moved = world.Moves.Sum(move => move.Units);
         Assert.That(stock.UnitsOfId("apple") + stock.UnitsOfId("pear"), Is.EqualTo(12 + 4 - moved));
@@ -377,5 +394,218 @@ public sealed class ExportBusWorkTests
         }
 
         Assert.That(Once(), Is.EqualTo(Once()));
+    }
+
+    [Test]
+    public void ChunkOfOne_DrainsEverythingInOneRun()
+    {
+        var world = new World().With(Apple, 5);
+        var chunk = Limits(new AdvancedLogisticsNode("i0", transferChunk: QuantityLimit.Of(1)));
+
+        var run = Run(world, new[] { Slot(0, new[] { ItemRule(0, Apple) }, limits: chunk) });
+
+        Assert.That(world.Moves, Has.Count.EqualTo(5));
+        Assert.That((run.Results[0].Wait, run.HasMore), Is.EqualTo((BusWait.Items, false)));
+    }
+
+    [Test]
+    public void Chunk_InterleavesTheSlotsOfOneRun()
+    {
+        var world = new World().With(Apple, 2).With(Pear, 2);
+        var chunk = Limits(new AdvancedLogisticsNode("i0", transferChunk: QuantityLimit.Of(1)));
+
+        Run(world, new[] { Slot(0, new[] { ItemRule(0, Apple) }, limits: chunk), Slot(1, new[] { ItemRule(0, Pear) }, limits: chunk) });
+
+        Assert.That(world.Moves.Select(move => move.Key), Is.EqualTo(new[] { Apple, Pear, Apple, Pear }));
+    }
+
+    [Test]
+    public void Chunk_OfOneRuleSharesAllowanceAcrossItemVariants()
+    {
+        var world = new World().With(Apple, 1, unitsEach: 2).With(RedApple, 4).With(Pear, 1);
+        var chunk = Limits(new AdvancedLogisticsNode("i0", transferChunk: QuantityLimit.Of(3)));
+
+        Run(world, new[] { Slot(0, new[] { ItemRule(0, Apple) }, limits: chunk), Slot(1, new[] { ItemRule(0, Pear) }) });
+
+        Assert.That(world.Moves.Select(move => (move.Slot, move.Units)),
+            Is.EqualTo(new[] { (0, 2L), (0, 1L), (1, 1L), (0, 1L), (0, 1L), (0, 1L) }));
+    }
+
+    [Test]
+    public void Chunk_UnderfilledVisitRetriesTheNextWholeRootAfterYielding()
+    {
+        var world = new World().With(Apple, 2, unitsEach: 3).With(Pear, 1);
+        var chunk = Limits(new AdvancedLogisticsNode("i0", targetCeiling: QuantityLimit.Of(6), transferChunk: QuantityLimit.Of(5)));
+
+        Run(world, new[] { Slot(0, new[] { ItemRule(0, Apple) }, limits: chunk), Slot(1, new[] { ItemRule(0, Pear) }) });
+
+        Assert.That(world.Moves.Select(move => (move.Key, move.Units)), Is.EqualTo(new[] { (Apple, 3L), (Pear, 1L), (Apple, 3L) }));
+    }
+
+    [Test]
+    public void Chunk_SmallerThanEveryRoot_StillMovesOneWholeRootPerVisit()
+    {
+        var world = new World().With(Apple, 2, unitsEach: 5);
+        var chunk = Limits(new AdvancedLogisticsNode("i0", transferChunk: QuantityLimit.Of(2)));
+
+        Run(world, new[] { Slot(0, new[] { ItemRule(0, Apple) }, limits: chunk) });
+
+        Assert.That(world.Moves.Select(move => move.Units), Is.EqualTo(new[] { 5L, 5L }));
+    }
+
+    [Test]
+    public void Chunk_FallbackNeverPassesTheCeiling()
+    {
+        var world = new World().With(Apple, 2, unitsEach: 5);
+        var limits = Limits(new AdvancedLogisticsNode("i0", targetCeiling: QuantityLimit.Of(4), transferChunk: QuantityLimit.Of(2)));
+
+        var run = Run(world, new[] { Slot(0, new[] { ItemRule(0, Apple) }, limits: limits) });
+
+        Assert.That(world.Moves, Is.Empty);
+        Assert.That((run.Results[0].Wait, run.Results[0].ReasonKey), Is.EqualTo((BusWait.Items, QuantityPlanner.TargetLevelReason)));
+    }
+
+    [Test]
+    public void Ceiling_CountsWhatTheTargetAlreadyHolds()
+    {
+        var world = new World().With(Apple, 10);
+        world.Held[(0, "apple")] = 2;
+        var limits = Limits(new AdvancedLogisticsNode("i0", targetCeiling: QuantityLimit.Of(5)));
+
+        var run = Run(world, new[] { Slot(0, new[] { ItemRule(0, Apple) }, limits: limits) });
+
+        Assert.That(world.Moves, Has.Count.EqualTo(3));
+        Assert.That((run.Results[0].Wait, run.Results[0].ReasonKey), Is.EqualTo((BusWait.Items, QuantityPlanner.TargetLevelReason)));
+    }
+
+    [Test]
+    public void TargetLevel_OfOneKey_StillWaitsForTheNetworkItemsOfTheOthers()
+    {
+        var world = new World().With(Apple, 10);
+        world.Held[(0, "apple")] = 10;
+        var limits = Limits(new AdvancedLogisticsNode("i0", targetCeiling: QuantityLimit.Of(10)));
+
+        var run = Run(world, new[] { Slot(0, new[] { ItemRule(0, Apple), ItemRule(1, Pear) }, limits: limits) });
+
+        Assert.That(world.Moves, Is.Empty);
+        Assert.That((run.Results[0].Wait, run.Results[0].ReasonKey), Is.EqualTo((BusWait.Items, QuantityPlanner.TargetLevelReason)));
+    }
+
+    [Test]
+    public void SourceFloor_WithAChunk_WaitsForItemsWithoutBlamingTheTarget()
+    {
+        var world = new World().With(Apple, 10);
+        var limits = Limits(new AdvancedLogisticsNode("i0", sourceFloor: QuantityLimit.Of(10), transferChunk: QuantityLimit.Of(5)));
+
+        var run = Run(world, new[] { Slot(0, new[] { ItemRule(0, Apple) }, limits: limits) });
+
+        Assert.That(world.Moves, Is.Empty);
+        Assert.That((run.Results[0].Wait, run.Results[0].ReasonKey), Is.EqualTo((BusWait.Items, (string?)null)));
+    }
+
+    [Test]
+    public void Restock_StartsBelowTheThresholdAndFillsToTheCeiling()
+    {
+        var world = new World().With(Apple, 20);
+        var latch = new RestockLatch();
+        var slots = new[] { Slot(0, new[] { ItemRule(0, Apple) }, limits: Limits(new AdvancedLogisticsNode("i0",
+            targetCeiling: QuantityLimit.Of(6), restockThreshold: QuantityLimit.Of(3)))) };
+        world.Held[(0, "apple")] = 4;
+
+        Run(world, slots, latch: latch);
+        Assert.That(world.Moves, Is.Empty, "Between the threshold and the ceiling a target that was not refilling waits.");
+
+        world.Held[(0, "apple")] = 2;
+        Run(world, slots, latch: latch);
+        Assert.That(world.Moves, Has.Count.EqualTo(4));
+
+        world.Held[(0, "apple")] = 1;
+        Run(world, slots, latch: latch);
+        Assert.That(world.Moves, Has.Count.EqualTo(4), "Once full, a drop above the threshold does not restart it.");
+    }
+
+    [Test]
+    public void PendingLimit_BlocksItsRuleOnly()
+    {
+        var world = new World().With(Apple, 2).With(Pear, 2);
+        var limits = Limits(new AdvancedLogisticsNode("i0", sourceFloor: QuantityLimit.Pending));
+
+        var run = Run(world, new[] { Slot(0, new[] { ItemRule(0, Apple), ItemRule(1, Pear) }, limits: limits) });
+
+        Assert.That(world.Moves.Select(move => move.Key), Is.EqualTo(new[] { Pear, Pear }));
+        Assert.That(run.Results[0].ReasonKey, Is.EqualTo(QuantityPlanner.BlockedReason));
+    }
+
+    [Test]
+    public void UnreadableLimits_BlockEveryItemRuleButNotGlobalOnlyItems()
+    {
+        var world = new World().With(Apple, 2).With(Pear, 2);
+
+        var run = Run(world, new[] { Slot(0, new[] { ItemRule(0, Apple) }, new[] { GlobalRule(0, "pear") },
+            BusQuantityPolicySource.Unreadable) });
+
+        Assert.That(world.Moves.Select(move => move.Key), Is.EqualTo(new[] { Pear, Pear }));
+        Assert.That(run.Results[0].ReasonKey, Is.EqualTo(QuantityPlanner.BlockedReason));
+    }
+
+    [Test]
+    public void UnreadableTarget_FaultsTheSlot()
+    {
+        var world = new World().With(Apple, 2);
+        world.Unreadable.Add(0);
+        var limits = Limits(new AdvancedLogisticsNode("i0", targetCeiling: QuantityLimit.Of(5)));
+
+        var run = Run(world, new[] { Slot(0, new[] { ItemRule(0, Apple) }, limits: limits) });
+
+        Assert.That(world.Moves, Is.Empty);
+        Assert.That(run.Results[0].Wait, Is.EqualTo(BusWait.Fault));
+    }
+
+    [Test]
+    public void ChunkOfZero_MovesOneWholeRootPerVisit()
+    {
+        var world = new World().With(Apple, 3);
+        var chunk = Limits(new AdvancedLogisticsNode("i0", transferChunk: QuantityLimit.Of(0)));
+
+        Run(world, new[] { Slot(0, new[] { ItemRule(0, Apple) }, limits: chunk) });
+
+        Assert.That(world.Moves, Has.Count.EqualTo(3));
+    }
+
+    [Test]
+    public void LaterRounds_RevisitOnlyChunkedKeys()
+    {
+        var world = new World().With(Apple, 3).With(Pear, 5);
+        var stock = world.Stock();
+        var pearCalls = 0;
+        var limits = Limits(new AdvancedLogisticsNode("i0", transferChunk: QuantityLimit.Of(1)));
+
+        var run = ExportBusWork.Run(new[] { Slot(0, new[] { ItemRule(0, Apple), ItemRule(1, Pear) }, limits: limits) },
+            BusSchedulingMode.Default, new BusScheduleCursor(), new Random(1), new BusTransferContext(64), stock,
+            new RestockLatch(), world.TargetUnits, (slot, key, pieces, units) =>
+            {
+                if (key != Pear) return world.Transfer(slot, key, pieces, units);
+                pearCalls++;
+                return new ExportStep(0, 0, ExportStop.Room, stuckUnits: 5);
+            });
+
+        Assert.That(world.Moves, Has.Count.EqualTo(3));
+        Assert.That((pearCalls, run.Results[0].StuckUnits), Is.EqualTo((1, 5)));
+    }
+
+    [Test]
+    public void WholeRootRetry_KeepsWhatTheFirstTryReported()
+    {
+        var world = new World().With(Apple, 1, unitsEach: 5);
+        var calls = 0;
+        var limits = Limits(new AdvancedLogisticsNode("i0", transferChunk: QuantityLimit.Of(2)));
+
+        var run = ExportBusWork.Run(new[] { Slot(0, new[] { ItemRule(0, Apple) }, limits: limits) },
+            BusSchedulingMode.Default, new BusScheduleCursor(), new Random(1), new BusTransferContext(64), world.Stock(),
+            new RestockLatch(), world.TargetUnits, (slot, key, pieces, units) => ++calls == 1
+                ? new ExportStep(0, 0, ExportStop.LimitReached, stuckUnits: 3)
+                : world.Transfer(slot, key, pieces, units));
+
+        Assert.That((run.Results[0].MovedUnits, run.Results[0].StuckUnits), Is.EqualTo((5, 3)));
     }
 }

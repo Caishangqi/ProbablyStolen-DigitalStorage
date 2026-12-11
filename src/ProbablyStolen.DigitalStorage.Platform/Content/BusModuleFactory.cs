@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using ProbablyStolen.DigitalStorage.Platform.Logistics;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Content;
 
@@ -21,6 +22,12 @@ internal sealed class BusModuleFactory
     internal const string SlotExpansionSprite = "module_slot_expansion";
     internal const string SlotExpansionNameKey = "module_slot_expansion_name";
     internal const string SlotExpansionDescriptionKey = "module_slot_expansion_desc";
+    /// <summary>The advanced logistics module, which lets a bus's item rules carry quantity limits.</summary>
+    internal const string AdvancedLogisticsId = AdvancedLogisticsPolicyProvider.ModuleId;
+
+    internal const string AdvancedLogisticsSprite = "module_advanced_logistics";
+    internal const string AdvancedLogisticsNameKey = "module_advanced_logistics_name";
+    internal const string AdvancedLogisticsDescriptionKey = "module_advanced_logistics_desc";
     internal const int Width = 2;
     internal const int Height = 2;
     private readonly ItemAppearance _appearance;
@@ -36,13 +43,18 @@ internal sealed class BusModuleFactory
     }
 
     /// <summary>Creates a slot expansion module.</summary>
-    internal GameItem CreateSlotExpansion()
+    internal GameItem CreateSlotExpansion() => Create(SlotExpansionId, SlotExpansionSprite);
+
+    /// <summary>Creates an advanced logistics module.</summary>
+    internal GameItem CreateAdvancedLogistics() => Create(AdvancedLogisticsId, AdvancedLogisticsSprite);
+
+    private GameItem Create(string itemId, string sprite)
     {
-        _appearance.EnsureReady(SlotExpansionSprite);
-        var item = ItemDirectory.CreateEmptyItem(SlotExpansionId);
+        _appearance.EnsureReady(sprite);
+        var item = ItemDirectory.CreateEmptyItem(itemId);
         try
         {
-            _appearance.Apply(item, SlotExpansionSprite, Width, Height);
+            _appearance.Apply(item, sprite, Width, Height);
             ModuleHelper.InitModuleItem(item, ModuleType, isShipModule: false);
             item.mayStackItemFunc = (_, _) => false;
             item.maxSlotAmountItemFunc = (_, _, _) => 1;

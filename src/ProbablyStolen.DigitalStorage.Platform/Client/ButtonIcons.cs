@@ -43,7 +43,7 @@ internal sealed class ButtonIcons : IDisposable
             "button_modules", "button_whitelist", "button_blacklist", "button_clear", "button_delete", "button_stack",
             "button_edit", "button_priority", "button_add_global", "button_delete_global",
             "button_keep_open_off", "button_keep_open_on", "button_functions", "button_display_settings",
-            "button_copy", "button_bus_target", "button_bus_unlink", "button_bus_keep",
+            "button_copy", "button_bus_target", "button_bus_unlink", "button_bus_quantity_rules",
             "button_terminal_storage", "button_terminal_category", "button_category_config",
             IoStart, IoPause, IoCancel, ToLeft, ToRight, IoFinishEmpty, IoFinishFull, IoFinishDone,
             Add, SampleAttributes

@@ -22,6 +22,9 @@ internal static class ItemPrices
     /// <summary>The slot expansion module, above the other modules because every bus can use it.</summary>
     internal const long SlotExpansionModule = 250;
 
+    /// <summary>The advanced logistics module offer price.</summary>
+    internal const long AdvancedLogisticsModule = 400;
+
     /// <summary>The terminal.</summary>
     internal const long Terminal = 250;
 
