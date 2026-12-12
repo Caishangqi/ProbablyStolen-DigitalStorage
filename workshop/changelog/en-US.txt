@@ -1,7 +1,9 @@
-1.2.5
+1.2.11
 
-Advanced Logistics adds quantity limits to individual Import and Export Bus item rules.
+When inventory changes, the terminal rebuilds the affected stacking groups and keeps the rest.
 
-- Item rules can combine source minimums, destination limits, restock thresholds, and per-pass transfer limits.
-- Set drive priorities to choose which drives receive items first and which are emptied first.
-- Import Buses now recheck their rules when item tags change.
+- With an Advanced Logistics Module installed, select one item rule on a bus slot page to open Quantity rules directly.
+- Fixed round-robin scheduling for the Export Bus. It now resumes after the last slot and rule that successfully moved items.
+- Storage cell tooltips refresh as their contents change during IO transfers.
+- With info-level logging enabled, slow terminal inventory refreshes report how long each stage took.
+- Add an option to hide terminal controls
