@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using ProbablyStolen.DigitalStorage.Platform.Client.Highlight;
@@ -35,6 +36,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
 {
     private const int Columns = TerminalWindowMetrics.Columns;
     private const float PreviewRefreshInterval = 0.2f;
+    private const double SlowInventoryRefreshMs = 2;
     private const float Gap = 4f;
     // Between the search, grid and status rows; part of TerminalWindowMetrics.GetChrome.
     private const int RowGap = 6;
@@ -95,6 +97,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
     private TerminalInventoryRefreshHandler? _refreshHandler;
     private IDisposable? _networkSubscription;
     private long _searchRevision;
+    private long _nextInventoryTimingLog;
     // Prepared search documents per raw document. The platform reuses an entry's raw document while its type stays
     // stored, so only new types are prepared; a search configuration change prepares all of them again.
     private ConditionalWeakTable<SearchDocument, SearchDocument> _prepared = new();
@@ -971,22 +974,45 @@ internal sealed partial class StorageTerminalView : ITerminalView
         var viewChanged = _menu.SetPaused(IsShiftHeld() || _dragController?.PausesResort == true);
         try
         {
+            var timing = _services.Log.IsEnabled(LogVerbosity.Info);
+            var started = timing ? Stopwatch.GetTimestamp() : 0;
             if (_inventory == null || !_inventory.TryDrain(out var changes))
             {
                 _resetInventory = true;
                 return;
             }
+            var drained = timing ? Stopwatch.GetTimestamp() : 0;
             CheckNetwork();
             if (!AcceptsContentInput()) return;
+            var applying = timing ? Stopwatch.GetTimestamp() : 0;
             var inventoryChanged = ApplyInventoryChanges(changes, out var samplesChanged);
+            var applied = timing ? Stopwatch.GetTimestamp() : 0;
             CheckNetwork();
             if (!AcceptsContentInput()) return;
-            if (viewChanged) ApplyMenuView(preserveView: true);
+            var updatingScreen = timing ? Stopwatch.GetTimestamp() : 0;
+            var redraw = viewChanged || inventoryChanged || samplesChanged;
+            if (viewChanged) ApplyMenuView(preserveView: true, refresh: false);
             else if (inventoryChanged || samplesChanged)
             {
                 if (!inventoryChanged) _decorationRefresh.SamplesChanged();
                 _screen.ApplyInventoryChanges(_menu.GetEntries());
-                Refresh();
+            }
+            var drawing = timing ? Stopwatch.GetTimestamp() : 0;
+            if (redraw) Refresh();
+            if (timing)
+            {
+                var finished = Stopwatch.GetTimestamp();
+                var total = Milliseconds(finished - started);
+                if (total >= SlowInventoryRefreshMs && finished >= _nextInventoryTimingLog)
+                {
+                    _nextInventoryTimingLog = finished + Stopwatch.Frequency;
+                    _services.Log.Info("terminal_inventory_refresh_slow", string.Format(CultureInfo.InvariantCulture,
+                        "frame={0} changes={1} samples_changed={2} redraw={3} total_ms={4:F2} " +
+                        "drain_ms={5:F2} menu_ms={6:F2} screen_ms={7:F2} draw_ms={8:F2}",
+                        Time.frameCount, changes.Count, samplesChanged, redraw, total,
+                        Milliseconds(drained - started), Milliseconds(applied - applying),
+                        Milliseconds(drawing - updatingScreen), Milliseconds(finished - drawing)));
+                }
             }
             UpdateHoverTooltip();
         }
