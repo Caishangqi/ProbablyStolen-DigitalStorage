@@ -196,17 +196,36 @@ public sealed class StoragePresentationPipeline
 
     /// <summary>Groups entries with the active projection, or one group per entry when none is usable.</summary>
     public IReadOnlyList<ProjectedGroup> Project(IReadOnlyList<TerminalEntry> entries, TerminalContext? context,
-        EntryAttributes attributes)
+        EntryAttributes attributes) => Project(entries, context, attributes, out _);
+
+    internal IReadOnlyList<ProjectedGroup> Project(IReadOnlyList<TerminalEntry> entries, TerminalContext? context,
+        EntryAttributes attributes, out IProjectionStage? applied)
     {
         if (entries == null) throw new ArgumentNullException(nameof(entries));
         if (attributes == null) throw new ArgumentNullException(nameof(attributes));
+        applied = null;
         var projection = ActiveProjection(context);
         if (projection == null) return IdentityProjection.Project(entries);
         var id = StageId(projection) ?? string.Empty;
         var groups = Guard(id, "projection", () => projection.Project(entries, context!, attributes), null);
-        if (groups != null && IsPartition(entries, groups)) return groups;
+        if (groups != null && IsPartition(entries, groups))
+        {
+            applied = projection;
+            return groups;
+        }
         if (groups != null) _diagnostic($"storage_pipeline refused=projection id={id} reason=invalid_groups");
         return IdentityProjection.Project(entries);
+    }
+
+    internal IReadOnlyList<ProjectedGroup>? ProjectChangedItems(IItemScopedProjection projection,
+        IReadOnlyList<TerminalEntry> entries, TerminalContext context, EntryAttributes attributes, int totalEntries)
+    {
+        if (!ReferenceEquals(ActiveProjection(context), projection)) return null;
+        var id = StageId(projection) ?? string.Empty;
+        var groups = Guard(id, "projection", () => projection.ProjectChangedItems(entries, context, attributes, totalEntries), null);
+        if (groups != null && IsPartition(entries, groups)) return groups;
+        if (groups != null) _diagnostic($"storage_pipeline refused=projection id={id} reason=invalid_groups");
+        return null;
     }
 
     /// <summary>

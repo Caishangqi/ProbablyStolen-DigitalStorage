@@ -242,10 +242,11 @@ internal sealed partial class StorageTerminalView
             layoutProjector = _host.Pipeline.ActiveProjection(_host.Context);
             parts.Projector = layoutProjector == null ? "none" : _host.Pipeline.StageId(layoutProjector) ?? "none";
             Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? detached = null;
+            var attributesComplete = false;
             if (inBackground && layoutProjector is IPrecomputedProjection precomputed && _host.Context is { } context)
             {
                 if (!IsCurrentLoad(load) || !PresentationIsCurrent()) yield break;
-                var attributes = ReadAttributes(precomputed, prepared, read, parts);
+                var attributes = ReadAttributes(precomputed, prepared, read, parts, out attributesComplete);
                 var work = PrepareKeys(precomputed, context, prepared, attributes);
                 parts.KeysMissing = work?.Count ?? 0;
                 if (work != null && work.Count >= TerminalFirstLayout.MinimumEntries)
@@ -328,7 +329,7 @@ internal sealed partial class StorageTerminalView
                         background = result;
                         menu = built;
                         // The menu was built with the detached plan; later refreshes filter and group with the live one.
-                        menu.BindPlan(MainPlan());
+                        menu.BindPlan(MainPlan(attributesComplete ? layoutProjector : null));
                     }
                     var outcome = result switch
                     {
@@ -469,11 +470,11 @@ internal sealed partial class StorageTerminalView
 
     // Reads the projector's attributes once; the reader keeps them for every grouping that follows.
     private EntryAttributes ReadAttributes(IProjectionStage projector, IReadOnlyList<TerminalEntry> entries,
-        StorageService.SupplierStorage read, LayoutParts parts)
+        StorageService.SupplierStorage read, LayoutParts parts, out bool complete)
     {
         var start = Stopwatch.GetTimestamp();
         _projectionRead = read;
-        try { return _attributes.Read(entries, projector.RequiredAttributes); }
+        try { return _attributes.Read(entries, projector.RequiredAttributes, out complete); }
         finally
         {
             _projectionRead = null;

@@ -18,6 +18,7 @@ public sealed class Repo
     private readonly Dictionary<string, DisplayEntry> _exactGroups = new(StringComparer.Ordinal);
     private StorageViewPlan _plan = StorageViewPlan.Identity;
     private bool _paused;
+    private bool _sortChangedWhilePaused;
     private TerminalSortOrder _sortOrder = TerminalSortOrder.Name;
     private TerminalSortDirection _sortDirection = TerminalSortDirection.Ascending;
     /// <inheritdoc />
@@ -27,6 +28,9 @@ public sealed class Repo
     internal void HandleUpdate(bool fullUpdate, IReadOnlyList<GridInventoryEntry> entries, Action? checkCancellation)
     {
         if (fullUpdate) Clear();
+        var changedIds = !fullUpdate && !_sortChangedWhilePaused && _plan.ProjectChangedItems != null
+            ? new HashSet<string>(StringComparer.Ordinal)
+            : null;
         var addedWhilePaused = !fullUpdate && _paused && _plan.Project == null ? new List<DisplayEntry>() : null;
         foreach (var update in entries)
         {
@@ -35,9 +39,63 @@ public sealed class Repo
             ApplyEntry(update);
             _display.TryGetValue(update.Serial, out var current);
             if (!fullUpdate && _plan.Project == null) ApplyExactGroup(Shown(old), Shown(current), addedWhilePaused);
+            if (changedIds == null) continue;
+            if (old != null) changedIds.Add(old.Key.Identifier);
+            if (current != null) changedIds.Add(current.Key.Identifier);
         }
         if (addedWhilePaused != null) _view.AddRange(Sort(addedWhilePaused));
+        if (changedIds != null && TryUpdateItemGroups(changedIds)) return;
         if (fullUpdate || _plan.Project != null) UpdateView(checkCancellation);
+    }
+
+    private bool TryUpdateItemGroups(HashSet<string> changedIds)
+    {
+        if (changedIds.Count == 0) return true;
+        var affected = _display.Values.Where(entry => changedIds.Contains(entry.Key.Identifier)).ToArray();
+        var projected = _plan.ProjectChangedItems!(affected, _display.Count);
+        if (projected == null) return false;
+        var groups = projected.Select(BuildGroup).ToArray();
+        if (_paused)
+        {
+            var remaining = groups.ToDictionary(group => group.Id, StringComparer.Ordinal);
+            for (var index = 0; index < _view.Count; index++)
+            {
+                var shown = _view[index];
+                if (!changedIds.Contains(shown.Representative.Key.Identifier)) continue;
+                _view[index] = remaining.Remove(shown.Id, out var current) ? current : Placeholder(shown);
+            }
+            _view.AddRange(Sort(remaining.Values));
+        }
+        else
+        {
+            _view.RemoveAll(group => changedIds.Contains(group.Representative.Key.Identifier));
+            MergeSortedGroups(groups);
+        }
+        return true;
+    }
+
+    private void MergeSortedGroups(DisplayEntry[] groups)
+    {
+        if (groups.Length == 0) return;
+        var comparer = Comparer<DisplayEntry>.Create(CompareGroups);
+        if (groups.Length == 1)
+        {
+            _view.Insert(~_view.BinarySearch(groups[0], comparer), groups[0]);
+            return;
+        }
+
+        Array.Sort(groups, comparer);
+        var retained = _view.Count - 1;
+        // Grow the list once and fill it backwards, so each retained group moves at most once.
+        _view.AddRange(groups);
+        for (var added = groups.Length - 1; added >= 0;)
+        {
+            var destination = retained + added + 1;
+            if (retained >= 0 && comparer.Compare(_view[retained], groups[added]) > 0)
+                _view[destination] = _view[retained--];
+            else
+                _view[destination] = groups[added--];
+        }
     }
 
     private void ApplyEntry(GridInventoryEntry update)
@@ -115,12 +173,10 @@ public sealed class Repo
     /// <inheritdoc cref="StorageMenu.BindPlan" />
     internal void BindPlan(StorageViewPlan plan) => _plan = plan ?? throw new ArgumentNullException(nameof(plan));
 
-    /// <summary>Rebuilds the grouped, sorted view; while paused, shown groups keep their positions.</summary>
-    public void UpdateView() => UpdateView(null);
-
-    private void UpdateView(Action? checkCancellation)
+    private void UpdateView(Action? checkCancellation = null)
     {
         var groups = BuildGroups(checkCancellation);
+        _sortChangedWhilePaused = false;
         _exactGroups.Clear();
         if (_paused)
         {
@@ -152,11 +208,13 @@ public sealed class Repo
         _sortOrder = order;
         _sortDirection = direction;
         if (!_paused) UpdateView();
+        else _sortChangedWhilePaused = true;
     }
 
     /// <summary>Removes every entry and the view.</summary>
     public void Clear()
     {
+        _sortChangedWhilePaused = false;
         _entries.Clear();
         _display.Clear();
         _exactGroups.Clear();
@@ -173,6 +231,8 @@ public sealed class Repo
 
     /// <inheritdoc />
     public IReadOnlyCollection<GridInventoryEntry> GetAllEntries() => _entries.Values.ToArray();
+
+    internal bool HasProjection => _plan.Project != null;
 
     /// <summary>Gets the groups in view order, placeholders included while paused.</summary>
     public IReadOnlyList<DisplayEntry> GetView() => _view.ToArray();
@@ -191,9 +251,12 @@ public sealed class Repo
         return groups.Select(group =>
         {
             checkCancellation?.Invoke();
-            return new DisplayEntry(group.Id, OrderMembers(group.Members));
+            return BuildGroup(group);
         }).ToArray();
     }
+
+    private DisplayEntry BuildGroup(ProjectedGroup group) =>
+        new(group.Id, group.Members.Count == 1 ? group.Members : OrderMembers(group.Members));
 
     private TerminalEntry? Shown(TerminalEntry? entry) => entry != null && _plan.Lists(entry) ? entry : null;
 
@@ -206,7 +269,7 @@ public sealed class Repo
                 ? members.OrderByDescending(member => member.DisplayName, StringComparer.OrdinalIgnoreCase)
                 : members.OrderBy(member => member.DisplayName, StringComparer.OrdinalIgnoreCase);
         // Ties follow identity order, so the first member stays the same between refreshes.
-        return ordered.ThenBy(member => member.GetIdentitySortKey(), StringComparer.Ordinal);
+        return ordered.ThenBy(member => member.Key);
     }
 
     private IEnumerable<DisplayEntry> Sort(IEnumerable<DisplayEntry> groups) =>

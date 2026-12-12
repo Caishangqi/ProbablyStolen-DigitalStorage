@@ -105,7 +105,9 @@ public sealed class StorageMenu
     }
 
     /// <summary>Applies absolute amounts for the supplied keys without replacing the inventory baseline.</summary>
-    public bool ApplyChanges(IReadOnlyList<TerminalEntry> changes)
+    public bool ApplyChanges(IReadOnlyList<TerminalEntry> changes) => ApplyChanges(changes, null);
+
+    internal bool ApplyChanges(IReadOnlyList<TerminalEntry> changes, HashSet<ItemKey>? changedSamples)
     {
         if (!_hasSnapshot || !_linkState.IsConnected || changes.Count == 0) return false;
         var updates = new List<GridInventoryEntry>(changes.Count);
@@ -120,7 +122,8 @@ public sealed class StorageMenu
             }
             else
             {
-                if (_previous.TryGetValue(key, out var old) && Equivalent(old, entry)) continue;
+                if (_previous.TryGetValue(key, out var old) && Equivalent(old, entry) &&
+                    !(_repository.HasProjection && changedSamples?.Contains(key) == true)) continue;
                 _previous[key] = entry;
                 updates.Add(CreateEntry(_updateHelper.GetOrAssignSerial(key), entry));
             }
@@ -168,8 +171,6 @@ public sealed class StorageMenu
 
     /// <inheritdoc cref="Repo.SetPlan" />
     public void SetPlan(StorageViewPlan plan) => _repository.SetPlan(plan);
-
-    internal void Reproject() => _repository.UpdateView();
 
     /// <summary>
     /// Replaces the plan without filtering or grouping again; only for one that lists and groups the current entries

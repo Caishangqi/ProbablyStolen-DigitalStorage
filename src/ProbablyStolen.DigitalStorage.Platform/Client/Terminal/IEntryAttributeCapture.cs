@@ -42,8 +42,12 @@ internal sealed class EntryAttributeReader
     internal void Forget(ItemKey key) => _cache.Remove(key);
 
     /// <summary>Reads the requested attributes of every entry.</summary>
-    internal EntryAttributes Read(IEnumerable<TerminalEntry> entries, IReadOnlyCollection<string> names)
+    internal EntryAttributes Read(IEnumerable<TerminalEntry> entries, IReadOnlyCollection<string> names) =>
+        Read(entries, names, out _);
+
+    internal EntryAttributes Read(IEnumerable<TerminalEntry> entries, IReadOnlyCollection<string> names, out bool complete)
     {
+        complete = true;
         if (names.Count == 0) return EntryAttributes.Empty;
         var captures = _captures.Where(capture => names.Contains(capture.Name)).ToArray();
         var values = new Dictionary<ItemKey, IReadOnlyDictionary<string, long>>();
@@ -54,6 +58,7 @@ internal sealed class EntryAttributeReader
                 read = ReadOne(entry.Key, captures);
                 // A value that could not be read yet, for example before the store loads, is read again next time.
                 if (read.Count == captures.Length) _cache[entry.Key] = read;
+                else complete = false;
             }
 
             values[entry.Key] = read;

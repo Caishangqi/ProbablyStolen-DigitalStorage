@@ -83,7 +83,7 @@ public sealed class ProjectedGroup
 public static class IdentityProjection
 {
     /// <summary>Gets the group identifier of a single entry.</summary>
-    public static string IdOf(TerminalEntry entry) => "k:" + entry.GetIdentitySortKey();
+    public static string IdOf(TerminalEntry entry) => "k:" + TerminalEntry.BuildIdentityGroupKey(entry.Key);
 
     /// <summary>Groups each entry alone.</summary>
     public static IReadOnlyList<ProjectedGroup> Project(IReadOnlyList<TerminalEntry> entries) => Project(entries, null);

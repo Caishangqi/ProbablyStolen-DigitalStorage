@@ -15,7 +15,7 @@ namespace ProbablyStolen.DigitalStorage.Client.Terminal.Features.Stacking;
 /// Groups the storage view by the terminal's item stacking rules while the module is installed and at least one rule is
 /// active. A group whose piece count would overflow is shown as its separate entries.
 /// </summary>
-public sealed class StackingProjector : IProjectionStage, IPrecomputedProjection
+public sealed class StackingProjector : IProjectionStage, IPrecomputedProjection, IItemScopedProjection
 {
     /// <summary>The projector id.</summary>
     public const string ProjectorId = "stacking";
@@ -59,13 +59,23 @@ public sealed class StackingProjector : IProjectionStage, IPrecomputedProjection
 
     /// <inheritdoc />
     public IReadOnlyList<ProjectedGroup> Project(IReadOnlyList<TerminalEntry> entries, TerminalContext context,
-        EntryAttributes attributes)
+        EntryAttributes attributes) => Project(entries, context, attributes, full: true)!;
+
+    IReadOnlyList<ProjectedGroup>? IItemScopedProjection.ProjectChangedItems(IReadOnlyList<TerminalEntry> entries,
+        TerminalContext context, EntryAttributes attributes, int totalEntries) =>
+        Project(entries, context, attributes, full: false, totalEntries);
+
+    private IReadOnlyList<ProjectedGroup>? Project(IReadOnlyList<TerminalEntry> entries, TerminalContext context,
+        EntryAttributes attributes, bool full, int totalEntries = 0)
     {
         var config = StoreOf(context.FeatureData).Effective() ?? StackingConfig.Default;
         var cache = CacheFor(config);
+        // Only a full projection knows which keys to keep when the cache needs trimming.
+        if (!full && cache.NeedsTrim(totalEntries)) return null;
         var buckets = Bucket(entries, entry => cache.Get(entry.Key, attributes.For(entry.Key),
-            values => StackingProjection.Compute(entry.Key, config, new StackingAttributes(values))));
-        cache.Trim(entries.Count);
+            values => StackingProjection.Compute(entry.Key, config, new StackingAttributes(values)), full));
+        if (full) cache.Trim(entries.Count);
+        else if (cache.NeedsTrim(totalEntries)) return null;
         if (_explainSplits()) ExplainSplits(buckets, config, attributes);
         return Groups(buckets);
     }
@@ -138,11 +148,12 @@ public sealed class StackingProjector : IProjectionStage, IPrecomputedProjection
             _keys.TryGetValue(key, out var cached) && SameValues(cached.Values, values);
 
         // Gets a kept key for these values without computing one; a key found counts as used.
-        internal bool TryGet(ItemKey key, IReadOnlyDictionary<string, long> values, out StackingGroupKey found)
+        internal bool TryGet(ItemKey key, IReadOnlyDictionary<string, long> values, out StackingGroupKey found,
+            bool markUsed = true)
         {
             found = null!;
             if (!_keys.TryGetValue(key, out var cached) || !SameValues(cached.Values, values)) return false;
-            _used.Add(key);
+            if (markUsed) _used.Add(key);
             found = cached.Key;
             return true;
         }
@@ -152,19 +163,21 @@ public sealed class StackingProjector : IProjectionStage, IPrecomputedProjection
             _keys[key] = (values, computed);
 
         internal StackingGroupKey Get(ItemKey key, IReadOnlyDictionary<string, long> values,
-            Func<IReadOnlyDictionary<string, long>, StackingGroupKey> compute)
+            Func<IReadOnlyDictionary<string, long>, StackingGroupKey> compute, bool markUsed)
         {
-            if (TryGet(key, values, out var found)) return found;
-            _used.Add(key);
+            if (TryGet(key, values, out var found, markUsed)) return found;
+            if (markUsed) _used.Add(key);
             var computed = compute(values);
             _keys[key] = (values, computed);
             return computed;
         }
 
-        // Keeps the keys of the last grouping, and others while they stay few next to it.
+        internal bool NeedsTrim(int entries) => _keys.Count > 2L * entries + Spare;
+
+        // Keeps the keys of the last full grouping, and others while they stay few next to it.
         internal void Trim(int entries)
         {
-            if (_keys.Count > 2 * entries + Spare)
+            if (NeedsTrim(entries))
                 foreach (var key in _keys.Keys.Where(key => !_used.Contains(key)).ToArray()) _keys.Remove(key);
             _used.Clear();
         }

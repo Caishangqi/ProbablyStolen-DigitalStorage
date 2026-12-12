@@ -6,6 +6,16 @@ using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 namespace ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
 
 /// <summary>A projection whose costly part can be computed ahead of <see cref="IProjectionStage.Project"/>.</summary>
+internal interface IItemScopedProjection : IProjectionStage
+{
+    /// <summary>
+    /// Projects all listed entries for the affected item identifiers, with globally stable group IDs.
+    /// Returns null when the caller needs to project the full inventory instead.
+    /// </summary>
+    IReadOnlyList<ProjectedGroup>? ProjectChangedItems(IReadOnlyList<TerminalEntry> entries, TerminalContext context,
+        EntryAttributes attributes, int totalEntries);
+}
+
 internal interface IPrecomputedProjection : IProjectionStage
 {
     /// <summary>

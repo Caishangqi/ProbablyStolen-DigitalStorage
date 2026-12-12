@@ -13,6 +13,7 @@ using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
 using ProbablyStolen.DigitalStorage.Common.Domain.Terminal.Stacking;
 using static ProbablyStolen.DigitalStorage.Client.Tests.Terminal.TerminalFixtures;
+using TerminalFirstLayout = ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.StorageTerminal.TerminalFirstLayout;
 
 namespace ProbablyStolen.DigitalStorage.Client.Tests.Terminal.Stacking;
 
@@ -67,6 +68,203 @@ public sealed class StackingFeatureTests
         var groups = new StackingProjector(_ => { }, () => false).Project(new[] { full, empty }, Context(data, Installed), attributes);
 
         Assert.That(groups, Has.Count.EqualTo(2));
+    }
+
+    [TestCase(TerminalSortOrder.Name, TerminalSortDirection.Ascending)]
+    [TestCase(TerminalSortOrder.Amount, TerminalSortDirection.Descending)]
+    public void InventoryUpdates_ProjectOnlyAffectedItemsAndMatchFullProjection(TerminalSortOrder order,
+        TerminalSortDirection direction)
+    {
+        var data = new MemoryData();
+        Save(data, Ignore(StackingFieldCatalog.ContainerContent));
+        var context = Context(data, Installed);
+        var projector = new StackingProjector(_ => { }, () => false);
+        var pipeline = TestPipelines.WithPanels(Array.Empty<TooltipPanelDefinition>(), projector);
+        var first = Bottle(9, 4);
+        var second = Bottle(0, 2);
+        var other = new TerminalEntry(new ItemKey("fruit"), 8, "Fruit", "fruit");
+        var added = new TerminalEntry(new ItemKey("scrap_metal"), 20, "Scrap metal", "scrap");
+        long secondValue = 55;
+        var batches = new List<ItemKey[]>();
+        var incremental = new StorageMenu();
+        var full = new StorageMenu();
+        incremental.SetPlan(StorageViewPlan.WithItemProjection(entries => (Project(entries), true), (entries, total) =>
+        {
+            batches.Add(entries.Select(entry => entry.Key).ToArray());
+            return pipeline.ProjectChangedItems(projector, entries, context, Attributes(entries), total);
+        }));
+        full.SetPlan(new StorageViewPlan(null, Project));
+        foreach (var menu in new[] { incremental, full })
+        {
+            menu.SetSort(order, direction);
+            menu.BroadcastChanges(new TerminalInventorySnapshot(true, new[] { first, second, other }));
+        }
+        Check();
+        Assert.That(incremental.GetEntries(), Has.Count.EqualTo(2));
+
+        var unaffected = incremental.GetEntries().Single(group => group.Representative.Key.Equals(other.Key));
+        Apply(new[] { first.WithAmount(9) });
+        Assert.That(batches.Single(), Is.EquivalentTo(new[] { first.Key, second.Key }));
+        Assert.That(incremental.GetEntries(), Does.Contain(unaffected));
+
+        incremental.SetPaused(true);
+        full.SetPaused(true);
+        secondValue = 1;
+        Apply(new[] { second }, new HashSet<ItemKey> { second.Key });
+        Assert.That(incremental.GetEntries().Count(group => group.Total > 0), Is.EqualTo(3));
+        Apply(new[] { first.WithAmount(0), second.WithAmount(0), added });
+        Assert.That(incremental.GetEntries().Any(group => group.Total == 0), Is.True);
+        Apply(new[] { second });
+
+        // Changing sort while paused can change the representative of a group outside the next inventory delta.
+        Apply(new[] { first.WithAmount(9) });
+        secondValue = 55;
+        Apply(new[] { second }, new HashSet<ItemKey> { second.Key });
+        var nextOrder = order == TerminalSortOrder.Name ? TerminalSortOrder.Amount : TerminalSortOrder.Name;
+        incremental.SetSort(nextOrder, TerminalSortDirection.Ascending);
+        full.SetSort(nextOrder, TerminalSortDirection.Ascending);
+        var beforeSortRefresh = batches.Count;
+        Apply(new[] { other.WithAmount(10) });
+        Assert.That(batches, Has.Count.EqualTo(beforeSortRefresh));
+
+        incremental.SetPaused(false);
+        full.SetPaused(false);
+        Check();
+        Assert.That(incremental.GetEntries().All(group => group.Total > 0), Is.True);
+
+        IReadOnlyList<ProjectedGroup> Project(IReadOnlyList<TerminalEntry> entries) =>
+            pipeline.Project(entries, context, Attributes(entries));
+
+        EntryAttributes Attributes(IReadOnlyList<TerminalEntry> entries) => Values(entries
+            .Select(entry => (entry, entry.Key.Equals(second.Key) ? secondValue : 55L)).ToArray());
+
+        void Apply(TerminalEntry[] entries, HashSet<ItemKey>? changedSamples = null)
+        {
+            Assert.That(incremental.ApplyChanges(entries, changedSamples), Is.True);
+            Assert.That(full.ApplyChanges(entries, changedSamples), Is.True);
+            Check();
+        }
+
+        void Check()
+        {
+            Assert.That(incremental.GetEntries().Select(Describe), Is.EqualTo(full.GetEntries().Select(Describe)));
+        }
+
+        static object Describe(DisplayEntry group) => (group.Id, group.Total, group.Representative.Key,
+            string.Join("/", group.Members.Select(member => $"{member.Serial}:{member.Amount}")));
+    }
+
+    [TestCase(true, null)]
+    [TestCase(false, null)]
+    [TestCase(true, "throws")]
+    [TestCase(true, "invalid")]
+    public void BoundFirstLayout_RetriesFullProjectionAndResumesIncrementalUpdates(bool baselineComplete, string? failure)
+    {
+        var context = Context(new MemoryData(), Installed);
+        var logs = new List<string>();
+        var stage = new ScopedStage { Failure = failure };
+        var pipeline = TestPipelines.Named(new[] { ("scoped", (IStorageStage)stage) }, log: logs.Add);
+        var first = Bottle(9, 4);
+        var other = new TerminalEntry(new ItemKey("other"), 3, "Other", "sprite");
+        using var job = TerminalFirstLayout.TryStart(new[] { first, other }, false, TerminalSortOrder.Name,
+            TerminalSortDirection.Ascending, new StorageViewPlan(null, IdentityProjection.Project), 0, "test",
+            (_, work) => { work(default); return true; });
+        Assert.That(job!.TryFinish(0, out var result), Is.True);
+        var menu = result!.Menu!;
+        menu.BindPlan(StorageViewPlan.WithItemProjection(entries =>
+        {
+            var groups = pipeline.Project(entries, context, EntryAttributes.Empty, out var applied);
+            return (groups, ReferenceEquals(applied, stage));
+        }, (entries, total) => pipeline.ProjectChangedItems(stage, entries, context, EntryAttributes.Empty, total),
+            baselineComplete));
+
+        Assert.That(menu.ApplyChanges(new[] { first.WithAmount(10) }), Is.True);
+        Assert.That(stage.FullCalls, Is.EqualTo(baselineComplete && failure == null ? 0 : 1));
+        Assert.That(stage.IncrementalCalls, Is.EqualTo(baselineComplete ? 1 : 0));
+        Assert.That(logs, Has.Count.EqualTo(failure == null ? 0 : 1));
+
+        stage.Failure = null;
+        var fullCalls = stage.FullCalls;
+        var incrementalCalls = stage.IncrementalCalls;
+        var retained = menu.GetEntries().Single(group => group.Representative.Key.Equals(other.Key));
+        Assert.That(menu.ApplyChanges(new[] { first.WithAmount(11) }), Is.True);
+        Assert.That(stage.FullCalls, Is.EqualTo(fullCalls));
+        Assert.That(stage.IncrementalCalls, Is.EqualTo(incrementalCalls + 1));
+        Assert.That(stage.LastBatch, Is.EqualTo(new[] { first.Key }));
+        Assert.That(menu.GetEntries(), Does.Contain(retained));
+        Assert.That(menu.GetEntries().Sum(group => group.Total), Is.EqualTo(14));
+    }
+
+    [Test]
+    public void BatchInventoryUpdates_MergeSortedGroupsBetweenRetainedGroups()
+    {
+        const int size = 300;
+        var data = new MemoryData();
+        Save(data, Ignore(StackingFieldCatalog.ContainerContent));
+        var context = Context(data, Installed);
+        var projector = new StackingProjector(_ => { }, () => false);
+        var menu = new StorageMenu();
+        menu.SetSort(TerminalSortOrder.Amount, TerminalSortDirection.Descending);
+        var fullCalls = 0;
+        menu.SetPlan(StorageViewPlan.WithItemProjection(entries =>
+        {
+            fullCalls++;
+            return (projector.Project(entries, context, EntryAttributes.Empty), true);
+        }, (entries, total) => ((IItemScopedProjection)projector).ProjectChangedItems(entries, context, EntryAttributes.Empty, total)));
+        var items = Enumerable.Range(1, size * 2)
+            .Select(amount => new TerminalEntry(new ItemKey($"item_{amount}"), amount, "Item", "sprite")).ToArray();
+        menu.BroadcastChanges(new TerminalInventorySnapshot(true, items.Where(entry => entry.Amount % 2 == 0)));
+        var retained = menu.GetEntries().ToArray();
+        var beforeBatch = fullCalls;
+
+        Assert.That(menu.ApplyChanges(items.Where(entry => entry.Amount % 2 != 0).ToArray()), Is.True);
+
+        Assert.That(fullCalls, Is.EqualTo(beforeBatch));
+        Assert.That(menu.GetEntries().Select(group => group.Total), Is.EqualTo(items.Reverse().Select(entry => entry.Amount)));
+        Assert.That(menu.GetEntries().Where(group => group.Total % 2 == 0), Is.EqualTo(retained));
+    }
+
+    [Test]
+    public void Projector_BulkRemovalTrimsOnlyAgainstFullInventory()
+    {
+        var data = new MemoryData();
+        Save(data, Ignore(StackingFieldCatalog.ContainerContent));
+        var context = Context(data, Installed);
+        var projector = new StackingProjector(_ => { }, () => false);
+        var retained = new[] { Bottle(9, 1), Bottle(0, 1) };
+        var removed = Enumerable.Range(0, 1040)
+            .Select(index => new TerminalEntry(new ItemKey($"removed_{index}"), 1, "Item", "sprite")).ToArray();
+        projector.Project(retained.Concat(removed).ToArray(), context, EntryAttributes.Empty);
+        var scoped = (IItemScopedProjection)projector;
+        var prepared = (IPrecomputedProjection)projector;
+
+        Assert.That(scoped.ProjectChangedItems(Array.Empty<TerminalEntry>(), context, EntryAttributes.Empty, retained.Length), Is.Null);
+        Assert.That(prepared.Prepare(retained, context, EntryAttributes.Empty), Is.Null);
+        projector.Project(retained, context, EntryAttributes.Empty);
+        Assert.That(prepared.Prepare(retained, context, EntryAttributes.Empty), Is.Null);
+        Assert.That(prepared.Prepare(removed.Take(1).ToArray(), context, EntryAttributes.Empty), Is.Not.Null);
+        Assert.That(scoped.ProjectChangedItems(retained, context, EntryAttributes.Empty, retained.Length), Is.Not.Null);
+    }
+
+    [Test]
+    public void Projector_IncrementalInsertThatCrossesCacheLimitRequestsFullProjection()
+    {
+        const int liveCount = 2;
+        var data = new MemoryData();
+        Save(data, Ignore(StackingFieldCatalog.ContainerContent));
+        var context = Context(data, Installed);
+        var projector = new StackingProjector(_ => { }, () => false);
+        var cached = Enumerable.Range(0, 2 * liveCount + 1024)
+            .Select(index => new TerminalEntry(new ItemKey($"cached_{index}"), 1, "Item", "sprite")).ToArray();
+        projector.Project(cached, context, EntryAttributes.Empty);
+        var scoped = (IItemScopedProjection)projector;
+        var replacement = new TerminalEntry(new ItemKey("replacement"), 1, "Replacement", "sprite");
+
+        Assert.That(scoped.ProjectChangedItems(new[] { cached[0] }, context, EntryAttributes.Empty, liveCount), Is.Not.Null);
+        Assert.That(scoped.ProjectChangedItems(new[] { replacement }, context, EntryAttributes.Empty, liveCount), Is.Null);
+
+        projector.Project(new[] { cached[0], replacement }, context, EntryAttributes.Empty);
+        Assert.That(scoped.ProjectChangedItems(new[] { replacement }, context, EntryAttributes.Empty, liveCount), Is.Not.Null);
     }
 
     [Test]
@@ -1254,6 +1452,35 @@ public sealed class StackingFeatureTests
             {
                 [StackingFieldCatalog.AppraisedValue] = value.Appraised
             }));
+
+    private sealed class ScopedStage : IItemScopedProjection
+    {
+        internal string? Failure { get; set; }
+        internal int FullCalls { get; private set; }
+        internal int IncrementalCalls { get; private set; }
+        internal ItemKey[] LastBatch { get; private set; } = Array.Empty<ItemKey>();
+
+        public bool IsActive(TerminalContext context) => true;
+        public IReadOnlyCollection<string> RequiredAttributes => Array.Empty<string>();
+
+        public IReadOnlyList<ProjectedGroup> Project(IReadOnlyList<TerminalEntry> entries, TerminalContext context,
+            EntryAttributes attributes)
+        {
+            FullCalls++;
+            return IdentityProjection.Project(entries);
+        }
+
+        public IReadOnlyList<ProjectedGroup> ProjectChangedItems(IReadOnlyList<TerminalEntry> entries,
+            TerminalContext context, EntryAttributes attributes, int totalEntries)
+        {
+            IncrementalCalls++;
+            LastBatch = entries.Select(entry => entry.Key).ToArray();
+            if (Failure == "throws") throw new InvalidOperationException("Incremental projection failed.");
+            return Failure == "invalid" ? Array.Empty<ProjectedGroup>() : IdentityProjection.Project(entries);
+        }
+
+        public void Dispose() { }
+    }
 
     private sealed class FakePlatform : IStackingPlatform
     {

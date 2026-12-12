@@ -89,10 +89,7 @@ public sealed class TerminalEntry
     public TerminalEntry WithAmount(long amount) =>
         new(Key, amount, DisplayName, SpriteKey, SpriteWidth, SpriteHeight, Serial, Document, amount == Amount ? TotalUnits : amount);
 
-    /// <summary>Gets a sort key that follows identity order when compared using ordinal string comparison.</summary>
-    public string GetIdentitySortKey() => BuildIdentitySortKey(Key);
-
-    internal static string BuildIdentitySortKey(ItemKey key)
+    internal static string BuildIdentityGroupKey(ItemKey key)
     {
         var builder = new StringBuilder();
         AppendOrdinalString(builder, key.Identifier);

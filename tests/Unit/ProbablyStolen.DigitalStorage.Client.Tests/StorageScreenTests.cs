@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
@@ -139,68 +138,6 @@ public sealed class StorageScreenTests
 
         Assert.That(screen.GetPage().Slots.Select(slot => slot.Entry!.Key),
             Is.EqualTo(new[] { alphabeticFirst, alphabeticSecond }));
-    }
-
-    [Test]
-    public void IdentitySortKey_OrdinalComparisonMatchesCompleteIdentityAcrossCultures()
-    {
-        var keys = new[]
-        {
-            new ItemKey("tool"),
-            new ItemKey("tool\0"),
-            ItemKey.Of("tool", "aa", "z"),
-            ItemKey.Of("tool", "b", "a"),
-            ItemKey.Of("tool", "a\0", "|:1"),
-            ItemKey.Of("tool", "a", ""),
-            ItemKey.Of("tool", "a", "\0"),
-            ItemKey.Of("tool", "a", "\ud800"),
-            ItemKey.Of("tool", "a", "\ud83d\ude00"),
-            ItemKey.Of("tool", "a", "\uffff"),
-            new ItemKey("tool", new[]
-            {
-                new KeyValuePair<string, string>("a", ""),
-                new KeyValuePair<string, string>("z", "0")
-            }),
-            new ItemKey("\u0130")
-        };
-        var originalCulture = CultureInfo.CurrentCulture;
-        try
-        {
-            foreach (var culture in new[] { "en-US", "tr-TR" })
-            {
-                CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
-                foreach (var left in keys)
-                {
-                    foreach (var right in keys)
-                    {
-                        var leftEntry = new TerminalEntry(left, 1, "item", "sprite");
-                        var rightEntry = new TerminalEntry(right, 1, "item", "sprite");
-                        Assert.That(System.Math.Sign(string.CompareOrdinal(leftEntry.GetIdentitySortKey(), rightEntry.GetIdentitySortKey())),
-                            Is.EqualTo(System.Math.Sign(left.CompareTo(right))));
-                    }
-                }
-            }
-        }
-        finally
-        {
-            CultureInfo.CurrentCulture = originalCulture;
-        }
-    }
-
-    [Test]
-    public void IdentitySortKey_MixedLegacyAndVersionedKeysMatchesIdentityComparer()
-    {
-        var leaf = Convert.FromHexString("44534944000000010a01010000000161000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
-        var withEmptyName = leaf.Take(16).Concat(new byte[] { 1, 0, 0, 0, 0 }).Concat(leaf.Skip(17)).ToArray();
-        var keys = new[] { ItemKey.FromCanonical("a", withEmptyName), ItemKey.Of("a", "x", "1"),
-            ItemKey.FromCanonical("a", leaf), new ItemKey("a"), new ItemKey("b") };
-        foreach (var left in keys)
-            foreach (var right in keys)
-            {
-                var leftSort = new TerminalEntry(left, 1, "item", "sprite").GetIdentitySortKey();
-                var rightSort = new TerminalEntry(right, 1, "item", "sprite").GetIdentitySortKey();
-                Assert.That(Math.Sign(string.CompareOrdinal(leftSort, rightSort)), Is.EqualTo(Math.Sign(left.CompareTo(right))));
-            }
     }
 
     [Test]

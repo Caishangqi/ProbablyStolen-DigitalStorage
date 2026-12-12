@@ -1051,6 +1051,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
     {
         samplesChanged = false;
         if (changes.Count == 0) return false;
+        HashSet<ItemKey>? changedSamples = null;
         var entries = new TerminalEntry[changes.Count];
         for (var index = 0; index < changes.Count; index++)
         {
@@ -1059,6 +1060,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
             if (change.SampleChanged)
             {
                 samplesChanged = true;
+                (changedSamples ??= new HashSet<ItemKey>()).Add(entry.Key);
                 _pictures.Forget(entry.Key);
                 TerminalPictures.Forget(entry.Key);
                 _attributes.Forget(entry.Key);
@@ -1072,10 +1074,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
             entries[index] = new TerminalEntry(entry.Key, entry.Amount, entry.DisplayName, entry.SpriteKey,
                 entry.SpriteWidth, entry.SpriteHeight, entry.Serial, Prepared(entry.Document), entry.TotalUnits);
         }
-        var updated = _menu.ApplyChanges(entries);
-        if (updated || !samplesChanged || _host.Pipeline.ActiveProjection(_host.Context) == null) return updated;
-        _menu.Reproject();
-        return true;
+        return _menu.ApplyChanges(entries, changedSamples);
     }
 
     private SearchDocument Prepared(SearchDocument document)
@@ -1148,15 +1147,19 @@ internal sealed partial class StorageTerminalView : ITerminalView
             _services.WriteIdentity($"pieces={member.Amount} units={member.TotalUnits}\n{ItemIdentityDump.ToJson(member.Key)}");
     }
 
-    private IReadOnlyList<ProjectedGroup> Project(IReadOnlyList<TerminalEntry> entries)
+    private IReadOnlyList<ProjectedGroup> Project(IReadOnlyList<TerminalEntry> entries, out IProjectionStage? baseline)
     {
-        if (entries.Count == 0) return Array.Empty<ProjectedGroup>();
+        var pipeline = _host.Pipeline;
         var context = _host.Context;
-        var projector = _host.Pipeline.ActiveProjection(context);
+        var projector = pipeline.ActiveProjection(context);
+        baseline = projector;
+        if (entries.Count == 0) return Array.Empty<ProjectedGroup>();
         var start = Stopwatch.GetTimestamp();
-        var attributes = projector == null ? EntryAttributes.Empty : _attributes.Read(entries, projector.RequiredAttributes);
+        var complete = true;
+        var attributes = projector == null ? EntryAttributes.Empty : _attributes.Read(entries, projector.RequiredAttributes, out complete);
         var read = Stopwatch.GetTimestamp();
-        var groups = _host.Pipeline.Project(entries, context, attributes);
+        var groups = pipeline.Project(entries, context, attributes, out var applied);
+        baseline = complete && ReferenceEquals(projector, applied) ? applied : null;
         if (_layoutParts is { } parts)
         {
             parts.Attributes += read - start;
@@ -1166,11 +1169,26 @@ internal sealed partial class StorageTerminalView : ITerminalView
     }
 
     /// <summary>The plan of the main thread: the pipeline's guarded filter and the projection through this view.</summary>
-    private StorageViewPlan MainPlan()
+    private StorageViewPlan MainPlan(IProjectionStage? baseline = null)
     {
+        var pipeline = _host.Pipeline;
         var context = _host.Context;
-        return new StorageViewPlan(_host.Pipeline.CreateFilter(context),
-            _host.Pipeline.ActiveProjection(context) == null ? null : Project);
+        var filter = pipeline.CreateFilter(context);
+        var projector = pipeline.ActiveProjection(context);
+        if (filter == null && projector is IItemScopedProjection scoped)
+        {
+            return StorageViewPlan.WithItemProjection(entries =>
+            {
+                var groups = Project(entries, out var applied);
+                return (groups, ReferenceEquals(applied, scoped));
+            }, (entries, total) =>
+            {
+                if (_host.Context is not { } currentContext) return null;
+                var attributes = _attributes.Read(entries, scoped.RequiredAttributes, out var complete);
+                return complete ? pipeline.ProjectChangedItems(scoped, entries, currentContext, attributes, total) : null;
+            }, baselineComplete: ReferenceEquals(baseline, scoped));
+        }
+        return new StorageViewPlan(filter, projector == null ? null : entries => Project(entries, out _));
     }
 
     /// <summary>Filters, groups and sorts again, for example after the stacking rules or the installed modules changed.</summary>

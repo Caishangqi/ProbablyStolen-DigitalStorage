@@ -13,11 +13,30 @@ public sealed class StorageViewPlan
     /// <param name="filter">Lists the entries that show, or null to list every entry.</param>
     /// <param name="project">Groups listed entries, or null to give each entry its own group.</param>
     public StorageViewPlan(Func<TerminalEntry, bool>? filter,
-        Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? project)
+        Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? project) : this(filter, project, null)
+    {
+    }
+
+    private StorageViewPlan(Func<TerminalEntry, bool>? filter,
+        Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? project,
+        Func<IReadOnlyList<TerminalEntry>, int, IReadOnlyList<ProjectedGroup>?>? projectChangedItems)
     {
         Filter = filter;
         Project = project;
+        ProjectChangedItems = projectChangedItems;
     }
+
+    internal static StorageViewPlan WithItemProjection(
+        Func<IReadOnlyList<TerminalEntry>, (IReadOnlyList<ProjectedGroup> Groups, bool Complete)> project,
+        Func<IReadOnlyList<TerminalEntry>, int, IReadOnlyList<ProjectedGroup>?> projectChangedItems, bool baselineComplete = false) =>
+        new(null, entries =>
+        {
+            var (groups, complete) = project(entries);
+            baselineComplete = complete;
+            return groups;
+        }, (entries, total) => baselineComplete ? projectChangedItems(entries, total) : null);
+
+    internal Func<IReadOnlyList<TerminalEntry>, int, IReadOnlyList<ProjectedGroup>?>? ProjectChangedItems { get; }
 
     /// <summary>Gets the plan that lists every entry in its own group.</summary>
     public static StorageViewPlan Identity { get; } = new(null, null);
