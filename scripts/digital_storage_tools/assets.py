@@ -570,6 +570,7 @@ def check_content(project: Path, output: Path) -> None:
         "config_section_terminal_view", "terminal_view_sort_name", "terminal_view_sort_desc",
         "terminal_view_direction_name", "terminal_view_direction_desc", "terminal_view_size_name", "terminal_view_size_desc", "partition_view_size_name",
         "partition_view_size_desc", "terminal_keep_open_name", "terminal_keep_open_desc",
+        "hide_terminal_operation_hints_name", "hide_terminal_operation_hints_desc",
         "terminal_hint_title", "terminal_hint_left", "terminal_hint_right", "terminal_hint_shift",
         "terminal_hint_drag", "terminal_hint_drag_amount",
         "config_section_power", "config_section_debug",

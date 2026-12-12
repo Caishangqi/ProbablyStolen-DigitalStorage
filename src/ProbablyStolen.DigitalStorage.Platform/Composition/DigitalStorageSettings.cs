@@ -88,6 +88,7 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
     private readonly ConfigEntry<TerminalSize> _size;
     private readonly ConfigEntry<TerminalSize> _partitionSize;
     private readonly ConfigEntry<bool> _terminalKeepOpen;
+    private readonly ConfigEntry<bool> _hideTerminalOperationHints;
     private readonly ConfigEntry<bool> _preparseOnLoad;
     private readonly ConfigEntry<bool> _mergeUnreadable;
     private readonly ConfigEntry<ExtractionPreference> _extractionPreference;
@@ -181,6 +182,8 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
             () => text.Get("terminal_view_direction_name"), () => text.Get("terminal_view_direction_desc"));
         _terminalKeepOpen = config.Define("terminal_keep_open", false, view,
             () => text.Get("terminal_keep_open_name"), tooltip: () => text.Get("terminal_keep_open_desc"));
+        _hideTerminalOperationHints = config.Define("hide_terminal_operation_hints", false, view,
+            () => text.Get("hide_terminal_operation_hints_name"), tooltip: () => text.Get("hide_terminal_operation_hints_desc"));
         _preparseOnLoad = config.Define("terminal_preparse_on_load", true, view,
             () => text.Get("terminal_preparse_on_load_name"), tooltip: () => text.Get("terminal_preparse_on_load_desc"));
         _mergeUnreadable = config.Define("terminal_merge_unreadable", true, view,
@@ -208,7 +211,8 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
             (_ang2an, search), (_ing2in, search), (_eng2en, search), (_u2v, search),
             (_tagSearchMode, search), (_typeSearchMode, search), (_descriptionSearchMode, search),
             (_identifierSearchMode, search), (_searchHighlighting, search),
-            (_sortOrder, view), (_sortDirection, view), (_size, view), (_partitionSize, view), (_terminalKeepOpen, view), (_preparseOnLoad, view), (_mergeUnreadable, view),
+            (_sortOrder, view), (_sortDirection, view), (_size, view), (_partitionSize, view), (_terminalKeepOpen, view),
+            (_hideTerminalOperationHints, view), (_preparseOnLoad, view), (_mergeUnreadable, view),
             (_extractionPreference, view), (_slotSize, view), (_iconMargin, view), (_dockButtonSize, view)
         })
         {
@@ -489,6 +493,8 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
             : ExtractionPreference.WarehouseFirst;
         set => SetTerminalOption(_extractionPreference, value);
     }
+
+    public bool HideOperationHints => _hideTerminalOperationHints.Value;
 
     public TerminalSize PartitionSize
     {

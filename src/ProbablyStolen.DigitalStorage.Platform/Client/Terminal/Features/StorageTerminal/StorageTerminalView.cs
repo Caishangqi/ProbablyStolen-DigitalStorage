@@ -56,13 +56,13 @@ internal sealed partial class StorageTerminalView : ITerminalView
     private long _pipelineRevision = -1;
     private long _filterRevision = -1;
     private readonly List<IStorageSidePanelView> _sidePanels = new();
-    private DisplayEntry? _hoverHintGroup;
-    private long _hoverHintRevision = -1;
+    private DisplayEntry? _hoverPanelGroup;
+    private long _hoverPanelRevision = -1;
+    private bool _hoverPanelsHideControls;
     private IReadOnlyList<string>? _hoverSelectionIds;
     private IReadOnlyList<string> _notifiedSelectionIds = Array.Empty<string>();
     private bool _notifiedSelectionKept;
     private IReadOnlyList<PanelText>? _hoverPanels;
-    private IReadOnlyList<PanelText>? _hintPanels;
     private IUiTooltip? _hoverTooltip;
     private IReadOnlyList<PanelText>? _submittedPanels;
     private ItemKey? _submittedPanelSource;
@@ -360,7 +360,6 @@ internal sealed partial class StorageTerminalView : ITerminalView
         _grid.Reset();
         _decorations.Reset();
         _messageKey = null;
-        _hintPanels = null;
         _hoverPanels = null;
         if (_container != null) UiStaging.Destroy(_container.gameObject);
         _container = null;
@@ -1290,12 +1289,14 @@ internal sealed partial class StorageTerminalView : ITerminalView
         return null;
     }
 
-    /// <summary>
-    /// Shows the panels of the hovered slot below the native tooltip: the view's own hint panel first, then the panels
-    /// features registered, each in the colors its feature chose. The native tooltip stays untouched.
-    /// </summary>
     private void ShowPanels(IReadOnlyList<PanelText> panels)
     {
+        if (panels.Count == 0)
+        {
+            _hoverTooltip?.Hide();
+            return;
+        }
+
         if (_hoverTooltip == null) _hoverTooltip = TerminalTooltipPresenter.Service?.CreateSupplementalTooltip(this);
         if (_hoverTooltip == null) return;
         if (!ReferenceEquals(_submittedPanels, panels) || !Equals(_submittedPanelSource, _hoverKey))
@@ -1322,17 +1323,19 @@ internal sealed partial class StorageTerminalView : ITerminalView
     {
         var page = _screen.GetPage();
         var group = slotIndex >= 0 && slotIndex < page.Slots.Count ? page.Slots[slotIndex].Group : null;
-        if (group == null)
-            return _hintPanels ??= new[] { new PanelText(TooltipPanelDefinition.HintId, 0, BuildHint(null), _host.Pipeline.HintPanel.BorderRgb) };
+        if (group == null) return Array.Empty<PanelText>();
 
+        var hideControls = _services.Settings.HideOperationHints;
         var selection = SelectedGroupsFor(group, page);
         var selectionIds = selection?.Select(selected => selected.Id).ToArray() ?? Array.Empty<string>();
-        if (_hoverPanels != null && ReferenceEquals(_hoverHintGroup, group) &&
-            _hoverHintRevision == _host.Pipeline.Revision && _hoverSelectionIds!.SequenceEqual(selectionIds))
+        if (_hoverPanels != null && ReferenceEquals(_hoverPanelGroup, group) &&
+            _hoverPanelRevision == _host.Pipeline.Revision && _hoverPanelsHideControls == hideControls &&
+            _hoverSelectionIds!.SequenceEqual(selectionIds))
             return _hoverPanels;
 
-        _hoverHintGroup = group;
-        _hoverHintRevision = _host.Pipeline.Revision;
+        _hoverPanelGroup = group;
+        _hoverPanelRevision = _host.Pipeline.Revision;
+        _hoverPanelsHideControls = hideControls;
         _hoverSelectionIds = selectionIds;
         var attributes = EntryAttributes.Empty;
         if ((selection != null || group.IsMixed) && _host.Pipeline.ActiveProjection(_host.Context) is { } projector)
@@ -1340,7 +1343,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
             var members = selection == null ? group.Members : selection.SelectMany(selected => selected.Members);
             attributes = _attributes.Read(members, projector.RequiredAttributes);
         }
-        _hoverPanels = BuildPanels(group, selection, attributes);
+        _hoverPanels = BuildPanels(group, selection, attributes, hideControls);
         return _hoverPanels;
     }
 
@@ -1358,34 +1361,27 @@ internal sealed partial class StorageTerminalView : ITerminalView
     }
 
     private IReadOnlyList<PanelText> BuildPanels(DisplayEntry group, IReadOnlyList<DisplayEntry>? selection,
-        EntryAttributes attributes)
+        EntryAttributes attributes, bool hideControls)
     {
         var panels = selection == null
             ? _host.Pipeline.Tooltip(group, _host.Context, attributes)
             : _host.Pipeline.TooltipForSelection(group, _host.Context, selection, attributes);
-        var result = new List<PanelText>
-        {
-            new(TooltipPanelDefinition.HintId, 0,
-                BuildHint(panels.FirstOrDefault(panel => panel.Definition.Id == TooltipPanelDefinition.HintId)),
-                _host.Pipeline.HintPanel.BorderRgb)
-        };
+        var result = new List<PanelText>(panels.Count + (hideControls ? 0 : 1));
+        if (!hideControls)
+            result.Add(new PanelText("digital_storage:terminal_controls", 1, BuildControls(), null));
         foreach (var panel in panels)
         {
-            if (panel.Definition.Id == TooltipPanelDefinition.HintId) continue;
             result.Add(new PanelText(panel.Definition.Id, panel.Definition.Order,
-                AddLines(new RichTextBuilder(), panel), panel.Definition.BorderRgb, panel.Definition.ExpandToContent));
+                BuildPanelText(panel), panel.Definition.BorderRgb, panel.Definition.ExpandToContent));
         }
 
         return result;
     }
 
-    /// <summary>The view's own panel: lines extensions added to it, then the usage hints.</summary>
-    private RichTextBuilder BuildHint(TooltipPanel? added)
+    private RichTextBuilder BuildControls()
     {
-        var builder = new RichTextBuilder(60);
-        if (added != null) AddLines(builder, added).AddLine(string.Empty);
         var text = _services.Text;
-        return builder
+        return new RichTextBuilder(60)
             .Section(text.Get("terminal_hint_title"))
             .Hint(text.Get("terminal_hint_left"))
             .Hint(text.Get("terminal_hint_right"))
@@ -1394,8 +1390,9 @@ internal sealed partial class StorageTerminalView : ITerminalView
             .Hint(text.Get("terminal_hint_drag_amount"));
     }
 
-    private RichTextBuilder AddLines(RichTextBuilder builder, TooltipPanel panel)
+    private RichTextBuilder BuildPanelText(TooltipPanel panel)
     {
+        var builder = new RichTextBuilder();
         foreach (var line in panel.Lines)
         {
             var value = Localize(line.TextKey, line.Args);

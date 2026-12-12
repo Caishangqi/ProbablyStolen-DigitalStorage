@@ -415,12 +415,13 @@ public sealed class StackingFeatureTests
     [Test]
     public void UnitTotalTooltip_AddsTheUnitCountOnlyWhenPiecesHoldSeveralUnits()
     {
-        var pipeline = TestPipelines.Of(new UnitTotalTooltip());
+        var pipeline = TestPipelines.Named(new[] { (UnitTotalTooltip.ContributorId, (IStorageStage)new UnitTotalTooltip()) },
+            new[] { StorageTerminalFeature.ItemDetailsPanel });
         var context = Context(new MemoryData(), Array.Empty<string>());
 
         var panels = pipeline.Tooltip(DisplayEntry.Single(new TerminalEntry(new ItemKey("fuel"), 3, "Fuel", "s", totalUnits: 70)),
             context);
-        Assert.That(panels.Single().Definition.Id, Is.EqualTo(TooltipPanelDefinition.HintId));
+        Assert.That(panels.Single().Definition, Is.SameAs(StorageTerminalFeature.ItemDetailsPanel));
         Assert.That(panels.Single().Lines.Single().Args.Single(), Is.EqualTo(70L));
         Assert.That(pipeline.Tooltip(DisplayEntry.Single(new TerminalEntry(new ItemKey("ingot"), 3, "Ingot", "s")), context),
             Is.Empty);
@@ -438,12 +439,13 @@ public sealed class StackingFeatureTests
             [merged.Representative.Key] = new ItemIdentityFallback("UnsupportedGraph", at: "evidence_box", merged: true),
             [alone.Representative.Key] = new ItemIdentityFallback("UnsupportedGraph", at: "evidence_box")
         };
-        var pipeline = TestPipelines.Of(new UnverifiedEntryTooltip(fallbacks));
+        var pipeline = TestPipelines.Named(new[] { (UnverifiedEntryTooltip.ContributorId, (IStorageStage)new UnverifiedEntryTooltip(fallbacks)) },
+            new[] { StorageTerminalFeature.ItemDetailsPanel });
         var context = Context(new MemoryData(), Array.Empty<string>());
 
         var panel = pipeline.Tooltip(merged, context).Single();
 
-        Assert.That(panel.Definition.Id, Is.EqualTo(TooltipPanelDefinition.HintId));
+        Assert.That(panel.Definition, Is.SameAs(StorageTerminalFeature.ItemDetailsPanel));
         Assert.That(panel.Lines.Single().TextKey, Is.EqualTo(UnverifiedEntryTooltip.TextKey));
         Assert.That(pipeline.Tooltip(alone, context), Is.Empty, "An item kept apart needs no warning.");
         Assert.That(pipeline.Tooltip(read, context), Is.Empty);
@@ -593,7 +595,6 @@ public sealed class StackingFeatureTests
             .Select(line => line.Args.Single());
 
         Assert.That(panel.Definition.ExpandToContent, Is.True);
-        Assert.That(TooltipPanelDefinition.Hint.ExpandToContent, Is.False);
         Assert.That(names[0], Is.EqualTo("VARIETY"));
         Assert.That(((LocalizedText)names[1]).TextKey, Is.EqualTo("stacking_field_appraised_value"));
         Assert.That(refreshedNames, Is.EqualTo(new object[] { "VARIETY" }));

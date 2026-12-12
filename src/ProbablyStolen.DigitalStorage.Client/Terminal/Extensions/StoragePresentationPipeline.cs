@@ -32,10 +32,7 @@ public sealed class StoragePresentationPipeline
     {
         _providers = (providers ?? throw new ArgumentNullException(nameof(providers)))
             .OrderBy(provider => provider.Id, StringComparer.Ordinal).ToArray();
-        var byId = new Dictionary<string, TooltipPanelDefinition>(StringComparer.Ordinal)
-        {
-            [TooltipPanelDefinition.HintId] = TooltipPanelDefinition.Hint
-        };
+        var byId = new Dictionary<string, TooltipPanelDefinition>(StringComparer.Ordinal);
         foreach (var panel in panels ?? throw new ArgumentNullException(nameof(panels))) byId[panel.Id] = panel;
         _panels = byId;
         _covers = covers ?? throw new ArgumentNullException(nameof(covers));
@@ -46,9 +43,6 @@ public sealed class StoragePresentationPipeline
     /// <summary>Gets a pipeline without stages: every entry listed, identity projection, no overlays, no added lines.</summary>
     public static StoragePresentationPipeline Empty { get; } = new(Array.Empty<IStorageStageProvider>(),
         Array.Empty<TooltipPanelDefinition>(), (_, _) => false, _ => { });
-
-    /// <summary>Gets the storage view's own panel definition.</summary>
-    public TooltipPanelDefinition HintPanel => _panels[TooltipPanelDefinition.HintId];
 
     /// <summary>Gets a number that changes whenever cached groups, marks or lines must be rebuilt.</summary>
     public long Revision { get; private set; }

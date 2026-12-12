@@ -2,7 +2,6 @@ using System;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Client.Tooltips;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.CategoryTerminal;
-using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Common.Domain.Terminal.Categories;
 using ProbablyStolen.DigitalStorage.Platform.Client.Bus;
 using ProbablyStolen.DigitalStorage.Platform.Client.Rules;
@@ -11,20 +10,18 @@ using UnityEngine;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.CategoryTerminal;
 
-/// <summary>The hover tooltip of a category row, in the lore style and border of the storage slots' hint panel.</summary>
+/// <summary>Shows the lore for a category row.</summary>
 internal sealed class CategoryColumnTooltip : IDisposable
 {
     private readonly ModText _text;
     private readonly RuleText _rules;
-    private readonly UiTooltipStyle _style;
     private IUiTooltip? _tooltip;
     private TerminalCategory? _shown;
 
-    internal CategoryColumnTooltip(ModText text, int? borderRgb)
+    internal CategoryColumnTooltip(ModText text)
     {
         _text = text;
         _rules = new RuleText(text);
-        _style = borderRgb.HasValue ? UiTooltipStyle.Rgb(borderRgb) : UiTooltipStyle.Native;
     }
 
     /// <summary>Shows a category's tooltip at the pointer; the text is built again only when the category changes.</summary>
@@ -34,9 +31,8 @@ internal sealed class CategoryColumnTooltip : IDisposable
         if (_tooltip == null) return;
         if (!ReferenceEquals(category, _shown))
         {
-            var panel = _tooltip.AddPanel(TooltipPanelDefinition.HintId, 0);
+            var panel = _tooltip.AddPanel("category", 0);
             panel.SetRichText(Render(category, displayName));
-            panel.SetStyle(_style);
             _shown = category;
         }
 

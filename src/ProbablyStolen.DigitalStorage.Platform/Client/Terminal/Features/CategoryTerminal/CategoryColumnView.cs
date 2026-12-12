@@ -42,7 +42,7 @@ internal sealed class CategoryColumnView : IStorageSidePanelView
         _scrollbar = scrollbar;
         _clear = clear;
         _input = input;
-        _tooltip = new CategoryColumnTooltip(window.Text, window.StoragePipeline.HintPanel.BorderRgb);
+        _tooltip = new CategoryColumnTooltip(window.Text);
     }
 
     internal int ScrollRow => _model.ScrollRow;

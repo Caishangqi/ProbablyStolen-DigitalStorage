@@ -24,7 +24,7 @@ public sealed class TerminalRegistry
     private readonly Registry<UiDockAction> _actions = new(Identifier.Parse("digital_storage:terminal_actions"));
     private IReadOnlyList<UiDockAction>? _frozenActions;
     private readonly List<IStorageStageProvider> _stages = new();
-    private readonly List<TooltipPanelDefinition> _panels = new() { TooltipPanelDefinition.Hint };
+    private readonly List<TooltipPanelDefinition> _panels = new();
     private readonly Dictionary<string, Func<bool>> _finalBackGuards = new(StringComparer.Ordinal);
     private readonly Dictionary<TerminalRailSide, DockDefinition> _docks = new();
     private readonly List<(TerminalRailSide Side, UiActionScope Scope, string TitleKey)> _dockTitles = new();
@@ -275,10 +275,7 @@ public sealed class TerminalRegistry
         return true;
     }
 
-    /// <summary>
-    /// Adds a tooltip panel next to the native tooltip; a repeated id is refused and logged. The storage view's own
-    /// panel is always registered.
-    /// </summary>
+    /// <summary>Adds a supplemental tooltip panel. A repeated id is refused and logged.</summary>
     public bool AddTooltipPanel(TooltipPanelDefinition panel)
     {
         if (panel == null) throw new ArgumentNullException(nameof(panel));

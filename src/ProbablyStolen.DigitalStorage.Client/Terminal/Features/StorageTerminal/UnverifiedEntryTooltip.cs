@@ -35,7 +35,7 @@ public sealed class UnverifiedEntryTooltip : ITooltipStage
     public void Contribute(DisplayEntry entry, TerminalContext context, EntryAttributes attributes, EntryTooltipSink sink)
     {
         if (entry.Members.Any(member => _identities.FallbackOf(member.Key)?.Merged == true))
-            sink.Body(TooltipPanelDefinition.HintId, TextKey);
+            sink.Body(StorageTerminalFeature.ItemDetailsPanel.Id, TextKey);
     }
 
     // Every window shares this stage; a window letting it go leaves nothing to release.

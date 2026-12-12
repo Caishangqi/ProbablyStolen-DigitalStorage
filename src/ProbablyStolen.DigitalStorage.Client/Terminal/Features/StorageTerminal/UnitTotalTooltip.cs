@@ -26,7 +26,7 @@ public sealed class UnitTotalTooltip : ITooltipStage
     /// <inheritdoc />
     public void Contribute(DisplayEntry entry, TerminalContext context, EntryAttributes attributes, EntryTooltipSink sink)
     {
-        if (entry.TotalUnits > entry.Total) sink.Body(TooltipPanelDefinition.HintId, TextKey, entry.TotalUnits);
+        if (entry.TotalUnits > entry.Total) sink.Body(StorageTerminalFeature.ItemDetailsPanel.Id, TextKey, entry.TotalUnits);
     }
 
     // Every window shares this stage; a window letting it go leaves nothing to release.

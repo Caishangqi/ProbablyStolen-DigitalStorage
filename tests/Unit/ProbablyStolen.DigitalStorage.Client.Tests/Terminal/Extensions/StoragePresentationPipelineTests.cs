@@ -144,17 +144,18 @@ public sealed class StoragePresentationPipelineTests
     public void Tooltip_GroupsLinesByPanelOrderAndSkipsFailuresAndUnknownPanels()
     {
         var log = new List<string>();
+        var details = new TooltipPanelDefinition("details", 0);
         var info = new TooltipPanelDefinition("info", 10);
         var pipeline = TestPipelines.Named(new (string, IStorageStage)[]
         {
-            ("b", new FakeContributor(2, "info", "second")), ("a", new FakeContributor(1, TooltipPanelDefinition.HintId, "first")),
+            ("b", new FakeContributor(2, "info", "second")), ("a", new FakeContributor(1, details.Id, "first")),
             ("c", new FakeContributor(3, "info", "third")), ("x", new FakeContributor(0, "info", null)),
             ("lost", new FakeContributor(4, "nobody", "lost"))
-        }, new[] { info }, log.Add);
+        }, new[] { info, details }, log.Add);
 
         var panels = pipeline.Tooltip(DisplayEntry.Single(Apple), Context());
 
-        Assert.That(panels.Select(panel => panel.Definition.Id), Is.EqualTo(new[] { TooltipPanelDefinition.HintId, "info" }));
+        Assert.That(panels.Select(panel => panel.Definition), Is.EqualTo(new[] { details, info }));
         Assert.That(panels[1].Lines.Select(line => line.TextKey), Is.EqualTo(new[] { "second", "third" }));
         Assert.That(panels[1].Definition, Is.SameAs(info));
         Assert.That(log.Count(line => line.Contains("failed=tooltip")), Is.EqualTo(1));
@@ -169,7 +170,6 @@ public sealed class StoragePresentationPipelineTests
 
         Assert.That(pipeline.Tooltip(DisplayEntry.Single(Apple), Context()).Select(panel => panel.Definition.Id),
             Is.EqualTo(new[] { "info" }));
-        Assert.That(pipeline.HintPanel, Is.SameAs(TooltipPanelDefinition.Hint));
     }
 
     [Test]
@@ -178,7 +178,6 @@ public sealed class StoragePresentationPipelineTests
         Assert.That(new TooltipPanelDefinition("p", 0).BorderRgb, Is.Null);
         Assert.That(new TooltipPanelDefinition("q", 0, 0xC3A6FF).BorderRgb, Is.EqualTo(0xC3A6FF));
         Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _ = new TooltipPanelDefinition("p", 0, -1)));
-        Assert.That(TooltipPanelDefinition.Hint.BorderRgb, Is.Null);
     }
 
     [Test]
@@ -306,8 +305,8 @@ public sealed class StoragePresentationPipelineTests
         Assert.Throws<ArgumentException>(new Action(() => registry.AddStorageStage(
             StorageStages.Shared("screen", UiActionScope.Screen("page"), new FakeDecorator(0)))));
         Assert.That(registry.AddTooltipPanel(new TooltipPanelDefinition("info", 10)), Is.True);
-        Assert.That(registry.AddTooltipPanel(new TooltipPanelDefinition(TooltipPanelDefinition.HintId, 5)), Is.False);
-        Assert.That(registry.TooltipPanels.Select(panel => panel.Id), Is.EqualTo(new[] { TooltipPanelDefinition.HintId, "info" }));
+        Assert.That(registry.AddTooltipPanel(new TooltipPanelDefinition("info", 5)), Is.False);
+        Assert.That(registry.TooltipPanels.Select(panel => panel.Id), Is.EqualTo(new[] { "info" }));
         Assert.That(registry.StorageStages.Select(stage => stage.Id), Is.EqualTo(new[] { "x" }));
         registry.Freeze();
         Assert.Throws<InvalidOperationException>(new Action(() => registry.AddStorageStage(

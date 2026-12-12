@@ -9,9 +9,6 @@ namespace ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 /// </summary>
 public sealed class TooltipPanelDefinition
 {
-    /// <summary>The id of the storage view's own panel, which also carries the usage hints.</summary>
-    public const string HintId = "hint";
-
     /// <summary>Creates a panel definition; the border color is 0xRRGGBB, and without one the game's own border is used.</summary>
     public TooltipPanelDefinition(string id, int order, int? borderRgb = null, bool expandToContent = false)
     {
@@ -20,9 +17,6 @@ public sealed class TooltipPanelDefinition
         BorderRgb = borderRgb.HasValue ? Rgb(borderRgb.Value, nameof(borderRgb)) : null;
         ExpandToContent = expandToContent;
     }
-
-    /// <summary>Gets the storage view's own panel, which also carries the usage hints.</summary>
-    public static TooltipPanelDefinition Hint { get; } = new(HintId, 0);
 
     /// <summary>Gets the unique id lines refer to.</summary>
     public string Id { get; }

@@ -16,6 +16,8 @@ internal interface ITerminalViewSettings
 
     TerminalSize Size { get; set; }
 
+    bool HideOperationHints { get; }
+
     TerminalSize PartitionSize { get; set; }
 
     ExtractionPreference ExtractionPreference { get; set; }

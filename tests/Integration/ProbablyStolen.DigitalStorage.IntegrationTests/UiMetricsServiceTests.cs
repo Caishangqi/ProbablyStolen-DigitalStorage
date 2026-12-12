@@ -163,6 +163,7 @@ public sealed class UiMetricsServiceTests
         public TerminalSortOrder SortOrder { get; set; }
         public TerminalSortDirection SortDirection { get; set; }
         public TerminalSize Size { get; set; } = TerminalSize.Medium;
+        public bool HideOperationHints => false;
         public TerminalSize PartitionSize { get; set; } = TerminalSize.Tall;
         public ExtractionPreference ExtractionPreference { get; set; }
 

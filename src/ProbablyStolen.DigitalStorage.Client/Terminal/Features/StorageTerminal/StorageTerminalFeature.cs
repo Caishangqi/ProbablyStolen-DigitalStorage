@@ -16,6 +16,8 @@ public static class StorageTerminalFeature
     /// <summary>The key of the view name.</summary>
     public const string TranslationKey = "terminal_view_storage";
 
+    internal static TooltipPanelDefinition ItemDetailsPanel { get; } = new("digital_storage:stored_item_info", 0);
+
     /// <summary>The sort order setting name, which is also its existing global config key.</summary>
     public const string SortByName = "terminal_view_sort";
 
@@ -57,6 +59,7 @@ public static class StorageTerminalFeature
             "button_terminal_storage", _ => true, createView));
         registry.AddSetting(SortBy, 0, UiActionPlacement.Rail(TerminalRailSide.Left), UiActionScope.View(TerminalRegistry.StorageTerminalName));
         registry.AddSetting(SortDirection, 10, UiActionPlacement.Rail(TerminalRailSide.Left), UiActionScope.View(TerminalRegistry.StorageTerminalName));
+        registry.AddTooltipPanel(ItemDetailsPanel);
         registry.AddStorageStage(StorageStages.Shared(UnitTotalTooltip.ContributorId,
             UiActionScope.View(TerminalRegistry.StorageTerminalName), new UnitTotalTooltip()));
     }
