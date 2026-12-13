@@ -64,6 +64,51 @@ public sealed class DsStockingTargetsTests
     }
 
     [Test]
+    public void MerchantWaterCandidates_ResolvesTheExactCandidateBuilderShape()
+    {
+        var methods = DsStockingTargets.StockerMethods();
+        var candidate = typeof(global::DsStocking.Stocker.Candidate);
+
+        var target = DsStockingTargets.MerchantWaterCandidates(methods, candidate);
+
+        Assert.That(target, Is.Not.Null);
+        Assert.That(DsStockingTargets.MerchantWaterCandidates(methods, typeof(global::DsStocking.Found)), Is.Null);
+    }
+
+    [Test]
+    public void PurchaseScan_RecognizesRefillHelpersOnlyAfterWaterPreparationAndPlacement()
+    {
+        var stocker = DsStockingTargets.StockerMethods();
+        var collect = DsStockingTargets.Collect(DsStockingTargets.SourcesMethods(), typeof(global::DsStocking.Found))!;
+        var putUp = DsStockingTargets.PutUp(stocker)!;
+        var water = AccessTools.Method(typeof(global::DsStocking.WaterChain), nameof(global::DsStocking.WaterChain.TryPrepare))!;
+        var helper = DsStockingTargets.MerchantWaterCandidates(stocker, typeof(global::DsStocking.Stocker.Candidate))!;
+        var helperCalls = new[] { collect };
+
+        var expected = new[] { collect, putUp, water, helper };
+        Assert.That(DsStockingTargets.TryPurchaseScan(expected, collect, putUp, helper, helperCalls,
+            out var scan, out var waterTarget), Is.True);
+        Assert.That(scan, Is.Zero);
+        Assert.That(waterTarget, Is.EqualTo(water));
+
+        foreach (var invalid in new[]
+        {
+            new[] { collect, water, putUp, helper },
+            new[] { collect, putUp, helper, water },
+            new[] { collect, putUp, water, helper, collect }
+        })
+        {
+            Assert.That(DsStockingTargets.TryPurchaseScan(invalid, collect, putUp, helper, helperCalls,
+                out _, out _), Is.False);
+        }
+
+        Assert.That(DsStockingTargets.TryPurchaseScan(expected, collect, putUp, helper,
+            Array.Empty<MethodInfo>(), out _, out _), Is.False);
+        Assert.That(DsStockingTargets.TryPurchaseScan(expected, collect, putUp, helper,
+            new[] { collect, collect }, out _, out _), Is.False);
+    }
+
+    [Test]
     public void Barter_AbsentIsOptionalButAssignableParametersDoNotMatch()
     {
         var methods = DsStockingTargets.StockerMethods();

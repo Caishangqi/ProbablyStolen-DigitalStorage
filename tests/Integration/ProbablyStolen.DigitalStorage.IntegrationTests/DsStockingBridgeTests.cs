@@ -136,7 +136,7 @@ public sealed class DsStockingBridgeTests
 
         if (refillsWater && !hasRefillScan)
         {
-            Assert.That(registration.Failure, Does.Contain("water refill call"));
+            Assert.That(registration.Failure, Is.EqualTo("purchase_scan_mismatch"));
             Assert.That(registration.Patches, Is.Empty);
             return;
         }
@@ -210,6 +210,56 @@ public sealed class DsStockingBridgeTests
         new(OpCodes.Sub), new(OpCodes.Stloc_3), new(OpCodes.Ldloc_0), new(OpCodes.Ldloc_2),
         new(OpCodes.Stfld, DsStockingTargets.MaxSellUnits())
     };
+
+    [Test]
+    public void MerchantWaterCandidateScan_UsesInitialDigitalScanAndLeavesRefillCandidatesNative()
+    {
+        var stocker = DsStockingTargets.StockerMethods();
+        var notify = DsStockingTargets.RunAndNotify(stocker)!;
+        var run = DsStockingTargets.Run(stocker)!;
+        var putUp = DsStockingTargets.PutUp(stocker)!;
+        var sendBack = DsStockingTargets.SendBack(stocker)!;
+        var putBack = DsStockingTargets.PutBack(stocker)!;
+        Assert.That(DsStockingTargets.TryRunBarter(stocker, out var barter), Is.True);
+        Assert.That(barter, Is.Not.Null);
+        var reserves = DsStockingTargets.ApplyReserves(stocker, typeof(global::DsStocking.Stocker.Candidate))!;
+        var collect = DsStockingTargets.Collect(DsStockingTargets.SourcesMethods(), typeof(global::DsStocking.Found))!;
+        var water = AccessTools.Method(typeof(global::DsStocking.WaterChain), nameof(global::DsStocking.WaterChain.TryPrepare))!;
+        var merchantWater = DsStockingTargets.MerchantWaterCandidates(stocker, typeof(global::DsStocking.Stocker.Candidate))!;
+        var runCalls = new[] { barter!, collect, putUp, water, merchantWater, reserves };
+        var instructions = new Dictionary<MethodBase, MethodInfo[]>
+        {
+            [notify] = new[] { run },
+            [run] = runCalls,
+            [putUp] = new[] { sendBack },
+            [sendBack] = new[] { putBack },
+            [putBack] = Array.Empty<MethodInfo>(),
+            [barter!] = new[] { collect, DsStockingTargets.CalledMethod(OpCodes.Call, AccessTools.Method(typeof(GraphUtils), nameof(GraphUtils.TryAcceptAll)))! },
+            [reserves] = Array.Empty<MethodInfo>(),
+            [merchantWater] = new[] { collect }
+        };
+        PatchProcessor.MethodBody = method => instructions[method]
+            .Select(call => new KeyValuePair<OpCode, object>(OpCodes.Call, call));
+        var registration = new IntegrationRegistration("0.8.0", _runtime, "digital_storage:ds_stocking", _log);
+
+        new DsStockingPlugin().Register(registration);
+
+        Assert.That(registration.Failure, Is.Null);
+        var runPatch = registration.Patches.Single(patch => Equals(patch.Target, run));
+        Assert.That(runPatch.Transpiler, Is.EqualTo(DsStockingPatches.AddNetworkGoodsToScanMethod));
+        Assert.That(registration.Patches.Any(patch => Equals(patch.Target, merchantWater)), Is.False,
+            "The helper builds candidates only for bottles produced by water preparation.");
+        Assert.That(registration.Patches.Single(patch => Equals(patch.Target, water)).Prefix,
+            Is.EqualTo(DsStockingPatches.WaterPreparationPrefixMethod));
+
+        var runInstructions = runCalls.Select(call => new CodeInstruction(OpCodes.Call, call));
+        var code = DsStockingPatches.AddNetworkGoodsToScan(runInstructions, run).ToArray();
+        var scanIndex = Array.FindIndex(code, instruction => instruction.Calls(collect));
+
+        Assert.That(DsStockingPatches.RewrittenIn(run).Scans, Is.EqualTo(1));
+        Assert.That(code[scanIndex + 2].operand, Is.EqualTo(AccessTools.Method(typeof(DsStockingPatches), nameof(DsStockingPatches.AddNetworkGoods))));
+        Assert.That(DsStockingPatches.RewrittenIn(merchantWater).Scans, Is.Zero);
+    }
 
     [Test]
     public void PurchaseRewrite_LeavesAnUnrecognizedOrChangedScanUnpatched()

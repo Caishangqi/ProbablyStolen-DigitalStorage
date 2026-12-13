@@ -73,6 +73,20 @@ internal static class DsStockingTargets
         return target != null || !HasMethod(methods, name);
     }
 
+    internal static MethodInfo? MerchantWaterCandidates(IReadOnlyList<MethodInfo> methods, Type candidateType) =>
+        FindUnique(methods, "AppendMerchantWaterCandidates", method =>
+        {
+            var parameters = method.GetParameters();
+            return method.ReturnType == typeof(void) && parameters.Length == 7 &&
+                parameters[0].ParameterType == typeof(StoreClient) &&
+                parameters[1].ParameterType == typeof(HashSet<GameItem>) &&
+                parameters[2].ParameterType.IsGenericType &&
+                parameters[2].ParameterType.GetGenericTypeDefinition() == typeof(List<>) &&
+                parameters[2].ParameterType.GetGenericArguments()[0] == candidateType &&
+                parameters[3].ParameterType == typeof(bool) && parameters[4].ParameterType == typeof(bool) &&
+                parameters[5].ParameterType == typeof(bool) && parameters[6].ParameterType == typeof(int);
+        });
+
     internal static ConstructorInfo? FoundConstructor() => AccessTools.Constructor(AccessTools.TypeByName("DsStocking.Found"));
 
     internal static FieldInfo? FoundItem() => AccessTools.Field("DsStocking.Found:Item");
@@ -117,6 +131,11 @@ internal static class DsStockingTargets
         opcode == OpCodes.Call || opcode == OpCodes.Callvirt ? operand as MethodInfo : null;
 
     internal static bool TryPurchaseScan(MethodInfo?[] calls, MethodInfo collect, MethodInfo putUp,
+        out int scan, out MethodInfo? waterPreparation) =>
+        TryPurchaseScan(calls, collect, putUp, null, Array.Empty<MethodInfo>(), out scan, out waterPreparation);
+
+    internal static bool TryPurchaseScan(MethodInfo?[] calls, MethodInfo collect, MethodInfo putUp,
+        MethodInfo? merchantWaterCandidates, IReadOnlyList<MethodInfo> merchantWaterCalls,
         out int scan, out MethodInfo? waterPreparation)
     {
         scan = Array.IndexOf(calls, collect);
@@ -126,13 +145,24 @@ internal static class DsStockingTargets
 
         var refillScan = Array.IndexOf(calls, collect, scan + 1);
         var waterCall = Array.FindIndex(calls, scan + 1, IsWaterPreparationCall);
-        if (refillScan < 0) return waterCall < 0;
+        if (refillScan >= 0)
+        {
+            if (waterCall <= placement || waterCall >= refillScan || Array.IndexOf(calls, collect, refillScan + 1) >= 0 ||
+                Array.FindIndex(calls, waterCall + 1, IsWaterPreparationCall) >= 0 ||
+                calls[waterCall] is not { } legacyWater || !IsWaterPreparation(legacyWater, collect.ReturnType)) return false;
+            waterPreparation = legacyWater;
+            return merchantWaterCandidates == null || !calls.Any(call => Equals(call, merchantWaterCandidates));
+        }
 
-        // Only the scan after the merchant's water preparation reads newly filled bottles for the next pass.
-        if (waterCall <= placement || waterCall >= refillScan || Array.IndexOf(calls, collect, refillScan + 1) >= 0 ||
-            Array.FindIndex(calls, waterCall + 1, IsWaterPreparationCall) >= 0 ||
-            calls[waterCall] is not { } water || !IsWaterPreparation(water, collect.ReturnType)) return false;
-        waterPreparation = water;
+        if (waterCall < 0) return merchantWaterCandidates == null || !calls.Any(call => Equals(call, merchantWaterCandidates));
+        if (waterCall <= placement || merchantWaterCandidates == null || Array.FindIndex(calls, waterCall + 1,
+                call => Equals(call, merchantWaterCandidates)) < 0 ||
+            calls.Count(call => Equals(call, merchantWaterCandidates)) != 1 ||
+            merchantWaterCalls.Count(call => Equals(call, collect)) != 1 ||
+            calls.Skip(waterCall + 1).Any(call => Equals(call, collect)) ||
+            calls[waterCall] is not { } merchantWater || !IsWaterPreparation(merchantWater, collect.ReturnType)) return false;
+
+        waterPreparation = merchantWater;
         return true;
     }
 

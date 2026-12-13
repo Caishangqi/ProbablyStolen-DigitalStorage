@@ -22,6 +22,9 @@ namespace DsStocking
 
         internal static Report Run() => throw new NotSupportedException();
 
+        internal static void AppendMerchantWaterCandidates(StoreClient client, HashSet<GameItem> bottles,
+            List<Candidate> candidates, bool security, bool heat, bool markup, int markupPercent) => throw new NotSupportedException();
+
         internal static void ApplyReserves(List<Candidate> candidates, Dictionary<string, Left> lefts, bool variety,
             int evidencePercent, bool smartHeat, bool lowDensity) => throw new NotSupportedException();
 

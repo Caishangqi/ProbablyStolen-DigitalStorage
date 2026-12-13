@@ -89,6 +89,13 @@ public sealed class DsStockingPlugin : IntegrationPlugin, IIntegrationVersionPol
 
         var maxSellUnits = DsStockingTargets.MaxSellUnits();
         var candidateType = putUp.GetParameters()[0].ParameterType;
+        var merchantWaterCandidates = DsStockingTargets.MerchantWaterCandidates(stocker, candidateType);
+        if (DsStockingTargets.HasMethod(stocker, "AppendMerchantWaterCandidates") && merchantWaterCandidates == null)
+        {
+            registration.Fail("merchant_water_candidate_method_mismatch");
+            return;
+        }
+
         var reserves = DsStockingTargets.ApplyReserves(stocker, candidateType);
         if ((maxSellUnits != null || DsStockingTargets.HasMethod(stocker, "ApplyReserves")) &&
             (maxSellUnits is not { IsStatic: false, IsInitOnly: false } || maxSellUnits.FieldType != typeof(int) ||
@@ -99,7 +106,7 @@ public sealed class DsStockingPlugin : IntegrationPlugin, IIntegrationVersionPol
             return;
         }
 
-        if (DsStockingPatches.Resolve(sources, barter, putUp, maxSellUnits) is { } reason)
+        if (DsStockingPatches.Resolve(sources, barter, putUp, maxSellUnits, merchantWaterCandidates) is { } reason)
         {
             registration.Fail(reason);
             return;
@@ -107,7 +114,7 @@ public sealed class DsStockingPlugin : IntegrationPlugin, IIntegrationVersionPol
 
         if (!DsStockingPatches.ResolvePurchaseScan(runCalls))
         {
-            registration.Fail("the purchase candidate scan or water refill call is incompatible or ambiguous");
+            registration.Fail("purchase_scan_mismatch");
             return;
         }
 

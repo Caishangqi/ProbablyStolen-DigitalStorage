@@ -29,6 +29,8 @@ public static class DsStockingPatches
     private static MethodInfo? _barter;
     private static MethodInfo? _purchase;
     private static MethodInfo? _waterPreparation;
+    private static MethodInfo? _merchantWaterCandidates;
+    private static IReadOnlyList<MethodInfo> _merchantWaterCalls = Array.Empty<MethodInfo>();
     private static FieldInfo? _maxSellUnits;
     private static FieldInfo? _candidateFound;
     private static FieldInfo? _candidateUnits;
@@ -37,7 +39,7 @@ public static class DsStockingPatches
 
     /// <summary>Resolves the candidate type and scan together so the transpiler matches the checked call.</summary>
     internal static string? Resolve(IReadOnlyList<MethodInfo> sources, MethodInfo? barter = null,
-        MethodInfo? purchase = null, FieldInfo? maxSellUnits = null)
+        MethodInfo? purchase = null, FieldInfo? maxSellUnits = null, MethodInfo? merchantWaterCandidates = null)
     {
         var create = DsStockingTargets.FoundConstructor();
         var item = DsStockingTargets.FoundItem();
@@ -71,6 +73,8 @@ public static class DsStockingPatches
         _barter = barter;
         _purchase = purchase;
         _waterPreparation = null;
+        _merchantWaterCandidates = merchantWaterCandidates;
+        _merchantWaterCalls = Array.Empty<MethodInfo>();
         _maxSellUnits = maxSellUnits;
         _candidateFound = candidateFound;
         _candidateUnits = candidateUnits;
@@ -83,8 +87,15 @@ public static class DsStockingPatches
     internal static bool ResolvePurchaseScan(IEnumerable<KeyValuePair<OpCode, object>> instructions)
     {
         var calls = instructions.Select(pair => DsStockingTargets.CalledMethod(pair.Key, pair.Value)).ToArray();
-        return _collect is { } collect && _purchase is { } purchase &&
-            DsStockingTargets.TryPurchaseScan(calls, collect, purchase, out _, out _waterPreparation);
+        var merchantWaterCalls = _merchantWaterCandidates != null && calls.Contains(_merchantWaterCandidates)
+            ? PatchProcessor.ReadMethodBody(_merchantWaterCandidates)
+                .Select(pair => DsStockingTargets.CalledMethod(pair.Key, pair.Value)).Where(method => method != null).Cast<MethodInfo>().ToArray()
+            : Array.Empty<MethodInfo>();
+        var valid = _collect is { } collect && _purchase is { } purchase &&
+            DsStockingTargets.TryPurchaseScan(calls, collect, purchase, _merchantWaterCandidates,
+                merchantWaterCalls, out _, out _waterPreparation);
+        _merchantWaterCalls = merchantWaterCalls;
+        return valid;
     }
 
     internal static MethodInfo? WaterPreparation => _waterPreparation;
@@ -140,7 +151,8 @@ public static class DsStockingPatches
         {
             var calls = code.Select(instruction => DsStockingTargets.CalledMethod(instruction.opcode, instruction.operand)).ToArray();
             if (_purchase is not { } purchase ||
-                !DsStockingTargets.TryPurchaseScan(calls, collect, purchase, out scan, out var waterPreparation) ||
+                !DsStockingTargets.TryPurchaseScan(calls, collect, purchase, _merchantWaterCandidates,
+                    _merchantWaterCalls, out scan, out var waterPreparation) ||
                 !Equals(waterPreparation, _waterPreparation)) return code;
         }
 
