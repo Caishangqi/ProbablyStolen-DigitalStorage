@@ -171,6 +171,6 @@ public sealed class TerminalDragBatchTests
     }
 
     private static IReadOnlyList<ProjectedGroup> ByIdentifier(IReadOnlyList<TerminalEntry> entries) =>
-        entries.GroupBy(entry => entry.Key.Identifier)
+        entries.GroupBy(entry => entry.Item.Identifier)
             .Select(group => new ProjectedGroup("id:" + group.Key, group.ToArray())).ToArray();
 }

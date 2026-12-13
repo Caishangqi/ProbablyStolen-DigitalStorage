@@ -45,7 +45,7 @@ public enum StorageGood
 /// <summary>One good offered for sale.</summary>
 public sealed class StorageOffer
 {
-    private StorageOffer(StorageGood good, StorageCellTier? tier, ModuleQuality quality)
+    private StorageOffer(StorageGood good, StorageTier? tier, ModuleQuality quality)
     {
         Good = good;
         Tier = tier;
@@ -56,7 +56,7 @@ public sealed class StorageOffer
     public StorageGood Good { get; }
 
     /// <summary>Gets the component tier; set only for <see cref="StorageGood.Component"/>.</summary>
-    public StorageCellTier? Tier { get; }
+    public StorageTier? Tier { get; }
 
     /// <summary>Gets the module quality; meaningful only for <see cref="StorageGood.TypeLimitModule"/>.</summary>
     public ModuleQuality Quality { get; }
@@ -89,7 +89,7 @@ public sealed class StorageOffer
     public static StorageOffer AdvancedLogistics { get; } = new(StorageGood.AdvancedLogisticsModule, null, ModuleQuality.Common);
 
     /// <summary>Creates a component offer.</summary>
-    public static StorageOffer Component(StorageCellTier tier) =>
+    public static StorageOffer Component(StorageTier tier) =>
         new(StorageGood.Component, tier ?? throw new ArgumentNullException(nameof(tier)), ModuleQuality.Common);
 
     /// <summary>Creates a type limit module offer.</summary>
@@ -183,9 +183,9 @@ public static class DigitalStorageOffers
 
     private static int Week(int dayCounter) => Math.Max(0, dayCounter) / 7;
 
-    private static StorageCellTier Tier(string name)
+    private static StorageTier Tier(string name)
     {
-        foreach (var tier in StorageCellTier.All)
+        foreach (var tier in StorageTier.All)
         {
             if (tier.Name == name) return tier;
         }

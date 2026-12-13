@@ -8,9 +8,9 @@ internal sealed class MaterialItem
     internal const int Height = 2;
     internal const string NameKey = "item_cell_housing_name";
     internal const string DescriptionKey = "item_cell_housing_desc";
-    private readonly StorageCellItem _cell;
+    private readonly BasicStorageCell _cell;
 
-    internal MaterialItem(StorageCellItem cell)
+    internal MaterialItem(BasicStorageCell cell)
     {
         _cell = cell;
     }

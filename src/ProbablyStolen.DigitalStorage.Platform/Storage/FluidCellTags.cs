@@ -1,0 +1,80 @@
+using System;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
+
+namespace ProbablyStolen.DigitalStorage.Platform.Storage;
+
+/// <summary>
+/// Reads and writes the tags that make a cell a fluid cell: the content marker, the fluid format version, the
+/// partition and the slot-to-bucket bindings. The page layout stays in <see cref="CellTags"/>. Like those tags they are
+/// part of the native <c>itemState</c> and saved with the cell. Values that cannot be read are reported, never
+/// rewritten, so a damaged cell becomes unavailable instead of empty.
+/// </summary>
+internal static class FluidCellTags
+{
+    internal const string ContentTag = "digital_storage.content";
+    internal const string SchemaTag = "digital_storage.fluid_schema";
+    internal const string PartitionTag = "digital_storage.fluid_partition";
+    internal const string BindingsTag = "digital_storage.fluid_bindings";
+
+    /// <summary>Gets whether the item carries the fluid content marker.</summary>
+    internal static bool IsFluid(GameItem cell) =>
+        cell.IsTag(ContentTag) && cell.GetTagReadonly(ContentTag).GetString() == FluidCellSchema.ContentValue;
+
+    /// <summary>Gets the fluid format version, or null when the tag is missing.</summary>
+    internal static int? ReadSchema(GameItem cell) =>
+        cell.IsTag(SchemaTag) ? cell.GetTagReadonly(SchemaTag).GetInt() : null;
+
+    /// <summary>
+    /// Marks a new fluid cell or housing with the current format, no partition and no buckets. Loading replaces the
+    /// factory's item state with the saved one, so saved cells keep their own values.
+    /// </summary>
+    internal static void WriteNew(GameItem cell)
+    {
+        cell.ModifyTag(ContentTag, state => state.Enable().SetString(FluidCellSchema.ContentValue));
+        cell.ModifyTag(SchemaTag, state => state.Enable().SetInt(FluidCellSchema.Current));
+        WriteBindings(cell, FluidBucketBinding.None);
+    }
+
+    /// <summary>
+    /// Reads the partition for a cell with <paramref name="capacity"/> rule slots. A missing tag is an empty partition;
+    /// text that does not parse gives false.
+    /// </summary>
+    internal static bool TryReadPartition(GameItem cell, int capacity, out FluidPartitionConfig? config)
+    {
+        if (!cell.IsTag(PartitionTag))
+        {
+            config = FluidPartitionConfig.Empty(capacity);
+            return true;
+        }
+
+        return FluidPartitionCodec.TryParse(cell.GetTagReadonly(PartitionTag).GetString(), capacity, out config);
+    }
+
+    internal static void WritePartition(GameItem cell, FluidPartitionConfig config)
+    {
+        if (config == null) throw new ArgumentNullException(nameof(config));
+        var text = FluidPartitionCodec.Format(config);
+        cell.ModifyTag(PartitionTag, state => state.Enable().SetString(text));
+        CellPages.QueueInventoryChange(cell);
+    }
+
+    /// <summary>Gets whether the cell has a partition tag with at least one rule slot, readable or not.</summary>
+    internal static bool HasPartition(GameItem cell) =>
+        cell.IsTag(PartitionTag) &&
+        !(FluidPartitionCodec.TryParse(cell.GetTagReadonly(PartitionTag).GetString(), int.MaxValue, out var config) &&
+          config!.IsEmpty);
+
+    /// <summary>Reads the bucket bindings; a missing or malformed tag gives false.</summary>
+    internal static bool TryReadBindings(GameItem cell, out FluidBucketBinding? binding)
+    {
+        binding = null;
+        return cell.IsTag(BindingsTag) && FluidBucketBinding.TryParse(cell.GetTagReadonly(BindingsTag).GetString(), out binding);
+    }
+
+    internal static void WriteBindings(GameItem cell, FluidBucketBinding binding)
+    {
+        if (binding == null) throw new ArgumentNullException(nameof(binding));
+        var text = binding.Format();
+        cell.ModifyTag(BindingsTag, state => state.Enable().SetString(text));
+    }
+}

@@ -12,7 +12,10 @@ public enum PageKind
     Legacy = 1,
 
     /// <summary>A single-row strip whose slots all share one bounding size.</summary>
-    Strip = 2
+    Strip = 2,
+
+    /// <summary>A page exactly the size of one internal fluid bucket, holding only that bucket.</summary>
+    Bucket = 3
 }
 
 /// <summary>Size and slot shape of one native page.</summary>
@@ -47,6 +50,15 @@ public readonly struct PageGeometry : IEquatable<PageGeometry>
         return new PageGeometry(PageKind.Strip, checked(slotSize.Width * slotCount), slotSize.Height, slotSize, slotCount);
     }
 
+    /// <summary>Creates the page of one internal fluid bucket of <paramref name="size"/>.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The size is outside the strip slot limits.</exception>
+    public static PageGeometry Bucket(BoundingSize size)
+    {
+        if (!StripLayout.Fits(size))
+            throw new ArgumentOutOfRangeException(nameof(size), size, "The bucket size is outside the page limits.");
+        return new PageGeometry(PageKind.Bucket, size.Width, size.Height, size, 1);
+    }
+
     /// <summary>Gets the page role.</summary>
     public PageKind Kind { get; }
 
@@ -56,10 +68,10 @@ public readonly struct PageGeometry : IEquatable<PageGeometry>
     /// <summary>Gets the page height in grid cells.</summary>
     public int Height { get; }
 
-    /// <summary>Gets the slot bounding size of a strip page; default for anchor and legacy pages.</summary>
+    /// <summary>Gets the slot bounding size of a strip or bucket page; default for anchor and legacy pages.</summary>
     public BoundingSize SlotSize { get; }
 
-    /// <summary>Gets the slot count of a strip page; zero for anchor and legacy pages.</summary>
+    /// <summary>Gets the slot count of a strip page, one for a bucket page; zero for anchor and legacy pages.</summary>
     public int SlotCount { get; }
 
     /// <inheritdoc />
@@ -73,5 +85,10 @@ public readonly struct PageGeometry : IEquatable<PageGeometry>
     public override int GetHashCode() => HashCode.Combine(Kind, Width, Height, SlotSize, SlotCount);
 
     /// <inheritdoc />
-    public override string ToString() => Kind == PageKind.Strip ? $"S{SlotSize}x{SlotCount}" : Kind.ToString();
+    public override string ToString() => Kind switch
+    {
+        PageKind.Strip => $"S{SlotSize}x{SlotCount}",
+        PageKind.Bucket => $"B{SlotSize}",
+        _ => Kind.ToString()
+    };
 }

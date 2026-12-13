@@ -176,7 +176,7 @@ public sealed class CellCallbackIntegrationTests
     [Test]
     public void AssemblyAndRemoval_AllTiers_PreserveComponentAndPresentMatchingHost()
     {
-        foreach (var tier in StorageCellTier.All)
+        foreach (var tier in StorageTier.All)
         {
             var cell = new NativeCellBoundary();
             var component = new PhysicalTestItem { Id = tier.ComponentId };

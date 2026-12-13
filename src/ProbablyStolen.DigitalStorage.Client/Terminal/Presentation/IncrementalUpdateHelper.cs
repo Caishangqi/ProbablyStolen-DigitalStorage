@@ -7,17 +7,17 @@ namespace ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 /// <summary>Assigns stable client serials and collects key changes for one inventory update batch.</summary>
 public sealed class IncrementalUpdateHelper
 {
-    private readonly Dictionary<ItemKey, long> _serials = new();
-    private readonly Dictionary<long, ItemKey> _keys = new();
-    private readonly HashSet<ItemKey> _changes = new();
+    private readonly Dictionary<Key, long> _serials = new();
+    private readonly Dictionary<long, Key> _keys = new();
+    private readonly HashSet<Key> _changes = new();
     private long _serial;
     private bool _fullUpdate = true;
 
     /// <summary>Finds the stable serial assigned to a key, if it has one.</summary>
-    public long? GetSerial(ItemKey key) => _serials.TryGetValue(key, out var serial) ? serial : null;
+    public long? GetSerial(Key key) => _serials.TryGetValue(key, out var serial) ? serial : null;
 
     /// <summary>Gets or assigns the serial used by the client repository for a key.</summary>
-    public long GetOrAssignSerial(ItemKey key)
+    public long GetOrAssignSerial(Key key)
     {
         if (_serials.TryGetValue(key, out var serial)) return serial;
         serial = checked(++_serial);
@@ -27,7 +27,7 @@ public sealed class IncrementalUpdateHelper
     }
 
     /// <summary>Finds the key represented by a serial, if it remains assigned.</summary>
-    public ItemKey? GetBySerial(long serial) => _keys.TryGetValue(serial, out var key) ? key : null;
+    public Key? GetBySerial(long serial) => _keys.TryGetValue(serial, out var key) ? key : null;
 
     /// <summary>Clears pending key changes and requests a full client update.</summary>
     public void Clear()
@@ -46,14 +46,14 @@ public sealed class IncrementalUpdateHelper
     }
 
     /// <summary>Marks a key as changed in the pending update batch.</summary>
-    public void AddChange(ItemKey key)
+    public void AddChange(Key key)
     {
         _changes.Remove(key);
         _changes.Add(key);
     }
 
     /// <summary>Removes a key's serial assignment after its removal update is committed.</summary>
-    public void RemoveSerial(ItemKey key)
+    public void RemoveSerial(Key key)
     {
         if (!_serials.Remove(key, out var serial)) return;
         _keys.Remove(serial);
@@ -73,5 +73,5 @@ public sealed class IncrementalUpdateHelper
     public bool IsFullUpdate() => _fullUpdate;
 
     /// <summary>Returns a snapshot of keys changed in the pending batch.</summary>
-    public IReadOnlyList<ItemKey> ChangedKeys() => _changes.ToArray();
+    public IReadOnlyList<Key> ChangedKeys() => _changes.ToArray();
 }

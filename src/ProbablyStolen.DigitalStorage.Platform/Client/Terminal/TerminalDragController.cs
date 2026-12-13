@@ -188,7 +188,7 @@ internal sealed class TerminalDragController
         var whole = (int)Math.Max(int.MinValue, Math.Min(int.MaxValue, Math.Truncate(_wheelRemainder)));
         _wheelRemainder -= whole;
         if (!IsCurrent(point) || !TryAvailable(out var available)) { Cancel(); return; }
-        _amount.ApplyWheel(whole, available);
+        _amount.ApplyWheel(whole, available, DragAmountModel.Pieces);
         Move(point);
     }
 
@@ -360,5 +360,5 @@ internal sealed class TerminalDragController
         return available > 0;
     }
 
-    private bool ClampAmount() => TryAvailable(out var available) && _amount.ApplyWheel(0, available) > 0;
+    private bool ClampAmount() => TryAvailable(out var available) && _amount.ApplyWheel(0, available, DragAmountModel.Pieces) > 0;
 }

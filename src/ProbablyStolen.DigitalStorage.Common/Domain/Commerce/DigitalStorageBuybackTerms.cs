@@ -6,7 +6,7 @@ internal static class DigitalStorageBuybackTerms
 {
     internal const int VisitBudget = 800;
 
-    internal static bool Accepts(string? itemId) => StorageCellTier.FromComponentId(itemId) != null;
+    internal static bool Accepts(string? itemId) => StorageTier.FromComponentId(itemId) != null;
 
     internal static bool CanAccept(string? itemId, long negotiatedValue, int remainingBudget, int nativeBudget) =>
         Accepts(itemId) && negotiatedValue > 0 && remainingBudget > 0 && negotiatedValue <= remainingBudget && nativeBudget > 0;

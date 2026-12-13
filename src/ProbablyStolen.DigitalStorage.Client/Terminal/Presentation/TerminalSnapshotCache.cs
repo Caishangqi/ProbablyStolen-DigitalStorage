@@ -9,7 +9,7 @@ public sealed class TerminalSnapshotCache<T> where T : class
 {
     private readonly Func<TerminalEntry, T> _capture;
     private readonly Func<TerminalEntry, Exception, T>? _fallback;
-    private Dictionary<ItemKey, T> _values = new();
+    private Dictionary<Key, T> _values = new();
 
     /// <summary>Creates a cache with an explicit snapshot-time capture port.</summary>
     public TerminalSnapshotCache(Func<TerminalEntry, T> capture, Func<TerminalEntry, Exception, T>? fallback = null)
@@ -22,7 +22,7 @@ public sealed class TerminalSnapshotCache<T> where T : class
     public void Accept(IEnumerable<TerminalEntry> entries)
     {
         if (entries == null) throw new ArgumentNullException(nameof(entries));
-        var values = new Dictionary<ItemKey, T>();
+        var values = new Dictionary<Key, T>();
         foreach (var entry in entries)
         {
             if (entry.Amount <= 0) continue;
@@ -34,9 +34,9 @@ public sealed class TerminalSnapshotCache<T> where T : class
         _values = values;
     }
 
-    internal void Forget(ItemKey key) => _values.Remove(key);
+    internal void Forget(Key key) => _values.Remove(key);
 
-    internal void Adopt(Dictionary<ItemKey, T> values) => _values = values;
+    internal void Adopt(Dictionary<Key, T> values) => _values = values;
 
     internal T? GetOrCapture(TerminalEntry entry)
     {
@@ -50,7 +50,7 @@ public sealed class TerminalSnapshotCache<T> where T : class
     }
 
     /// <summary>Reads captured data without invoking the capture port on a cache miss.</summary>
-    public T? Get(ItemKey key) => _values.TryGetValue(key, out var value) ? value : null;
+    public T? Get(Key key) => _values.TryGetValue(key, out var value) ? value : null;
 
     /// <summary>Releases the current snapshot's presentation data.</summary>
     public void Clear() => _values.Clear();

@@ -119,7 +119,7 @@ public sealed class CellRecordTests
         });
         var lines = CellLore.Lines(new CellLoreInput
         {
-            Tier = StorageCellTier.All[2],
+            Tier = StorageTier.All[2],
             Usage = new CellUsage(),
             Partition = CellPartition.Invalid(PartitionMode.Whitelist, CellPartitionFailure.MalformedRule),
             Upgrades = modules,
@@ -140,7 +140,7 @@ public sealed class CellRecordTests
         var lines = CellLore.Lines(new CellLoreInput
         {
             Schema = 1,
-            Tier = StorageCellTier.All[0],
+            Tier = StorageTier.All[0],
             Usage = new CellUsage(),
             Partition = partition,
             Health = new CellHealthState(CellHealthStatus.ReadOnly)

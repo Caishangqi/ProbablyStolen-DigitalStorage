@@ -266,7 +266,7 @@ internal sealed class IoPortTransferFixture : IDisposable
         _itemEvents?.Dispose();
         _events.Dispose();
         foreach (var cell in Grid.childItems.SelectMany(item => item.Slots).Select(slot => slot.childItem)
-                     .Where(item => item != null).Cast<GameItem>()) BasicCellHandler.Invalidate(cell);
+                     .Where(item => item != null).Cast<GameItem>()) BasicCellHandler.Instance.Invalidate(cell);
         EmporiumEntry.Instance = null;
         PlayerStore.Instance = null;
     }

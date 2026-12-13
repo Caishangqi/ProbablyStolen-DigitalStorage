@@ -95,18 +95,10 @@ public sealed class GridStorageTests
 
         public CellState GetStatus() => _state;
 
-        public bool IsPreferredStorageFor(ItemKey what, IActionSource source) => false;
+        public KeyType GetKeyType() => KeyType.Items();
 
-        public InsertResult Insert(IRootSource roots, Actionable mode, IActionSource source) =>
-            throw new NotSupportedException();
-
-        public ExtractResult Extract(ItemKey what, long amount, IRootSink destination, Actionable mode,
-            IActionSource source) => throw new NotSupportedException();
-
-        public void GetAvailableStacks(KeyCounter output) => throw new NotSupportedException();
-
-        public void GetAvailablePieces(KeyCounter output) => throw new NotSupportedException();
-
-        public string GetDescription() => "stub";
+        public void Persist()
+        {
+        }
     }
 }

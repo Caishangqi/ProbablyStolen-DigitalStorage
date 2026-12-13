@@ -29,7 +29,7 @@ internal sealed class StoredRootKeysTests
     {
         TransferProfile.Pause();
         TransferProfile.Reset();
-        BasicCellHandler.Invalidate(_cell);
+        BasicCellHandler.Instance.Invalidate(_cell);
         StoredRootKeys.Clear();
     }
 
@@ -101,11 +101,11 @@ internal sealed class StoredRootKeysTests
     {
         Root("bread", 0);
         Root("cheese", 1);
-        BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+        BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
         Root("apple", 2);
-        BasicCellHandler.Invalidate(_cell);
+        BasicCellHandler.Instance.Invalidate(_cell);
 
-        var view = BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+        var view = BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
 
         Assert.That(Kept(), Is.EqualTo(2));
         Assert.That(Enumerable.Range(0, 3).Select(slot => view.KeyAt(1, slot)),
@@ -117,10 +117,10 @@ internal sealed class StoredRootKeysTests
     {
         Root("bread", 0);
         Root("cheese", 1);
-        BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+        BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
 
-        BasicCellHandler.InvalidateWithRoots(_cell);
-        BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+        BasicCellHandler.Instance.InvalidateWithRoots(_cell);
+        BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
 
         Assert.That(Kept(), Is.Zero);
     }

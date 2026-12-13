@@ -26,7 +26,7 @@ internal sealed class CellContentsTests
     [TearDown]
     public void TearDown()
     {
-        BasicCellHandler.Invalidate(_cell);
+        BasicCellHandler.Instance.Invalidate(_cell);
         StoredRootKeys.Clear();
     }
 
@@ -34,10 +34,10 @@ internal sealed class CellContentsTests
     public void LoadView_LoadedCell_ReusesTheContentsWithoutReadingRoots()
     {
         Root("bread", 0);
-        var first = BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+        var first = BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
         var reads = _page.childItems.SnapshotReads;
 
-        var second = BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+        var second = BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
 
         Assert.That(second.Usage, Is.SameAs(first.Usage));
         Assert.That(_page.childItems.SnapshotReads, Is.EqualTo(reads));
@@ -47,15 +47,15 @@ internal sealed class CellContentsTests
     public void PageCallbacks_DuringOwnMoveKeepTheContents_OutsideDropThem()
     {
         var root = Root("bread", 0);
-        BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
-        var version = BasicCellHandler.Version(_cell);
+        BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
+        var version = BasicCellHandler.Instance.Version(_cell);
 
         NativeItemMove.Mutate(_page, () => _page.Expel(root));
-        Assert.That(BasicCellHandler.IsLoaded(_cell), Is.True);
-        Assert.That(BasicCellHandler.Version(_cell), Is.Not.EqualTo(version), "Own moves still report a change.");
+        Assert.That(BasicCellHandler.Instance.IsLoaded(_cell), Is.True);
+        Assert.That(BasicCellHandler.Instance.Version(_cell), Is.Not.EqualTo(version), "Own moves still report a change.");
 
         _page.UncheckedAccept(root);
-        Assert.That(BasicCellHandler.IsLoaded(_cell), Is.False);
+        Assert.That(BasicCellHandler.Instance.IsLoaded(_cell), Is.False);
     }
 
     [Test]
@@ -67,38 +67,38 @@ internal sealed class CellContentsTests
         var otherPage = CellPages.Pages(other)[1];
         var otherRoot = new GameItem("cheese") { modifiedShape = new GridShape(0, 0) };
         otherPage.Place(otherRoot);
-        BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
-        BasicCellHandler.LoadView(other, CellWriteState.Writable);
+        BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
+        BasicCellHandler.Instance.LoadView(other, CellWriteState.Writable);
 
         NativeItemMove.Mutate(_page, () => _page.Expel(root) && otherPage.Expel(otherRoot));
 
-        Assert.That(BasicCellHandler.IsLoaded(_cell), Is.True);
-        Assert.That(BasicCellHandler.IsLoaded(other), Is.False);
-        BasicCellHandler.Invalidate(other);
+        Assert.That(BasicCellHandler.Instance.IsLoaded(_cell), Is.True);
+        Assert.That(BasicCellHandler.Instance.IsLoaded(other), Is.False);
+        BasicCellHandler.Instance.Invalidate(other);
     }
 
     [Test]
     public void IsCurrent_ViewOfADroppedCell_IsStale()
     {
         Root("bread", 0);
-        var view = BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
-        Assert.That(BasicCellHandler.IsCurrent(_cell, view), Is.True);
+        var view = BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
+        Assert.That(BasicCellHandler.Instance.IsCurrent(_cell, view), Is.True);
 
-        BasicCellHandler.Invalidate(_cell);
-        BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+        BasicCellHandler.Instance.Invalidate(_cell);
+        BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
 
-        Assert.That(BasicCellHandler.IsCurrent(_cell, view), Is.False);
+        Assert.That(BasicCellHandler.Instance.IsCurrent(_cell, view), Is.False);
     }
 
     [Test]
     public void IsLoaded_ContentsMissedAnAppendedPage_DropsThem()
     {
-        BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+        BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
 
         Assert.That(CellPages.TryAppendStripPage(_cell, PageGeometry.Strip(new BoundingSize(2, 2), 16)), Is.True);
 
-        Assert.That(BasicCellHandler.IsLoaded(_cell), Is.False);
-        var view = BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+        Assert.That(BasicCellHandler.Instance.IsLoaded(_cell), Is.False);
+        var view = BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
         Assert.That(view.Pages.Count, Is.EqualTo(CellPages.Pages(_cell).Count));
     }
 
@@ -109,17 +109,17 @@ internal sealed class CellContentsTests
         var root = Root("bread", 0);
         var scheduled = new Queue<Action>();
         using var watch = Watch(scheduled.Enqueue);
-        if (loaded) BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
-        var version = BasicCellHandler.Version(_cell);
+        if (loaded) BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
+        var version = BasicCellHandler.Instance.Version(_cell);
 
         StoredItemReadScope.Changing(root);
         root.shortDescription = "touched";
         StoredItemChangePipeline.Report(root, restorable: true);
 
-        Assert.That(BasicCellHandler.Version(_cell), Is.Not.EqualTo(version));
+        Assert.That(BasicCellHandler.Instance.Version(_cell), Is.Not.EqualTo(version));
         Assert.That(scheduled, Has.Count.EqualTo(1));
         scheduled.Dequeue()();
-        Assert.That(BasicCellHandler.IsLoaded(_cell), Is.EqualTo(loaded), "The type did not change.");
+        Assert.That(BasicCellHandler.Instance.IsLoaded(_cell), Is.EqualTo(loaded), "The type did not change.");
     }
 
     [Test]
@@ -128,12 +128,12 @@ internal sealed class CellContentsTests
         var root = Root("bread", 0);
         var other = Root("cheese", 1);
         using var watch = Watch(_ => { });
-        var usage = BasicCellHandler.LoadView(_cell, CellWriteState.Writable).Usage;
+        var usage = BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable).Usage;
         var reads = _page.childItems.SnapshotReads;
 
         root.identifier = "toast";
         StoredItemChangePipeline.Report(root, restorable: false);
-        var view = BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+        var view = BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
 
         Assert.That(view.Usage, Is.SameAs(usage), "The contents were kept.");
         Assert.That(_page.childItems.SnapshotReads, Is.EqualTo(reads), "The page was not read again.");
@@ -149,12 +149,12 @@ internal sealed class CellContentsTests
     {
         var root = Root("bread", 0);
         using var watch = Watch(_ => { });
-        var usage = BasicCellHandler.LoadView(_cell, CellWriteState.Writable).Usage;
+        var usage = BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable).Usage;
         var before = usage.Get(new ItemKey("bread"));
 
         root.unitCount = before.Units == 1 ? 3 : (int)before.Units + 2;
         StoredItemChangePipeline.ReportUnitCount(root, (int)before.Units);
-        var view = BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+        var view = BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
 
         Assert.That(view.Usage, Is.SameAs(usage));
         var after = view.Usage.Get(new ItemKey("bread"));
@@ -168,14 +168,14 @@ internal sealed class CellContentsTests
     {
         var root = Root("bread", 0);
         using var watch = Watch(_ => { });
-        var usage = BasicCellHandler.LoadView(_cell, CellWriteState.Writable).Usage;
+        var usage = BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable).Usage;
         var units = (int)usage.Get(new ItemKey("bread")).Units;
 
         root.unitCount = units + 1;
         StoredItemChangePipeline.ReportUnitCount(root, units);
         root.identifier = "toast";
         StoredItemChangePipeline.Report(root, restorable: false);
-        var view = BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+        var view = BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
 
         Assert.That(view.Usage, Is.SameAs(usage));
         Assert.That(view.Usage.Contains(new ItemKey("bread")), Is.False);
@@ -188,13 +188,13 @@ internal sealed class CellContentsTests
         var root = Root("bread", 0);
         var other = Root("cheese", 1);
         using var watch = Watch(_ => { });
-        BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+        BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
 
         // A count the contents never held cannot be moved out of them.
         StoredItemChangePipeline.ReportUnitCount(root, previousUnits: 1000);
         StoredItemChangePipeline.EnsureCurrent(_cell);
 
-        Assert.That(BasicCellHandler.IsLoaded(_cell), Is.False);
+        Assert.That(BasicCellHandler.Instance.IsLoaded(_cell), Is.False);
         Assert.That(StoredRootKeys.TryGetKept(other, out _), Is.True);
     }
 
@@ -204,11 +204,11 @@ internal sealed class CellContentsTests
         var first = Root("bread", 0);
         Root("bread", 1);
         using var watch = Watch(_ => { });
-        var before = BasicCellHandler.LoadView(_cell, CellWriteState.Writable).Usage.Get(new ItemKey("bread"));
+        var before = BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable).Usage.Get(new ItemKey("bread"));
 
         first.identifier = "toast";
         StoredItemChangePipeline.Report(first, restorable: false);
-        var usage = BasicCellHandler.LoadView(_cell, CellWriteState.Writable).Usage;
+        var usage = BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable).Usage;
 
         Assert.That(usage.Get(new ItemKey("bread")).Pieces, Is.EqualTo(1));
         Assert.That(usage.Get(new ItemKey("bread")).Units, Is.EqualTo(before.Units - first.unitCount));
@@ -222,7 +222,7 @@ internal sealed class CellContentsTests
         var root = Root("bread", 0);
         root.unitCount = 5;
         using var watch = Watch(_ => { });
-        var view = BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+        var view = BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
         var size = new BoundingSize(1, 2);
 
         root.unitCount = 3;
@@ -240,8 +240,8 @@ internal sealed class CellContentsTests
         }
         StoredItemChangePipeline.EnsureCurrent(_cell);
 
-        Assert.That(BasicCellHandler.IsLoaded(_cell), Is.False);
-        var reread = BasicCellHandler.LoadView(_cell, CellWriteState.Writable).Usage.Get(new ItemKey("bread"));
+        Assert.That(BasicCellHandler.Instance.IsLoaded(_cell), Is.False);
+        var reread = BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable).Usage.Get(new ItemKey("bread"));
         Assert.That(reread.Units, Is.EqualTo(partly ? 2 : 0), "The cell is read again from its pages.");
     }
 
@@ -252,7 +252,7 @@ internal sealed class CellContentsTests
         var other = Root("bread", 1);
         root.unitCount = 5;
         using var watch = Watch(_ => { });
-        BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+        BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
 
         root.unitCount = 4;
         StoredItemChangePipeline.ReportUnitCount(root, previousUnits: 5);
@@ -261,13 +261,13 @@ internal sealed class CellContentsTests
             root.unitCount = 3;
             StoredItemChangePipeline.ReportUnitCount(root, previousUnits: 4);
             // A read of the same cell inside the read already moves the count to 3.
-            BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
-            Assert.That(BasicCellHandler.IsLoaded(_cell), Is.True);
+            BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
+            Assert.That(BasicCellHandler.Instance.IsLoaded(_cell), Is.True);
         }
         StoredItemChangePipeline.EnsureCurrent(_cell);
 
-        Assert.That(BasicCellHandler.IsLoaded(_cell), Is.False);
-        var reread = BasicCellHandler.LoadView(_cell, CellWriteState.Writable).Usage.Get(new ItemKey("bread"));
+        Assert.That(BasicCellHandler.Instance.IsLoaded(_cell), Is.False);
+        var reread = BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable).Usage.Get(new ItemKey("bread"));
         Assert.That(reread.Units, Is.EqualTo(3 + other.unitCount));
         Assert.That(reread.Pieces, Is.EqualTo(2));
     }
@@ -278,13 +278,13 @@ internal sealed class CellContentsTests
         var root = Root("bread", 0);
         root.unitCount = 5;
         using var watch = Watch(_ => { });
-        BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+        BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
 
         root.unitCount = 6;
         StoredItemChangePipeline.ReportUnitCount(root, previousUnits: 3);
         StoredItemChangePipeline.EnsureCurrent(_cell);
 
-        Assert.That(BasicCellHandler.IsLoaded(_cell), Is.False);
+        Assert.That(BasicCellHandler.Instance.IsLoaded(_cell), Is.False);
     }
 
     [Test]
@@ -292,13 +292,13 @@ internal sealed class CellContentsTests
     {
         var root = Root("bread", 0);
         using var watch = Watch(_ => { });
-        BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+        BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
 
         root.modifiedShape = root.modifiedShape with { globalWidth = 2 };
         StoredItemChangePipeline.Report(root, restorable: false);
         StoredItemChangePipeline.EnsureCurrent(_cell);
 
-        Assert.That(BasicCellHandler.IsLoaded(_cell), Is.False);
+        Assert.That(BasicCellHandler.Instance.IsLoaded(_cell), Is.False);
     }
 
     [Test]
@@ -307,13 +307,13 @@ internal sealed class CellContentsTests
         var root = Root("bread", 0);
         root.unitCount = 2;
         using var watch = Watch(_ => { });
-        BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+        BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
 
         root.unitCount = 0;
         StoredItemChangePipeline.ReportUnitCount(root, previousUnits: 2);
         StoredItemChangePipeline.EnsureCurrent(_cell);
 
-        Assert.That(BasicCellHandler.IsLoaded(_cell), Is.False);
+        Assert.That(BasicCellHandler.Instance.IsLoaded(_cell), Is.False);
     }
 
     private static IDisposable Watch(Action<Action> schedule)
@@ -336,38 +336,38 @@ internal sealed class CellContentsTests
     [Test]
     public void LayoutWrite_DropsTheContentsUnlessTheCallerFollowsIt()
     {
-        BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+        BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
         Assert.That(CellTags.TryReadLayout(_cell, out var layout), Is.True);
 
         CellTags.WriteLayout(_cell, layout!, contentsFollow: true);
-        Assert.That(BasicCellHandler.IsLoaded(_cell), Is.True);
+        Assert.That(BasicCellHandler.Instance.IsLoaded(_cell), Is.True);
 
         CellTags.WriteLayout(_cell, layout!);
-        Assert.That(BasicCellHandler.IsLoaded(_cell), Is.False);
+        Assert.That(BasicCellHandler.Instance.IsLoaded(_cell), Is.False);
     }
 
     [Test]
     public void Keep_CellDroppedDuringTheOperation_StaysDropped()
     {
         Root("bread", 0);
-        var view = BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
-        BasicCellHandler.Invalidate(_cell);
+        var view = BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
+        BasicCellHandler.Instance.Invalidate(_cell);
 
-        BasicCellHandler.Keep(_cell, view);
+        BasicCellHandler.Instance.Keep(_cell, view);
 
-        Assert.That(BasicCellHandler.IsLoaded(_cell), Is.False);
+        Assert.That(BasicCellHandler.Instance.IsLoaded(_cell), Is.False);
     }
 
     [Test]
     public void Keep_AppendedPage_BecomesPartOfTheContents()
     {
-        var view = BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+        var view = BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
         var pages = view.Pages.Count;
         view.AppendPage(PageGeometry.Strip(new BoundingSize(2, 2), 16));
 
-        BasicCellHandler.Keep(_cell, view);
+        BasicCellHandler.Instance.Keep(_cell, view);
 
-        Assert.That(BasicCellHandler.TryGetContents(_cell, out var kept, out _), Is.True);
+        Assert.That(BasicCellHandler.Instance.TryGetContents(_cell, out var kept, out _), Is.True);
         Assert.That(kept.Count, Is.EqualTo(pages + 1));
     }
 
@@ -376,15 +376,15 @@ internal sealed class CellContentsTests
     {
         Root("bread", 0);
         Root("cheese", 1);
-        using var steps = BasicCellHandler.LoadSteps(_cell).GetEnumerator();
+        using var steps = BasicCellHandler.Instance.LoadSteps(_cell).GetEnumerator();
         Assert.That(steps.MoveNext(), Is.True);
 
         CellPages.QueueInventoryChange(_cell);
         while (steps.MoveNext()) { }
 
-        Assert.That(BasicCellHandler.IsLoaded(_cell), Is.False);
-        foreach (var _ in BasicCellHandler.LoadSteps(_cell)) { }
-        Assert.That(BasicCellHandler.IsLoaded(_cell), Is.True);
+        Assert.That(BasicCellHandler.Instance.IsLoaded(_cell), Is.False);
+        foreach (var _ in BasicCellHandler.Instance.LoadSteps(_cell)) { }
+        Assert.That(BasicCellHandler.Instance.IsLoaded(_cell), Is.True);
     }
 
     [Test]
@@ -392,17 +392,17 @@ internal sealed class CellContentsTests
     {
         var bread = Root("bread", 0);
         var cheese = Root("cheese", 1);
-        BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
+        BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
 
-        Assert.That(BasicCellHandler.FindSample(_cell, new ItemKey("cheese")), Is.SameAs(cheese));
-        Assert.That(BasicCellHandler.FindSample(_cell, new ItemKey("bread")), Is.SameAs(bread));
-        Assert.That(BasicCellHandler.FindSample(_cell, new ItemKey("apple")), Is.Null);
+        Assert.That(BasicCellHandler.Instance.FindSample(_cell, new ItemKey("cheese")), Is.SameAs(cheese));
+        Assert.That(BasicCellHandler.Instance.FindSample(_cell, new ItemKey("bread")), Is.SameAs(bread));
+        Assert.That(BasicCellHandler.Instance.FindSample(_cell, new ItemKey("apple")), Is.Null);
 
         Assert.That(_page.Expel(bread), Is.True);
-        Assert.That(BasicCellHandler.FindSample(_cell, new ItemKey("bread")), Is.Null, "A dropped cell has no samples.");
-        BasicCellHandler.LoadView(_cell, CellWriteState.Writable);
-        Assert.That(BasicCellHandler.FindSample(_cell, new ItemKey("bread")), Is.Null);
-        Assert.That(BasicCellHandler.FindSample(_cell, new ItemKey("cheese")), Is.SameAs(cheese));
+        Assert.That(BasicCellHandler.Instance.FindSample(_cell, new ItemKey("bread")), Is.Null, "A dropped cell has no samples.");
+        BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
+        Assert.That(BasicCellHandler.Instance.FindSample(_cell, new ItemKey("bread")), Is.Null);
+        Assert.That(BasicCellHandler.Instance.FindSample(_cell, new ItemKey("cheese")), Is.SameAs(cheese));
     }
 
     private GameItem Root(string id, int slot)

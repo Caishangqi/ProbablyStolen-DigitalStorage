@@ -120,7 +120,7 @@ public sealed class RootStorageSinkTests
     }
 
     private static BasicCellInventory NewCell(MemoryCellPages pages) =>
-        new(MemoryCellPages.EmptyView(StorageCellTier.All[0]), pages);
+        new(MemoryCellPages.EmptyView(StorageTier.All[0]), pages);
 
     private sealed class FixedResultStorage : IRootStorage
     {

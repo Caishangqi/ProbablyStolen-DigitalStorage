@@ -207,7 +207,7 @@ internal sealed class StackingItemEditorScreen : SubScreen
                 {
                     inventory = _storage.ReadInventory();
                     keys = inventory?.Snapshot is { } snapshot
-                        ? new HashSet<ItemKey>(snapshot.Entries.Select(entry => entry.Key)) : new HashSet<ItemKey>();
+                        ? new HashSet<ItemKey>(snapshot.Entries.Select(entry => entry.Key).OfType<ItemKey>()) : new HashSet<ItemKey>();
                 }
 
                 var visible = advanced ? null : new HashSet<string>(_draft.MenuOptions(keys ?? _keys, includeHidden: false)
@@ -351,7 +351,7 @@ internal sealed class StackingItemEditorScreen : SubScreen
             return;
         }
         _status?.SetText(text.Get(_editor.LastError ?? "stacking_draft_hint"));
-        var options = _draft.MenuOptions(snapshot.Entries.Select(entry => entry.Key), _editor.Config.Advanced);
+        var options = _draft.MenuOptions(snapshot.Entries.Select(entry => entry.Key).OfType<ItemKey>(), _editor.Config.Advanced);
         var absence = text.Get("stacking_field_absent");
         var hidden = text.Get("stacking_field_hidden");
         var names = options.Select(option => StackingPageText.FieldName(text, option.Field.Id)).ToArray();
@@ -420,7 +420,10 @@ internal sealed class StackingItemEditorScreen : SubScreen
             {
                 var changed = false;
                 foreach (var change in changes)
-                    changed |= change.Entry.Amount > 0 ? _keys.Add(change.Entry.Key) : _keys.Remove(change.Entry.Key);
+                {
+                    if (change.Entry.Key is not ItemKey key) continue;
+                    changed |= change.Entry.Amount > 0 ? _keys.Add(key) : _keys.Remove(key);
+                }
                 return changed;
             }
         }

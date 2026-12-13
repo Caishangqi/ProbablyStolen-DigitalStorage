@@ -81,6 +81,31 @@ public sealed class GamePatchGroup
         Patches = patches;
     }
 
+    private GamePatchGroup(GameFeature feature, GamePatchTier tier)
+    {
+        Feature = feature;
+        Tier = tier;
+        Patches = Array.Empty<GamePatch>();
+    }
+
+    /// <summary>
+    /// Creates a group for a feature that patches nothing but calls game members directly, so it is offered only
+    /// while the running build has them.
+    /// </summary>
+    /// <param name="feature">The feature the group serves.</param>
+    /// <param name="tier">What a missing member costs.</param>
+    /// <param name="members">The members as <c>Type.Member</c> with their checks; at least one.</param>
+    public static GamePatchGroup MembersOnly(GameFeature feature, GamePatchTier tier,
+        IEnumerable<(string Member, Func<bool> Present)> members)
+    {
+        var group = new GamePatchGroup(feature, tier);
+        foreach (var (member, present) in members ?? throw new ArgumentNullException(nameof(members)))
+            group.Requires(member, present);
+        return group.Requirements.Count > 0
+            ? group
+            : throw new ArgumentException($"The group {feature} checks no member.", nameof(members));
+    }
+
     /// <summary>Gets the feature the group serves.</summary>
     public GameFeature Feature { get; }
 

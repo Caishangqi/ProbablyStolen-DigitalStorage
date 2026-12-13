@@ -10,7 +10,7 @@ internal static partial class CellPages
     /// <summary>Builds a cell view over page contents, reading the cell's current settings.</summary>
     internal static CellView ViewOf(GameItem cell, IReadOnlyList<PageView> pages, CellUsage usage, CellWriteState writeState)
     {
-        var tier = StorageCellTier.FromCellId(cell.identifier) ?? throw new InvalidOperationException("Unknown storage cell tier.");
+        var tier = StorageTier.FromCellId(cell.identifier) ?? throw new InvalidOperationException("Unknown storage cell tier.");
         var upgrades = CellUpgradeInventory.Read(cell);
         var limits = CellTypeLimit.Calculate(tier, upgrades);
         return new CellView(CellRules.For(tier), limits.StorageTypeLimit, limits.PartitionRuleLimit, pages, usage,

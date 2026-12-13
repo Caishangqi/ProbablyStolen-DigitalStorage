@@ -219,6 +219,8 @@ internal static class ItemContentDefinitions
             [BusModuleFactory.AdvancedLogisticsId] = new(BusModuleFactory.AdvancedLogisticsId, BusModuleFactory.AdvancedLogisticsNameKey,
                 BusModuleFactory.AdvancedLogisticsDescriptionKey, ItemPrices.AdvancedLogisticsModule),
             [MaterialItem.ItemId] = new(MaterialItem.ItemId, MaterialItem.NameKey, MaterialItem.DescriptionKey, ItemPrices.CellHousing),
+            [FluidCellHousing.ItemId] = new(FluidCellHousing.ItemId, FluidCellHousing.NameKey, FluidCellHousing.DescriptionKey,
+                ItemPrices.CellHousing),
             [CellWorkbenchItem.ItemId] = new(CellWorkbenchItem.ItemId, CellWorkbenchItem.NameKey, CellWorkbenchItem.DescriptionKey,
                 ItemPrices.Workbench),
             [CellUpgradeInventory.TypeLimitId] = new(CellUpgradeInventory.TypeLimitId, "module_type_limit_name",
@@ -230,12 +232,15 @@ internal static class ItemContentDefinitions
             [CategoryTerminalModule.ModuleId] = new(CategoryTerminalModule.ModuleId, "module_category_terminal_name",
                 "module_category_terminal_desc", ItemPrices.CategoryTerminalModule)
         };
-        foreach (var tier in StorageCellTier.All)
+        foreach (var tier in StorageTier.All)
         {
             var componentKey = "cell_component_" + tier.Name;
             var cellKey = "item_storage_cell_" + tier.Name;
             definitions.Add(tier.ComponentId, new(tier.ComponentId, componentKey + "_name", componentKey + "_desc", tier.ComponentValue));
             definitions.Add(tier.CellId, new(tier.CellId, cellKey + "_name", cellKey + "_desc", ItemPrices.CellHousing));
+            var fluidCellId = CellFamily.Fluids.CellId(tier);
+            var fluidKey = BasicStorageCell.SpriteOf(CellFamily.Fluids, tier);
+            definitions.Add(fluidCellId, new(fluidCellId, fluidKey + "_name", fluidKey + "_desc", ItemPrices.CellHousing));
         }
         return definitions;
     }
@@ -280,7 +285,7 @@ internal static class ItemValueAdjustment
         }
 
         if (item.identifier == CellUpgradeInventory.EqualDistributionId) return baseValue;
-        var tier = StorageCellTier.FromCellId(item.identifier);
+        var tier = StorageTier.FromCellId(item.identifier);
         if (tier == null && item.identifier != MaterialItem.ItemId && !item.IsTag(MachineHelper.STANDARD_MACHINE_TAG)) return baseValue;
         var stage = CellUpgradeInventory.Stage(item);
         var maxStage = readMaximumStage != null ? readMaximumStage(item)

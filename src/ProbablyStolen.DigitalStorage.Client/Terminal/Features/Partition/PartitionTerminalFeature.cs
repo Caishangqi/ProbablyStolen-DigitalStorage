@@ -69,20 +69,45 @@ public static class PartitionTerminalFeature
         if (createSettings == null) throw new ArgumentNullException(nameof(createSettings));
         if (slotActions == null) throw new ArgumentNullException(nameof(slotActions));
 
-        registry.AddDock(TerminalRailSide.Left, StorageTerminal.StorageTerminalFeature.LeftDockTitleKey);
-        registry.AddDock(TerminalRailSide.Right, StorageTerminal.StorageTerminalFeature.RightDockTitleKey);
-        registry.AddTerminal(new TerminalDefinition(TerminalName, 0, "partition_title", _ => true, createView));
+        RegisterSlotGridView(registry, TerminalName, "partition_title", createView);
         registry.AddAction(new UiDockAction(ModeActionName, 0, UiActionPlacement.Rail(TerminalRailSide.Left), UiActionScope.AllViews, _ => true,
             context => new UiActionAppearance(readMode(context) == PartitionMode.Blacklist
                 ? "button_blacklist" : "button_whitelist", "partition_mode_button",
                 readMode(context) == PartitionMode.Blacklist ? "partition_mode_blacklist" : "partition_mode_whitelist"),
             toggleMode));
+        RegisterSlotGridActions(registry, TerminalName, ClearActionName, SlotActionPrefix, RuleScreenId, clear, createSettings,
+            slotActions);
+    }
+
+    /// <summary>Registers the docks and the grid view every partition grid shares.</summary>
+    public static void RegisterSlotGridView(TerminalRegistry registry, string terminalName, string titleKey,
+        Func<object, object> createView)
+    {
+        if (registry == null) throw new ArgumentNullException(nameof(registry));
+        if (createView == null) throw new ArgumentNullException(nameof(createView));
+        registry.AddDock(TerminalRailSide.Left, StorageTerminal.StorageTerminalFeature.LeftDockTitleKey);
+        registry.AddDock(TerminalRailSide.Right, StorageTerminal.StorageTerminalFeature.RightDockTitleKey);
+        registry.AddTerminal(new TerminalDefinition(terminalName, 0, titleKey, _ => true, createView));
+    }
+
+    /// <summary>
+    /// Registers the actions every partition grid shares: the window size, the display settings page, the view-scoped
+    /// clear button, the buttons for the selected slots and the back button of the page that configures one slot.
+    /// </summary>
+    public static void RegisterSlotGridActions(TerminalRegistry registry, string terminalName, string clearActionName,
+        string slotActionPrefix, string slotScreenId, Action<TerminalContext> clear, Func<object, ITerminalScreen> createSettings,
+        ISlotDockActions slotActions)
+    {
+        if (registry == null) throw new ArgumentNullException(nameof(registry));
+        if (clear == null) throw new ArgumentNullException(nameof(clear));
+        if (createSettings == null) throw new ArgumentNullException(nameof(createSettings));
+        if (slotActions == null) throw new ArgumentNullException(nameof(slotActions));
         registry.AddViewSize(ViewSize, 1, UiActionPlacement.Rail(TerminalRailSide.Left), UiActionScope.AllViews);
         DisplaySettingsFeature.Register(registry, 2, createSettings);
-        registry.AddAction(new UiDockAction(ClearActionName, 3, UiActionPlacement.Rail(TerminalRailSide.Left), UiActionScope.View(TerminalName), _ => true,
-            _ => new UiActionAppearance("button_clear", "partition_clear"), clear));
-        // Middle click and the copy button act only on one rule; several selected rules can only be deleted.
-        SlotDockActions.Register(registry, SlotActionPrefix, UiActionScope.View(TerminalName), slotActions, offersClearLink: false);
-        ScreenBackButton.Register(registry, RuleScreenId, StorageTerminal.StorageTerminalFeature.RightDockTitleKey);
+        registry.AddAction(new UiDockAction(clearActionName, 3, UiActionPlacement.Rail(TerminalRailSide.Left),
+            UiActionScope.View(terminalName), _ => true, _ => new UiActionAppearance("button_clear", "partition_clear"), clear));
+        // Middle click and the copy button act only on one slot; several selected slots can only be deleted.
+        SlotDockActions.Register(registry, slotActionPrefix, UiActionScope.View(terminalName), slotActions, offersClearLink: false);
+        ScreenBackButton.Register(registry, slotScreenId, StorageTerminal.StorageTerminalFeature.RightDockTitleKey);
     }
 }

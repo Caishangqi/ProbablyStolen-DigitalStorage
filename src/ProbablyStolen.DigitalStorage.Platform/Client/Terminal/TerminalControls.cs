@@ -1,3 +1,5 @@
+using UnityEngine;
+
 namespace ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
 
 /// <summary>Layout helpers shared by the terminal window and its views.</summary>
@@ -10,6 +12,19 @@ internal static class TerminalControls
         layout.minWidth = layout.preferredWidth = width;
         layout.minHeight = layout.preferredHeight = height;
         layout.flexibleWidth = layout.flexibleHeight = 0f;
+    }
+
+    /// <summary>
+    /// Fixes a button to the width its label needs, measured from the font so a page not shown yet measures too, and
+    /// never wider than <paramref name="maxWidth"/>.
+    /// </summary>
+    internal static void FitWidth(UiButton button, float height, float maxWidth)
+    {
+        const float LabelPad = 12f;
+        var label = button.Text;
+        var needed = label == null ? maxWidth
+            : Mathf.Ceil(label.GetPreferredValues(label.text).x + label.margin.x + label.margin.z) + 2 * LabelPad;
+        SetSize(button, Mathf.Min(maxWidth, needed), height);
     }
 
     /// <summary>

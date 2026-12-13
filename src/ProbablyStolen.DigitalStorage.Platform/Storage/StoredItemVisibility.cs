@@ -119,7 +119,7 @@ public static class StoredItemVisibility
     private static bool IsPage(GameInventory inventory, GameItem? owner)
     {
         if (inventory is not GameGridInventory page || !page.overrideLockInsert || owner == null ||
-            !BasicCellHandler.IsCell(owner)) return false;
+            !StorageCells.IsCellHandled(owner)) return false;
         var tabs = CellPages.Tabs(owner);
         if (tabs == null) return false;
         for (var index = 0; index < tabs.count; index++)

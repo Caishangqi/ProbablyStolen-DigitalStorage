@@ -27,7 +27,7 @@ public sealed class SupplierStorageTests
         var root = fixture.AddRoot(cell, 101);
         fixture.AddRoot(cell, 102);
         root.unitCount = 3;
-        BasicCellHandler.Invalidate(cell);
+        BasicCellHandler.Instance.Invalidate(cell);
         var key = StorageService.Identify(root)!;
         using var read = fixture.Storage.BeginTerminalRead(terminal);
         long tick = 0;
@@ -41,7 +41,7 @@ public sealed class SupplierStorageTests
 
         Assert.That(slices, Is.GreaterThan(4));
         Assert.That(load.State, Is.EqualTo(TerminalLoadState.Complete));
-        Assert.That(BasicCellHandler.IsLoaded(cell), Is.True);
+        Assert.That(BasicCellHandler.Instance.IsLoaded(cell), Is.True);
         var entry = read.Snapshot!.Entries.Single();
         Assert.That(entry.Amount, Is.EqualTo(2));
         Assert.That(entry.TotalUnits, Is.EqualTo(4));
@@ -137,7 +137,7 @@ public sealed class SupplierStorageTests
                 break;
             case "invalidated":
                 root.unitCount = 2;
-                BasicCellHandler.Invalidate(cell);
+                BasicCellHandler.Instance.Invalidate(cell);
                 break;
             case "layout":
                 root.unitCount = 2;
@@ -185,7 +185,7 @@ public sealed class SupplierStorageTests
         Assert.That(Drain(read), Is.Empty);
 
         Assert.That(fixture.Store(terminal, item).Status, Is.EqualTo(TerminalInsertionStatus.Success));
-        Assert.That(BasicCellHandler.IsLoaded(fixture.DriveCell!), Is.True, "This mod's own move keeps the contents loaded.");
+        Assert.That(BasicCellHandler.Instance.IsLoaded(fixture.DriveCell!), Is.True, "This mod's own move keeps the contents loaded.");
         var page = (GameGridInventory)item.parentInventory!;
         var pageReads = page.childItems.SnapshotReads;
         var scanCount = fixture.Grid.NeighborScans;
@@ -195,7 +195,7 @@ public sealed class SupplierStorageTests
         Assert.That(change.Entry.Amount, Is.EqualTo(1));
         Assert.That(change.Entry.TotalUnits, Is.EqualTo(4));
         Assert.That(change.SampleChanged, Is.True);
-        Assert.That(read.FindPreviewSample(change.Entry.Key), Is.SameAs(item));
+        Assert.That(read.FindPreviewSample(change.Entry.Item), Is.SameAs(item));
         Assert.That(page.childItems.SnapshotReads, Is.EqualTo(pageReads), "Sums come from the loaded contents.");
         Assert.That(Drain(read), Is.Empty);
         Assert.That(fixture.Pages(unrelated)[0].childItems.SnapshotReads, Is.EqualTo(otherReads));
@@ -212,9 +212,9 @@ public sealed class SupplierStorageTests
         var second = fixture.AddRoot(cell, 202);
         var page = fixture.Pages(cell)[1];
         using var read = Open(fixture, terminal);
-        var key = read.Snapshot!.Entries.Single().Key;
+        var key = read.Snapshot!.Entries.Single().Item;
         Assert.That(page.Expel(first), Is.True);
-        Assert.That(BasicCellHandler.IsLoaded(cell), Is.False, "An outside page change drops the contents.");
+        Assert.That(BasicCellHandler.Instance.IsLoaded(cell), Is.False, "An outside page change drops the contents.");
         page.UncheckedAccept(first);
         Assert.That(Drain(read), Is.Empty);
         Assert.That(read.FindPreviewSample(key), Is.SameAs(first));
@@ -267,10 +267,10 @@ public sealed class SupplierStorageTests
         fixture.AddRoot(cell, 401);
         var inventory = fixture.Storage.ReadCell(cell)!;
 
-        BasicCellHandler.Invalidate(cell);
+        BasicCellHandler.Instance.Invalidate(cell);
 
         Assert.That(fixture.Storage.Checkpoint(new[] { (cell, inventory) }), Is.False);
-        Assert.That(BasicCellHandler.IsLoaded(cell), Is.False);
+        Assert.That(BasicCellHandler.Instance.IsLoaded(cell), Is.False);
     }
 
     [Test]
@@ -282,7 +282,7 @@ public sealed class SupplierStorageTests
         var fromPort = fixture.AddRoot(fixture.Left[0].childItem!, 601);
         fixture.Callback();
         var portUpdate = Drain(read).Single();
-        Assert.That(read.FindPreviewSample(portUpdate.Entry.Key), Is.SameAs(fromPort));
+        Assert.That(read.FindPreviewSample(portUpdate.Entry.Item), Is.SameAs(fromPort));
         var apiRetry = 0;
         var access = new ExternalAccessScope(item => CellPages.CellOfStored(item, out _), _ => true,
             fixture.Storage.Compact, () => 0, () => true, _ => { });
@@ -296,7 +296,7 @@ public sealed class SupplierStorageTests
         Assert.That(api.Insert(fromApi, 5, Actionable.Modulate, player).Status, Is.EqualTo(StorageStatus.Done));
         var apiUpdate = Drain(read).Single();
         Assert.That(apiUpdate.Entry.TotalUnits, Is.EqualTo(5));
-        Assert.That(read.FindPreviewSample(apiUpdate.Entry.Key), Is.SameAs(fromApi));
+        Assert.That(read.FindPreviewSample(apiUpdate.Entry.Item), Is.SameAs(fromApi));
         Assert.That(apiRetry, Is.EqualTo(1));
     }
 
@@ -333,7 +333,7 @@ public sealed class SupplierStorageTests
         var root = fixture.AddRoot(cell, 501);
         using var read = Open(fixture, terminal);
         fixture.Pages(cell)[1].parents.Clear();
-        BasicCellHandler.Invalidate(cell);
+        BasicCellHandler.Instance.Invalidate(cell);
         Assert.That(read.TryDrain(out var rejected), Is.False);
         Assert.That(rejected, Is.Empty);
         Assert.That(read.Snapshot!.Entries.Single().Key, Is.EqualTo(StorageService.Identify(root)));
@@ -353,7 +353,7 @@ public sealed class SupplierStorageTests
         var root = fixture.AddRoot(cell, 105);
         root.shortDescription = "original";
         root.ReadIdentityComponent = () => root.shortDescription + "/" + root.GetTagReadonly("test_identity").GetString();
-        BasicCellHandler.InvalidateWithRoots(cell);
+        BasicCellHandler.Instance.InvalidateWithRoots(cell);
         var oldKey = StorageService.Identify(root)!;
         var scheduled = new Queue<Action>();
         var announced = 0;
@@ -375,7 +375,7 @@ public sealed class SupplierStorageTests
         Assert.That(newKey, Is.Not.EqualTo(oldKey));
 
         var changes = Drain(read);
-        Assert.That(BasicCellHandler.IsLoaded(cell), Is.True, "Only the changed slot was updated.");
+        Assert.That(BasicCellHandler.Instance.IsLoaded(cell), Is.True, "Only the changed slot was updated.");
         scheduled.Dequeue()();
         Assert.That(announced, Is.EqualTo(1));
         Assert.That(changes.Single(change => change.Entry.Key.Equals(oldKey)).Entry.Amount, Is.Zero);
@@ -401,7 +401,7 @@ public sealed class SupplierStorageTests
         verifiedPage.Place(verifiedRoot);
         verifiedPage.onSlotAddItemEndFunc?.Invoke(verifiedRoot, verifiedPage, null);
         fixture.Pages(cell)[1].parents.Clear();
-        BasicCellHandler.Invalidate(cell);
+        BasicCellHandler.Instance.Invalidate(cell);
         using var read = Open(fixture, terminal);
 
         Assert.That(read.Snapshot!.Online, Is.True);

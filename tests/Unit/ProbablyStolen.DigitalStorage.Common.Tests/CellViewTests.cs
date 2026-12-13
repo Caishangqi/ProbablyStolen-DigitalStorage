@@ -14,7 +14,7 @@ public sealed class CellViewTests
     private static readonly BoundingSize TwoByTwo = new(2, 2);
 
     private static CellView Empty(params PageView[] extra) => new(
-        CellRules.For(StorageCellTier.All[0]), StorageCellTier.All[0].GetTotalTypes(), CellTypeLimit.BasePartitionRuleLimit,
+        CellRules.For(StorageTier.All[0]), StorageTier.All[0].GetTotalTypes(), CellTypeLimit.BasePartitionRuleLimit,
         new[] { PageView.Unslotted(PageGeometry.Anchor, 0) }.Concat(extra), new CellUsage(), CellPartition.Unfiltered);
 
     [Test]
@@ -152,7 +152,7 @@ public sealed class CellViewTests
     [Test]
     public void Constructor_RequiresTheAnchorFirstAndOnlyFirst()
     {
-        var rules = CellRules.For(StorageCellTier.All[0]);
+        var rules = CellRules.For(StorageTier.All[0]);
         var legacy = PageView.Unslotted(PageGeometry.Legacy, 0);
         var anchor = PageView.Unslotted(PageGeometry.Anchor, 0);
 
@@ -177,10 +177,10 @@ public sealed class CellViewTests
     [Test]
     public void CellRules_EveryTierAppendsUpToTheRestorableLimit()
     {
-        Assert.That(StorageCellTier.All.Select(tier => CellRules.For(tier).MaxPages),
+        Assert.That(StorageTier.All.Select(tier => CellRules.For(tier).MaxPages),
             Is.All.EqualTo(LayoutDescriptor.MaxPages));
-        Assert.Throws<ArgumentOutOfRangeException>(new Action(() => _ = new CellRules(StorageCellTier.All[0], 0)));
-        Assert.Throws<ArgumentOutOfRangeException>(new Action(() => _ = new CellRules(StorageCellTier.All[0], 32769)));
+        Assert.Throws<ArgumentOutOfRangeException>(new Action(() => _ = new CellRules(StorageTier.All[0], 0)));
+        Assert.Throws<ArgumentOutOfRangeException>(new Action(() => _ = new CellRules(StorageTier.All[0], 32769)));
     }
 
     [Test]
@@ -211,7 +211,7 @@ public sealed class CellViewTests
         var usage = new CellUsage();
         usage.Add(Apple, 1, CellUsage.AreaOf(TwoByTwo, 1));
         usage.Add(Pear, 1, CellUsage.AreaOf(TwoByTwo, 1));
-        var view = new CellView(CellRules.For(StorageCellTier.All[0]), StorageCellTier.All[0].GetTotalTypes(), CellTypeLimit.BasePartitionRuleLimit,
+        var view = new CellView(CellRules.For(StorageTier.All[0]), StorageTier.All[0].GetTotalTypes(), CellTypeLimit.BasePartitionRuleLimit,
             new[] { PageView.Unslotted(PageGeometry.Anchor, 0), page }, usage, CellPartition.Unfiltered);
 
         var copy = view.Clone();
@@ -228,7 +228,7 @@ public sealed class CellViewTests
     [Test]
     public void RecordRelocated_TakesTheGivenTypeForARootFromAnUnslottedPage()
     {
-        var view = new CellView(CellRules.For(StorageCellTier.All[0]), StorageCellTier.All[0].GetTotalTypes(), CellTypeLimit.BasePartitionRuleLimit,
+        var view = new CellView(CellRules.For(StorageTier.All[0]), StorageTier.All[0].GetTotalTypes(), CellTypeLimit.BasePartitionRuleLimit,
             new[] { PageView.Unslotted(PageGeometry.Anchor, 0), PageView.Unslotted(PageGeometry.Legacy, 1),
                 PageView.Strip(PageGeometry.Strip(TwoByTwo, 4), Array.Empty<int>()) }, new CellUsage(),
             CellPartition.Unfiltered);

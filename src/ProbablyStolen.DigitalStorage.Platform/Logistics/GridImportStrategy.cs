@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Api.Integration;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
@@ -104,7 +105,7 @@ internal sealed class GridImportStrategy
                 if (!stockRead)
                 {
                     stockRead = true;
-                    unitsById = storage.ReadStock(bus)?.Snapshot().GroupBy(entry => entry.Key.Identifier, StringComparer.Ordinal)
+                    unitsById = storage.ReadStock(bus)?.ItemSnapshot().GroupBy(entry => entry.Key.Identifier, StringComparer.Ordinal)
                         .ToDictionary(group => group.Key, group => group.Sum(entry => entry.Value), StringComparer.Ordinal);
                 }
 

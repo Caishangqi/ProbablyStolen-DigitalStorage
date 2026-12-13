@@ -15,7 +15,7 @@ public sealed class CellStorePlannerTests
     private static readonly BoundingSize OneByOne = new(1, 1);
     private static readonly BoundingSize TwoByTwo = new(2, 2);
     private static readonly ItemKey Apple = new("item.apple");
-    private static readonly StorageCellTier Tier1K = StorageCellTier.All[0];
+    private static readonly StorageTier Tier1K = StorageTier.All[0];
 
     private static CellView Cell(
         IEnumerable<PageView>? pages = null, CellUsage? usage = null, int? typeLimit = null, CellRules? rules = null,
@@ -227,7 +227,7 @@ public sealed class CellStorePlannerTests
     [Test]
     public void UsedBytes_AtTheBaseLimitMatchesThePerTypeCost()
     {
-        foreach (var tier in StorageCellTier.All)
+        foreach (var tier in StorageTier.All)
         {
             for (var types = 0; types <= tier.GetTotalTypes(); types += 127)
             {

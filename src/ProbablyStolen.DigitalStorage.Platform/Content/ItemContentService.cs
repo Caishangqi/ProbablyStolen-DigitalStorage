@@ -130,7 +130,7 @@ internal sealed class ItemContentService : IDisposable
             RepairInstalledComponent(item, template, _nativeStuckConditionDisplays, _nativeStuckFeatureDisplays);
         var result = _synchronization.Synchronize(new NativeItemContentState(item), textOnly);
         if (result != ItemContentResult.Skipped &&
-            (StorageCellTier.FromCellId(item.identifier) != null || item.identifier == MaterialItem.ItemId))
+            (StorageTier.FromCellId(item.identifier) != null || item.identifier == MaterialItem.ItemId))
             CellContentWindow.RefreshTitle(item);
         if (result != ItemContentResult.Skipped && item.identifier == CellUpgradeInventory.TypeLimitId && _presentModule != null)
         {

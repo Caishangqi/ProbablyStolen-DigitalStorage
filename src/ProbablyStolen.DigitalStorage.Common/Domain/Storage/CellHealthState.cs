@@ -44,7 +44,10 @@ public enum CellUnavailableReason
     RollbackFailed = 5,
 
     /// <summary>A type limit extension is invalid.</summary>
-    InvalidTypeLimit = 6
+    InvalidTypeLimit = 6,
+
+    /// <summary>A check the cell's family adds to the load audit failed, such as a fluid cell's bucket record.</summary>
+    RecordInvalid = 7
 }
 
 /// <summary>The session state of one cell.</summary>

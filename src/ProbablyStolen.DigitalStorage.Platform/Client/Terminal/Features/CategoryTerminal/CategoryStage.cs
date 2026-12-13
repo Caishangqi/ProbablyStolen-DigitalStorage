@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Client;
+using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.CategoryTerminal;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
@@ -54,7 +55,7 @@ internal sealed class CategoryStage : IEntryFilterStage, IStorageSidePanel, ISto
         if (_selection.Selected.Count == 0) return null;
         var selected = new HashSet<string>(_selection.Selected, StringComparer.Ordinal);
         var list = new CategoryPartitionList(_categories.Where(category => selected.Contains(category.Id)));
-        return entry => list.IsListed(entry.Key);
+        return entry => entry.Key is ItemKey item && list.IsListed(item);
     }
 
     public IStorageSidePanelView Build(UiComposition builder, ITerminalViewHost host, StorageSidePanelLayout layout)

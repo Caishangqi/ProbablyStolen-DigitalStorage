@@ -17,11 +17,11 @@ public sealed class BasicCellInventoryTests
 {
     private static readonly BoundingSize OneByOne = new(1, 1);
     private static readonly BoundingSize TwoByTwo = new(2, 2);
-    private static readonly StorageCellTier Tier1K = StorageCellTier.All[0];
+    private static readonly StorageTier Tier1K = StorageTier.All[0];
     private static readonly IActionSource Player = new PlayerSource("tester");
 
     private static (BasicCellInventory Cell, MemoryCellPages Pages) NewCell(
-        StorageCellTier? tier = null, int? typeLimit = null, CellPartition? partition = null, bool equal = false)
+        StorageTier? tier = null, int? typeLimit = null, CellPartition? partition = null, bool equal = false)
     {
         var pages = new MemoryCellPages();
         var view = MemoryCellPages.EmptyView(tier ?? Tier1K, typeLimit, partition,
@@ -72,7 +72,7 @@ public sealed class BasicCellInventoryTests
     [Test]
     public void Tiers_ScaleOneToFourAndFullTypesCostHalf()
     {
-        foreach (var tier in StorageCellTier.All)
+        foreach (var tier in StorageTier.All)
         {
             var (cell, _) = NewCell(tier);
             Assert.That(cell.GetTotalBytes(), Is.EqualTo(1024L * tier.Multiplier));
@@ -360,7 +360,7 @@ public sealed class BasicCellInventoryTests
     [TestCase(4, 8192)]
     public void EqualShareQuota_WithNoTypeModuleRetainsTheLegacyTierQuota(int tier, int area)
     {
-        var (cell, _) = NewCell(StorageCellTier.All[tier], equal: true);
+        var (cell, _) = NewCell(StorageTier.All[tier], equal: true);
         Assert.That(cell.GetEqualShareQuota(), Is.EqualTo(area));
     }
 
@@ -405,7 +405,7 @@ public sealed class BasicCellInventoryTests
 
     private static void AssertDifference(KeyCounter before, KeyCounter after, StorageChangeSet changes)
     {
-        var keys = before.Snapshot().Keys.Union(after.Snapshot().Keys).Union(changes.Changes.Keys);
+        var keys = before.ItemSnapshot().Keys.Union(after.ItemSnapshot().Keys).Union(changes.Changes.Keys);
         foreach (var key in keys)
             Assert.That(after.Get(key) - before.Get(key), Is.EqualTo(changes.Get(key)), key.ToString());
     }

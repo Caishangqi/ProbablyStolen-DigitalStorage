@@ -1006,3 +1006,118 @@ integration_shopassist_contents,上货时带上容器内的物品
 integration_shopassist_contents_desc,店铺助手会逐件检查容器内物品是否符合保护和保留量规则，全部符合才会连同容器一起上柜。
 mod_menu_name,数字存储
 mod_menu_description,数字存储网络。通过终端搜索、存入和取出网络中的物品。
+item_fluid_cell_housing_name,流体元件外壳
+item_fluid_cell_housing_desc,流体存储元件的外壳。装入存储组件后成为流体存储元件。
+item_fluid_storage_cell_1k_name,1k 流体存储元件
+item_fluid_storage_cell_1k_desc,用于存储液体的数字元件。每个规则槽对应一个液桶。
+item_fluid_storage_cell_4k_name,4k 流体存储元件
+item_fluid_storage_cell_4k_desc,用于存储液体的数字元件。每个规则槽对应一个液桶。
+item_fluid_storage_cell_16k_name,16k 流体存储元件
+item_fluid_storage_cell_16k_desc,用于存储液体的数字元件。每个规则槽对应一个液桶。
+item_fluid_storage_cell_64k_name,64k 流体存储元件
+item_fluid_storage_cell_64k_desc,用于存储液体的数字元件。每个规则槽对应一个液桶。
+item_fluid_storage_cell_256k_name,256k 流体存储元件
+item_fluid_storage_cell_256k_desc,用于存储液体的数字元件。每个规则槽对应一个液桶。
+item_fluid_bucket_name,数字液桶
+item_fluid_bucket_desc,流体存储元件内部的液桶，只能通过终端存取。
+key_type_items,物品
+key_type_fluids,流体
+key_types_items,物品
+key_types_fluids,流体
+key_types_items_fluids,物品和流体
+terminal_button_key_types_tip,可见类型: {0}
+terminal_key_types_title,可见类型
+terminal_key_types_install_fluid_cell,网络中还没有流体存储元件。在驱动器中装入一个后，这里会显示流体。
+fluid_drain_tip,排空选中的液桶
+fluid_drain_title,排空液桶
+fluid_drain_nothing,选中的液桶都是空的。
+fluid_drain_total,共 {0} 个液桶，{1}。
+fluid_drain_hold,按住排空
+fluid_drain_confirm,排空
+fluid_drain_hold_hint,液体超过 1 L，按住按钮直到进度条走满。排空的液体无法找回。
+fluid_drain_hint,排空的液体无法找回。
+fluid_drain_part,{0} {1}%
+fluid_drain_line,{0}: {1}，{2}
+fluid_drain_done,已排空 {0} 个液桶。
+fluid_drain_partial,已排空 {0} 个液桶，{1} 个未能排空。
+fluid_drop_left,左键：{0}
+fluid_drop_right,右键：{0}
+fluid_drop_deposit,倒入 {0}。本次最多 {2}，请求 {1}。
+fluid_drop_fill,装出 {0}。本次最多 {2}，请求 {1}。
+fluid_drop_dilution,{0} 的占比会从 {1}% 变为 {2}%。
+fluid_drop_group,依次倒入 {0} 个容器。
+fluid_drop_top_up,从此桶装入 {0}。
+fluid_container_none,这件物品里没有可存储的液体。
+fluid_container_not_owned,这个容器不属于你。
+fluid_container_filter,装有滤网的容器不能用于存取。
+fluid_container_wine,酒瓶不能用于存取。
+fluid_container_dropper,滴管不能用于存取。
+fluid_container_pipette,移液管不能用于存取。
+fluid_container_gone,容器已经不在原处。
+fluid_reason_nothing,没有液体可以移动。
+fluid_reason_mismatch,没有规则槽接受这种混合液。
+fluid_reason_capacity,元件容量已满。
+fluid_reason_type_limit,没有空余的规则槽。
+fluid_reason_bucket_full,液桶已满。
+fluid_reason_read_only,这个元件只能取出液体。
+fluid_reason_empty,液桶是空的。
+fluid_reason_gone,液桶已经不存在。
+fluid_reason_refused,液桶拒绝了这次变更，液体没有移动。
+fluid_reason_uncertain,写入后无法确认结果，元件已被保护。
+fluid_reason_target_full,目标容器已满。
+fluid_reason_replan,网络内容已变化，请再试一次。
+fluid_reason_unavailable,流体存储当前不可用。
+fluid_reason_restored,操作失败，液体已退回原处。
+fluid_reason_busy,上一次存取还在进行。
+fluid_result_poured,已倒入 {0}。
+fluid_result_filled,已装出 {0}。
+fluid_result_group,已倒入 {0} 个容器，共 {2}。
+fluid_result_group_partial,已倒入 {0} 个容器，共 {2}。{1} 个容器未倒入。
+fluid_tooltip_volume,体积: {0}
+fluid_tooltip_temperature,温度: {0} °C
+fluid_tooltip_contents,成分
+fluid_tooltip_part,{0}: {1}%，{2}
+fluid_tooltip_claimed,标注纯度: {0}%
+fluid_entry_place,位置
+fluid_entry_drive,驱动器: {0}
+fluid_entry_bay,仓位: {0}
+fluid_entry_slot,规则槽: {0}
+fluid_condition_contains,包含
+fluid_condition_above,高于
+fluid_condition_below,低于
+fluid_partition_title,流体规则
+fluid_partition_used,{0}/{1} 个规则槽
+fluid_partition_empty,还没有规则槽。
+fluid_partition_unreadable,无法读取这个元件，不能编辑规则。
+fluid_partition_not_container,这件物品里没有液体，不能作为样品。
+fluid_partition_default_name,{0} 混合液
+fluid_partition_saved,规则已保存。
+fluid_partition_save_failed,规则没有按预期写入元件，这个编辑器已停止保存。请关闭后重新打开元件，查看它实际保存的规则。
+fluid_partition_no_slot,没有选中的规则槽。
+fluid_partition_empty_sample,样品里没有液体。
+fluid_partition_full,规则槽已用完。
+fluid_partition_holds_liquid,这个规则槽的液桶里有液体，不能删除。
+fluid_partition_kept,{0} 个规则槽的液桶里还有液体，已保留。
+fluid_partition_invalid,输入的值无效。
+fluid_partition_conditions,条件
+fluid_partition_add_condition,添加条件：从游戏里的全部液体中选取，选中的液体以“包含”条件加入配方。
+fluid_partition_add_liquids_confirm,加入 {0} 种液体
+fluid_partition_remove_condition,删除条件
+fluid_partition_infeasible,这些条件不可能同时满足，这个槽不会接收任何液体。
+fluid_partition_stored,已存储: {0}
+fluid_partition_locked,液桶里有液体，排空后才能删除这个规则槽。修改规则不会改动已存的液体，只决定之后能倒入什么。
+fluid_partition_names,名称
+fluid_partition_name,规则名称
+fluid_partition_terminal_name,终端显示名称
+fluid_partition_auto_name,按主要成分自动命名
+fluid_partition_auto_name_max,最多列出的成分数
+fluid_partition_color,颜色
+fluid_partition_color_auto,按液体
+fluid_partition_color_custom,自定义
+fluid_partition_remove,删除规则槽
+fluid_partition_search,搜索液体
+network_card_fluid,流体操作
+network_fluid_basic_title,基础流体存储
+network_fluid_basic_desc,获得一个空的 1k 流体存储元件，用来存储液体。
+network_fluid_planned_title,敬请期待
+network_fluid_planned_desc,这项升级还在制作中，暂时不能购买。

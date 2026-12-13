@@ -86,7 +86,7 @@ internal sealed class NativeCellBoundary : ICellAssemblyPort
             throw new InvalidOperationException("Injected native view failure.");
         }
 
-        Host.Id = assembled ? StorageCellTier.FromComponentId(Component.Item?.Id)!.CellId : StorageCellDisassemblyRecipe.HousingId;
+        Host.Id = assembled ? StorageTier.FromComponentId(Component.Item?.Id)!.CellId : StorageCellDisassemblyRecipe.HousingId;
     }
 
     internal bool Insert(PhysicalTestItem candidate, bool cancel = false, bool ownershipAllowed = true)

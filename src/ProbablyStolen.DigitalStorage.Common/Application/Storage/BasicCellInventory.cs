@@ -18,7 +18,7 @@ namespace ProbablyStolen.DigitalStorage.Common.Application.Storage;
 /// with native moves through <see cref="ICellPagesPort"/>. Billing counts area units (units * w * h), eight per
 /// byte.
 /// </summary>
-public sealed class BasicCellInventory : IStorageCell
+public sealed class BasicCellInventory : IStorageCell, IRootStorage
 {
     private readonly CellView _view;
     private readonly ICellPagesPort _pages;
@@ -33,7 +33,7 @@ public sealed class BasicCellInventory : IStorageCell
     /// <summary>Gets the live view of this operation.</summary>
     public CellView View => _view;
 
-    private StorageCellTier Tier => _view.Rules.Tier;
+    private StorageTier Tier => _view.Rules.Tier;
 
     /// <summary>Gets the byte capacity.</summary>
     public long GetTotalBytes() => Tier.GetBytes();
@@ -87,6 +87,14 @@ public sealed class BasicCellInventory : IStorageCell
         if (GetStoredItemTypes() == 0) return CellState.Empty;
         if (CanHoldNewItem()) return CellState.NotEmpty;
         return GetRemainingItemCount() > 0 ? CellState.TypesFull : CellState.Full;
+    }
+
+    /// <inheritdoc />
+    public KeyType GetKeyType() => KeyType.Items();
+
+    /// <inheritdoc />
+    public void Persist()
+    {
     }
 
     /// <inheritdoc />

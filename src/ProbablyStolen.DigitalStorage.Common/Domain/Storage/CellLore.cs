@@ -35,7 +35,7 @@ public sealed class CellLoreInput
     public CellHealthState Health { get; set; } = CellHealthState.Available;
 
     /// <summary>Gets or sets the cell's tier.</summary>
-    public StorageCellTier? Tier { get; set; }
+    public StorageTier? Tier { get; set; }
 
     /// <summary>Gets or sets the verified usage, or null before it is known.</summary>
     public CellUsage? Usage { get; set; }

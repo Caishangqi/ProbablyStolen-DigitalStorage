@@ -26,7 +26,7 @@ internal sealed class StorageComponentFactory
         _recipe = recipe;
     }
 
-    internal GameItem Create(StorageCellTier tier)
+    internal GameItem Create(StorageTier tier)
     {
         var spriteKey = "cell_component_" + tier.Name;
         _appearance.EnsureReady(spriteKey);

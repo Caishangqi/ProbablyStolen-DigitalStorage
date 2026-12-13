@@ -89,24 +89,24 @@ public sealed class NativeCellResolverTests
     [Test]
     public void Resolver_AllTiers_RequiresMatchingComponentAndSingleCounts()
     {
-        foreach (var tier in StorageCellTier.All)
+        foreach (var tier in StorageTier.All)
         {
             var cell = CompleteCell();
             cell.identifier = tier.CellId;
             var component = cell.Slots.Single().childItem!;
             component.identifier = tier.ComponentId;
-            Assert.That(BasicCellHandler.IsCell(cell), Is.True, tier.Name);
-            foreach (var other in StorageCellTier.All.Where(other => other != tier))
+            Assert.That(BasicCellHandler.Instance.IsCell(cell), Is.True, tier.Name);
+            foreach (var other in StorageTier.All.Where(other => other != tier))
             {
                 component.identifier = other.ComponentId;
-                Assert.That(BasicCellHandler.IsCell(cell), Is.False, tier.Name + "/" + other.Name);
+                Assert.That(BasicCellHandler.Instance.IsCell(cell), Is.False, tier.Name + "/" + other.Name);
             }
             component.identifier = tier.ComponentId;
             component.unitCount = 2;
-            Assert.That(BasicCellHandler.IsCell(cell), Is.False);
+            Assert.That(BasicCellHandler.Instance.IsCell(cell), Is.False);
             component.unitCount = 1;
             cell.unitCount = 2;
-            Assert.That(BasicCellHandler.IsCell(cell), Is.False);
+            Assert.That(BasicCellHandler.Instance.IsCell(cell), Is.False);
         }
     }
 

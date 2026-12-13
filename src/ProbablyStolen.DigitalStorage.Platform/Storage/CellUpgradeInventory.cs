@@ -127,7 +127,7 @@ internal static class CellUpgradeInventory
 
     internal static CellModuleState InstallationState(GameItem cell)
     {
-        var tier = StorageCellTier.FromCellId(cell.identifier);
+        var tier = StorageTier.FromCellId(cell.identifier);
         var restoring = SaveManager.IsDecoding;
         return new CellModuleState(tier, Read(cell), InWorkbench(cell),
             !restoring && tier != null && HasCompleteLayout(cell), restoring, 0, 0);
@@ -155,7 +155,7 @@ internal static class CellUpgradeInventory
     {
         if (item.identifier != TypeLimitId && item.identifier != EqualDistributionId) return true;
         if (!TryReadModuleIndex(bay, item, out var modules, out var index)) return false;
-        var tier = StorageCellTier.FromCellId(cell.identifier);
+        var tier = StorageTier.FromCellId(cell.identifier);
         var inWorkbench = InWorkbench(cell);
         var restoring = SaveManager.IsDecoding;
         var available = false;

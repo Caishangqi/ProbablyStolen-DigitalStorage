@@ -16,7 +16,7 @@ namespace ProbablyStolen.DigitalStorage.Common.Tests;
 [TestFixture]
 public sealed class RootDrainSimulatorTests
 {
-    private static readonly StorageCellTier Tier1K = StorageCellTier.All[0];
+    private static readonly StorageTier Tier1K = StorageTier.All[0];
 
     [Test]
     public void Forecast_PlansEveryRootWithoutChangingTheInput()
@@ -105,7 +105,7 @@ public sealed class RootDrainSimulatorTests
     {
         private readonly List<RootSnapshot> _roots = new();
 
-        internal LegacyCell(StorageCellTier tier, int pageCount, params (int Page, int X, int Y, BoundingSize Size, string Id, long Units)[] roots)
+        internal LegacyCell(StorageTier tier, int pageCount, params (int Page, int X, int Y, BoundingSize Size, string Id, long Units)[] roots)
         {
             var usage = new CellUsage();
             var counts = new int[pageCount];

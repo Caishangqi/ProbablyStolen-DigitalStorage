@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
@@ -34,7 +35,7 @@ public sealed class UnverifiedEntryTooltip : ITooltipStage
     /// <inheritdoc />
     public void Contribute(DisplayEntry entry, TerminalContext context, EntryAttributes attributes, EntryTooltipSink sink)
     {
-        if (entry.Members.Any(member => _identities.FallbackOf(member.Key)?.Merged == true))
+        if (entry.Members.Any(member => member.Key is ItemKey item && _identities.FallbackOf(item)?.Merged == true))
             sink.Body(StorageTerminalFeature.ItemDetailsPanel.Id, TextKey);
     }
 

@@ -25,9 +25,9 @@ internal sealed class StorageContentRegistration : IDisposable
     private bool _disposed;
     private int _threadId;
 
-    internal StorageContentRegistration(TerminalItem terminal, DriveItem drive, StorageCellItem cell,
+    internal StorageContentRegistration(TerminalItem terminal, DriveItem drive, BasicStorageCell cell,
         ControllerItem controller, StorageComponentFactory component, MaterialItem housing,
-        CellWorkbenchItem workbench, CellModuleFactory modules, TerminalModuleFactory terminalModules, IoPortItem ioPort,
+        FluidCellHousing fluidHousing, BasicStorageCell fluidCell, FluidBucketItem bucket, CellWorkbenchItem workbench, CellModuleFactory modules, TerminalModuleFactory terminalModules, IoPortItem ioPort,
         IOBusItem importBus, IOBusItem exportBus, BusModuleFactory busModules, StorageManualItem manual, ItemContentService service, CategoryLog log)
     {
         _log = log ?? throw new ArgumentNullException(nameof(log));
@@ -51,12 +51,20 @@ internal sealed class StorageContentRegistration : IDisposable
         Add(CellUpgradeInventory.EqualDistributionId, () => Create(modules.CreateEqualDistribution));
         Add(StackingModule.ModuleId, () => Create(terminalModules.CreateStackDisplay));
         Add(CategoryTerminalModule.ModuleId, () => Create(terminalModules.CreateCategoryTerminal));
-        foreach (var tier in StorageCellTier.All)
+        foreach (var tier in StorageTier.All)
         {
             Func<GameItem> createComponent = () => Create(() => component.Create(tier));
             Add(tier.ComponentId, createComponent);
             Add(tier.CellId, () => Create(() => cell.Create(tier, createComponent)));
         }
+        Add(FluidCellHousing.ItemId, () => Create(fluidHousing.Create));
+        foreach (var tier in StorageTier.All)
+        {
+            Func<GameItem> createComponent = () => Create(() => component.Create(tier));
+            Add(fluidCell.Family.CellId(tier), () => Create(() => fluidCell.Create(tier, createComponent)));
+        }
+        // The bucket only ever sits on a cell page; it has no shop entry, name sync or price of its own.
+        Add(FluidBucketItem.ItemId, bucket.Create);
         Add(IoPortItem.ItemId, () => Create(ioPort.Create));
         Add(IOBusDefinition.ImportItemId, () => Create(importBus.Create));
         Add(BusModuleFactory.SlotExpansionId, () => Create(busModules.CreateSlotExpansion));
@@ -89,8 +97,7 @@ internal sealed class StorageContentRegistration : IDisposable
         {
             if (source?.identifier == "module_bay_expansion_kit") _service.Changed(target);
         };
-        if (StorageCellTier.FromCellId(item.identifier) != null || item.identifier == MaterialItem.ItemId)
-            CellContentWindow.RefreshTitle(item);
+        if (CellFamily.Of(item.identifier) != null) CellContentWindow.RefreshTitle(item);
         item.onLoaded += loaded =>
         {
             if (!_enabled || _disposed) return;

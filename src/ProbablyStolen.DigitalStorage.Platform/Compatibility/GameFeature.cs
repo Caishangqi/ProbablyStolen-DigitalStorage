@@ -15,6 +15,9 @@ public enum GameFeature
     /// <summary>Keeps liquids in storage from cooling and reacting.</summary>
     StoredLiquid,
 
+    /// <summary>Fluid cells: reads and writes native liquid containers and internal buckets.</summary>
+    FluidStorage,
+
     /// <summary>Notices changes other code makes to stored items and undoes those made while this mod reads them.</summary>
     StoredItemChanges,
 

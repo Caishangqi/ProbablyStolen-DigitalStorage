@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using ProbablyStolen.DigitalStorage.Platform.Client.Highlight;
+using ProbablyStolen.DigitalStorage.Platform.Client.Rendering;
 using ProbablyStolen.DigitalStorage.Api.Client.Tooltips;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Interaction.Drag;
@@ -120,7 +121,9 @@ internal sealed partial class StorageTerminalView : ITerminalView
         _pictureCapture = new ItemPictureCapture(new PictureSourceChain<GameItem>(FindPresentationSample),
             message => services.WriteWarning(message), "terminal");
         _pictures = new TerminalSnapshotCache<ItemPicture>(KeptPicture,
-            (entry, error) => _pictureCapture.Failed(entry.Key, entry.SpriteKey, error));
+            (entry, error) => entry.Key is ItemKey item
+                ? _pictureCapture.Failed(item, entry.SpriteKey, error)
+                : KeyRendering.Picture(entry));
         _grid = new UiItemGrid(_pictureCapture, showBadge: true, host.Metrics);
         _decorations = new SlotDecorationLayer(_grid, key => _host.Icons.Overlay(key), services.WriteDiagnostic);
         _potentialTargetHighlight = new TerminalPotentialTargetHighlightView(services.WriteDiagnostic);
@@ -168,6 +171,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
             (items, amount) => _services.StoreRefusals(items, amount, amount.HasValue),
             () => _services.InventoryPolicies.Revision, Diagnostics, ShowDragHint, SetDropHighlight, IsPointerOverSlots,
             IsLoadingContent, BlocksIdleContentInput);
+        _dropInput.SetFluidDrop(this);
     }
 
     /// <inheritdoc />
@@ -290,6 +294,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
     {
         if (_ready && (settingName == StorageTerminalFeature.SortByName || settingName == StorageTerminalFeature.SortDirectionName))
             ApplySort();
+        else if (_ready && settingName == KeyTypeSelection.DataKey) ApplyKeyTypes();
     }
 
     /// <inheritdoc />
@@ -350,6 +355,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
         _inputHighlighter = null;
         _searchInput = null;
         _offlineOverlay = null;
+        _cardStroke = null;
         _pictures.Clear();
         _pictureCapture.ResetDiagnostics();
         _dropHighlight = null;
@@ -391,13 +397,19 @@ internal sealed partial class StorageTerminalView : ITerminalView
     private bool HandleDragGesture(PointerGesture gesture, float? nativeThreshold)
     {
         var controller = _dragController;
-        if (!AcceptsContentInput() || controller == null || !gesture.IsValid) return false;
+        if (!AcceptsContentInput() || controller == null || !gesture.IsValid)
+        {
+            EndCardDrag();
+            return false;
+        }
+        if (_cardDrag != null) return HandleFluidCardGesture(gesture);
         switch (gesture.Phase)
         {
             case PointerGesturePhase.Press when gesture.Button == GestureButton.Primary:
                 var page = CurrentDragPage();
-                var candidates = BuildDragCandidates(page);
                 var slotIndex = _grid.IndexAt(new Vector2(gesture.Position.X, gesture.Position.Y), EventCamera(), page.Slots.Count);
+                if (TryPressFluidCard(gesture, slotIndex, page, nativeThreshold)) return true;
+                var candidates = BuildDragCandidates(page);
                 var region = DragRegionAt(gesture.Position, slotIndex, page);
                 var slotId = slotIndex >= 0 ? page.Slots[slotIndex].Group?.Id : null;
                 var pressed = controller.Press(gesture.Position, region, slotId, page, candidates, nativeThreshold,
@@ -425,11 +437,12 @@ internal sealed partial class StorageTerminalView : ITerminalView
                     return true;
                 }
                 if (controller.Phase is TerminalDragPhase.DraggingSingle or TerminalDragPhase.DraggingSelection &&
-                    TerminalSampleSinks.Find(gesture.Position) is { } sink)
+                    TerminalSampleSinks.Find<ITerminalSampleSink>(gesture.Position) is { } sink)
                 {
                     controller.CancelAndCommitSample(() =>
                     {
-                        var samples = DraggedSamples().Select(key => new TerminalRuleSample(key, _pictures.Get(key))).ToArray();
+                        var samples = DraggedSamples()
+                            .Select(key => new TerminalRuleSample(key, _pictures.Get(key), FindPresentationSample(key))).ToArray();
                         var commit = sink.PrepareCommit(gesture.Position, samples, _dragRepresentative);
                         return commit == null ? null : () =>
                         {
@@ -486,7 +499,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
         out TerminalDragTargetState state)
     {
         // A mod page that takes samples, such as a bus item list, comes before native targets: it only reads keys.
-        var sink = TerminalSampleSinks.Find(point);
+        var sink = TerminalSampleSinks.Find<ITerminalSampleSink>(point);
         if (!ReferenceEquals(sink, _sampleSink)) _sampleSink?.ClearHover();
         _sampleSink = sink;
         if (sink != null)
@@ -839,6 +852,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
 
     private void CancelDrag()
     {
+        EndCardDrag();
         _dragController?.Cancel();
         NotifySelectionChanged();
     }
@@ -885,7 +899,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
         _grid.HideTooltips();
 
         overlay.ShowTooltip(Input.mousePosition, new Vector2(32f, 0f),
-            TerminalDropHint.Build(_services.Text, count, refused, refusal, pending, canAttemptOthers));
+            TerminalDropHint.Build(_services.Text, count, refused, refusal, pending, canAttemptOthers, FluidHint()));
     }
 
     private void StoreSelection(IReadOnlyList<GameItem> items)
@@ -900,6 +914,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
     private void StoreSingle(GameItem item, int amount)
     {
         if (!AcceptsContentCommit()) return;
+        if (TryFillSingle(item)) return;
         var operation = _services.Transfers.Begin("store_single", 1);
         var result = Store(operation, () => _menu.HandleInsertion(() => _services.StoreSingle(item, amount, operation)));
         ShowStoreResult(result);
@@ -1050,7 +1065,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
     {
         samplesChanged = false;
         if (changes.Count == 0) return false;
-        HashSet<ItemKey>? changedSamples = null;
+        HashSet<Key>? changedSamples = null;
         var entries = new TerminalEntry[changes.Count];
         for (var index = 0; index < changes.Count; index++)
         {
@@ -1059,10 +1074,13 @@ internal sealed partial class StorageTerminalView : ITerminalView
             if (change.SampleChanged)
             {
                 samplesChanged = true;
-                (changedSamples ??= new HashSet<ItemKey>()).Add(entry.Key);
+                (changedSamples ??= new HashSet<Key>()).Add(entry.Key);
                 _pictures.Forget(entry.Key);
-                TerminalPictures.Forget(entry.Key);
-                _attributes.Forget(entry.Key);
+                if (entry.Key is ItemKey item)
+                {
+                    TerminalPictures.Forget(item);
+                    _attributes.Forget(item);
+                }
             }
             if (entry.Key.Equals(_hoverKey))
             {
@@ -1115,7 +1133,8 @@ internal sealed partial class StorageTerminalView : ITerminalView
         var page = _screen.GetPage();
         if (index < 0 || index >= page.Slots.Count) return;
         var group = page.Slots[index].Group;
-        if (group == null || group.Total <= 0) return;
+        // A bucket card fills containers by dragging; a click takes nothing.
+        if (group == null || group.Total <= 0 || group.Representative.Key is not ItemKey) return;
         var pieces = TerminalClickAmount.For(click, group.Total);
         RecordIdentities(group);
         var mode = click == TerminalClick.Half ? "half" : click == TerminalClick.All ? "all" : "single";
@@ -1143,7 +1162,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
     {
         if (!_services.IdentityLogEnabled()) return;
         foreach (var member in group.Members.Take(MaxDumpedMembers))
-            _services.WriteIdentity($"pieces={member.Amount} units={member.TotalUnits}\n{ItemIdentityDump.ToJson(member.Key)}");
+            _services.WriteIdentity($"pieces={member.Amount} units={member.TotalUnits}\n{ItemIdentityDump.ToJson(member.Item)}");
     }
 
     private IReadOnlyList<ProjectedGroup> Project(IReadOnlyList<TerminalEntry> entries, out IProjectionStage? baseline)
@@ -1238,10 +1257,15 @@ internal sealed partial class StorageTerminalView : ITerminalView
         // Keep the hovered picture live (animation frames, growing crops); other slots update on each refresh.
         SyncSlotPicture(slotIndex, entry);
 
+        if (entry.Key is not ItemKey hoveredItem)
+        {
+            ShowFluidEntryTooltip(slotIndex, entry);
+            return;
+        }
         if (!entry.Key.Equals(_hoverKey))
         {
-            _hoverKey = entry.Key;
-            _hoverSample = FindPresentationSample(entry.Key) as GameItemElement;
+            _hoverKey = hoveredItem;
+            _hoverSample = FindPresentationSample(hoveredItem) as GameItemElement;
         }
 
         var overlay = OverlayHandler.current;
@@ -1355,7 +1379,8 @@ internal sealed partial class StorageTerminalView : ITerminalView
         var selected = new HashSet<string>(controller.SelectedIds, StringComparer.Ordinal);
         var groups = page.Slots.Select(slot => slot.Group)
             .Where(group => group != null && selected.Contains(group.Id) &&
-                            group.Representative.Key.Identifier == hovered.Representative.Key.Identifier)
+                            group.Representative.Key is ItemKey item && hovered.Representative.Key is ItemKey hoveredItem &&
+                            item.Identifier == hoveredItem.Identifier)
             .Select(group => group!).ToArray();
         return groups.Length > 1 ? groups : null;
     }
@@ -1500,9 +1525,10 @@ internal sealed partial class StorageTerminalView : ITerminalView
 
     private ItemPicture KeptPicture(TerminalEntry entry)
     {
-        if (TerminalPictures.TryGet(entry.Key, out var kept)) return kept;
-        var picture = _pictureCapture.Capture(entry.Key, entry.SpriteKey);
-        TerminalPictures.Keep(entry.Key, picture);
+        if (entry.Key is not ItemKey item) return KeyRendering.Picture(entry);
+        if (TerminalPictures.TryGet(item, out var kept)) return kept;
+        var picture = _pictureCapture.Capture(item, entry.SpriteKey);
+        TerminalPictures.Keep(item, picture);
         return picture;
     }
 
@@ -1541,7 +1567,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
                 TerminalDisplayState.Empty => text.Get("terminal_storage_empty"),
                 _ => string.Empty
             }
-            : text.Get(_messageKey, _messageAmount));
+            : StatusMessage(_messageKey));
         if (_status != null)
         {
             TerminalTooltipPresenter.SetText(_status, _status.GetText());

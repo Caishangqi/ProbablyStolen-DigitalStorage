@@ -17,6 +17,8 @@ public enum PanelTone
     Muted,
     /// <summary>A control hint.</summary>
     Hint,
+    /// <summary>Something worth a second look that does not stop the action, such as diluting a bucket.</summary>
+    Caution,
 }
 
 /// <summary>A localization key with its arguments; an argument that is itself a <see cref="PanelText"/> is localized too.</summary>

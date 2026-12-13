@@ -50,7 +50,7 @@ public sealed class StorageScreenTests
         Assert.That(page.ScrollRow, Is.Zero);
         Assert.That(page.MaxScroll, Is.Zero);
         Assert.That(page.State, Is.EqualTo(TerminalDisplayState.Ready));
-        Assert.That(page.Slots[0].Entry!.Key.Identifier, Is.EqualTo("copper_wire"));
+        Assert.That(page.Slots[0].Entry!.Item.Identifier, Is.EqualTo("copper_wire"));
     }
 
     [Test]
@@ -71,8 +71,8 @@ public sealed class StorageScreenTests
         // Scrolling stops at totalRows - visibleRows, so the last view is full rather than one leftover row.
         Assert.That(last.ScrollRow, Is.EqualTo(1));
         Assert.That(last.MaxScroll, Is.EqualTo(1));
-        Assert.That(last.Slots[0].Entry!.Key.Components[0].Value, Is.EqualTo("a"));
-        Assert.That(last.Slots[1].Entry!.Key.Components[0].Value, Is.EqualTo("b"));
+        Assert.That(last.Slots[0].Entry!.Item.Components[0].Value, Is.EqualTo("a"));
+        Assert.That(last.Slots[1].Entry!.Item.Components[0].Value, Is.EqualTo("b"));
         screen.ScrollBy(-5);
         Assert.That(screen.GetPage().ScrollRow, Is.Zero);
     }
@@ -163,7 +163,7 @@ public sealed class StorageScreenTests
         var page = screen.GetPage();
         Assert.That(page.SearchText, Is.EqualTo("a"));
         Assert.That(page.ScrollRow, Is.EqualTo(1));
-        Assert.That(page.Slots[0].Entry!.Key.Identifier, Is.EqualTo("banana"));
+        Assert.That(page.Slots[0].Entry!.Item.Identifier, Is.EqualTo("banana"));
         Assert.That(page.Slots[0].Entry!.Amount, Is.EqualTo(4));
 
         screen.UpdateEntries(new[] { Entry("apple", 2, "Apple", "apple") });
@@ -200,7 +200,7 @@ public sealed class StorageScreenTests
         var page = screen.GetPage();
         Assert.That(page.SearchText, Is.Empty);
         Assert.That(page.ScrollRow, Is.EqualTo(2));
-        Assert.That(page.Slots[0].Entry!.Key.Identifier, Is.EqualTo("banana"));
+        Assert.That(page.Slots[0].Entry!.Item.Identifier, Is.EqualTo("banana"));
         screen.SetLoading();
         page = screen.GetPage();
         Assert.That(page.SearchText, Is.Empty);

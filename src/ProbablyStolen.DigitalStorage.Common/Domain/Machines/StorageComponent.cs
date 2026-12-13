@@ -10,5 +10,5 @@ public sealed class StorageComponent
 
     /// <summary>Tests the stable identity rather than localized display text.</summary>
     public bool IsStorageComponent(string? identifier) =>
-        StorageCellTier.FromComponentId(identifier) != null;
+        StorageTier.FromComponentId(identifier) != null;
 }

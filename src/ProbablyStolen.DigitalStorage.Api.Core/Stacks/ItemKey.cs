@@ -6,7 +6,7 @@ using System.Linq;
 namespace ProbablyStolen.DigitalStorage.Api.Stacks;
 
 /// <summary>Identifies an item definition and its persistent state.</summary>
-public sealed class ItemKey : IEquatable<ItemKey>, IComparable<ItemKey>
+public sealed class ItemKey : Key, IEquatable<ItemKey>, IComparable<ItemKey>
 {
     private readonly IReadOnlyList<KeyValuePair<string, string>> _components;
     private readonly byte[]? _canonicalState;
@@ -102,8 +102,14 @@ public sealed class ItemKey : IEquatable<ItemKey>, IComparable<ItemKey>
     public static ItemKey Of(string identifier, string componentName, string componentValue) =>
         new(identifier, new[] { new KeyValuePair<string, string>(componentName, componentValue) });
 
+    /// <inheritdoc />
+    public override KeyType GetKeyType() => ItemKeys.Instance;
+
     /// <summary>Gets the primary identity used for ordinal indexing.</summary>
-    public string GetPrimaryKey() => Identifier;
+    public override string GetPrimaryKey() => Identifier;
+
+    /// <inheritdoc />
+    public override string GetId() => Identifier;
 
     /// <summary>Checks whether another key has the same identifier and complete state.</summary>
     public bool Equals(ItemKey? other)

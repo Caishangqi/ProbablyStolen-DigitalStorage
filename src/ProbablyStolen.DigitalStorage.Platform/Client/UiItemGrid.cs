@@ -222,6 +222,64 @@ internal sealed class UiItemGrid
         return highlight;
     }
 
+    /// <summary>
+    /// Places <paramref name="cover"/>, a child of <see cref="Root"/> outside its layout, over the slot panels from
+    /// <paramref name="first"/> to <paramref name="last"/>, widened by <paramref name="gutter"/> on every side.
+    /// Returns false when those slots do not exist.
+    /// </summary>
+    internal bool CoverSlots(RectTransform cover, int first, int last, float gutter)
+    {
+        if (Root == null || PanelOf(first) is not { } start || PanelOf(last) is not { } end) return false;
+        var min = new Vector2(float.PositiveInfinity, float.PositiveInfinity);
+        var max = new Vector2(float.NegativeInfinity, float.NegativeInfinity);
+        var corners = new Vector3[4];
+        foreach (var panel in new[] { start, end })
+        {
+            panel.GetWorldCorners(corners);
+            foreach (var corner in corners)
+            {
+                var local = (Vector2)Root.InverseTransformPoint(corner);
+                min = Vector2.Min(min, local);
+                max = Vector2.Max(max, local);
+            }
+        }
+
+        cover.anchorMin = cover.anchorMax = cover.pivot = new Vector2(0.5f, 0.5f);
+        cover.localPosition = (min + max) / 2f;
+        cover.sizeDelta = max - min + new Vector2(gutter * 2f, gutter * 2f);
+        return true;
+    }
+
+    /// <summary>Adds a hidden border image outside the slot layout, for marking a single target slot.</summary>
+    internal Image? CreateSlotStroke()
+    {
+        if (Root == null) return null;
+        var stroke = UiComponentFactory.CreateImage("terminal_slot_stroke").Image;
+        stroke.transform.SetParent(Root, false);
+        stroke.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
+        stroke.type = Image.Type.Sliced;
+        stroke.raycastTarget = false;
+        stroke.enabled = false;
+        return stroke;
+    }
+
+    /// <summary>Draws <paramref name="stroke"/> around slot <paramref name="index"/>, or hides it for -1.</summary>
+    internal void ShowSlotStroke(Image? stroke, int index)
+    {
+        if (stroke == null) return;
+        if (index < 0 || RenderHandler.current == null || !CoverSlots(stroke.rectTransform, index, index, 2f))
+        {
+            stroke.enabled = false;
+            return;
+        }
+
+        RenderHandler.current.SetHighlightColor(stroke, RenderHandler.BackgroundColor.Green, RenderHandler.BackgroundType.Border);
+        stroke.transform.SetAsLastSibling();
+        stroke.enabled = true;
+    }
+
+    private RectTransform? PanelOf(int index) => Button(index)?.Root.transform.parent as RectTransform;
+
     /// <summary>Shows a range highlight in the native colours: green on hover, red when refused, blue otherwise.</summary>
     internal static void SetDropHighlight(Image? highlight, TerminalDropHighlight state)
     {

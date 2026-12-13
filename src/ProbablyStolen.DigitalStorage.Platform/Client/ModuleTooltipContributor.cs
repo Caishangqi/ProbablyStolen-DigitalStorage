@@ -22,8 +22,8 @@ internal sealed class ModuleTooltipContributor : INativeTooltipContributor
 
     public void Append(NativeTooltipContext context)
     {
-        if (StorageCellTier.FromCellId(context.Item.identifier) != null ||
-            StorageCellTier.FromComponentId(context.Item.identifier) != null) return;
+        if (StorageTier.FromCellId(context.Item.identifier) != null ||
+            StorageTier.FromComponentId(context.Item.identifier) != null) return;
         ModuleChangeTooltipPresenter.AppendRemovalRefusal(context.Builder, context.Item, _text, _findUsage);
     }
 }

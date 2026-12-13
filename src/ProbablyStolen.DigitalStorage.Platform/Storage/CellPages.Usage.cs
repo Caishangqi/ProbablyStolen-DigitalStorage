@@ -10,7 +10,7 @@ internal static partial class CellPages
 
     internal static void NotifyLayoutWritten(GameItem cell, bool contentsFollow)
     {
-        if (!contentsFollow) BasicCellHandler.Invalidate(cell);
+        if (!contentsFollow) BasicCellHandler.Instance.Invalidate(cell);
         QueueInventoryChange(cell);
         NotifyUsageChanged(cell);
     }
@@ -23,7 +23,7 @@ internal static partial class CellPages
 
     internal static void QueueInventoryChange(GameItem cell)
     {
-        BasicCellHandler.NoteChange(cell);
+        BasicCellHandler.Instance.NoteChange(cell);
         if (InventoryChanged is not { } handlers) return;
         foreach (Action<GameItem> handler in handlers.GetInvocationList())
         {
@@ -79,7 +79,7 @@ internal static partial class CellPages
     // A page change outside this mod's moves: the loaded contents and the saved record no longer follow the pages.
     private static void LeftBehind(GameItem cell)
     {
-        BasicCellHandler.Invalidate(cell);
+        BasicCellHandler.Instance.Invalidate(cell);
         CellContentsTag.Distrust(cell);
     }
 }

@@ -60,11 +60,11 @@ public sealed class NativeTooltipDispatcherTests
         Assert.That(ModHook.TooltipSubscriberCount, Is.EqualTo(1));
 
         var cell = new RichTextBuilder();
-        ModHook.RaiseTooltip(cell, new GameItem(StorageCellTier.All[0].CellId));
+        ModHook.RaiseTooltip(cell, new GameItem(StorageTier.All[0].CellId));
         Assert.That(cell.Lines, Is.EqualTo(new[] { "cell_storage_pending" }), string.Join("|", cell.Lines));
 
         var component = new RichTextBuilder();
-        ModHook.RaiseTooltip(component, new GameItem(StorageCellTier.All[0].ComponentId));
+        ModHook.RaiseTooltip(component, new GameItem(StorageTier.All[0].ComponentId));
         Assert.That(component.Lines, Is.Empty);
 
         var module = new RichTextBuilder();
@@ -134,7 +134,7 @@ public sealed class NativeTooltipDispatcherTests
         ModHook.RaiseTooltip(builder, cell);
         Assert.That(builder.Lines, Is.EqualTo(new[] { "cell_storage_pending" }));
         Assert.That(row.StorageReads, Is.EqualTo(before));
-        Assert.That(BasicCellHandler.TryGetContents(cell, out _, out _), Is.False);
+        Assert.That(BasicCellHandler.Instance.TryGetContents(cell, out _, out _), Is.False);
 
         work.Drain();
         before = row.StorageReads;
@@ -297,7 +297,7 @@ public sealed class NativeTooltipDispatcherTests
         var errors = new List<string>();
         using var composition = Create(new Settings(), new GridNetworkPowerCoordinator(), errors);
         composition.Enable();
-        var cell = new GameItem(StorageCellTier.All[0].CellId);
+        var cell = new GameItem(StorageTier.All[0].CellId);
         ModHook.RaiseTooltip(new RichTextBuilder { ThrowOn = "cell_storage_pending" }, cell);
         ModHook.RaiseTooltip(new RichTextBuilder { ThrowOn = "cell_storage_pending" }, cell);
 

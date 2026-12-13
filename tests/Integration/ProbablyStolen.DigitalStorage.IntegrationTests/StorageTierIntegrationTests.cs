@@ -6,15 +6,15 @@ using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 namespace ProbablyStolen.DigitalStorage.IntegrationTests;
 
 [TestFixture]
-public sealed class StorageCellTierIntegrationTests
+public sealed class StorageTierIntegrationTests
 {
     [Test]
     public void DriveAdmission_UsesExactTierPairForEveryCell()
     {
         var drive = new DriveCellInventory(new StorageCellDisassemblyRecipe(new StorageComponent()));
-        foreach (var cell in StorageCellTier.All)
+        foreach (var cell in StorageTier.All)
         {
-            foreach (var component in StorageCellTier.All)
+            foreach (var component in StorageTier.All)
             {
                 Assert.That(drive.IsItemValid(0, cell.CellId, 1, 1, 2, component.ComponentId, 1),
                     Is.EqualTo(cell == component));

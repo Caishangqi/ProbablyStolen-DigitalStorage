@@ -60,7 +60,7 @@ public sealed class TypeLimitModuleTooltipBridgeTests
             var roll = ModuleTags.Read(item)!;
             Assert.That((roll.Quality, roll.Add, roll.EffectiveAdd, roll.Percent), Is.EqualTo((ModuleQuality.Common, 8, 80L, 5)));
             Assert.That(TypeLimitRolls.Price(roll), Is.EqualTo(80));
-            Assert.That(CellTypeLimit.Calculate(StorageCellTier.All[0], UpgradeInventory.Empty.With(InstalledModule.TypeLimit(roll))),
+            Assert.That(CellTypeLimit.Calculate(StorageTier.All[0], UpgradeInventory.Empty.With(InstalledModule.TypeLimit(roll))),
                 Is.EqualTo((352, 142)));
             Assert.That(row.PagesPanelReads, Is.Zero);
         }

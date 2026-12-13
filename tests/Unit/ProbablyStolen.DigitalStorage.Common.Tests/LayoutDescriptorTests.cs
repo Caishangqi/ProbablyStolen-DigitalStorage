@@ -27,12 +27,39 @@ public sealed class LayoutDescriptorTests
     [TestCase("A;L*15")]
     [TestCase("A;S2x2x16*3;L*4;S1x1x16;S12x2x16")]
     [TestCase("A;S4x4x8;S4x4x16")]
+    [TestCase("A;B1x2")]
+    [TestCase("A;B1x2*3;B2x2")]
     public void FormatAndTryParse_RoundTripCanonicalText(string text)
     {
         Assert.That(LayoutDescriptor.TryParse(text, out var descriptor), Is.True);
         Assert.That(descriptor!.Format(), Is.EqualTo(text));
         Assert.That(LayoutDescriptor.TryParse(descriptor.Format(), out var again), Is.True);
         Assert.That(again, Is.EqualTo(descriptor));
+    }
+
+    [Test]
+    public void BucketPages_AreSizedToOneBucket()
+    {
+        Assert.That(LayoutDescriptor.TryParse("A;B1x2", out var descriptor), Is.True);
+        var bucket = descriptor!.Pages[1];
+        Assert.That(bucket, Is.EqualTo(PageGeometry.Bucket(new BoundingSize(1, 2))));
+        Assert.That(bucket.Kind, Is.EqualTo(PageKind.Bucket));
+        Assert.That((bucket.Width, bucket.Height, bucket.SlotCount), Is.EqualTo((1, 2, 1)));
+        Assert.That(bucket, Is.Not.EqualTo(PageGeometry.Strip(new BoundingSize(1, 2), 1)));
+        Assert.That(descriptor.WithAppended(bucket).Format(), Is.EqualTo("A;B1x2*2"));
+    }
+
+    [TestCase("A;B")]
+    [TestCase("A;B1")]
+    [TestCase("A;B1x2x1")]
+    [TestCase("A;B0x2")]
+    [TestCase("A;B13x1")]
+    [TestCase("A;B01x2")]
+    [TestCase("B1x2")]
+    public void BucketPages_RejectMalformedEntries(string text)
+    {
+        Assert.That(LayoutDescriptor.TryParse(text, out var descriptor), Is.False);
+        Assert.That(descriptor, Is.Null);
     }
 
     [Test]

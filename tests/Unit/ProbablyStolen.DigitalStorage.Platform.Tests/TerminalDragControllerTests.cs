@@ -974,8 +974,8 @@ internal sealed class TerminalDragControllerTests
         menu.BroadcastChanges(new TerminalInventorySnapshot(true, new[] { first, second, stone }));
         menu.SetPlan(new StorageViewPlan(null, entries => new[]
         {
-            new ProjectedGroup("group-fruit", entries.Where(entry => entry.Key.Identifier == "fruit").ToArray()),
-            new ProjectedGroup("group-stone", entries.Where(entry => entry.Key.Identifier == "stone").ToArray())
+            new ProjectedGroup("group-fruit", entries.Where(entry => entry.Item.Identifier == "fruit").ToArray()),
+            new ProjectedGroup("group-stone", entries.Where(entry => entry.Item.Identifier == "stone").ToArray())
         }.Where(group => group.Members.Count > 0).ToArray()));
 
         var screen = new StorageScreen(columns: 2, rows: 1);
@@ -987,7 +987,7 @@ internal sealed class TerminalDragControllerTests
             new DragSelectionCandidate<string>("group-stone", new PointerRectangle(12, 0, 22, 10), 1)
         };
         var groups = menu.GetEntries();
-        var expected = groups.SelectMany(group => group.Members).Select(member => member.Key).ToArray();
+        var expected = groups.SelectMany(group => group.Members).Select(member => member.Item).ToArray();
         return new Fixture(menu, page, candidates, expected);
     }
 

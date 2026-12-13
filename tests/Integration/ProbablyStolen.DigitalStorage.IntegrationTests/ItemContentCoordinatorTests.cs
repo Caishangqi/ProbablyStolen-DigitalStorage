@@ -243,7 +243,7 @@ internal sealed class ItemContentCoordinatorTests
     [TestCase("256k", 2, 280)]
     public void PriceRules_ApplyOnlyTheAllowedExpansionStages(string tierName, int stage, long expected)
     {
-        var tier = StorageCellTier.All.Single(item => item.Name == tierName);
+        var tier = StorageTier.All.Single(item => item.Name == tierName);
         Assert.That(ItemContentPriceRules.WithExpansion(80, stage, ModuleBayExpansion.MaxStage(tier), 100),
             Is.EqualTo(expected));
     }
@@ -256,7 +256,7 @@ internal sealed class ItemContentCoordinatorTests
     [TestCase("256k", 3)]
     public void PriceRules_RejectAnExpansionStageBeyondTheTier(string tierName, int stage)
     {
-        var tier = StorageCellTier.All.Single(item => item.Name == tierName);
+        var tier = StorageTier.All.Single(item => item.Name == tierName);
         Assert.Throws<InvalidOperationException>((Action)(() =>
             ItemContentPriceRules.WithExpansion(80, stage, ModuleBayExpansion.MaxStage(tier), 100)));
     }

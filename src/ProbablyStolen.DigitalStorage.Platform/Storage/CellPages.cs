@@ -4,7 +4,6 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Api.Storage;
-using ProbablyStolen.DigitalStorage.Common.Domain.Recipes;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Common.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
@@ -40,7 +39,7 @@ internal static partial class CellPages
     internal static void ExcludeRoot(GameItem cell, GameItem root)
     {
         if (Excluded.GetValue(cell, _ => new ExcludedRoots()).Items.Add(root))
-            BasicCellHandler.InvalidateWithRoots(cell);
+            BasicCellHandler.Instance.InvalidateWithRoots(cell);
     }
 
     // A cold read judges every root before publishing. Excluding during the walk would invalidate that read.
@@ -219,7 +218,7 @@ internal static partial class CellPages
         pageIndex = -1;
         if (root?.parentInventory is not GameGridInventory page || !page.overrideLockInsert) return null;
         var cell = page.GetParentItem();
-        if (!BasicCellHandler.IsCell(cell)) return null;
+        if (!BasicCellHandler.Instance.IsCell(cell)) return null;
         if (!CellTags.TryReadLayout(cell!, out var layout)) return null;
         for (var index = 0; index < layout!.Pages.Count; index++)
         {
@@ -247,7 +246,7 @@ internal static partial class CellPages
         foreach (var geometry in missing) AddPage(tabs, geometry);
         if (missing.Count == 0) return;
         Refresh(cell);
-        BasicCellHandler.Invalidate(cell);
+        BasicCellHandler.Instance.Invalidate(cell);
     }
 
     /// <summary>Gets an item's bounding size in its current orientation.</summary>
@@ -285,7 +284,7 @@ internal static partial class CellPages
     internal static IEnumerable<int> ReadContentSteps(GameItem cell, Func<GameItem, ItemKey?> identify,
         Action<IReadOnlyList<PageView>, CellUsage, HashSet<GameItem>> complete)
     {
-        _ = StorageCellTier.FromCellId(cell.identifier) ?? throw new InvalidOperationException("Unknown storage cell tier.");
+        _ = StorageTier.FromCellId(cell.identifier) ?? throw new InvalidOperationException("Unknown storage cell tier.");
         if (!CellTags.TryReadLayout(cell, out var layout))
             throw new InvalidOperationException("The cell layout cannot be read.");
         var descriptor = layout!;
@@ -459,7 +458,14 @@ internal static partial class CellPages
     /// the previous layout restored. Appending as the last tab keeps every other tab's index unchanged.
     /// </summary>
     internal static bool TryAppendStripPage(GameItem cell, PageGeometry geometry,
-        Action<GameGridInventory>? beforeAttach = null)
+        Action<GameGridInventory>? beforeAttach = null) =>
+        geometry.Kind == PageKind.Strip && TryAppendPage(cell, geometry, beforeAttach);
+
+    /// <summary>Appends one empty bucket page the same way as <see cref="TryAppendStripPage"/>.</summary>
+    internal static bool TryAppendBucketPage(GameItem cell, PageGeometry geometry) =>
+        geometry.Kind == PageKind.Bucket && TryAppendPage(cell, geometry, null);
+
+    private static bool TryAppendPage(GameItem cell, PageGeometry geometry, Action<GameGridInventory>? beforeAttach)
     {
         var tabs = Tabs(cell);
         if (tabs == null || !CellTags.TryReadLayout(cell, out var before) || before!.Pages.Count >= LayoutDescriptor.MaxPages ||
@@ -484,24 +490,32 @@ internal static partial class CellPages
     /// propagate: they are recorded in <see cref="CellHealth"/> (blocked after a rollback, unavailable when the
     /// rollback failed too) and logged with the exception type.
     /// </summary>
-    internal static void Compact(GameItem cell, CellDiagnostics diagnostics)
+    internal static void Compact(GameItem cell, CellDiagnostics diagnostics) => _ = RemoveEmptyPages(cell, diagnostics);
+
+    /// <summary>
+    /// Runs <see cref="Compact"/> and returns the plan when it removed pages, so callers that record page indices can
+    /// move them with the pages; null when nothing was removed.
+    /// </summary>
+    internal static PageCompaction? RemoveEmptyPages(GameItem cell, CellDiagnostics diagnostics)
     {
         var swap = SwapOf(cell);
         var status = CellHealth.Get(cell).Status;
         // Cells restricted to extraction keep their schema 1 layout until a later load migrates them.
-        if (swap.Blocked || status != CellHealthStatus.Available) return;
+        if (swap.Blocked || status != CellHealthStatus.Available) return null;
         try
         {
             var port = new NativeSwapPort(cell);
-            if (!port.CanOperate || port.RecordedLayout is not { } layout) return;
+            if (!port.CanOperate || port.RecordedLayout is not { } layout) return null;
             var plan = PageCompactionPlanner.Plan(layout, port.RootCounts());
-            if (!plan.HasWork && !swap.Pending) return;
+            if (!plan.HasWork && !swap.Pending) return null;
             Swap(cell, swap, port, plan, diagnostics);
+            return plan.HasWork && CellTags.HasLayout(cell, plan.After) ? plan : null;
         }
         catch (Exception error)
         {
             diagnostics.Once(cell, LogVerbosity.Warning, "cell_compaction_failed", "Empty page removal failed.",
                 () => CellLogFields.For(cell), error);
+            return null;
         }
     }
 
@@ -547,13 +561,22 @@ internal static partial class CellPages
 
     /// <summary>Removes only an empty tail strip page created by a guarded recovery attempt.</summary>
     internal static bool TryRemoveEmptyTailStripPage(GameItem cell, int pageIndex, BoundingSize size,
+        GameGridInventory? expectedPage) =>
+        TryRemoveEmptyTailPage(cell, pageIndex, page => page.Kind == PageKind.Strip && page.SlotSize.Equals(size),
+            expectedPage);
+
+    /// <summary>Removes only an empty tail bucket page, after its bucket could not be placed or kept.</summary>
+    internal static bool TryRemoveEmptyTailBucketPage(GameItem cell, int pageIndex, GameGridInventory? expectedPage) =>
+        TryRemoveEmptyTailPage(cell, pageIndex, page => page.Kind == PageKind.Bucket, expectedPage);
+
+    private static bool TryRemoveEmptyTailPage(GameItem cell, int pageIndex, Func<PageGeometry, bool> expected,
         GameGridInventory? expectedPage)
     {
         var tabs = Tabs(cell);
         if (expectedPage == null || tabs == null || !CellTags.TryReadLayout(cell, out var before) ||
             before!.Pages.Count != pageIndex + 1 || pageIndex <= 0 || tabs.count != before.Pages.Count ||
             !IsLinked(cell, tabs, before)) return false;
-        if (before.Pages[pageIndex].Kind != PageKind.Strip || !before.Pages[pageIndex].SlotSize.Equals(size) ||
+        if (!expected(before.Pages[pageIndex]) ||
             tabs.GetTabInventory(pageIndex) is not GameGridInventory page || !ReferenceEquals(page, expectedPage) ||
             page.childItems.Count != 0 || page.parents.Count == 0) return false;
 
@@ -629,7 +652,7 @@ internal static partial class CellPages
         }
 
         public bool CanOperate => !SaveManager.IsDecoding && CellHealth.Get(_cell).Status != CellHealthStatus.Unavailable &&
-            _cell.unitCount == 1 && (!_housing || _cell.identifier == StorageCellDisassemblyRecipe.HousingId &&
+            _cell.unitCount == 1 && (!_housing || CellFamily.OfHousing(_cell.identifier) != null &&
                 !Client.CellContentWindow.IsMounted(_cell) && Client.CellContentWindow.Component(_cell) == null);
 
         public MachineryTabs Current => _panel.content as MachineryTabs

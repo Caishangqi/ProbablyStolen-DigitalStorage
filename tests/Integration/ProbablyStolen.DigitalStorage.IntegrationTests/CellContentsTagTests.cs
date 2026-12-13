@@ -28,7 +28,7 @@ internal sealed class CellContentsTagTests
         var second = Root(fixture, cell, 2, 2);
         second.unitCount = 3;
 
-        BasicCellHandler.LoadView(cell, CellWriteState.Writable);
+        BasicCellHandler.Instance.LoadView(cell, CellWriteState.Writable);
         CellContentsTag.BeforeSave();
 
         var record = Record(cell);
@@ -47,10 +47,10 @@ internal sealed class CellContentsTagTests
         Root(fixture, cell, 2, 2);
         Save(cell);
         NewSession();
-        BasicCellHandler.Invalidate(cell);
+        BasicCellHandler.Instance.Invalidate(cell);
 
         var before = CellReadProfile.Take();
-        var view = BasicCellHandler.LoadView(cell, CellWriteState.Writable);
+        var view = BasicCellHandler.Instance.LoadView(cell, CellWriteState.Writable);
         var reads = CellReadProfile.Take() - before;
 
         Assert.That(reads.Saved, Is.EqualTo(2));
@@ -72,11 +72,11 @@ internal sealed class CellContentsTagTests
         Root(fixture, cell, 2, 2);
         Save(cell);
         NewSession();
-        BasicCellHandler.Invalidate(cell);
+        BasicCellHandler.Instance.Invalidate(cell);
         changed.unitCount = 2;
 
         var before = CellReadProfile.Take();
-        BasicCellHandler.LoadView(cell, CellWriteState.Writable);
+        BasicCellHandler.Instance.LoadView(cell, CellWriteState.Writable);
         var reads = CellReadProfile.Take() - before;
         Assert.That(reads.Saved, Is.EqualTo(1));
         Assert.That(reads.FullTicks, Is.Positive, "The changed root is read from the item.");
@@ -101,10 +101,10 @@ internal sealed class CellContentsTagTests
         }
         cell.ModifyTag(CellContentsTag.Tag, state => state.Enable().SetString(text));
         NewSession();
-        BasicCellHandler.Invalidate(cell);
+        BasicCellHandler.Instance.Invalidate(cell);
 
         var before = CellReadProfile.Take();
-        var view = BasicCellHandler.LoadView(cell, CellWriteState.Writable);
+        var view = BasicCellHandler.Instance.LoadView(cell, CellWriteState.Writable);
 
         Assert.That((CellReadProfile.Take() - before).Saved, Is.Zero);
         Assert.That(view.Usage.Types.Keys, Is.EqualTo(new[] { Key(1) }));
@@ -119,7 +119,7 @@ internal sealed class CellContentsTagTests
         Save(cell);
         NewSession();
 
-        BasicCellHandler.Invalidate(cell);
+        BasicCellHandler.Instance.Invalidate(cell);
         CellContentsTag.BeforeSave();
         Assert.That(cell.IsTag(CellContentsTag.Tag), Is.True, "Dropping loaded contents changes nothing on the pages.");
 
@@ -137,12 +137,12 @@ internal sealed class CellContentsTagTests
         Root(fixture, cell, 2, 2);
         Save(cell);
         NewSession();
-        BasicCellHandler.Invalidate(cell);
+        BasicCellHandler.Instance.Invalidate(cell);
 
         ChangeAmountNatively(fixture, cell, root);
         root.unitCount = 1;
         var before = CellReadProfile.Take();
-        BasicCellHandler.LoadView(cell, CellWriteState.Writable);
+        BasicCellHandler.Instance.LoadView(cell, CellWriteState.Writable);
 
         Assert.That((CellReadProfile.Take() - before).Saved, Is.Zero);
     }
@@ -163,9 +163,9 @@ internal sealed class CellContentsTagTests
         CellContentsTag.BeforeSave();
         Assert.That(cell.IsTag(CellContentsTag.Tag), Is.True);
 
-        BasicCellHandler.Invalidate(cell);
+        BasicCellHandler.Instance.Invalidate(cell);
         var before = CellReadProfile.Take();
-        BasicCellHandler.LoadView(cell, CellWriteState.Writable);
+        BasicCellHandler.Instance.LoadView(cell, CellWriteState.Writable);
         Assert.That((CellReadProfile.Take() - before).Saved, Is.EqualTo(1));
     }
 
@@ -178,7 +178,7 @@ internal sealed class CellContentsTagTests
         var root = Root(fixture, drive, 1, 61);
         Save(drive);
         NewSession();
-        BasicCellHandler.Invalidate(drive);
+        BasicCellHandler.Instance.Invalidate(drive);
         // A change no hook reported: the record still matches the root's place and plain fields.
         root.CanonicalIdentity = Key(3);
 
@@ -190,7 +190,7 @@ internal sealed class CellContentsTagTests
 
         var everywhere = fixture.Roots(drive).Concat(fixture.Roots(target)).ToArray();
         Assert.That(everywhere, Is.EqualTo(new[] { root }), "The root is neither lost nor copied.");
-        Assert.That(BasicCellHandler.TryGetContents(target, out _, out var usage) && usage.Contains(Key(1)), Is.False);
+        Assert.That(BasicCellHandler.Instance.TryGetContents(target, out _, out var usage) && usage.Contains(Key(1)), Is.False);
     }
 
     [TestCase("done")]
@@ -205,7 +205,7 @@ internal sealed class CellContentsTagTests
         Root(fixture, cell, 2, 2);
         Save(cell);
         NewSession();
-        BasicCellHandler.Invalidate(cell);
+        BasicCellHandler.Instance.Invalidate(cell);
         var queued = new List<Action<CancellationToken>>();
 
         CellContentsTag.Preparse(new[] { cell }, "test", (_, work) =>
@@ -222,7 +222,7 @@ internal sealed class CellContentsTagTests
         }
 
         var before = CellReadProfile.Take();
-        var view = BasicCellHandler.LoadView(cell, CellWriteState.Writable);
+        var view = BasicCellHandler.Instance.LoadView(cell, CellWriteState.Writable);
         var reads = CellReadProfile.Take() - before;
         foreach (var work in queued) work(default);
 
@@ -252,7 +252,7 @@ internal sealed class CellContentsTagTests
 
     private static void Save(GameItem cell)
     {
-        BasicCellHandler.LoadView(cell, CellWriteState.Writable);
+        BasicCellHandler.Instance.LoadView(cell, CellWriteState.Writable);
         CellContentsTag.BeforeSave();
         Assert.That(cell.IsTag(CellContentsTag.Tag), Is.True);
     }

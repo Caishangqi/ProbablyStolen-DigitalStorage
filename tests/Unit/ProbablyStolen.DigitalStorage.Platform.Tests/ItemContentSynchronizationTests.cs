@@ -26,6 +26,7 @@ internal sealed class ItemContentSynchronizationTests
             [BusModuleFactory.SlotExpansionId] = 250,
             [BusModuleFactory.AdvancedLogisticsId] = 400,
             [MaterialItem.ItemId] = 80,
+            [FluidCellHousing.ItemId] = 80,
             [CellWorkbenchItem.ItemId] = 300,
             [CellUpgradeInventory.EqualDistributionId] = 200,
             [CellUpgradeInventory.TypeLimitId] = 100,
@@ -33,10 +34,11 @@ internal sealed class ItemContentSynchronizationTests
             [CategoryTerminalModule.ModuleId] = 200,
             [StorageManualItem.ItemId] = 25
         };
-        foreach (var tier in StorageCellTier.All)
+        foreach (var tier in StorageTier.All)
         {
             expected.Add(tier.ComponentId, tier.ComponentValue);
             expected.Add(tier.CellId, 80);
+            expected.Add(CellFamily.Fluids.CellId(tier), 80);
         }
 
         Assert.That(ItemContentDefinitions.All.Keys, Is.EquivalentTo(expected.Keys));
@@ -53,8 +55,10 @@ internal sealed class ItemContentSynchronizationTests
     [TestCase(BusModuleFactory.SlotExpansionId, "module_slot_expansion_name", "module_slot_expansion_desc", 250L)]
     [TestCase(BusModuleFactory.AdvancedLogisticsId, "module_advanced_logistics_name", "module_advanced_logistics_desc", 400L)]
     [TestCase(MaterialItem.ItemId, MaterialItem.NameKey, MaterialItem.DescriptionKey, ItemPrices.CellHousing)]
+    [TestCase(FluidCellHousing.ItemId, FluidCellHousing.NameKey, FluidCellHousing.DescriptionKey, ItemPrices.CellHousing)]
+    [TestCase("digital_storage.item_fluid_storage_cell_4k", "item_fluid_storage_cell_4k_name", "item_fluid_storage_cell_4k_desc", ItemPrices.CellHousing)]
     [TestCase(StorageComponentFactory.ItemId, StorageComponentFactory.NameKey, StorageComponentFactory.DescriptionKey, ItemPrices.Component1K)]
-    [TestCase(StorageCellItem.ItemId, StorageCellItem.NameKey, StorageCellItem.DescriptionKey, ItemPrices.CellHousing)]
+    [TestCase(BasicStorageCell.ItemId, BasicStorageCell.NameKey, BasicStorageCell.DescriptionKey, ItemPrices.CellHousing)]
     public void Synchronize_KnownId_UpdatesFourApprovedFields(string id, string nameKey, string descKey, long price)
     {
         var state = new State(id);
@@ -129,7 +133,7 @@ internal sealed class ItemContentSynchronizationTests
     [Test]
     public void Synchronize_ResolverLocaleModel_DoesNotTouchSyntheticState()
     {
-        var state = new State(StorageCellItem.ItemId)
+        var state = new State(BasicStorageCell.ItemId)
         {
             Name = "custom name",
             ShortDescription = "old",
@@ -144,13 +148,13 @@ internal sealed class ItemContentSynchronizationTests
         var sync = CreateSync(Resolve);
 
         sync.Synchronize(state);
-        Assert.That(state.Name, Is.EqualTo("english:" + StorageCellItem.NameKey));
+        Assert.That(state.Name, Is.EqualTo("english:" + BasicStorageCell.NameKey));
         locale = "en";
         sync.Synchronize(state);
 
         Assert.Multiple((Action)(() =>
         {
-            Assert.That(state.Name, Is.EqualTo("new:" + StorageCellItem.NameKey));
+            Assert.That(state.Name, Is.EqualTo("new:" + BasicStorageCell.NameKey));
             Assert.That(state.FlavorText, Is.Empty);
             Assert.That(state.CustomNameTag, Is.EqualTo("player label"));
             Assert.That(state.OtherTag, Is.EqualTo(123));

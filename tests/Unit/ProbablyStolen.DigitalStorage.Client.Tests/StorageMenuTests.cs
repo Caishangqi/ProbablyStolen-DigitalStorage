@@ -22,9 +22,9 @@ public sealed class StorageMenuTests
 
         menu.BroadcastChanges(Snapshot(true, ("apple", 8), ("banana", 2)));
         Assert.That(Entry(menu, "apple").Serial, Is.EqualTo(appleSerial));
-        Assert.That(Entries(menu).Single(entry => entry.Key.Identifier == "apple").Amount, Is.EqualTo(8));
+        Assert.That(Entries(menu).Single(entry => entry.Item.Identifier == "apple").Amount, Is.EqualTo(8));
 
-        var appleKey = Entries(menu).Single(entry => entry.Key.Identifier == "apple").Key;
+        var appleKey = Entries(menu).Single(entry => entry.Item.Identifier == "apple").Key;
         menu.BroadcastChanges(Snapshot(true, ("banana", 2)));
         Assert.That(menu.GetStackBySerial(appleSerial), Is.Null);
         Assert.That(menu.GetRepository().GetAllEntries().Select(entry => entry.What!.GetPrimaryKey()),
@@ -89,11 +89,11 @@ public sealed class StorageMenuTests
         menu.BroadcastChanges(Snapshot(true, ("banana", 4), ("carrot", 1)));
         screen.UpdateEntriesInOrder(Entries(menu));
         var paused = screen.GetPage();
-        Assert.That(paused.Slots[0].Entry!.Key.Identifier, Is.EqualTo("apple"));
+        Assert.That(paused.Slots[0].Entry!.Item.Identifier, Is.EqualTo("apple"));
         Assert.That(paused.Slots[0].Entry!.Amount, Is.Zero);
-        Assert.That(paused.Slots[1].Entry!.Key.Identifier, Is.EqualTo("banana"));
+        Assert.That(paused.Slots[1].Entry!.Item.Identifier, Is.EqualTo("banana"));
         Assert.That(paused.Slots[1].Entry!.Amount, Is.EqualTo(4));
-        Assert.That(paused.Slots[2].Entry!.Key.Identifier, Is.EqualTo("carrot"));
+        Assert.That(paused.Slots[2].Entry!.Item.Identifier, Is.EqualTo("carrot"));
         var removedSerial = menu.GetSerial(paused.Slots[0].Entry!.Key);
         Assert.That(removedSerial, Is.Null);
         var staleActionInvoked = false;
@@ -108,8 +108,8 @@ public sealed class StorageMenuTests
         Assert.That(menu.SetPaused(false), Is.True);
         screen.UpdateEntriesInOrder(Entries(menu));
         var resumed = screen.GetPage();
-        Assert.That(resumed.Slots[0].Entry!.Key.Identifier, Is.EqualTo("banana"));
-        Assert.That(resumed.Slots[1].Entry!.Key.Identifier, Is.EqualTo("carrot"));
+        Assert.That(resumed.Slots[0].Entry!.Item.Identifier, Is.EqualTo("banana"));
+        Assert.That(resumed.Slots[1].Entry!.Item.Identifier, Is.EqualTo("carrot"));
         Assert.That(resumed.Slots[2].Entry, Is.Null);
     }
 
@@ -334,7 +334,7 @@ public sealed class StorageMenuTests
         menu.SetSort(order, direction);
 
         // Equal amounts (banana and date) keep name order in both directions.
-        Assert.That(Entries(menu).Select(entry => entry.Key.Identifier), Is.EqualTo(expected));
+        Assert.That(Entries(menu).Select(entry => entry.Item.Identifier), Is.EqualTo(expected));
     }
 
     [Test]
@@ -345,10 +345,10 @@ public sealed class StorageMenuTests
         menu.SetPaused(true);
 
         menu.SetSort(TerminalSortOrder.Amount, TerminalSortDirection.Descending);
-        Assert.That(Entries(menu).Select(entry => entry.Key.Identifier), Is.EqualTo(new[] { "apple", "banana" }));
+        Assert.That(Entries(menu).Select(entry => entry.Item.Identifier), Is.EqualTo(new[] { "apple", "banana" }));
 
         menu.SetPaused(false);
-        Assert.That(Entries(menu).Select(entry => entry.Key.Identifier), Is.EqualTo(new[] { "banana", "apple" }));
+        Assert.That(Entries(menu).Select(entry => entry.Item.Identifier), Is.EqualTo(new[] { "banana", "apple" }));
     }
 
     private static GridInventoryEntry Entry(StorageMenu menu, string id) =>

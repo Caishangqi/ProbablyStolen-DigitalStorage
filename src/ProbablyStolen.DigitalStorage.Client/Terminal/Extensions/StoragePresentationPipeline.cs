@@ -396,11 +396,11 @@ public sealed class StoragePresentationPipeline
         foreach (var group in groups)
         {
             if (group == null || group.Members.Count == 0 || !ids.Add(group.Id)) return false;
-            var identifier = group.Members[0]?.Key.Identifier;
+            var identifier = group.Members[0]?.Key.GetId();
             foreach (var member in group.Members)
             {
                 if (member == null || !expected.Contains(member) || !seen.Add(member) ||
-                    member.Key.Identifier != identifier) return false;
+                    member.Key.GetId() != identifier) return false;
             }
         }
 

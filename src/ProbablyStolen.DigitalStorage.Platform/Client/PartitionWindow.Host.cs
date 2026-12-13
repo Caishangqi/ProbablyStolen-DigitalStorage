@@ -20,16 +20,10 @@ namespace ProbablyStolen.DigitalStorage.Platform.Client;
 internal sealed partial class PartitionWindow
 {
     private readonly MemoryTerminalStore _currentViewStore = new();
-    private bool _moduleSubscription;
-    private PartitionRuleScreen? _ruleScreen;
-    private PartitionRuleScreen? _buildingRuleScreen;
     private IDisposable? _sampleSink;
 
-    /// <summary>Gets whether the rule page is the page on top.</summary>
-    private bool RuleScreenShown => _ruleScreen != null && IsTopScreen(_ruleScreen);
-
-    protected override string HostWindowId => WindowId;
-    protected override string HostTitleKey => "partition_title";
+    protected override string HostWindowId => _board.WindowId;
+    protected override string HostTitleKey => _board.TitleKey;
     protected override bool UsesPartitionSize => true;
 
     internal bool HasOverviewGesture => _pointerBack.HasActiveGesture;
@@ -43,12 +37,7 @@ internal sealed partial class PartitionWindow
     protected override ProbablyStolen.DigitalStorage.Client.Terminal.Extensions.ITerminalFeatureData CreateFeatureData() =>
         ProbablyStolen.DigitalStorage.Client.Terminal.Extensions.NoTerminalFeatureData.Instance;
     protected override bool SessionIsCurrent() => _session.IsActive && !SaveManager.IsDecoding;
-    protected override void SubscribeHostSources()
-    {
-        if (_moduleSubscription) return;
-        CellUpgradeInventory.ModulesChanged += OnModulesChanged;
-        _moduleSubscription = true;
-    }
+    protected override void SubscribeHostSources() => _board.Subscribe();
 
     protected override void OnHostOpened()
     {
@@ -57,23 +46,15 @@ internal sealed partial class PartitionWindow
             CustomWindow.Close();
             return;
         }
-        if (_detail == null) return;
-        _ruleScreen = new PartitionRuleScreen(this);
-        PushScreen(_ruleScreen);
+        _board.Reopen();
     }
 
     protected override void OnHostClosed(bool actualClose)
     {
-        if (actualClose && _moduleSubscription)
-        {
-            CellUpgradeInventory.ModulesChanged -= OnModulesChanged;
-            _moduleSubscription = false;
-        }
         if (actualClose)
         {
+            _board.Closed();
             _session.End();
-            _ruleScreen = null;
-            _detail = null;
             _workbenchWindow = null;
             if (ReferenceEquals(_current, this)) _current = null;
         }
@@ -83,22 +64,12 @@ internal sealed partial class PartitionWindow
         _overview = null;
     }
 
-    internal PartitionMode DraftMode => _draft.Mode;
-
-    internal void ToggleMode()
+    internal void ClearSlots()
     {
-        if (_session.IsActive) _draft.ToggleMode();
-    }
-
-    internal void ClearPartitions()
-    {
-        if (!_session.IsActive || _detail != null) return;
+        if (!_session.IsActive || EditingSlot) return;
         EndRuleDrag();
-        _messageKey = null;
-        _draft.Clear();
-        _selection.Clear();
         _overviewRedrawRow = 0;
-        Render();
+        Apply(_board.Clear, afterAdd: false);
     }
 
     internal void BuildOverview(RectTransform container, OverviewControls controls)
@@ -126,26 +97,26 @@ internal sealed partial class PartitionWindow
         controls.Count = count;
         if (count.Text != null) count.Text.alignment = TextAlignmentOptions.TopRight;
         root.End();
-        RefreshStatus(controls, editingRule: false);
-        if (_window == null && _opened.Repaired)
-            controls.Status.SetText(_text.Get("partition_repaired", _opened.DroppedRules));
+        RefreshStatus(controls, editingSlot: false);
+        if (_window == null && _board.OpeningMessage is { } opening)
+            controls.Status.SetText(_text.Get(opening.Key, opening.Args));
 
         bool Active() => ReferenceEquals(_overview, controls);
         container.gameObject.AddComponent<SampleDropHandler>().Initialize(window, InputShield, OnSample, SampleTargetAt,
             OwnsWheel, activePage: Active);
         container.gameObject.AddComponent<FrameHandler>().Initialize(() => { if (Active()) Tick(); });
         controls.Tooltip.Bind(controls.Body.gameObject);
-        controls.DragGhost = new DragGhostView(window.Rect, _pictures, Metrics);
+        controls.DragGhost = new DragGhostView(window.Rect, _board.Pictures, Metrics);
         controls.Band = new TerminalSelectionBandView(window.Rect);
         controls.Dropdown = new PopupDropdown(window, _text, _search.MatchesText);
     }
 
     internal void PublishOverview(OverviewControls controls)
     {
-        if (_window == null && _opened.Repaired)
+        if (_window == null && _board.OpeningMessage is { } opening)
         {
-            _messageKey = "partition_repaired";
-            _messageArgs = new object[] { _opened.DroppedRules };
+            _messageKey = opening.Key;
+            _messageArgs = opening.Args;
         }
         _window = CustomWindow;
         _overview = controls;
@@ -177,23 +148,9 @@ internal sealed partial class PartitionWindow
         Render();
     }
 
-    internal void ReturnFromRuleScreen()
-    {
-        if (IsHostClosing) return;
-        _ruleScreen = null;
-        ResetDetail();
-        _rulePanel.Reset();
-    }
-
     internal void RefreshDetailScreen()
     {
-        if (_ruleScreen is { } screen) RefreshScreenContent(screen);
-    }
-
-    internal void RefreshActiveDetail()
-    {
-        PartitionViewRefreshCoordinator.Refresh(_detail != null, RuleScreenShown,
-            Render, RefreshDetailScreen);
+        if (_board.SlotScreen is { } screen) RefreshScreenContent(screen);
     }
 
     internal bool HandleOverviewBack()
@@ -205,9 +162,9 @@ internal sealed partial class PartitionWindow
             EndRuleDrag();
         }
 
-        if (_dropdown?.IsOpen == true)
+        if (OverviewDropdown?.IsOpen == true)
         {
-            _dropdown.Close();
+            OverviewDropdown.Close();
             return true;
         }
 
@@ -216,7 +173,7 @@ internal sealed partial class PartitionWindow
 
     /// <inheritdoc />
     public int SelectedCount(TerminalContext context) =>
-        _session.IsActive && _detail == null && !InSubScreen ? _selection.Count : 0;
+        _session.IsActive && !EditingSlot && !InSubScreen ? _selection.Count : 0;
 
     /// <inheritdoc />
     public void Configure(TerminalContext context)
@@ -227,52 +184,18 @@ internal sealed partial class PartitionWindow
     /// <inheritdoc />
     public void Delete(TerminalContext context)
     {
-        if (_session.IsActive && _detail == null) DeleteSlots(_selection.Selected);
+        if (_session.IsActive && !EditingSlot) DeleteSlots(_selection.Selected);
     }
 
     /// <inheritdoc />
     public void Duplicate(TerminalContext context)
     {
-        if (_session.IsActive && _detail == null && _selection.Single >= 0) DuplicateSlot(_selection.Single);
+        if (_session.IsActive && !EditingSlot && _selection.Single >= 0) DuplicateSlot(_selection.Single);
     }
 
     /// <inheritdoc />
     public void ClearLink(TerminalContext context)
     {
-    }
-
-    internal bool HandleRuleScreenBack()
-    {
-        if (_dropdown?.IsOpen == true)
-        {
-            _dropdown.Close();
-            return true;
-        }
-
-        PopScreen();
-        return true;
-    }
-
-    internal RuleDetailPanel CreateRulePanel() => new(_ruleText, Icons, _pictures, this);
-
-    internal PopupDropdown CreateRuleDropdown() => new(CustomWindow, _text, _search.MatchesText);
-
-    internal void PublishRuleScreen(PartitionRuleScreen screen, RuleDetailPanel panel) => (_ruleScreen, _rulePanel) = (screen, panel);
-
-    internal bool BuildRuleScreen(UiComposition builder, PartitionRuleScreen screen, RuleDetailPanel panel)
-    {
-        if (_detail == null) return false;
-        _buildingRuleScreen = screen;
-        try
-        {
-            var width = RuleDetailPanel.WidthFor(BodyWidth);
-            var key = _draft.At(_detailSlot)?.DisplayKey;
-            MachinerySection.BeginPanel(builder, _text.Get("partition_rule_title"), width);
-            panel.Build(builder, _detail, _detailSample, key, Picture(key), width);
-            builder.End();
-            return true;
-        }
-        finally { _buildingRuleScreen = null; }
     }
 
     internal sealed class OverviewGrid
@@ -390,15 +313,16 @@ internal sealed class PartitionTerminalView : ITerminalView, ITerminalBackHandle
     }
 }
 
+/// <summary>The page that configures one item partition rule.</summary>
 internal sealed class PartitionRuleScreen : SubScreen, ITerminalBackHandler
 {
-    private readonly PartitionWindow _owner;
+    private readonly ItemPartitionBoard _owner;
 
     private readonly RuleDetailPanel _panel;
     private readonly float? _scroll;
     internal PopupDropdown? Dropdown { get; private set; }
 
-    internal PartitionRuleScreen(PartitionWindow owner) : base(owner)
+    internal PartitionRuleScreen(ItemPartitionBoard owner) : base(owner.Window)
     {
         _owner = owner;
         _panel = owner.CreateRulePanel();
@@ -445,7 +369,7 @@ internal sealed class PartitionRuleScreen : SubScreen, ITerminalBackHandler
 
     internal override void Dispose()
     {
-        if (!_owner.IsHostClosing) _owner.ReturnFromRuleScreen();
+        if (!_owner.Window.IsHostClosing) _owner.ReturnFromRuleScreen();
         DiscardCandidate();
     }
 }

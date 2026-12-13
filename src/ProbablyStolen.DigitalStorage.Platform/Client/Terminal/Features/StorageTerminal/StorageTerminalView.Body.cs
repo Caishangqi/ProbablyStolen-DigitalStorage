@@ -205,6 +205,7 @@ internal sealed partial class StorageTerminalView
         builder.End();
 
         _offlineOverlay = _grid.Root is { } slotArea ? new TerminalOfflineOverlay(slotArea, Window) : null;
+        _cardStroke = _grid.CreateSlotStroke();
         SetContentInput(false);
         _dropHighlight = _grid.CreateDropHighlight(gridWidth, gridHeight);
         var dragLayer = Window.root.transform as RectTransform ?? throw new InvalidOperationException(

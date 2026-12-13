@@ -10,7 +10,7 @@ public static class CellTypeLimit
     public const int BasePartitionRuleLimit = 128;
 
     /// <summary>Gets both limits, applying the summed percentage after the flat bonuses and rounding down.</summary>
-    public static (int StorageTypeLimit, int PartitionRuleLimit) Calculate(StorageCellTier tier, IUpgradeInventory modules)
+    public static (int StorageTypeLimit, int PartitionRuleLimit) Calculate(StorageTier tier, IUpgradeInventory modules)
     {
         if (tier == null) throw new ArgumentNullException(nameof(tier));
         if (modules == null) throw new ArgumentNullException(nameof(modules));

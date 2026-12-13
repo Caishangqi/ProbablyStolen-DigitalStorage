@@ -23,6 +23,6 @@ public static class DigitalStorageRuntimeKeys
     /// <summary>Gets the mod id that exposes the runtime.</summary>
     public const string ModId = "digital_storage";
 
-    /// <summary>Gets the <c>ModHelper.Expose</c> key of the runtime for API major version 4.</summary>
-    public const string RuntimeServiceKey = "api.v2";
+    /// <summary>Gets the <c>ModHelper.Expose</c> key of the runtime for API major version 5.</summary>
+    public const string RuntimeServiceKey = "api.v3";
 }

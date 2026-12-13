@@ -123,7 +123,7 @@ internal sealed class CellRootPort : ICellPagesPort
             if (item.unitCount != root.Units || !NativeItemMove.IsSafe(item) || !ReferenceEquals(item.parentInventory, target) ||
                 !SameShape(shape, item.modifiedShape) || !CanPlace())
             {
-                BasicCellHandler.Invalidate(_cell);
+                BasicCellHandler.Instance.Invalidate(_cell);
                 return TransferStep.Unowned;
             }
 
@@ -131,7 +131,7 @@ internal sealed class CellRootPort : ICellPagesPort
 
             // Native detach and attach callbacks can change a root's features without changing its slot or units.
             if (root.Key.Equals(_identify(item))) StoredRootKeys.Remember(item, root.Key);
-            else BasicCellHandler.Invalidate(_cell);
+            else BasicCellHandler.Instance.Invalidate(_cell);
             return TransferStep.Moved;
         }
 
@@ -250,7 +250,7 @@ internal sealed class CellRootSource : INativeRootSource, IRootLookup
         var nativeId = item.identifier;
         var reason = StoredRootIdentityMismatch.Classify(root.Key, actual, nativeId, failure != NativeItemIdentityFailure.None);
         if (reason == null) return item;
-        BasicCellHandler.InvalidateWithRoots(_cell);
+        BasicCellHandler.Instance.InvalidateWithRoots(_cell);
         var slot = _view == null ? -1 : StripLayout.SlotIndexAt(_view.Pages[root.Page].Geometry, root.X, root.Y);
         throw new StoredRootIdentityMismatch(reason, root.Key.Identifier, nativeId, _cell.uniqueId, root.Page, slot);
     }

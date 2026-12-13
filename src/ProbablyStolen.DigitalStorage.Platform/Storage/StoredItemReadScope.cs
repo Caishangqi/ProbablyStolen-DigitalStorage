@@ -67,7 +67,7 @@ public static class StoredItemReadScope
         internal Scope(GameItem cell, GameItem root, Scope? parent)
         {
             _cell = cell;
-            _counted = BasicCellHandler.Count(cell, root.unitCount);
+            _counted = BasicCellHandler.Instance.Count(cell, root.unitCount);
             Root = root;
             Parent = parent;
         }

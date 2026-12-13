@@ -8,11 +8,12 @@ namespace ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 
 /// <summary>
 /// Immutable page list of one cell, stored in the <c>digital_storage.layout</c> tag as
-/// <c>A;S{w}x{h}x{n}*k;L*k</c>. New entry kinds may be appended; existing kinds never change meaning.
+/// <c>A;S{w}x{h}x{n}*k;L*k;B{w}x{h}</c>. New entry kinds may be appended; existing kinds never change meaning.
 /// </summary>
 /// <remarks>
 /// <c>A</c> is the factory 12x12 page and must come first, exactly once. <c>L</c> is a schema 1 12x12 page that
 /// only exists while migrating. <c>S{w}x{h}x{n}</c> is a strip page of <c>n</c> slots of <c>wxh</c>.
+/// <c>B{w}x{h}</c> is the page of one fluid cell bucket of <c>wxh</c>; only fluid cells record it.
 /// <c>*k</c> repeats an entry <c>k >= 2</c> times. The format version lives in <c>digital_storage.schema</c>, so the
 /// text carries no version prefix.
 /// </remarks>
@@ -150,6 +151,11 @@ public sealed class LayoutDescriptor : IEquatable<LayoutDescriptor>
             case PageKind.Legacy:
                 builder.Append('L');
                 break;
+            case PageKind.Bucket:
+                builder.Append('B')
+                    .Append(page.SlotSize.Width.ToString(CultureInfo.InvariantCulture)).Append('x')
+                    .Append(page.SlotSize.Height.ToString(CultureInfo.InvariantCulture));
+                break;
             default:
                 builder.Append('S')
                     .Append(page.SlotSize.Width.ToString(CultureInfo.InvariantCulture)).Append('x')
@@ -175,6 +181,17 @@ public sealed class LayoutDescriptor : IEquatable<LayoutDescriptor>
             case "L":
                 page = PageGeometry.Legacy;
                 return true;
+        }
+
+        if (body.Length >= 2 && body[0] == 'B')
+        {
+            var dimensions = body.Substring(1).Split('x');
+            if (dimensions.Length != 2 || !TryParseNumber(dimensions[0], out var bucketWidth) ||
+                !TryParseNumber(dimensions[1], out var bucketHeight)) return false;
+            var bucket = new BoundingSize(bucketWidth, bucketHeight);
+            if (!StripLayout.Fits(bucket)) return false;
+            page = PageGeometry.Bucket(bucket);
+            return true;
         }
 
         if (body.Length < 2 || body[0] != 'S') return false;

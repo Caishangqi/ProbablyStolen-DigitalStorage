@@ -19,7 +19,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 /// loads the cell again.
 /// </para>
 /// </summary>
-internal static partial class BasicCellHandler
+internal sealed partial class BasicCellHandler
 {
     private static readonly ConditionalWeakTable<GameItem, Contents> Loaded = new();
     private static readonly ConditionalWeakTable<GameItem, Counter> Versions = new();
@@ -28,16 +28,16 @@ internal static partial class BasicCellHandler
     /// Gets a number that changes whenever the cell's contents, pages or settings may have changed, including by this
     /// mod's own moves. Contents or a view held across frames are still current only while it stays the same.
     /// </summary>
-    internal static long Version(GameItem cell) => Versions.GetValue(cell, _ => new Counter()).Value;
+    internal long Version(GameItem cell) => Versions.GetValue(cell, _ => new Counter()).Value;
 
     /// <summary>Records that the cell's contents, pages or settings changed.</summary>
-    internal static void NoteChange(GameItem cell) => Versions.GetValue(cell, _ => new Counter()).Value++;
+    internal void NoteChange(GameItem cell) => Versions.GetValue(cell, _ => new Counter()).Value++;
 
     /// <summary>
     /// Gets whether the cell's contents are loaded. Contents that missed an appended or removed page show it in the
     /// page count; they are dropped here, so the cell is read again.
     /// </summary>
-    internal static bool IsLoaded(GameItem cell)
+    internal bool IsLoaded(GameItem cell)
     {
         if (!Loaded.TryGetValue(cell, out var contents)) return false;
         if (CellPages.Tabs(cell)?.count == contents.Pages.Count) return true;
@@ -46,7 +46,7 @@ internal static partial class BasicCellHandler
     }
 
     /// <summary>Gets the loaded contents of a cell.</summary>
-    internal static bool TryGetContents(GameItem cell, out IReadOnlyList<PageView> pages, out CellUsage usage)
+    internal bool TryGetContents(GameItem cell, out IReadOnlyList<PageView> pages, out CellUsage usage)
     {
         if (Loaded.TryGetValue(cell, out var contents))
         {
@@ -63,7 +63,7 @@ internal static partial class BasicCellHandler
     /// Gets a view over the cell's contents with its current settings, loading the contents first when needed.
     /// </summary>
     /// <exception cref="InvalidOperationException">The cell must be loaded and its pages cannot be read.</exception>
-    internal static CellView LoadView(GameItem cell, CellWriteState writeState)
+    internal CellView LoadView(GameItem cell, CellWriteState writeState)
     {
         StoredItemChangePipeline.EnsureCurrent(cell);
         if (!IsLoaded(cell) || !Loaded.TryGetValue(cell, out var contents))
@@ -85,7 +85,7 @@ internal static partial class BasicCellHandler
     /// it again. A cell loaded meanwhile by another use keeps that result.
     /// </summary>
     /// <exception cref="InvalidOperationException">The pages cannot be read.</exception>
-    internal static IEnumerable<int> LoadSteps(GameItem cell, bool trackRecord = true)
+    internal IEnumerable<int> LoadSteps(GameItem cell, bool trackRecord = true)
     {
         StoredItemChangePipeline.EnsureCurrent(cell);
         if (Loaded.TryGetValue(cell, out _)) yield break;
@@ -107,7 +107,7 @@ internal static partial class BasicCellHandler
         if (trackRecord) TrackContents(cell, contents);
     }
 
-    private static void TrackContents(GameItem cell, Contents contents)
+    private void TrackContents(GameItem cell, Contents contents)
     {
         // Reading a cold cell for its tooltip does not opt it into save-time record writes.
         if (contents.RecordTracked) return;
@@ -119,35 +119,35 @@ internal static partial class BasicCellHandler
     /// Gets whether a view still describes the cell's loaded contents, that is, the contents were not dropped since the
     /// view was made. A stale view must not plan further moves.
     /// </summary>
-    internal static bool IsCurrent(GameItem cell, CellView view) =>
+    internal bool IsCurrent(GameItem cell, CellView view) =>
         Loaded.TryGetValue(cell, out var contents) && ReferenceEquals(contents.Usage, view.Usage);
 
     /// <summary>
     /// Keeps the pages an operation's view ended with, such as an appended page. A cell dropped during the operation
     /// stays dropped: the view no longer describes what the cell's pages hold.
     /// </summary>
-    internal static void Keep(GameItem cell, CellView view)
+    internal void Keep(GameItem cell, CellView view)
     {
         if (Loaded.TryGetValue(cell, out var contents) && ReferenceEquals(contents.Usage, view.Usage))
             contents.Pages = view.Pages.ToArray();
     }
 
     /// <summary>Drops a cell's contents; the next use loads the cell again, reading only roots without a kept type.</summary>
-    internal static void Invalidate(GameItem cell)
+    internal void Invalidate(GameItem cell)
     {
         Loaded.Remove(cell);
         NoteChange(cell);
     }
 
     /// <summary>Takes the units a cell's contents count for a root now, with the contents they come from.</summary>
-    internal static CountedUnits Count(GameItem cell, int units) =>
+    internal CountedUnits Count(GameItem cell, int units) =>
         new(units, Loaded.TryGetValue(cell, out var contents) ? contents.Usage : null);
 
     /// <summary>
     /// Gets whether a cell's contents still hold a count taken from them. A cell that is not loaded holds no count to
     /// correct; contents loaded or changed since then counted the root as it was at that time.
     /// </summary>
-    internal static bool StillCounted(GameItem cell, CountedUnits counted) =>
+    internal bool StillCounted(GameItem cell, CountedUnits counted) =>
         !Loaded.TryGetValue(cell, out var contents) ||
         ReferenceEquals(contents.Usage, counted.Usage) && contents.Usage.Revision == counted.Revision;
 
@@ -160,7 +160,7 @@ internal static partial class BasicCellHandler
     /// <param name="counted">The units the contents counted for the root, when its count changed since; otherwise
     /// null, and the count is taken as unchanged. The caller has checked it with <see cref="StillCounted"/>.</param>
     /// <returns><see cref="RootUpdate.Failed"/> when the slot cannot be updated safely; the caller drops the contents.</returns>
-    internal static RootUpdate UpdateRoot(GameItem cell, GameItem root, CountedUnits? counted)
+    internal RootUpdate UpdateRoot(GameItem cell, GameItem root, CountedUnits? counted)
     {
         if (!Loaded.TryGetValue(cell, out var contents)) return RootUpdate.Unchanged;
         // A native removal drops the contents. A move by this mod changes the usage, so a count taken before it no
@@ -197,7 +197,7 @@ internal static partial class BasicCellHandler
     /// Drops a cell's contents and the kept type of every root on it (<see cref="StoredRootKeys"/>). For a cell with a
     /// root whose live type no longer matches its record: no type kept for the cell can be trusted.
     /// </summary>
-    internal static void InvalidateWithRoots(GameItem cell)
+    internal void InvalidateWithRoots(GameItem cell)
     {
         StoredRootKeys.ForgetCell(cell);
         Loaded.Remove(cell);
@@ -208,7 +208,7 @@ internal static partial class BasicCellHandler
     /// Finds a stored root of a type in a loaded cell, using the slot types of its contents. Unslotted pages are read
     /// through the kept root types. Returns null when the cell is not loaded or holds no root of the type.
     /// </summary>
-    internal static GameItem? FindSample(GameItem cell, ItemKey key)
+    internal GameItem? FindSample(GameItem cell, ItemKey key)
     {
         if (!Loaded.TryGetValue(cell, out var contents) || !contents.Usage.Contains(key)) return null;
         var version = Version(cell);
@@ -223,7 +223,7 @@ internal static partial class BasicCellHandler
         return root;
     }
 
-    private static Dictionary<ItemKey, (int Page, int Slot, GameItem? Root)> IndexSamples(GameItem cell,
+    private Dictionary<ItemKey, (int Page, int Slot, GameItem? Root)> IndexSamples(GameItem cell,
         IReadOnlyList<PageView> pages)
     {
         var index = new Dictionary<ItemKey, (int, int, GameItem?)>();
@@ -246,7 +246,7 @@ internal static partial class BasicCellHandler
         return index;
     }
 
-    private static GameItem? RootAt(GameItem cell, IReadOnlyList<PageView> pages, int page, int slot, GameItem? known)
+    private GameItem? RootAt(GameItem cell, IReadOnlyList<PageView> pages, int page, int slot, GameItem? known)
     {
         var native = CellPages.PageAt(cell, page);
         if (native == null) return null;
@@ -258,7 +258,7 @@ internal static partial class BasicCellHandler
         return null;
     }
 
-    private static bool IsDestroyed(GameItem item) => item is GameItemElement element && element.IsDestroyed();
+    private bool IsDestroyed(GameItem item) => item is GameItemElement element && element.IsDestroyed();
 
     /// <summary>The outcome of bringing one root's slot up to date.</summary>
     internal enum RootUpdate

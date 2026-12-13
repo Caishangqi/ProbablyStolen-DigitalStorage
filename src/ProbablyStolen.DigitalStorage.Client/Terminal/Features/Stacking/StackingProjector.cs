@@ -72,8 +72,8 @@ public sealed class StackingProjector : IProjectionStage, IPrecomputedProjection
         var cache = CacheFor(config);
         // Only a full projection knows which keys to keep when the cache needs trimming.
         if (!full && cache.NeedsTrim(totalEntries)) return null;
-        var buckets = Bucket(entries, entry => cache.Get(entry.Key, attributes.For(entry.Key),
-            values => StackingProjection.Compute(entry.Key, config, new StackingAttributes(values)), full));
+        var buckets = Bucket(entries, entry => cache.Get(entry.Item, attributes.For(entry.Item),
+            values => StackingProjection.Compute(entry.Item, config, new StackingAttributes(values)), full));
         if (full) cache.Trim(entries.Count);
         else if (cache.NeedsTrim(totalEntries)) return null;
         if (_explainSplits()) ExplainSplits(buckets, config, attributes);
@@ -89,13 +89,13 @@ public sealed class StackingProjector : IProjectionStage, IPrecomputedProjection
         var keys = new Dictionary<ItemKey, StackingGroupKey>();
         foreach (var entry in entries)
         {
-            if (!cache.TryGet(entry.Key, attributes.For(entry.Key), out var key)) return null;
-            keys[entry.Key] = key;
+            if (!cache.TryGet(entry.Item, attributes.For(entry.Item), out var key)) return null;
+            keys[entry.Item] = key;
         }
 
         cache.Trim(entries.Count);
-        if (_explainSplits()) ExplainSplits(Bucket(entries, entry => keys[entry.Key]), config, attributes);
-        return items => Groups(Bucket(items, entry => keys[entry.Key]));
+        if (_explainSplits()) ExplainSplits(Bucket(entries, entry => keys[entry.Item]), config, attributes);
+        return items => Groups(Bucket(items, entry => keys[entry.Item]));
     }
 
     /// <inheritdoc />
@@ -109,9 +109,9 @@ public sealed class StackingProjector : IProjectionStage, IPrecomputedProjection
         var seen = new HashSet<ItemKey>();
         foreach (var entry in entries)
         {
-            var read = attributes.For(entry.Key);
-            if (!seen.Add(entry.Key) || cache.Has(entry.Key, read)) continue;
-            keys.Add(entry.Key);
+            var read = attributes.For(entry.Item);
+            if (!seen.Add(entry.Item) || cache.Has(entry.Item, read)) continue;
+            keys.Add(entry.Item);
             values.Add(read);
         }
 
@@ -281,8 +281,8 @@ public sealed class StackingProjector : IProjectionStage, IPrecomputedProjection
             if (rule?.IsActive != true || !_explained.Add((rule, config.Advanced))) continue;
             var first = item.First().Members[0];
             var second = item.Skip(1).First().Members[0];
-            var reason = StackingProjection.Explain(first.Key, new StackingAttributes(attributes.For(first.Key)),
-                second.Key, new StackingAttributes(attributes.For(second.Key)), config);
+            var reason = StackingProjection.Explain(first.Item, new StackingAttributes(attributes.For(first.Item)),
+                second.Item, new StackingAttributes(attributes.For(second.Item)), config);
             _diagnostic($"stacking_split item={item.Key} groups={item.Count()} differs={reason}");
         }
     }

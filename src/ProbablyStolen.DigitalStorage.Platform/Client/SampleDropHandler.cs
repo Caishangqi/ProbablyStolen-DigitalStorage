@@ -254,9 +254,15 @@ internal sealed class SampleDropHandler : EmptyActionHandler
 public static class DragWheel
 {
     private static int _claimedFrame = -1;
+    private static int _pressClaimedFrame = -1;
 
     /// <summary>Gets whether a sample window claimed the wheel in this frame.</summary>
     public static bool IsClaimed => _claimedFrame == Time.frameCount;
 
+    /// <summary>Gets whether a terminal claimed the drag's button presses, such as right click, in this frame.</summary>
+    public static bool IsPressClaimed => _pressClaimedFrame == Time.frameCount;
+
     internal static void Claim() => _claimedFrame = Time.frameCount;
+
+    internal static void ClaimPress() => _pressClaimedFrame = Time.frameCount;
 }

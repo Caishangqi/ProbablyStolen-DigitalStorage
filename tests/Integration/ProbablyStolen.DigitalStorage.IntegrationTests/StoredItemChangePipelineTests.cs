@@ -62,7 +62,7 @@ internal sealed class StoredItemChangePipelineTests
     {
         var kept = Feature(_root, "quality", owner: 7);
         _root.shortDescription = "Short";
-        var version = BasicCellHandler.Version(_cell);
+        var version = BasicCellHandler.Instance.Version(_cell);
 
         using (StoredItemReadScope.Read(_root))
         {
@@ -75,21 +75,21 @@ internal sealed class StoredItemChangePipelineTests
         Assert.That(kept.parentItemUniqueId, Is.EqualTo(7));
         Assert.That(_root.shortDescription, Is.EqualTo("Short"));
         Assert.That(_scheduled, Is.Empty);
-        Assert.That(BasicCellHandler.Version(_cell), Is.EqualTo(version));
+        Assert.That(BasicCellHandler.Instance.Version(_cell), Is.EqualTo(version));
     }
 
     [Test]
     public void Read_RestoreThrows_MarksTheRootWhenTheReadEnds()
     {
-        var version = BasicCellHandler.Version(_cell);
+        var version = BasicCellHandler.Instance.Version(_cell);
         using (StoredItemReadScope.Read(_root))
         {
             // A malformed feature makes restoring the captured feature list throw.
             Change(_root, item => item.itemFeatures.Add(null!));
-            Assert.That(BasicCellHandler.Version(_cell), Is.EqualTo(version));
+            Assert.That(BasicCellHandler.Instance.Version(_cell), Is.EqualTo(version));
         }
 
-        Assert.That(BasicCellHandler.Version(_cell), Is.Not.EqualTo(version));
+        Assert.That(BasicCellHandler.Instance.Version(_cell), Is.Not.EqualTo(version));
         Assert.That(_scheduled, Has.Count.EqualTo(1));
         Assert.That(_checked, Is.Empty);
     }
@@ -193,11 +193,11 @@ internal sealed class StoredItemChangePipelineTests
     [Test]
     public void Report_MovesTheVersionAtOnceAndChecksOnTheNextTurn()
     {
-        var version = BasicCellHandler.Version(_cell);
+        var version = BasicCellHandler.Instance.Version(_cell);
 
         StoredItemChangePipeline.Report(_root, restorable: true);
 
-        Assert.That(BasicCellHandler.Version(_cell), Is.Not.EqualTo(version));
+        Assert.That(BasicCellHandler.Instance.Version(_cell), Is.Not.EqualTo(version));
         Assert.That(_checked, Is.Empty, "A report never reads the item.");
         RunScheduled();
         Assert.That(_checked, Is.EqualTo(new[] { (_cell, _root) }));

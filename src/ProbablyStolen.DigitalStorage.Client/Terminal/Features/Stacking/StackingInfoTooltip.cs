@@ -96,15 +96,15 @@ public sealed class StackingInfoTooltip : ITooltipStage, ISelectionTooltipStage
     /// <inheritdoc />
     public void Contribute(DisplayEntry entry, TerminalContext context, EntryAttributes attributes, EntryTooltipSink sink)
     {
-        if (!entry.IsMixed) return;
+        if (!entry.IsMixed || entry.Representative.Key is not ItemKey) return;
         var config = StackingProjector.StoreOf(context.FeatureData).Effective();
         sink.Title(PanelId, TitleKey);
         sink.Label(PanelId, KindsKey, entry.Members.Count);
         if (config == null) return;
-        var members = entry.Members.Select(member => (member.Key, new StackingAttributes(attributes.For(member.Key)))).ToArray();
+        var members = entry.Members.Select(member => (member.Item, new StackingAttributes(attributes.For(member.Key)))).ToArray();
         var fields = StackingProjection.AppliedIgnoredFields(members, config);
         if (fields.Count == 0) return;
-        var itemId = entry.Representative.Key.Identifier;
+        var itemId = entry.Representative.Item.Identifier;
         var own = fields.Where(field => config.IsItemField(itemId, field.Id)).ToArray();
         var global = fields.Where(field => !config.IsItemField(itemId, field.Id)).ToArray();
         Group(sink, ItemRulesKey, own);
@@ -128,9 +128,9 @@ public sealed class StackingInfoTooltip : ITooltipStage, ISelectionTooltipStage
     public void ContributeSelection(DisplayEntry entry, IReadOnlyList<DisplayEntry> selection,
         TerminalContext context, EntryAttributes attributes, EntryTooltipSink sink)
     {
-        if (!IsActive(context) || selection.Count < 2) return;
-        var identifier = entry.Representative.Key.Identifier;
-        var groups = selection.Where(group => group.Representative.Key.Identifier == identifier)
+        if (!IsActive(context) || selection.Count < 2 || entry.Representative.Key is not ItemKey) return;
+        var identifier = entry.Representative.Item.Identifier;
+        var groups = selection.Where(group => group.Representative.Item.Identifier == identifier)
             .GroupBy(group => group.Id, StringComparer.Ordinal).Select(group => group.First()).ToArray();
         if (groups.Length < 2 || groups.All(group => group.Id != entry.Id)) return;
 
@@ -143,7 +143,7 @@ public sealed class StackingInfoTooltip : ITooltipStage, ISelectionTooltipStage
         }
 
         sink.Label(PanelId, SelectionKey, groups.Length);
-        var members = groups.Select(group => group.Representative.Key)
+        var members = groups.Select(group => group.Representative.Item)
             .Select(key => (key, new StackingAttributes(attributes.For(key)))).ToArray();
         var differences = StackingProjection.CollectDifferences(members, config);
         if (differences.Count == 0)

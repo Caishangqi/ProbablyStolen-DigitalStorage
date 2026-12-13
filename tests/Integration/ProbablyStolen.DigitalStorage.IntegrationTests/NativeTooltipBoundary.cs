@@ -43,6 +43,7 @@ internal static class RenderHandler
         internal static readonly object White = new();
         internal static readonly object Red = new();
         internal static readonly object Gray = new();
+        internal static readonly object Yellow = new();
     }
 }
 

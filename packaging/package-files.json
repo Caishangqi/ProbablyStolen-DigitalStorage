@@ -1308,6 +1308,138 @@
         "openCenters": false,
         "sheetCellSize": [36, 36]
       }
+    },
+    {
+      "path": "Textures/Items/network_digital_fluid.png",
+      "image": {
+        "source": [108, 36],
+        "runtime": [108, 36],
+        "interface": false,
+        "visible": true,
+        "sheetCells": 3,
+        "openCenters": false,
+        "sheetCellSize": [36, 36]
+      }
+    },
+    {
+      "path": "Textures/Items/item_fluid_cell_housing.png",
+      "image": {
+        "source": [16, 32],
+        "runtime": [16, 32],
+        "interface": false,
+        "visible": false,
+        "sheetCells": 0,
+        "openCenters": false,
+        "sheetCellSize": null
+      }
+    },
+    {
+      "path": "Textures/Items/item_fluid_storage_cell_1k.png",
+      "image": {
+        "source": [16, 32],
+        "runtime": [16, 32],
+        "interface": false,
+        "visible": false,
+        "sheetCells": 0,
+        "openCenters": false,
+        "sheetCellSize": null
+      }
+    },
+    {
+      "path": "Textures/Items/item_fluid_storage_cell_4k.png",
+      "image": {
+        "source": [16, 32],
+        "runtime": [16, 32],
+        "interface": false,
+        "visible": false,
+        "sheetCells": 0,
+        "openCenters": false,
+        "sheetCellSize": null
+      }
+    },
+    {
+      "path": "Textures/Items/item_fluid_storage_cell_16k.png",
+      "image": {
+        "source": [16, 32],
+        "runtime": [16, 32],
+        "interface": false,
+        "visible": false,
+        "sheetCells": 0,
+        "openCenters": false,
+        "sheetCellSize": null
+      }
+    },
+    {
+      "path": "Textures/Items/item_fluid_storage_cell_64k.png",
+      "image": {
+        "source": [16, 32],
+        "runtime": [16, 32],
+        "interface": false,
+        "visible": false,
+        "sheetCells": 0,
+        "openCenters": false,
+        "sheetCellSize": null
+      }
+    },
+    {
+      "path": "Textures/Items/item_fluid_storage_cell_256k.png",
+      "image": {
+        "source": [16, 32],
+        "runtime": [16, 32],
+        "interface": false,
+        "visible": false,
+        "sheetCells": 0,
+        "openCenters": false,
+        "sheetCellSize": null
+      }
+    },
+    {
+      "path": "Textures/button_visible_types.png",
+      "image": {
+        "source": [16, 16],
+        "runtime": [16, 16],
+        "interface": true,
+        "visible": true,
+        "sheetCells": 0,
+        "openCenters": false,
+        "sheetCellSize": null
+      }
+    },
+    {
+      "path": "Textures/button_drain.png",
+      "image": {
+        "source": [16, 16],
+        "runtime": [16, 16],
+        "interface": true,
+        "visible": true,
+        "sheetCells": 0,
+        "openCenters": false,
+        "sheetCellSize": null
+      }
+    },
+    {
+      "path": "Textures/slot_fluid_fill.png",
+      "image": {
+        "source": [16, 16],
+        "runtime": [16, 16],
+        "interface": true,
+        "visible": true,
+        "sheetCells": 0,
+        "openCenters": false,
+        "sheetCellSize": null
+      }
+    },
+    {
+      "path": "Textures/slot_fluid_outline.png",
+      "image": {
+        "source": [16, 16],
+        "runtime": [16, 16],
+        "interface": true,
+        "visible": true,
+        "sheetCells": 0,
+        "openCenters": false,
+        "sheetCellSize": null
+      }
     }
   ]
 }

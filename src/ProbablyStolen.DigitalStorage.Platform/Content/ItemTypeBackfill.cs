@@ -34,9 +34,9 @@ internal sealed class ItemTypeBackfill
 
     private static bool Apply(GameItem item)
     {
-        if (StorageCellTier.FromComponentId(item.identifier) != null)
+        if (StorageTier.FromComponentId(item.identifier) != null)
             return Ensure(item, ItemPrices.MaterialType, present: true);
-        if (StorageCellTier.FromCellId(item.identifier) != null)
+        if (CellFamily.OfCell(item.identifier) != null)
             return Ensure(item, ItemPrices.MaterialType, present: false);
         switch (item.identifier)
         {
@@ -45,6 +45,7 @@ internal sealed class ItemTypeBackfill
             case TerminalItem.ItemId:
                 return Ensure(item, "MACHINE", present: true);
             case StorageCellDisassemblyRecipe.HousingId:
+            case FluidCellHousing.ItemId:
                 return Ensure(item, ItemPrices.MaterialType, present: true);
             default:
                 return false;

@@ -62,4 +62,21 @@ public sealed class KeyCounterTests
         Assert.That(counter.Size(), Is.Zero);
         Assert.That(counter.Get(key), Is.Zero);
     }
+
+    [Test]
+    public void Add_CountsItemAndFluidKeysSeparately()
+    {
+        var counter = new KeyCounter();
+        counter.Add(new ItemKey("water"), 2);
+        counter.Add(FluidKey.Of("water"), 1_500);
+        var other = new KeyCounter();
+        other.Add(FluidKey.Of("water"), 500);
+
+        counter.AddAll(other);
+
+        Assert.That(counter.Get(new ItemKey("water")), Is.EqualTo(2));
+        Assert.That(counter.Get(FluidKey.Of("water")), Is.EqualTo(2_000));
+        Assert.That(counter.KeySet(), Has.Count.EqualTo(2));
+        Assert.That(counter.IsEmpty(), Is.False);
+    }
 }

@@ -22,7 +22,7 @@ public static class ModuleBayExpansion
     };
 
     /// <summary>Gets the furthest stage a tier allows: none for 1k and 4k, one for 16k and 64k, two for 256k.</summary>
-    public static int MaxStage(StorageCellTier tier)
+    public static int MaxStage(StorageTier tier)
     {
         if (tier == null) throw new ArgumentNullException(nameof(tier));
         return tier.Multiplier switch
@@ -34,13 +34,13 @@ public static class ModuleBayExpansion
     }
 
     /// <summary>Gets whether the kit may expand a bay at this stage once more for the tier.</summary>
-    public static bool CanExpand(int stage, StorageCellTier tier) => stage >= 0 && stage < MaxStage(tier);
+    public static bool CanExpand(int stage, StorageTier tier) => stage >= 0 && stage < MaxStage(tier);
 
     /// <summary>Gets whether a housing at this stage may take a component of the tier.</summary>
-    public static bool Fits(int stage, StorageCellTier tier) => stage >= 0 && stage <= MaxStage(tier);
+    public static bool Fits(int stage, StorageTier tier) => stage >= 0 && stage <= MaxStage(tier);
 
     /// <summary>Applies one expansion and restores the prior stage if a native operation fails.</summary>
-    public static void Apply(int currentStage, StorageCellTier tier, Action<string, int> setShape,
+    public static void Apply(int currentStage, StorageTier tier, Action<string, int> setShape,
         Action<int> setStage, Action validate)
     {
         if (tier == null) throw new ArgumentNullException(nameof(tier));

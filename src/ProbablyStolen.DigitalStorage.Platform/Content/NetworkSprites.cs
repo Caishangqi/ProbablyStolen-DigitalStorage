@@ -15,6 +15,9 @@ internal sealed class NetworkSprites : IDisposable
 
     /// <summary>The sheet of the logistics card.</summary>
     internal const string LogisticsSheet = "network_digital_logistics";
+
+    /// <summary>The sheet of the fluid operations card.</summary>
+    internal const string FluidSheet = "network_digital_fluid";
     private const int IconSize = 36;
     // The first two upgrade tiers use the left and middle cells; the right cell is the third tier.
     private const int IconCount = 3;

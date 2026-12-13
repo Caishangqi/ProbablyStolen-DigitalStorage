@@ -135,7 +135,7 @@ public sealed class CategoryTerminalFlowTests
         repo.HandleUpdate(true, new[] { Update(1, full, 4), Update(2, empty, 2), Update(3, bread, 5) });
         var medical = new CategoryPartitionList(new[] { TerminalCategory.BuiltIn("MEDICAL") });
 
-        repo.SetPlan(new StorageViewPlan(entry => medical.IsListed(entry.Key),
+        repo.SetPlan(new StorageViewPlan(entry => medical.IsListed(entry.Item),
             entries => projector.Project(entries, context, EntryAttributes.Empty)));
 
         var group = repo.GetView().Single();

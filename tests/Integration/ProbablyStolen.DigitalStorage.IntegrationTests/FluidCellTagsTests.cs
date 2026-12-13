@@ -1,0 +1,83 @@
+using NUnit.Framework;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
+using ProbablyStolen.DigitalStorage.Platform.Client;
+using ProbablyStolen.DigitalStorage.Platform.Storage;
+
+namespace ProbablyStolen.DigitalStorage.IntegrationTests;
+
+[TestFixture]
+public sealed class FluidCellTagsTests
+{
+    [Test]
+    public void WriteNewMarksAFluidCellWithTheCurrentFormatAndNoBuckets()
+    {
+        var cell = new GameItem(CellFamily.Fluids.HousingId);
+        Assert.That(FluidCellTags.IsFluid(cell), Is.False);
+        Assert.That(FluidCellTags.ReadSchema(cell), Is.Null);
+        Assert.That(FluidCellTags.TryReadBindings(cell, out _), Is.False);
+
+        FluidCellTags.WriteNew(cell);
+
+        Assert.That(FluidCellTags.IsFluid(cell), Is.True);
+        Assert.That(FluidCellTags.ReadSchema(cell), Is.EqualTo(FluidCellSchema.Current));
+        Assert.That(FluidCellTags.TryReadBindings(cell, out var binding), Is.True);
+        Assert.That(binding, Is.EqualTo(FluidBucketBinding.None));
+        Assert.That(FluidCellTags.HasPartition(cell), Is.False);
+    }
+
+    [Test]
+    public void AMissingPartitionReadsAsEmptyAndAWrittenOneRoundTrips()
+    {
+        var cell = new GameItem(CellFamily.Fluids.CellId(StorageTier.All[0]));
+        Assert.That(FluidCellTags.TryReadPartition(cell, 9, out var empty), Is.True);
+        Assert.That(empty!.IsEmpty, Is.True);
+
+        FluidCellTags.WritePartition(cell, FluidPartitionConfig.Empty(9));
+        Assert.That(FluidCellTags.HasPartition(cell), Is.False);
+        Assert.That(FluidCellTags.TryReadPartition(cell, 9, out var read), Is.True);
+        Assert.That(read!.IsEmpty, Is.True);
+    }
+
+    [Test]
+    public void UnreadableValuesAreReportedAndKept()
+    {
+        var cell = new GameItem(CellFamily.Fluids.CellId(StorageTier.All[0]));
+        cell.ModifyTag(FluidCellTags.PartitionTag, state => state.Enable().SetString("damaged"));
+        cell.ModifyTag(FluidCellTags.BindingsTag, state => state.Enable().SetString("1:0|"));
+
+        Assert.That(FluidCellTags.TryReadPartition(cell, 9, out _), Is.False);
+        Assert.That(FluidCellTags.HasPartition(cell), Is.True, "an unreadable partition must still block disassembly");
+        Assert.That(FluidCellTags.TryReadBindings(cell, out _), Is.False);
+        Assert.That(cell.GetTagReadonly(FluidCellTags.PartitionTag).GetString(), Is.EqualTo("damaged"));
+        Assert.That(cell.GetTagReadonly(FluidCellTags.BindingsTag).GetString(), Is.EqualTo("1:0|"));
+    }
+
+    [Test]
+    public void BindingsRoundTrip()
+    {
+        var cell = new GameItem(CellFamily.Fluids.CellId(StorageTier.All[0]));
+        var binding = FluidBucketBinding.None.Bind(3, 1).Bind(0, 2).Release(0, out _);
+        FluidCellTags.WriteBindings(cell, binding);
+        Assert.That(FluidCellTags.TryReadBindings(cell, out var read), Is.True);
+        Assert.That(read, Is.EqualTo(binding));
+    }
+
+    [Test]
+    public void AssemblyAuditAcceptsAFluidCellOnlyWithItsOwnTier()
+    {
+        var cell = CellInventoryFixture.Create();
+        var tier = StorageTier.All[0];
+        cell.identifier = CellFamily.Fluids.CellId(tier);
+        Assert.That(BasicCellHandler.Instance.IsAssemblyConsistent(cell), Is.True);
+        Assert.That(BasicCellHandler.Instance.IsCell(cell), Is.False, "fluid cells are not mounted as item cells");
+
+        cell.identifier = CellFamily.Fluids.CellId(StorageTier.All[1]);
+        Assert.That(BasicCellHandler.Instance.IsAssemblyConsistent(cell), Is.False);
+
+        var component = CellContentWindow.Component(cell)!;
+        Assert.That(component.parentInventory.Expel(component), Is.True);
+        cell.identifier = CellFamily.Fluids.HousingId;
+        Assert.That(BasicCellHandler.Instance.IsAssemblyConsistent(cell), Is.True);
+    }
+}

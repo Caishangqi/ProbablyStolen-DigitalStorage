@@ -40,12 +40,12 @@ internal sealed class CellLoreCache : IDisposable
     internal void Enqueue(GameItem cell)
     {
         if (!_enabled) return;
-        if (StorageCellTier.FromCellId(cell.identifier) == null)
+        if (StorageTier.FromCellId(cell.identifier) == null)
         {
             _summaries.Remove(cell);
             return;
         }
-        if (!BasicCellHandler.TryGetContents(cell, out _, out _) || !CellHealth.Get(cell).IsMountable)
+        if (!BasicCellHandler.Instance.TryGetContents(cell, out _, out _) || !CellHealth.Get(cell).IsMountable)
             _summaries.Remove(cell);
         // Repeated changes must not postpone a refresh while a machine moves items every frame.
         if (_pendingCells.Add(cell)) _queue.Enqueue((cell, _frame()));
@@ -93,7 +93,7 @@ internal sealed class CellLoreCache : IDisposable
                 }
                 var cell = _queue.Dequeue().Cell;
                 _pendingCells.Remove(cell);
-                var version = BasicCellHandler.Version(cell);
+                var version = BasicCellHandler.Instance.Version(cell);
                 using var steps = Refresh(cell, version).GetEnumerator();
                 while (CanDrain(run) && Advance(cell, version, steps))
                 {
@@ -121,7 +121,7 @@ internal sealed class CellLoreCache : IDisposable
         try { return steps.MoveNext(); }
         catch (Exception error)
         {
-            if (version == BasicCellHandler.Version(cell)) Publish(cell, Unavailable);
+            if (version == BasicCellHandler.Instance.Version(cell)) Publish(cell, Unavailable);
             _report(error);
             return false;
         }
@@ -129,16 +129,16 @@ internal sealed class CellLoreCache : IDisposable
 
     private IEnumerable<int> Refresh(GameItem cell, long version)
     {
-        if (StorageCellTier.FromCellId(cell.identifier) is not { } tier ||
+        if (StorageTier.FromCellId(cell.identifier) is not { } tier ||
             cell.unitCount <= 0 || cell is GameItemElement element && element.IsDestroyed()) yield break;
-        if (!BasicCellHandler.IsCell(cell) || CellPages.Tabs(cell) is not { } tabs)
+        if (!BasicCellHandler.Instance.IsCell(cell) || CellPages.Tabs(cell) is not { } tabs)
         {
             Publish(cell, Unavailable);
             yield break;
         }
 
         var input = new CellLoreInput { Schema = CellTags.ReadSchema(cell), Health = CellHealth.Get(cell), Tier = tier };
-        if (input.Health.IsMountable && !BasicCellHandler.IsLoaded(cell))
+        if (input.Health.IsMountable && !BasicCellHandler.Instance.IsLoaded(cell))
         {
             var complete = CellTags.TryReadLayout(cell, out var layout);
             if (complete)
@@ -151,23 +151,23 @@ internal sealed class CellLoreCache : IDisposable
                         break;
                     }
                     yield return 0;
-                    if (BasicCellHandler.Version(cell) != version) break;
+                    if (BasicCellHandler.Instance.Version(cell) != version) break;
                 }
             }
-            if (complete && BasicCellHandler.Version(cell) == version)
-                foreach (var step in BasicCellHandler.LoadSteps(cell, trackRecord: false)) yield return step;
+            if (complete && BasicCellHandler.Instance.Version(cell) == version)
+                foreach (var step in BasicCellHandler.Instance.LoadSteps(cell, trackRecord: false)) yield return step;
             else if (!complete && input.Health.Status == CellHealthStatus.Available)
                 input.Health = new CellHealthState(CellHealthStatus.Unavailable, CellUnavailableReason.InvalidLayout);
         }
 
-        if (BasicCellHandler.Version(cell) != version)
+        if (BasicCellHandler.Instance.Version(cell) != version)
         {
             if (!_pendingCells.Contains(cell)) Enqueue(cell);
             yield break;
         }
         if (input.Health.Status == CellHealthStatus.Available && CellPages.HasExcludedRoots(cell))
             input.Health = new CellHealthState(CellHealthStatus.Protected, CellUnavailableReason.RestoreFailed);
-        if (input.Health.IsMountable && BasicCellHandler.TryGetContents(cell, out _, out var usage))
+        if (input.Health.IsMountable && BasicCellHandler.Instance.TryGetContents(cell, out _, out var usage))
         {
             input.Usage = usage;
             input.Partition = CellPartitionTags.Read(cell);

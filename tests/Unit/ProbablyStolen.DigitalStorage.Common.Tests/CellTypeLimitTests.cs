@@ -9,7 +9,7 @@ namespace ProbablyStolen.DigitalStorage.Common.Tests;
 [TestFixture]
 public sealed class CellTypeLimitTests
 {
-    private static readonly StorageCellTier Tier = StorageCellTier.All[0];
+    private static readonly StorageTier Tier = StorageTier.All[0];
 
     private static IUpgradeInventory Modules(params InstalledModule[] modules) => new UpgradeInventory(modules);
 
@@ -70,9 +70,9 @@ public sealed class CellTypeLimitTests
     {
         long[] bytes = { 1024, 4096, 16384, 65536, 262144 };
         int[] types = { 256, 1024, 4096, 16384, 65536 };
-        for (var index = 0; index < StorageCellTier.All.Count; index++)
+        for (var index = 0; index < StorageTier.All.Count; index++)
         {
-            var tier = StorageCellTier.All[index];
+            var tier = StorageTier.All[index];
             Assert.That(tier.GetBytes(), Is.EqualTo(bytes[index]), tier.Name);
             Assert.That(tier.GetBytesPerType(), Is.EqualTo(2), tier.Name);
             Assert.That(tier.GetTotalTypes(), Is.EqualTo(types[index]), tier.Name);

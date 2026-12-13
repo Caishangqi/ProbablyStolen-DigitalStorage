@@ -72,7 +72,7 @@ public sealed class IoPortTransferService
             {
                 var available = new KeyCounter();
                 source.GetAvailablePieces(available);
-                cursor.Keys = available.Snapshot().Keys.ToArray();
+                cursor.Keys = available.ItemSnapshot().Keys.ToArray();
             }
             for (; cursor.Index < cursor.Keys.Count; cursor.Index++)
             {

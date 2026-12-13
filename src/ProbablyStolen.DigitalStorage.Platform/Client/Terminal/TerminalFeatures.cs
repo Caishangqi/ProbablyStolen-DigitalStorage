@@ -6,18 +6,22 @@ using ProbablyStolen.DigitalStorage.Api.Registries;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.CategoryTerminal;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Diagnostics;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.ExtractDestination;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Fluids;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Modules;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.MoreFunctions;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Stacking;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.StorageTerminal;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.TerminalStyle;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.VisibleKeyTypes;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.CategoryTerminal;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.DisplaySettings;
+using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Fluids;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Stacking;
+using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.VisibleKeyTypes;
 using ProbablyStolen.DigitalStorage.Platform.Content;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
 
@@ -47,6 +51,9 @@ internal static class TerminalFeatures
             UiActionScope.View(TerminalRegistry.StorageTerminalName),
             new UnverifiedEntryTooltip(StorageIdentityDiagnostics.Instance)));
         ModulesFeature.Register(registry, context => context.Commands.PushScreen(NativeMachinePage.Modules()));
+        KeyTypeSelectionFeature.Register(registry, 25, window => new KeyTypeSelectionScreen((TerminalWindowHost)window,
+            () => window is TerminalWindow { Storage.Fluids: { } fluids } && fluids(null).HasCells));
+        FluidEntryFeature.Register(registry, 40, FluidEntryPlatform.Instance);
         TerminalStyleFeature.Register(registry);
         MoreFunctionsFeature.RegisterActions(registry, window => new DisplaySettingsScreen((TerminalWindowHost)window),
             extraction, setExtraction, keepOpen, setKeepOpen);

@@ -128,7 +128,7 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
         var rule = _rule;
         return () =>
         {
-            if (!ReferenceEquals(TerminalSampleSinks.Find(point), this) || !ReferenceEquals(_rule, rule)) return;
+            if (!ReferenceEquals(TerminalSampleSinks.Find<ITerminalSampleSink>(point), this) || !ReferenceEquals(_rule, rule)) return;
             UseSample(sample.Key, sample.Picture);
         };
     }

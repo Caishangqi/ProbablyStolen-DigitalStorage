@@ -8,4 +8,7 @@ public interface IStorageMounts
 
     /// <summary>Mounts a storage at a priority; mount order breaks ties between equal priorities.</summary>
     void Mount(IRootStorage inventory, int priority);
+
+    /// <summary>Mounts a fluid storage at a priority; mount order breaks ties between equal priorities.</summary>
+    void Mount(IFluidStorage storage, int priority);
 }

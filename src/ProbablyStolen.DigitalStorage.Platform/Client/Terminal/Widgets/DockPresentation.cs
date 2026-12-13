@@ -261,7 +261,9 @@ internal sealed class DockPresentation : MonoBehaviour
         if (!CanInteract()) return;
         var context = _host.Context;
         var nativeBack = context.ScreenId != null && id == ScreenBackButton.ActionIdFor(context.ScreenId) ? _nativeBack : null;
-        _host.Docks.Press(side, context, id, false, nativeBack);
+        // Shift is the alternate press: a setting steps backwards and a page button takes its quick choice instead.
+        var alternate = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+        _host.Docks.Press(side, context, id, alternate, nativeBack);
         _dirty = true;
     }
 

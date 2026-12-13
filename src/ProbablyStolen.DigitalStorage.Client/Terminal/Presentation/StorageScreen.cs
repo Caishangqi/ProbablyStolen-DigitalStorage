@@ -196,13 +196,13 @@ public sealed class StorageScreen
     /// <summary>Drops the cached page, for example after extension settings changed.</summary>
     public void InvalidatePage() => _page = null;
 
-    /// <summary>Replaces the current display snapshot with single entries sorted by name.</summary>
+    /// <summary>Replaces the current display snapshot with single entries sorted by name, every key type mixed.</summary>
     public void SetEntries(IEnumerable<TerminalEntry> entries)
     {
         if (entries == null) throw new ArgumentNullException(nameof(entries));
         _entries.Clear();
-        _entries.AddRange(entries.Where(entry => entry != null).OrderBy(entry => entry.DisplayName,
-            StringComparer.OrdinalIgnoreCase).ThenBy(entry => entry.Key).Select(DisplayEntry.Single));
+        _entries.AddRange(entries.Where(entry => entry != null).OrderBy(entry => entry.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(entry => entry.Key, TerminalKeyOrder.Instance).Select(DisplayEntry.Single));
         _baseState = TerminalDisplayState.Ready;
         _scrollRow = 0;
         InvalidateEntries();
@@ -237,8 +237,8 @@ public sealed class StorageScreen
     public void UpdateEntries(IEnumerable<TerminalEntry> entries)
     {
         if (entries == null) throw new ArgumentNullException(nameof(entries));
-        var next = entries.Where(entry => entry != null).OrderBy(entry => entry.DisplayName,
-            StringComparer.OrdinalIgnoreCase).ThenBy(entry => entry.Key).Select(DisplayEntry.Single).ToArray();
+        var next = entries.Where(entry => entry != null).OrderBy(entry => entry.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(entry => entry.Key, TerminalKeyOrder.Instance).Select(DisplayEntry.Single).ToArray();
         var mappingChanged = !SameDisplayMapping(_entries, next);
         _entries.Clear();
         _entries.AddRange(next);

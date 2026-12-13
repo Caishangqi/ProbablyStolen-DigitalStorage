@@ -1,0 +1,326 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using ProbablyStolen.DigitalStorage.Api.Config;
+using ProbablyStolen.DigitalStorage.Api.Networking.Security;
+using ProbablyStolen.DigitalStorage.Common.Application.Storage;
+using ProbablyStolen.DigitalStorage.Common.Contracts.Storage;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
+using ProbablyStolen.DigitalStorage.Common.Ports;
+
+namespace ProbablyStolen.DigitalStorage.Common.Application.Transfers;
+
+/// <summary>
+/// Moves liquid between one player container and one bucket, and drains buckets. Game thread only.
+/// </summary>
+/// <remarks>
+/// The container is written first in both directions: its state comes only from this request, so a snapshot restores
+/// it exactly. A bucket changes only through its cell's rules and cannot be put back that way; when its state is not
+/// confirmed the cell is protected and the request is never replayed.
+/// </remarks>
+public sealed class FluidTransferService
+{
+    private readonly FluidOperationLedger _ledger;
+    private readonly IActionSource _source;
+    private bool _committing;
+
+    /// <summary>Creates a service over the session ledger.</summary>
+    public FluidTransferService(FluidOperationLedger ledger, IActionSource source)
+    {
+        _ledger = ledger ?? throw new ArgumentNullException(nameof(ledger));
+        _source = source ?? throw new ArgumentNullException(nameof(source));
+    }
+
+    /// <summary>Gets what the request would do now, without changing anything.</summary>
+    public FluidDropPreview Preview(FluidTransferRequest request, FluidTransferScene scene)
+    {
+        if (request == null) throw new ArgumentNullException(nameof(request));
+        if (scene == null) throw new ArgumentNullException(nameof(scene));
+        var plan = Plan(request, scene, out var blocked);
+        return plan == null ? FluidDropPreview.Blocked(blocked.Outcome, blocked.Reason, request.Target) : FluidDropPreview.Of(plan);
+    }
+
+    /// <summary>Runs a deposit or fill once.</summary>
+    public FluidTransferResult Execute(FluidTransferRequest request, FluidTransferScene scene)
+    {
+        if (request == null) throw new ArgumentNullException(nameof(request));
+        if (scene == null) throw new ArgumentNullException(nameof(scene));
+        if (_committing) return FluidTransferResult.Nothing(FluidTransferOutcome.Busy, FluidStoreReason.None, request.Target);
+        if (!_ledger.TryBegin(request.RequestId))
+            return FluidTransferResult.Nothing(FluidTransferOutcome.Duplicate, FluidStoreReason.None, request.Target);
+
+        _committing = true;
+        try
+        {
+            return Commit(request, scene);
+        }
+        finally
+        {
+            _committing = false;
+        }
+    }
+
+    /// <summary>Empties the chosen buckets one by one; each counts only when it reads back empty.</summary>
+    public FluidDrainResult Drain(FluidDrainRequest request, FluidTransferScene scene)
+    {
+        if (request == null) throw new ArgumentNullException(nameof(request));
+        if (scene == null) throw new ArgumentNullException(nameof(scene));
+        if (_committing) return FluidDrainResult.Refused(FluidTransferOutcome.Busy);
+        if (!_ledger.TryBegin(request.RequestId)) return FluidDrainResult.Refused(FluidTransferOutcome.Duplicate);
+
+        _committing = true;
+        try
+        {
+            var entries = request.Targets.Select(target => DrainOne(target, scene)).ToArray();
+            return new FluidDrainResult(FluidTransferOutcome.Moved, entries);
+        }
+        finally
+        {
+            _committing = false;
+        }
+    }
+
+    private FluidTransferResult Commit(FluidTransferRequest request, FluidTransferScene scene)
+    {
+        var plan = Plan(request, scene, out var blocked);
+        if (plan == null) return FluidTransferResult.Nothing(blocked.Outcome, blocked.Reason, request.Target);
+        if (request.Stamp != null && !request.Stamp.Equals(plan.Stamp))
+            return FluidTransferResult.Nothing(FluidTransferOutcome.Replan, FluidStoreReason.None, plan.Target);
+        return request.Kind == FluidTransferKind.Deposit
+            ? CommitDeposit(plan, scene.Container!, scene.Guard)
+            : CommitFill(plan, scene.Container!, scene.Guard);
+    }
+
+    private FluidTransferResult CommitDeposit(FluidTransferPlan plan, IFluidEndpoint container, IFluidCellGuard guard)
+    {
+        var before = plan.Giver;
+        var taken = Leave(before, plan.Moved);
+        switch (container.Write(taken))
+        {
+            case FluidWriteOutcome.Refused:
+                return FluidTransferResult.Nothing(FluidTransferOutcome.Rejected, FluidStoreReason.Refused, plan.Target);
+            case FluidWriteOutcome.Mismatch:
+                return Restore(container, before, plan.Target, FluidStoreReason.Refused);
+        }
+
+        // The full source is offered again so the rule sees every component; the same state splits the same way.
+        var stored = plan.Cell.Storage.Insert(before, plan.Moved.Total, plan.Slot, Actionable.Modulate, _source);
+        if (stored.Reason == FluidStoreReason.Uncertain) return Protect(guard, plan, stored.Moved);
+        if (!stored.Moved.SameAmounts(plan.Moved))
+        {
+            if (container.Write(Leave(before, stored.Moved)) != FluidWriteOutcome.Written)
+                return Protect(guard, plan, stored.Moved);
+            if (stored.Moved.IsEmpty)
+                return FluidTransferResult.Nothing(FluidTransferOutcome.Restored, stored.Reason, plan.Target);
+        }
+
+        var conserved = container.Read().SameAmounts(Leave(before, stored.Moved)) &&
+            BucketOf(plan.Cell.Storage, plan.Slot).SameAmounts(plan.Receiver.Plus(stored.Moved));
+        return conserved
+            ? new FluidTransferResult(FluidTransferOutcome.Moved, Reason(plan.Reason, stored.Reason), plan.Target, stored.Moved)
+            : Protect(guard, plan, stored.Moved);
+    }
+
+    private FluidTransferResult CommitFill(FluidTransferPlan plan, IFluidEndpoint container, IFluidCellGuard guard)
+    {
+        var before = plan.Receiver;
+        switch (container.Write(plan.ReceiverAfter))
+        {
+            case FluidWriteOutcome.Refused:
+                return FluidTransferResult.Nothing(FluidTransferOutcome.Rejected, FluidStoreReason.Refused, plan.Target);
+            case FluidWriteOutcome.Mismatch:
+                return Restore(container, before, plan.Target, FluidStoreReason.Refused);
+        }
+
+        var taken = plan.Cell.Storage.Extract(plan.Slot, plan.Moved.Total, Actionable.Modulate, _source);
+        if (taken.Moved.IsEmpty)
+        {
+            // A bucket write that was not confirmed may have happened; the container keeps the liquid rather than
+            // risk losing it.
+            if (taken.Reason == FluidStoreReason.Uncertain) return Protect(guard, plan, FluidMixture.Empty);
+            return Restore(container, before, plan.Target, taken.Reason);
+        }
+
+        var filled = Receive(before, taken.Moved);
+        if (!taken.Moved.SameAmounts(plan.Moved) && container.Write(filled) != FluidWriteOutcome.Written)
+            return Protect(guard, plan, taken.Moved);
+        if (taken.Reason == FluidStoreReason.Uncertain) return Protect(guard, plan, taken.Moved);
+
+        var conserved = container.Read().SameAmounts(filled) &&
+            BucketOf(plan.Cell.Storage, plan.Slot).SameAmounts(plan.Giver.Minus(taken.Moved));
+        return conserved
+            ? new FluidTransferResult(FluidTransferOutcome.Moved, plan.Reason, plan.Target, taken.Moved)
+            : Protect(guard, plan, taken.Moved);
+    }
+
+    private FluidDrainEntry DrainOne(FluidBucketTarget target, FluidTransferScene scene)
+    {
+        if (!scene.Online) return FluidDrainEntry.Skipped(target, FluidTransferOutcome.Unavailable, FluidStoreReason.None);
+        var cell = scene.Cells.FirstOrDefault(mount => mount.CellToken == target.CellToken);
+        if (cell == null) return FluidDrainEntry.Skipped(target, FluidTransferOutcome.Unavailable, FluidStoreReason.None);
+        var before = BucketOf(cell.Storage, target.Slot);
+        if (before.IsEmpty) return FluidDrainEntry.Skipped(target, FluidTransferOutcome.Rejected, FluidStoreReason.Empty);
+
+        var drained = cell.Storage.Extract(target.Slot, before.Total, Actionable.Modulate, _source);
+        if (drained.Moved.IsEmpty)
+        {
+            if (drained.Reason != FluidStoreReason.Uncertain)
+                return FluidDrainEntry.Skipped(target, FluidTransferOutcome.Rejected, drained.Reason);
+            scene.Guard.Protect(target.CellToken);
+            return new FluidDrainEntry(target, FluidTransferOutcome.Uncertain, drained.Reason, 0);
+        }
+
+        if (drained.Reason == FluidStoreReason.Uncertain || !BucketOf(cell.Storage, target.Slot).IsEmpty)
+        {
+            scene.Guard.Protect(target.CellToken);
+            return new FluidDrainEntry(target, FluidTransferOutcome.Uncertain, FluidStoreReason.Uncertain, drained.Extracted);
+        }
+
+        return new FluidDrainEntry(target, FluidTransferOutcome.Moved, FluidStoreReason.None, drained.Extracted);
+    }
+
+    private FluidTransferPlan? Plan(FluidTransferRequest request, FluidTransferScene scene, out Blocked blocked)
+    {
+        blocked = default;
+        if (!scene.Online || scene.Container == null)
+        {
+            blocked = new Blocked(FluidTransferOutcome.Unavailable, FluidStoreReason.None);
+            return null;
+        }
+
+        return request.Kind == FluidTransferKind.Deposit
+            ? PlanDeposit(request, scene, out blocked)
+            : PlanFill(request, scene, out blocked);
+    }
+
+    private FluidTransferPlan? PlanDeposit(FluidTransferRequest request, FluidTransferScene scene, out Blocked blocked)
+    {
+        blocked = default;
+        var source = scene.Container!.Read();
+        if (source.IsEmpty)
+        {
+            blocked = new Blocked(FluidTransferOutcome.Rejected, FluidStoreReason.Empty);
+            return null;
+        }
+
+        var wanted = Math.Min(request.RequestedAmount, source.Total);
+        FluidStoreReason? best = null;
+        foreach (var cell in DepositOrder(request, scene, source))
+        {
+            var offer = cell.Storage.Insert(source, wanted, request.Target?.Slot, Actionable.Simulate, _source);
+            if (offer.Inserted == 0 || offer.Slot == null)
+            {
+                if (best == null || offer.Reason != FluidStoreReason.Mismatch) best = offer.Reason;
+                continue;
+            }
+
+            var bucket = BucketOf(cell.Storage, offer.Slot.Value);
+            return new FluidTransferPlan(cell, offer.Slot.Value, source, bucket, offer.Moved, Receive(bucket, offer.Moved),
+                offer.Reason, FluidDilution.Warnings(bucket, offer.Moved));
+        }
+
+        blocked = best == null && request.Target != null
+            ? new Blocked(FluidTransferOutcome.Unavailable, FluidStoreReason.None)
+            : new Blocked(FluidTransferOutcome.Rejected, best ?? FluidStoreReason.Mismatch);
+        return null;
+    }
+
+    private FluidTransferPlan? PlanFill(FluidTransferRequest request, FluidTransferScene scene, out Blocked blocked)
+    {
+        blocked = default;
+        var target = request.Target!.Value;
+        var cell = scene.Cells.FirstOrDefault(mount => mount.CellToken == target.CellToken);
+        if (cell == null)
+        {
+            blocked = new Blocked(FluidTransferOutcome.Unavailable, FluidStoreReason.None);
+            return null;
+        }
+
+        var view = ViewOf(cell.Storage, target.Slot);
+        var container = scene.Container!.Read();
+        var room = scene.Container.GetCapacity() - container.Total;
+        var reason = view == null ? FluidStoreReason.Empty
+            : !container.IsEmpty && !FluidRuleMatcher.Accepts(view.Rule, container) ? FluidStoreReason.Mismatch
+            : room <= 0 ? FluidStoreReason.TargetFull
+            : FluidStoreReason.None;
+        if (reason != FluidStoreReason.None)
+        {
+            blocked = new Blocked(FluidTransferOutcome.Rejected, reason);
+            return null;
+        }
+
+        var amount = Math.Min(request.RequestedAmount, Math.Min(room, view!.Contents.Total));
+        var offer = cell.Storage.Extract(target.Slot, amount, Actionable.Simulate, _source);
+        if (offer.Moved.IsEmpty)
+        {
+            blocked = new Blocked(FluidTransferOutcome.Rejected, offer.Reason);
+            return null;
+        }
+
+        var limit = amount == request.RequestedAmount ? FluidStoreReason.None
+            : amount == room ? FluidStoreReason.TargetFull
+            : FluidStoreReason.Empty;
+        return new FluidTransferPlan(cell, target.Slot, view.Contents, container, offer.Moved,
+            Receive(container, offer.Moved), limit, Array.Empty<FluidDilutionWarning>());
+    }
+
+    private IEnumerable<FluidCellMount> DepositOrder(FluidTransferRequest request, FluidTransferScene scene, FluidMixture source)
+    {
+        if (request.Target is { } target) return scene.Cells.Where(mount => mount.CellToken == target.CellToken);
+        var network = new NetworkStorage();
+        foreach (var mount in scene.Cells) network.Mount(mount.Storage, mount.Priority);
+        return network.FluidInsertOrder(source, _source)
+            .Select(storage => scene.Cells.First(mount => ReferenceEquals(mount.Storage, storage)));
+    }
+
+    private static FluidTransferResult Restore(IFluidEndpoint container, FluidMixture before, FluidBucketTarget target,
+        FluidStoreReason reason)
+    {
+        if (container.Write(before) == FluidWriteOutcome.Written && container.Read().Equals(before))
+            return FluidTransferResult.Nothing(FluidTransferOutcome.Restored, reason, target);
+        return FluidTransferResult.Nothing(FluidTransferOutcome.Uncertain, FluidStoreReason.Uncertain, target);
+    }
+
+    private static FluidTransferResult Protect(IFluidCellGuard guard, FluidTransferPlan plan, FluidMixture moved)
+    {
+        guard.Protect(plan.Target.CellToken);
+        return new FluidTransferResult(FluidTransferOutcome.Uncertain, FluidStoreReason.Uncertain, plan.Target, moved);
+    }
+
+    private static FluidStoreReason Reason(FluidStoreReason planned, FluidStoreReason stored) =>
+        stored == FluidStoreReason.None ? planned : stored;
+
+    // What a container holds after liquid left it: an emptied container loses its temperature and labels.
+    private static FluidMixture Leave(FluidMixture before, FluidMixture moved)
+    {
+        var left = before.Minus(moved);
+        return left.IsEmpty ? FluidMixture.Empty : left.WithLabels(FluidLabelRules.OnPouredOut(before.Labels, nowEmpty: false));
+    }
+
+    private static FluidMixture Receive(FluidMixture receiver, FluidMixture incoming) => receiver.Plus(incoming)
+        .WithTemperature(FluidTemperature.Mix(receiver, incoming))
+        .WithLabels(FluidLabelRules.OnReceive(receiver.Labels, receiver.IsEmpty, incoming.Labels));
+
+    private static FluidMixture BucketOf(IFluidStorage storage, FluidSlotRef slot) =>
+        ViewOf(storage, slot)?.Contents ?? FluidMixture.Empty;
+
+    private static FluidBucketView? ViewOf(IFluidStorage storage, FluidSlotRef slot)
+    {
+        var buckets = new List<FluidBucketView>();
+        storage.GetAvailableBuckets(buckets);
+        return buckets.FirstOrDefault(bucket => bucket.Slot == slot);
+    }
+
+    private readonly struct Blocked
+    {
+        internal Blocked(FluidTransferOutcome outcome, FluidStoreReason reason)
+        {
+            Outcome = outcome;
+            Reason = reason;
+        }
+
+        internal FluidTransferOutcome Outcome { get; }
+
+        internal FluidStoreReason Reason { get; }
+    }
+}

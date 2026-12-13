@@ -27,7 +27,7 @@ class ContentContractTests(unittest.TestCase):
         original = REPOSITORY / "src" / self.platform.name
         for name in ("Content", "NativeContent"):
             shutil.copytree(original / name, self.platform / name)
-        catalog = Path("src/ProbablyStolen.DigitalStorage.Common/Domain/Storage/StorageCellTier.cs")
+        catalog = Path("src/ProbablyStolen.DigitalStorage.Common/Domain/Storage/StorageTier.cs")
         (self.root / catalog).parent.mkdir(parents=True)
         shutil.copy2(REPOSITORY / catalog, self.root / catalog)
         self.output = self.root / "resources"
@@ -226,7 +226,7 @@ class ContentContractTests(unittest.TestCase):
                          "button_io_finish_full", "button_io_finish_done"} <= set(ASSETS))
 
     def test_tier_catalog_drift_fails(self):
-        path = self.root / "src/ProbablyStolen.DigitalStorage.Common/Domain/Storage/StorageCellTier.cs"
+        path = self.root / "src/ProbablyStolen.DigitalStorage.Common/Domain/Storage/StorageTier.cs"
         path.write_text(path.read_text(encoding="utf-8").replace('"256k", 256, 1600, 2', '"256k", 256, 1601, 2'), encoding="utf-8")
         with self.assertRaisesRegex(ContentValidationError, "tier catalog"):
             check_content(self.root, self.output)
@@ -420,7 +420,7 @@ class ContentContractTests(unittest.TestCase):
         cell = (original / "Client/CellContentWindow.cs").read_text(encoding="utf-8")
         for callback in ("CanInsert", "CanRemove", "Removing", "Inserted", "Removed"):
             self.assertIn("_callbacks." + callback + "(", cell)
-        self.assertIn("BasicCellHandler.IsAssemblyConsistent(_host)", cell)
+        self.assertIn("BasicCellHandler.Instance.IsAssemblyConsistent(_host)", cell)
         self.assertNotIn("onOneSecondItemFunc", cell)
         self.assertIn("new CellAssemblyCallbacks(recipe, this)", cell)
         self.assertIn("ICellAssemblyPort.Read() => ContentSnapshots.Cell(_host)", cell)

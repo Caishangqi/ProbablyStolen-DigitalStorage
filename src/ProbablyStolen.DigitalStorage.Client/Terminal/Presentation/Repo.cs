@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ProbablyStolen.DigitalStorage.Api.Stacks;
 
 namespace ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 
@@ -9,6 +10,9 @@ namespace ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 /// sorted by group. Members inside a group follow the same sort, so the first member is the piece a click takes.
 /// While paused (Shift held), shown groups keep their slots and groups that disappeared leave empty placeholders.
 /// The plan's filter hides entries before they are grouped, so groups hold only listed members.
+/// Entries of key types that are not shown are left out first. Shown types share one list: names sort across types,
+/// and amounts compare in each type's display unit, so one litre weighs as much as one piece. Projections group items
+/// only, and every other entry is its own group.
 /// </summary>
 public sealed class Repo
 {
@@ -17,6 +21,7 @@ public sealed class Repo
     private readonly Dictionary<long, TerminalEntry> _display = new();
     private readonly Dictionary<string, DisplayEntry> _exactGroups = new(StringComparer.Ordinal);
     private StorageViewPlan _plan = StorageViewPlan.Identity;
+    private Predicate<KeyType> _shownTypes = _ => true;
     private bool _paused;
     private bool _sortChangedWhilePaused;
     private TerminalSortOrder _sortOrder = TerminalSortOrder.Name;
@@ -40,8 +45,8 @@ public sealed class Repo
             _display.TryGetValue(update.Serial, out var current);
             if (!fullUpdate && _plan.Project == null) ApplyExactGroup(Shown(old), Shown(current), addedWhilePaused);
             if (changedIds == null) continue;
-            if (old != null) changedIds.Add(old.Key.Identifier);
-            if (current != null) changedIds.Add(current.Key.Identifier);
+            if (old != null) changedIds.Add(old.Key.GetId());
+            if (current != null) changedIds.Add(current.Key.GetId());
         }
         if (addedWhilePaused != null) _view.AddRange(Sort(addedWhilePaused));
         if (changedIds != null && TryUpdateItemGroups(changedIds)) return;
@@ -51,8 +56,8 @@ public sealed class Repo
     private bool TryUpdateItemGroups(HashSet<string> changedIds)
     {
         if (changedIds.Count == 0) return true;
-        var affected = _display.Values.Where(entry => changedIds.Contains(entry.Key.Identifier)).ToArray();
-        var projected = _plan.ProjectChangedItems!(affected, _display.Count);
+        var affected = _display.Values.Where(entry => changedIds.Contains(entry.Key.GetId()) && ShowsType(entry)).ToArray();
+        var projected = ProjectItems(affected, items => _plan.ProjectChangedItems!(items, _display.Count));
         if (projected == null) return false;
         var groups = projected.Select(BuildGroup).ToArray();
         if (_paused)
@@ -61,14 +66,14 @@ public sealed class Repo
             for (var index = 0; index < _view.Count; index++)
             {
                 var shown = _view[index];
-                if (!changedIds.Contains(shown.Representative.Key.Identifier)) continue;
+                if (!changedIds.Contains(shown.Representative.Key.GetId())) continue;
                 _view[index] = remaining.Remove(shown.Id, out var current) ? current : Placeholder(shown);
             }
             _view.AddRange(Sort(remaining.Values));
         }
         else
         {
-            _view.RemoveAll(group => changedIds.Contains(group.Representative.Key.Identifier));
+            _view.RemoveAll(group => changedIds.Contains(group.Representative.Key.GetId()));
             MergeSortedGroups(groups);
         }
         return true;
@@ -170,6 +175,14 @@ public sealed class Repo
         UpdateView();
     }
 
+    /// <summary>Shows only entries whose key type passes <paramref name="shown"/>, and rebuilds the view.</summary>
+    public void SetKeyTypes(Predicate<KeyType> shown)
+    {
+        _shownTypes = shown ?? throw new ArgumentNullException(nameof(shown));
+        _view.Clear();
+        UpdateView();
+    }
+
     /// <inheritdoc cref="StorageMenu.BindPlan" />
     internal void BindPlan(StorageViewPlan plan) => _plan = plan ?? throw new ArgumentNullException(nameof(plan));
 
@@ -240,14 +253,14 @@ public sealed class Repo
     private IReadOnlyList<DisplayEntry> BuildGroups(Action? checkCancellation)
     {
         var plan = _plan;
-        var entries = plan.Filter == null ? _display.Values : _display.Values.Where(plan.Lists);
+        var entries = _display.Values.Where(entry => ShowsType(entry) && plan.Lists(entry));
         if (plan.Project == null)
             return entries.Select(entry =>
             {
                 checkCancellation?.Invoke();
                 return DisplayEntry.Single(entry);
             }).ToArray();
-        var groups = plan.Project(entries.ToArray());
+        var groups = ProjectItems(entries.ToArray(), plan.Project)!;
         return groups.Select(group =>
         {
             checkCancellation?.Invoke();
@@ -258,7 +271,20 @@ public sealed class Repo
     private DisplayEntry BuildGroup(ProjectedGroup group) =>
         new(group.Id, group.Members.Count == 1 ? group.Members : OrderMembers(group.Members));
 
-    private TerminalEntry? Shown(TerminalEntry? entry) => entry != null && _plan.Lists(entry) ? entry : null;
+    private TerminalEntry? Shown(TerminalEntry? entry) => entry != null && ShowsType(entry) && _plan.Lists(entry) ? entry : null;
+
+    private bool ShowsType(TerminalEntry entry) => _shownTypes(entry.Key.GetKeyType());
+
+    // Projections describe items; entries of other key types stay one group each.
+    private static IReadOnlyList<ProjectedGroup>? ProjectItems(IReadOnlyList<TerminalEntry> entries,
+        Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>?> project)
+    {
+        var items = KeyType.Items();
+        var others = entries.Where(entry => !items.Contains(entry.Key)).ToArray();
+        if (others.Length == 0) return project(entries);
+        var projected = project(entries.Where(entry => items.Contains(entry.Key)).ToArray());
+        return projected?.Concat(IdentityProjection.Project(others)).ToArray();
+    }
 
     private IEnumerable<TerminalEntry> OrderMembers(IEnumerable<TerminalEntry> members)
     {
@@ -269,7 +295,7 @@ public sealed class Repo
                 ? members.OrderByDescending(member => member.DisplayName, StringComparer.OrdinalIgnoreCase)
                 : members.OrderBy(member => member.DisplayName, StringComparer.OrdinalIgnoreCase);
         // Ties follow identity order, so the first member stays the same between refreshes.
-        return ordered.ThenBy(member => member.Key);
+        return ordered.ThenBy(member => member.Key, TerminalKeyOrder.Instance);
     }
 
     private IEnumerable<DisplayEntry> Sort(IEnumerable<DisplayEntry> groups) =>
@@ -278,12 +304,15 @@ public sealed class Repo
     private int CompareGroups(DisplayEntry left, DisplayEntry right)
     {
         var byName = StringComparer.OrdinalIgnoreCase.Compare(left.Representative.DisplayName, right.Representative.DisplayName);
-        var primary = _sortOrder == TerminalSortOrder.Amount ? left.Total.CompareTo(right.Total) : byName;
+        var primary = _sortOrder == TerminalSortOrder.Amount ? Units(left).CompareTo(Units(right)) : byName;
         if (primary != 0) return _sortDirection == TerminalSortDirection.Descending ? -primary : primary;
         if (byName != 0) return byName;
-        var byKey = left.Representative.Key.CompareTo(right.Representative.Key);
+        var byKey = TerminalKeyOrder.Instance.Compare(left.Representative.Key, right.Representative.Key);
         return byKey != 0 ? byKey : StringComparer.Ordinal.Compare(left.Id, right.Id);
     }
+
+    private static decimal Units(DisplayEntry group) =>
+        (decimal)group.Total / group.Representative.Key.GetAmountPerUnit();
 
     private static DisplayEntry Placeholder(DisplayEntry shown) =>
         shown.Total == 0 ? shown : new DisplayEntry(shown.Id, new[] { shown.Representative.WithAmount(0) });

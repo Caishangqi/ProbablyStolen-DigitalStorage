@@ -11,6 +11,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Content;
 /// <summary>
 /// The digital storage tab of Wild's network. The first upgrade grants a working starter network and brings the data
 /// scientist; the second grants the workbench and modules; the third grants an IO Port and unlocks the highest vendor stock.
+/// The fluid operations card opens fluid storage with its first upgrade; its other two are shown but cannot be bought.
 /// </summary>
 internal sealed class DigitalStorageNetwork : IDisposable
 {
@@ -18,11 +19,16 @@ internal sealed class DigitalStorageNetwork : IDisposable
     internal const string StarterId = "digital_storage.DIGITAL_STORAGE_STARTER";
     internal const string AdvancedId = "digital_storage.DIGITAL_STORAGE_ADVANCED";
     internal const string ExpertId = "digital_storage.DIGITAL_STORAGE_EXPERT";
+    internal const string FluidBasicId = "digital_storage.FLUID_STORAGE_BASIC";
+    internal const string FluidPlannedSecondId = "digital_storage.FLUID_STORAGE_PLANNED_2";
+    internal const string FluidPlannedThirdId = "digital_storage.FLUID_STORAGE_PLANNED_3";
     internal const int StarterCost = 598;
     internal const int AdvancedCost = 998;
     internal const int ExpertCost = 1398;
+    internal const int FluidBasicCost = 798;
     private const string Tab = "digital_storage";
     private const string Card = "DigitalStorage";
+    private const string FluidCard = "DigitalFluid";
     private const string StarterBatteryId = "energy_credit";
     private readonly string _modId;
     private readonly ModText _text;
@@ -89,6 +95,7 @@ internal sealed class DigitalStorageNetwork : IDisposable
             SyncCost(StarterId, StarterCost);
             SyncCost(AdvancedId, AdvancedCost);
             SyncCost(ExpertId, ExpertCost);
+            SyncCost(FluidBasicId, FluidBasicCost);
             SyncCost(DigitalLogisticsNetwork.StarterId, DigitalLogisticsNetwork.StarterCost);
         }
         catch (Exception error)
@@ -106,8 +113,8 @@ internal sealed class DigitalStorageNetwork : IDisposable
     }
 
     /// <summary>
-    /// Registers the three storage upgrades and then the logistics card, so the logistics card sits to the right of the
-    /// storage card; repeated registration replaces their definitions.
+    /// Registers the three storage upgrades, then the logistics card and the fluid card, so they sit to the right of
+    /// the storage card in that order; repeated registration replaces their definitions.
     /// </summary>
     private void Register()
     {
@@ -132,12 +139,38 @@ internal sealed class DigitalStorageNetwork : IDisposable
                 prerequisites: new[] { AdvancedId },
                 subtitleLabel: () => _text.Get("network_card_digital_storage"));
             _logistics.Register(Tab, StarterId);
+            RegisterFluids();
         }
         catch (Exception error)
         {
             _log.Error("network_upgrades_failed", $"the network upgrades could not be registered ({error.GetType().Name}: {error.Message}).");
         }
     }
+
+    /// <summary>
+    /// The first fluid upgrade gives an empty 1k fluid cell. The other two are placeholders that list themselves as a
+    /// prerequisite: the game sells an upgrade only once all of its prerequisites are unlocked, so neither can be bought
+    /// and no save records a purchase. The card places each upgrade after its first prerequisite on the same card.
+    /// </summary>
+    private void RegisterFluids()
+    {
+        ModHelper.AddNetworkUpgrade(_modId, FluidBasicId, FluidBasicCost, FluidCard,
+            () => _text.Get("network_fluid_basic_title"),
+            () => _text.Get("network_fluid_basic_desc"),
+            GrantFluidBasic, tab: Tab, iconKey: NetworkSprites.IconKey(_modId, NetworkSprites.FluidSheet, 1),
+            prerequisites: new[] { StarterId },
+            subtitleLabel: () => _text.Get("network_card_fluid"));
+        RegisterPlanned(FluidPlannedSecondId, FluidBasicId, 2);
+        RegisterPlanned(FluidPlannedThirdId, FluidPlannedSecondId, 3);
+    }
+
+    private void RegisterPlanned(string id, string previous, int icon) =>
+        ModHelper.AddNetworkUpgrade(_modId, id, 0, FluidCard,
+            () => _text.Get("network_fluid_planned_title"),
+            () => _text.Get("network_fluid_planned_desc"),
+            () => { }, tab: Tab, iconKey: NetworkSprites.IconKey(_modId, NetworkSprites.FluidSheet, icon),
+            prerequisites: new[] { previous, id },
+            subtitleLabel: () => _text.Get("network_card_fluid"));
 
     /// <summary>A controller, drive, terminal, a battery for the controller and an empty 1k cell.</summary>
     private void GrantStarter()
@@ -149,7 +182,7 @@ internal sealed class DigitalStorageNetwork : IDisposable
             StorageGoods.Grant(DirectoryMaster.Item(DriveItem.ItemId));
             StorageGoods.Grant(DirectoryMaster.Item(TerminalItem.ItemId));
             StorageGoods.Grant(DirectoryMaster.Item(StarterBatteryId));
-            StorageGoods.Grant(DirectoryMaster.Item(StorageCellTier.All[0].CellId));
+            StorageGoods.Grant(DirectoryMaster.Item(StorageTier.All[0].CellId));
         });
     }
 
@@ -164,6 +197,12 @@ internal sealed class DigitalStorageNetwork : IDisposable
         StorageGoods.Grant(_goods.Create(StorageOffer.StackDisplay));
         StorageGoods.Grant(_goods.Create(StorageOffer.CategoryTerminal));
         StorageGoods.Grant(_goods.Create(StorageOffer.TypeLimit(ModuleQuality.Common)));
+    });
+
+    /// <summary>An empty 1k fluid cell.</summary>
+    private void GrantFluidBasic() => Grant("fluid", () =>
+    {
+        StorageGoods.Grant(DirectoryMaster.Item(CellFamily.Fluids.CellId(StorageTier.All[0])));
     });
 
     private void GrantExpert() => Grant("expert", () =>

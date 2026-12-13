@@ -107,7 +107,7 @@ public sealed class WorkbenchDraftTests
     [Test]
     public void SetRuleLimit_RemovingARealRollRetainsRulesBeyondTheLegacyCap()
     {
-        var tier = StorageCellTier.All[0];
+        var tier = StorageTier.All[0];
         var roll = InstalledModule.TypeLimit(new TypeLimitRoll(ModuleQuality.Common, 8, 5));
         var upgraded = CellTypeLimit.Calculate(tier, UpgradeInventory.Empty.With(roll));
         var baseline = new PartitionConfig(PartitionMode.Whitelist, Enumerable.Range(0, 142)

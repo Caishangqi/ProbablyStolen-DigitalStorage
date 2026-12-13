@@ -16,7 +16,7 @@ public sealed class DigitalStorageBuybackTermsTests
     [Test]
     public void CanAccept_RequiresWhitelistedIdAndPositiveValueWithinRemainingBudget()
     {
-        var component = StorageCellTier.All[0].ComponentId;
+        var component = StorageTier.All[0].ComponentId;
 
         Assert.That(DigitalStorageBuybackTerms.CanAccept(component, 800, 800, 800), Is.True);
         Assert.That(DigitalStorageBuybackTerms.CanAccept(component, 800, 800, 1), Is.True);
@@ -41,7 +41,7 @@ public sealed class DigitalStorageBuybackTermsTests
     [Test]
     public void Accepts_OnlyStandaloneStorageComponents()
     {
-        foreach (var tier in StorageCellTier.All)
+        foreach (var tier in StorageTier.All)
             Assert.That(DigitalStorageBuybackTerms.Accepts(tier.ComponentId), Is.True, tier.ComponentId);
 
         Assert.That(DigitalStorageBuybackTerms.Accepts("digital_storage.item_cell_housing"), Is.False);

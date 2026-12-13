@@ -9,6 +9,7 @@ using ProbablyStolen.DigitalStorage.Common.Contracts.Storage;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Diagnostics;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
 
 namespace ProbablyStolen.DigitalStorage.Common.Application.Storage;
 
@@ -16,10 +17,12 @@ namespace ProbablyStolen.DigitalStorage.Common.Application.Storage;
 /// All storage of one network. Each root is offered to priority groups from high to low;
 /// inside a group, preferred storage (<see cref="IRootStorage.IsPreferredStorageFor"/>) comes first, then the rest, in
 /// mount order. Extraction walks priority groups from low to high, so drives with higher priority keep items longest.
+/// Fluid storage is mounted apart from item storage and ordered by the same rules.
 /// </summary>
 public sealed class NetworkStorage : IRootStorage, IStorageMounts
 {
     private readonly List<(int Priority, IRootStorage Storage)> _mounted = new();
+    private readonly List<(int Priority, IFluidStorage Storage)> _fluids = new();
 
     /// <inheritdoc />
     public void Mount(IRootStorage inventory, int priority)
@@ -28,28 +31,35 @@ public sealed class NetworkStorage : IRootStorage, IStorageMounts
         _mounted.Add((priority, inventory));
     }
 
+    /// <inheritdoc />
+    public void Mount(IFluidStorage storage, int priority)
+    {
+        if (storage == null) throw new ArgumentNullException(nameof(storage));
+        _fluids.Add((priority, storage));
+    }
+
     /// <summary>Gets the mounted storage in insertion order for one type.</summary>
     public IReadOnlyList<IRootStorage> InsertOrder(ItemKey key, IActionSource source)
     {
         if (key == null) throw new ArgumentNullException(nameof(key));
-        var result = new List<IRootStorage>();
-        foreach (var group in Groups(descending: true))
-        {
-            var others = new List<IRootStorage>();
-            foreach (var storage in group)
-            {
-                if (storage.IsPreferredStorageFor(key, source)) result.Add(storage);
-                else others.Add(storage);
-            }
-
-            result.AddRange(others);
-        }
-
-        return result;
+        return PreferredFirst(_mounted, storage => storage.IsPreferredStorageFor(key, source));
     }
 
     /// <summary>Gets the mounted storage in extraction order: lowest priority first, mount order within.</summary>
-    public IReadOnlyList<IRootStorage> ExtractOrder() => Groups(descending: false).SelectMany(group => group).ToArray();
+    public IReadOnlyList<IRootStorage> ExtractOrder() => Groups(_mounted, descending: false).SelectMany(group => group).ToArray();
+
+    /// <summary>
+    /// Gets the mounted fluid storage in insertion order for one mixture: priority groups from high to low, and inside
+    /// a group the storage that already holds matching liquid first, then the rest in mount order.
+    /// </summary>
+    public IReadOnlyList<IFluidStorage> FluidInsertOrder(FluidMixture what, IActionSource source)
+    {
+        if (what == null) throw new ArgumentNullException(nameof(what));
+        return PreferredFirst(_fluids, storage => storage.IsPreferredStorageFor(what, source));
+    }
+
+    /// <summary>Gets the mounted fluid storage in extraction order: lowest priority first, mount order within.</summary>
+    public IReadOnlyList<IFluidStorage> FluidExtractOrder() => Groups(_fluids, descending: false).SelectMany(group => group).ToArray();
 
     /// <inheritdoc />
     public bool IsPreferredStorageFor(ItemKey what, IActionSource source) => false;
@@ -128,7 +138,7 @@ public sealed class NetworkStorage : IRootStorage, IStorageMounts
     }
 
     /// <inheritdoc />
-    public string GetDescription() => $"network storage ({_mounted.Count} mounted)";
+    public string GetDescription() => $"network storage ({_mounted.Count} mounted, {_fluids.Count} fluid)";
 
     private static IEnumerable<RootSnapshot> Remaining(IRootSource roots)
     {
@@ -161,10 +171,28 @@ public sealed class NetworkStorage : IRootStorage, IStorageMounts
         _ => 3
     };
 
-    private IEnumerable<IEnumerable<IRootStorage>> Groups(bool descending)
+    private static List<T> PreferredFirst<T>(List<(int Priority, T Storage)> mounted, Func<T, bool> preferred)
+    {
+        var result = new List<T>();
+        foreach (var group in Groups(mounted, descending: true))
+        {
+            var others = new List<T>();
+            foreach (var storage in group)
+            {
+                if (preferred(storage)) result.Add(storage);
+                else others.Add(storage);
+            }
+
+            result.AddRange(others);
+        }
+
+        return result;
+    }
+
+    private static IEnumerable<IEnumerable<T>> Groups<T>(List<(int Priority, T Storage)> mounted, bool descending)
     {
         // OrderBy is stable, so mount order survives inside each priority.
-        var groups = _mounted.GroupBy(entry => entry.Priority, entry => entry.Storage);
+        var groups = mounted.GroupBy(entry => entry.Priority, entry => entry.Storage);
         return descending ? groups.OrderByDescending(group => group.Key) : groups.OrderBy(group => group.Key);
     }
 }

@@ -9,7 +9,7 @@ internal static class CellInventoryFixture
 {
     internal static GameItem Create(int id = 0)
     {
-        var tier = StorageCellTier.All[0];
+        var tier = StorageTier.All[0];
         var cell = new GameItem(tier.CellId) { uniqueId = id };
         var pages = new MachineryPanel();
         var window = new PixelWindow();

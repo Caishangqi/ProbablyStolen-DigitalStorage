@@ -40,14 +40,14 @@ internal sealed class CellWorkbenchItem
         _usage = new WorkbenchUsage(error => ReportSummaryFailure("count the cell's stored types", error));
         CellPages.UsageChanged += _usage.InvalidateContents;
         CellUpgradeInventory.ModulesChanged += _usage.RefreshSummary;
-        CellPartitionTags.Committed += _usage.RefreshSummary;
+        CellPartitionEvents.Committed += _usage.RefreshSummary;
     }
 
     internal void Detach()
     {
         CellPages.UsageChanged -= _usage.InvalidateContents;
         CellUpgradeInventory.ModulesChanged -= _usage.RefreshSummary;
-        CellPartitionTags.Committed -= _usage.RefreshSummary;
+        CellPartitionEvents.Committed -= _usage.RefreshSummary;
         _usage.Detach();
     }
 
@@ -65,7 +65,7 @@ internal sealed class CellWorkbenchItem
 
     internal static string? Refusal(GameItem candidate)
     {
-        if (StorageCellTier.FromCellId(candidate.identifier) == null) return "workbench_reject_not_cell";
+        if (CellFamily.OfCell(candidate.identifier) == null) return "workbench_reject_not_cell";
         var schema = CellSchema.Classify(CellTags.ReadSchema(candidate));
         // A migratable cell, such as one assembled from an old housing, only needs a powered network once.
         if (schema == SchemaGate.Migrate) return "workbench_reject_migrate";
@@ -123,7 +123,10 @@ internal sealed class CellWorkbenchItem
                 // Without the close patches an open editor would outlive its cell's removal from the slot.
                 if (cell == null || !GamePatchStatus.IsActive(GameFeature.PartitionEditorClose)) configure.Disable();
                 else configure.Enable();
-                if (bayView.handler.gameObject.activeInHierarchy && cell != null && CellUpgradeInventory.Bay(cell) is { } bay && CellUpgradeInventory.BayHolder(cell) is { } home)
+                // Modules apply to item cells only; a fluid cell's bay stays out of reach so nothing is installed into it.
+                if (bayView.handler.gameObject.activeInHierarchy && cell != null &&
+                    ReferenceEquals(CellFamily.OfCell(cell.identifier), CellFamily.Items) &&
+                    CellUpgradeInventory.Bay(cell) is { } bay && CellUpgradeInventory.BayHolder(cell) is { } home)
                     bayView.Show(bay, home);
                 else
                     bayView.Clear();

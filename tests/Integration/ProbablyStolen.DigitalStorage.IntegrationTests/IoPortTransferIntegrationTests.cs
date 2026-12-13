@@ -527,20 +527,20 @@ public sealed class IoPortTransferIntegrationTests
     {
         using var fixture = new IoPortTransferFixture(IoPortDirection.Forward);
         var cell = fixture.Left[0].childItem!;
-        BasicCellHandler.LoadView(cell, CellWriteState.Writable);
-        var kept = BasicCellHandler.Version(cell);
+        BasicCellHandler.Instance.LoadView(cell, CellWriteState.Writable);
+        var kept = BasicCellHandler.Instance.Version(cell);
 
-        BasicCellHandler.LoadView(cell, CellWriteState.Writable);
-        Assert.That(BasicCellHandler.Version(cell), Is.EqualTo(kept), "Using the loaded contents again is not a change.");
+        BasicCellHandler.Instance.LoadView(cell, CellWriteState.Writable);
+        Assert.That(BasicCellHandler.Instance.Version(cell), Is.EqualTo(kept), "Using the loaded contents again is not a change.");
 
         fixture.AddRoot(cell, 120);
-        var changed = BasicCellHandler.Version(cell);
+        var changed = BasicCellHandler.Instance.Version(cell);
         Assert.That(changed, Is.Not.EqualTo(kept));
-        Assert.That(BasicCellHandler.IsLoaded(cell), Is.False, "An outside page change drops the contents.");
+        Assert.That(BasicCellHandler.Instance.IsLoaded(cell), Is.False, "An outside page change drops the contents.");
 
-        BasicCellHandler.LoadView(cell, CellWriteState.Writable);
-        BasicCellHandler.Invalidate(cell);
-        Assert.That(BasicCellHandler.Version(cell), Is.Not.EqualTo(changed));
+        BasicCellHandler.Instance.LoadView(cell, CellWriteState.Writable);
+        BasicCellHandler.Instance.Invalidate(cell);
+        Assert.That(BasicCellHandler.Instance.Version(cell), Is.Not.EqualTo(changed));
     }
 
     [Test]
@@ -602,7 +602,7 @@ public sealed class IoPortTransferIntegrationTests
         verifiedPage.Place(resident);
         verifiedPage.onSlotAddItemEndFunc?.Invoke(resident, verifiedPage, null);
         fixture.Pages(cell)[1].inventoryShape.width--;
-        BasicCellHandler.Invalidate(cell);
+        BasicCellHandler.Instance.Invalidate(cell);
         var external = new GameInventory();
         var candidate = new GameItem("test.material")
         {
@@ -632,9 +632,9 @@ public sealed class IoPortTransferIntegrationTests
         external.Place(resident);
         Assert.That(fixture.Store(terminal, resident).Status, Is.EqualTo(TerminalInsertionStatus.Success));
         Assert.That(resident.parentInventory, Is.SameAs(page));
-        Assert.That(BasicCellHandler.IsLoaded(cell), Is.True);
+        Assert.That(BasicCellHandler.Instance.IsLoaded(cell), Is.True);
         page.inventoryShape.width--;
-        BasicCellHandler.Invalidate(cell);
+        BasicCellHandler.Instance.Invalidate(cell);
         var candidate = new GameItem("test.candidate");
         external.Place(candidate);
 

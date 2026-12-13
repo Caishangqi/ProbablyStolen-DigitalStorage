@@ -59,10 +59,10 @@ public sealed class StackingFeatureTests
         Save(data, Ignore(StackingFieldCatalog.ContainerContent));
         var full = Bottle(9, 4);
         var empty = Bottle(0, 2);
-        var attributes = new EntryAttributes(new Dictionary<ItemKey, IReadOnlyDictionary<string, long>>
+        var attributes = new EntryAttributes(new Dictionary<Key, IReadOnlyDictionary<string, long>>
         {
-            [full.Key] = new Dictionary<string, long> { [StackingFieldCatalog.AppraisedValue] = 55 },
-            [empty.Key] = new Dictionary<string, long> { [StackingFieldCatalog.AppraisedValue] = 1 }
+            [full.Item] = new Dictionary<string, long> { [StackingFieldCatalog.AppraisedValue] = 55 },
+            [empty.Item] = new Dictionary<string, long> { [StackingFieldCatalog.AppraisedValue] = 1 }
         });
 
         var groups = new StackingProjector(_ => { }, () => false).Project(new[] { full, empty }, Context(data, Installed), attributes);
@@ -90,7 +90,7 @@ public sealed class StackingFeatureTests
         var full = new StorageMenu();
         incremental.SetPlan(StorageViewPlan.WithItemProjection(entries => (Project(entries), true), (entries, total) =>
         {
-            batches.Add(entries.Select(entry => entry.Key).ToArray());
+            batches.Add(entries.Select(entry => entry.Item).ToArray());
             return pipeline.ProjectChangedItems(projector, entries, context, Attributes(entries), total);
         }));
         full.SetPlan(new StorageViewPlan(null, Project));
@@ -110,7 +110,7 @@ public sealed class StackingFeatureTests
         incremental.SetPaused(true);
         full.SetPaused(true);
         secondValue = 1;
-        Apply(new[] { second }, new HashSet<ItemKey> { second.Key });
+        Apply(new[] { second }, new HashSet<Key> { second.Item });
         Assert.That(incremental.GetEntries().Count(group => group.Total > 0), Is.EqualTo(3));
         Apply(new[] { first.WithAmount(0), second.WithAmount(0), added });
         Assert.That(incremental.GetEntries().Any(group => group.Total == 0), Is.True);
@@ -119,7 +119,7 @@ public sealed class StackingFeatureTests
         // Changing sort while paused can change the representative of a group outside the next inventory delta.
         Apply(new[] { first.WithAmount(9) });
         secondValue = 55;
-        Apply(new[] { second }, new HashSet<ItemKey> { second.Key });
+        Apply(new[] { second }, new HashSet<Key> { second.Item });
         var nextOrder = order == TerminalSortOrder.Name ? TerminalSortOrder.Amount : TerminalSortOrder.Name;
         incremental.SetSort(nextOrder, TerminalSortDirection.Ascending);
         full.SetSort(nextOrder, TerminalSortDirection.Ascending);
@@ -138,7 +138,7 @@ public sealed class StackingFeatureTests
         EntryAttributes Attributes(IReadOnlyList<TerminalEntry> entries) => Values(entries
             .Select(entry => (entry, entry.Key.Equals(second.Key) ? secondValue : 55L)).ToArray());
 
-        void Apply(TerminalEntry[] entries, HashSet<ItemKey>? changedSamples = null)
+        void Apply(TerminalEntry[] entries, HashSet<Key>? changedSamples = null)
         {
             Assert.That(incremental.ApplyChanges(entries, changedSamples), Is.True);
             Assert.That(full.ApplyChanges(entries, changedSamples), Is.True);
@@ -167,7 +167,7 @@ public sealed class StackingFeatureTests
         var first = Bottle(9, 4);
         var other = new TerminalEntry(new ItemKey("other"), 3, "Other", "sprite");
         using var job = TerminalFirstLayout.TryStart(new[] { first, other }, false, TerminalSortOrder.Name,
-            TerminalSortDirection.Ascending, new StorageViewPlan(null, IdentityProjection.Project), 0, "test",
+            TerminalSortDirection.Ascending, new StorageViewPlan(null, IdentityProjection.Project), _ => true, 0, "test",
             (_, work) => { work(default); return true; });
         Assert.That(job!.TryFinish(0, out var result), Is.True);
         var menu = result!.Menu!;
@@ -273,10 +273,10 @@ public sealed class StackingFeatureTests
         var projector = new StackingProjector(_ => { }, () => false);
         var full = Bottle(9, 4);
         var empty = Bottle(0, 2);
-        var attributes = new EntryAttributes(new Dictionary<ItemKey, IReadOnlyDictionary<string, long>>
+        var attributes = new EntryAttributes(new Dictionary<Key, IReadOnlyDictionary<string, long>>
         {
-            [full.Key] = new Dictionary<string, long> { [StackingFieldCatalog.AppraisedValue] = 55 },
-            [empty.Key] = new Dictionary<string, long> { [StackingFieldCatalog.AppraisedValue] = 1 }
+            [full.Item] = new Dictionary<string, long> { [StackingFieldCatalog.AppraisedValue] = 55 },
+            [empty.Item] = new Dictionary<string, long> { [StackingFieldCatalog.AppraisedValue] = 1 }
         });
         IReadOnlyList<ProjectedGroup> Open(params string[] ignored)
         {
@@ -436,8 +436,8 @@ public sealed class StackingFeatureTests
         var read = DisplayEntry.Single(new TerminalEntry(new ItemKey("ingot"), 3, "Ingot", "s"));
         var fallbacks = new Fallbacks
         {
-            [merged.Representative.Key] = new ItemIdentityFallback("UnsupportedGraph", at: "evidence_box", merged: true),
-            [alone.Representative.Key] = new ItemIdentityFallback("UnsupportedGraph", at: "evidence_box")
+            [merged.Representative.Item] = new ItemIdentityFallback("UnsupportedGraph", at: "evidence_box", merged: true),
+            [alone.Representative.Item] = new ItemIdentityFallback("UnsupportedGraph", at: "evidence_box")
         };
         var pipeline = TestPipelines.Named(new[] { (UnverifiedEntryTooltip.ContributorId, (IStorageStage)new UnverifiedEntryTooltip(fallbacks)) },
             new[] { StorageTerminalFeature.ItemDetailsPanel });
@@ -460,8 +460,8 @@ public sealed class StackingFeatureTests
         var second = DisplayEntry.Single(Fallback("evidence_box", "2"));
         var fallbacks = new Fallbacks
         {
-            [first.Representative.Key] = new ItemIdentityFallback("UnsupportedGraph", at: "evidence_box/node:Mod.Lock"),
-            [second.Representative.Key] = new ItemIdentityFallback("UnsupportedGraph", at: "evidence_box/node:Mod.Lock")
+            [first.Representative.Item] = new ItemIdentityFallback("UnsupportedGraph", at: "evidence_box/node:Mod.Lock"),
+            [second.Representative.Item] = new ItemIdentityFallback("UnsupportedGraph", at: "evidence_box/node:Mod.Lock")
         };
         var pipeline = TestPipelines.WithPanels(new[] { StackingInfoTooltip.Panel }, new StackingInfoTooltip(fallbacks));
 
@@ -578,10 +578,10 @@ public sealed class StackingFeatureTests
         var chemistry = new CanonicalIdentityTag("CHEMISTRY", enabled: true, valueString: "same");
         var first = Tagged("fruit", chemistry, new CanonicalIdentityTag("VARIETY", enabled: true, valueInt: 1));
         var second = Tagged("fruit", chemistry, new CanonicalIdentityTag("VARIETY", enabled: true, valueInt: 2));
-        EntryAttributes CapturedValues(long secondValue) => new(new Dictionary<ItemKey, IReadOnlyDictionary<string, long>>
+        EntryAttributes CapturedValues(long secondValue) => new(new Dictionary<Key, IReadOnlyDictionary<string, long>>
         {
-            [first.Key] = new Dictionary<string, long> { [StackingFieldCatalog.AppraisedValue] = 10 },
-            [second.Key] = new Dictionary<string, long> { [StackingFieldCatalog.AppraisedValue] = secondValue }
+            [first.Item] = new Dictionary<string, long> { [StackingFieldCatalog.AppraisedValue] = 10 },
+            [second.Item] = new Dictionary<string, long> { [StackingFieldCatalog.AppraisedValue] = secondValue }
         });
         var attributes = CapturedValues(20);
         var group = pipeline.Project(new[] { first, second }, context, attributes).Single();
@@ -630,10 +630,10 @@ public sealed class StackingFeatureTests
         var first = DisplayEntry.Single(Tagged("scrap_metal", new CanonicalIdentityTag("COLOR", enabled: true, valueString: "red")));
         var second = DisplayEntry.Single(Tagged("scrap_metal", new CanonicalIdentityTag("COLOR", enabled: true, valueString: "green")));
         var third = DisplayEntry.Single(Tagged("scrap_metal", new CanonicalIdentityTag("COLOR", enabled: true, valueString: "blue")));
-        var attributes = new EntryAttributes(new Dictionary<ItemKey, IReadOnlyDictionary<string, long>>
+        var attributes = new EntryAttributes(new Dictionary<Key, IReadOnlyDictionary<string, long>>
         {
-            [second.Representative.Key] = new Dictionary<string, long> { [StackingFieldCatalog.AppraisedValue] = 10 },
-            [third.Representative.Key] = new Dictionary<string, long> { [StackingFieldCatalog.AppraisedValue] = 20 }
+            [second.Representative.Item] = new Dictionary<string, long> { [StackingFieldCatalog.AppraisedValue] = 10 },
+            [third.Representative.Item] = new Dictionary<string, long> { [StackingFieldCatalog.AppraisedValue] = 20 }
         });
         var pipeline = TestPipelines.WithPanels(new[] { StackingInfoTooltip.Panel }, new StackingInfoTooltip(Fallbacks.None));
         var forward = new[] { first, second, third };
@@ -689,8 +689,8 @@ public sealed class StackingFeatureTests
         var named = DisplayEntry.Single(Named("coffee_bean", "Roasted"));
         var fallbacks = new Fallbacks
         {
-            [first.Representative.Key] = new ItemIdentityFallback("EncodingRejected", "record_limit", "coffee_bean"),
-            [second.Representative.Key] = new ItemIdentityFallback("EncodingRejected", "record_limit", "coffee_bean")
+            [first.Representative.Item] = new ItemIdentityFallback("EncodingRejected", "record_limit", "coffee_bean"),
+            [second.Representative.Item] = new ItemIdentityFallback("EncodingRejected", "record_limit", "coffee_bean")
         };
         var pipeline = TestPipelines.WithPanels(new[] { StackingInfoTooltip.Panel }, new StackingInfoTooltip(fallbacks));
         var selection = new[] { first, second, named };
@@ -714,7 +714,7 @@ public sealed class StackingFeatureTests
         var entries = Enumerable.Range(1, 8).Select(i => DisplayEntry.Single(Fallback("coffee_bean", i.ToString()))).ToArray();
         var fallbacks = new Fallbacks();
         for (var i = 0; i < 6; i++)
-            fallbacks[entries[i].Representative.Key] = new ItemIdentityFallback("Failure" + i);
+            fallbacks[entries[i].Representative.Item] = new ItemIdentityFallback("Failure" + i);
         var pipeline = TestPipelines.WithPanels(new[] { StackingInfoTooltip.Panel }, new StackingInfoTooltip(fallbacks));
 
         var lines = pipeline.TooltipForSelection(entries[0], Context(data, Installed), entries, EntryAttributes.Empty)
@@ -773,7 +773,7 @@ public sealed class StackingFeatureTests
         var own = Tagged("scrap_metal", new CanonicalIdentityTag("AGRI_PERFUME_RECORDED", enabled: true, valueString: "private"));
         var other = Tagged("fruit", new CanonicalIdentityTag("FRUIT_ONLY", enabled: true, valueString: "x"));
 
-        var options = draft.MenuOptions(new[] { own.Key, other.Key }, includeHidden: false);
+        var options = draft.MenuOptions(new[] { own.Item, other.Item }, includeHidden: false);
         var option = options.Single(item => item.Field.Id == "tag:AGRI_PERFUME_RECORDED");
 
         Assert.That(option.Field.TagKey, Is.EqualTo("AGRI_PERFUME_RECORDED"));
@@ -1155,7 +1155,7 @@ public sealed class StackingFeatureTests
         var draft = new StackingItemDraft(config, "lamp");
         var hidden = Featured("lamp", new CanonicalIdentityFeature("secret", ""));
         var exposed = Featured("lamp", new CanonicalIdentityFeature("glow", "", isFeatureExposed: true));
-        var options = draft.MenuOptions(new[] { hidden.Key, exposed.Key }, includeHidden: false);
+        var options = draft.MenuOptions(new[] { hidden.Item, exposed.Item }, includeHidden: false);
         var visible = options.Select(option => option.Field.Id).ToHashSet(StringComparer.Ordinal);
         string Name(string id) => visible.Contains(id) ? id : "Hidden feature";
         bool Matches(string text, string term) => text.Contains(term, StringComparison.OrdinalIgnoreCase);
@@ -1259,8 +1259,8 @@ public sealed class StackingFeatureTests
         var otherA = Tagged("other_item", Tag("A"));
         var otherB = Tagged("other_item", Tag("B"));
         var otherValues = Values((otherA, 20), (otherB, 20));
-        Assert.That(StackingProjection.Compute(otherA.Key, config, new StackingAttributes(otherValues.For(otherA.Key))),
-            Is.EqualTo(StackingProjection.Compute(otherB.Key, config, new StackingAttributes(otherValues.For(otherB.Key)))),
+        Assert.That(StackingProjection.Compute(otherA.Item, config, new StackingAttributes(otherValues.For(otherA.Item))),
+            Is.EqualTo(StackingProjection.Compute(otherB.Item, config, new StackingAttributes(otherValues.For(otherB.Item)))),
             "Global rows apply to every item.");
         Assert.That(StackingQuickActions.GlobalAdditions(
             StackingQuickActions.Classify(Context(data, Installed, selection), config), config, values), Is.Empty,
@@ -1475,7 +1475,7 @@ public sealed class StackingFeatureTests
             TerminalContext context, EntryAttributes attributes, int totalEntries)
         {
             IncrementalCalls++;
-            LastBatch = entries.Select(entry => entry.Key).ToArray();
+            LastBatch = entries.Select(entry => entry.Item).ToArray();
             if (Failure == "throws") throw new InvalidOperationException("Incremental projection failed.");
             return Failure == "invalid" ? Array.Empty<ProjectedGroup>() : IdentityProjection.Project(entries);
         }

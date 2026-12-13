@@ -27,6 +27,8 @@ internal sealed partial class StorageService
         private readonly Dictionary<ItemKey, Total> _totals = new();
         private readonly Dictionary<ItemKey, GameItem> _samples = new();
         private readonly Dictionary<ItemKey, TerminalEntry> _texts = new();
+        private readonly Dictionary<Key, TerminalEntry> _sourced = new();
+        private long[] _sourceRevisions = Array.Empty<long>();
         private Network _network;
         private GameInventory? _parent;
         private Dictionary<ItemKey, TerminalEntry>? _sourceTexts;
@@ -89,12 +91,17 @@ internal sealed partial class StorageService
             for (var index = 0; index < count; index++)
             {
                 var cell = cells[index];
-                if (!BasicCellHandler.IsLoaded(cell))
+                if (_service._entrySources.Any(source => source.OwnsCell(cell)))
+                {
+                    yield return new TerminalLoadProgress(TerminalLoadStage.Cells, index + 1, count);
+                    continue;
+                }
+                if (!BasicCellHandler.Instance.IsLoaded(cell))
                 {
                     cellsRead++;
                     if (CanLoadInSteps(cell))
                     {
-                        using var steps = BasicCellHandler.LoadSteps(cell).GetEnumerator();
+                        using var steps = BasicCellHandler.Instance.LoadSteps(cell).GetEnumerator();
                         while (!_disposed)
                         {
                             var before = CellReadProfile.Take();
@@ -131,6 +138,16 @@ internal sealed partial class StorageService
                 _texts.Add(pair.Key, text);
                 entries.Add(EntryWithCounts(pair.Key, pair.Value));
                 yield return new TerminalLoadProgress(TerminalLoadStage.Entries, entries.Count, _totals.Count);
+            }
+            if (_disposed) yield break;
+            _sourceRevisions = _service._entrySources.Select(source => source.Revision).ToArray();
+            foreach (var source in _service._entrySources)
+            {
+                foreach (var entry in source.Read(_terminal))
+                {
+                    _sourced[entry.Key] = entry;
+                    entries.Add(entry);
+                }
             }
             Snapshot = new TerminalInventorySnapshot(_network.Online, entries, _unavailable,
                 TerminalOfflineReason.KeyOf(_network.Status));
@@ -178,10 +195,22 @@ internal sealed partial class StorageService
             changes = Array.Empty<Change>();
             if (!_committed || _disposed || SaveManager.IsDecoding ||
                 !ReferenceEquals(_parent, _terminal.parentInventory) || _service._entryTextRevision != _textRevision) return false;
+            var updates = new List<Change>();
+            if (_service._entrySources.Count != _sourceRevisions.Length) return false;
+            for (var index = 0; index < _sourceRevisions.Length; index++)
+                if (_service._entrySources[index].Revision != _sourceRevisions[index])
+                {
+                    DrainSources(updates);
+                    break;
+                }
             var changed = new List<int>();
             for (var index = 0; index < _mounts.Count; index++)
-                if (BasicCellHandler.Version(_mounts[index].Cell) != _mounts[index].Version) changed.Add(index);
-            if (changed.Count == 0) return true;
+                if (BasicCellHandler.Instance.Version(_mounts[index].Cell) != _mounts[index].Version) changed.Add(index);
+            if (changed.Count == 0)
+            {
+                changes = updates;
+                return true;
+            }
 
             var before = new Dictionary<ItemKey, Total>();
             foreach (var index in changed)
@@ -194,10 +223,9 @@ internal sealed partial class StorageService
                     if (!before.ContainsKey(key)) before.Add(key, _totals.TryGetValue(key, out var total) ? total : default);
                 foreach (var pair in mount.Contributions) Subtract(pair.Key, pair.Value);
                 foreach (var pair in contributions) Add(pair.Key, pair.Value);
-                _mounts[index] = new Mount(mount.Cell, BasicCellHandler.Version(mount.Cell), mount.Protected, contributions);
+                _mounts[index] = new Mount(mount.Cell, BasicCellHandler.Instance.Version(mount.Cell), mount.Protected, contributions);
             }
 
-            var updates = new List<Change>();
             foreach (var pair in before)
             {
                 var key = pair.Key;
@@ -224,6 +252,28 @@ internal sealed partial class StorageService
             return true;
         }
 
+        private void DrainSources(List<Change> updates)
+        {
+            _sourceRevisions = _service._entrySources.Select(source => source.Revision).ToArray();
+            var current = _service._entrySources.SelectMany(source => source.Read(_terminal)).ToDictionary(entry => entry.Key);
+            foreach (var pair in _sourced.ToArray())
+            {
+                if (current.ContainsKey(pair.Key)) continue;
+                _sourced.Remove(pair.Key);
+                updates.Add(new Change(pair.Value.WithAmount(0), sampleChanged: true));
+            }
+            foreach (var pair in current)
+            {
+                _sourced.TryGetValue(pair.Key, out var previous);
+                var renamed = previous == null || previous.DisplayName != pair.Value.DisplayName ||
+                    previous.SpriteKey != pair.Value.SpriteKey ||
+                    !previous.Document.Equals(pair.Value.Document);
+                if (!renamed && previous!.Amount == pair.Value.Amount) continue;
+                _sourced[pair.Key] = pair.Value;
+                updates.Add(new Change(pair.Value, sampleChanged: renamed));
+            }
+        }
+
         public void Dispose()
         {
             if (_disposed) return;
@@ -233,11 +283,12 @@ internal sealed partial class StorageService
             _totals.Clear();
             _samples.Clear();
             _texts.Clear();
+            _sourced.Clear();
             _sourceTexts = null;
             Snapshot = null;
         }
 
-        private static bool CanLoadInSteps(GameItem cell) => BasicCellHandler.IsCell(cell) && !SaveManager.IsDecoding &&
+        private static bool CanLoadInSteps(GameItem cell) => BasicCellHandler.Instance.IsCell(cell) && !SaveManager.IsDecoding &&
             CellHealth.Get(cell).IsMountable && CellTags.TryReadLayout(cell, out _);
 
         // A failed step leaves the cell unloaded; mounting it then loads it at once and reports why it is unavailable.
@@ -257,7 +308,7 @@ internal sealed partial class StorageService
             var isProtected = IsProtected(inventory.View);
             var contributions = Contributions(inventory.View.Usage);
             _mounted.Add(cell, _mounts.Count);
-            _mounts.Add(new Mount(cell, BasicCellHandler.Version(cell), isProtected, contributions));
+            _mounts.Add(new Mount(cell, BasicCellHandler.Instance.Version(cell), isProtected, contributions));
             foreach (var pair in contributions) Add(pair.Key, pair.Value);
             return true;
         }
@@ -281,7 +332,7 @@ internal sealed partial class StorageService
         private GameItem? Sample(ItemKey key)
         {
             foreach (var mount in _mounts)
-                if (mount.Contributions.ContainsKey(key) && BasicCellHandler.FindSample(mount.Cell, key) is { } root)
+                if (mount.Contributions.ContainsKey(key) && BasicCellHandler.Instance.FindSample(mount.Cell, key) is { } root)
                     return root;
             return null;
         }

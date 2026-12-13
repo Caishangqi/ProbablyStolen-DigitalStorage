@@ -70,9 +70,10 @@ internal sealed class StackingItemNames
             if (read?.Snapshot is not { } snapshot) return;
             foreach (var entry in snapshot.Entries)
             {
-                var id = entry.Key.Identifier;
+                if (entry.Key is not ItemKey item) continue;
+                var id = item.Identifier;
                 if (_names.ContainsKey(id)) continue;
-                var name = read.FindSample(entry.Key)?.GetDisplayName(preferCustomName: false);
+                var name = read.FindSample(item)?.GetDisplayName(preferCustomName: false);
                 _names[id] = !string.IsNullOrEmpty(name) ? name! : !string.IsNullOrEmpty(entry.DisplayName) ? entry.DisplayName : id;
             }
         }

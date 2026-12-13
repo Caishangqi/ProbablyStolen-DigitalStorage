@@ -78,10 +78,10 @@ public sealed class RepoPlanTests
                 new TerminalEntry(new ItemKey("banana"), 1, "banana", "items|unknown") }));
         menu.SetPlan(Listing("banana"));
 
-        Assert.That(menu.GetEntries().Select(group => group.Representative.Key.Identifier), Is.EqualTo(new[] { "banana" }));
+        Assert.That(menu.GetEntries().Select(group => group.Representative.Item.Identifier), Is.EqualTo(new[] { "banana" }));
     }
 
-    private IEnumerable<string> Ids() => _repo.GetView().Select(group => group.Representative.Key.Identifier).ToArray();
+    private IEnumerable<string> Ids() => _repo.GetView().Select(group => group.Representative.Item.Identifier).ToArray();
 
     private static StorageViewPlan Listing(params string[] ids)
     {
@@ -90,7 +90,7 @@ public sealed class RepoPlanTests
     }
 
     private static IReadOnlyList<ProjectedGroup> ByIdentifier(IReadOnlyList<TerminalEntry> entries) => entries
-        .GroupBy(entry => entry.Key.Identifier)
+        .GroupBy(entry => entry.Item.Identifier)
         .Select(group => new ProjectedGroup(group.Key, group.ToArray())).ToArray();
 
     private static GridInventoryEntry Variant(long serial, string state, long amount) =>
@@ -98,7 +98,7 @@ public sealed class RepoPlanTests
             displayName: "apple", spriteKey: "items|unknown");
 
     private static string Name(TerminalEntry entry) =>
-        entry.Key.Identifier + string.Concat(entry.Key.Components.Select(component => "|" + component.Value));
+        entry.Item.Identifier + string.Concat(entry.Item.Components.Select(component => "|" + component.Value));
 
     private static GridInventoryEntry Update(long serial, string id, long amount) =>
         new(serial, new ItemKey(id), amount, displayName: id, spriteKey: "items|unknown");

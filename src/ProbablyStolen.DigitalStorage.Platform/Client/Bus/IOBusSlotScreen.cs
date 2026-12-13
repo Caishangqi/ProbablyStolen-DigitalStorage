@@ -426,7 +426,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         var detailed = SampleDropModifier.Detailed;
         return () =>
         {
-            if (!ReferenceEquals(TerminalSampleSinks.Find(point), this) || !original.Matches(SampleTargetAt(position))) return;
+            if (!ReferenceEquals(TerminalSampleSinks.Find<ITerminalSampleSink>(point), this) || !original.Matches(SampleTargetAt(position))) return;
             if (original.Position == IconTarget) SetAppearance(representative);
             else AddSamples(original.Position, samples, detailed);
         };
@@ -676,7 +676,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
             return;
         }
         var picture = _owner.Pictures.Capture(item);
-        if (stillValid()) AddSamples(target.Position, new[] { new TerminalRuleSample(key, picture) }, detailed);
+        if (stillValid()) AddSamples(target.Position, new[] { new TerminalRuleSample(key, picture, item) }, detailed);
     }
 
     private PartitionRule? RuleDrawnAt(int index) =>

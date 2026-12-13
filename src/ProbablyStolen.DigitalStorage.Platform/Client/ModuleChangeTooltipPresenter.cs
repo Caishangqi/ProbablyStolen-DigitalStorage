@@ -28,7 +28,7 @@ internal static class ModuleChangeTooltipPresenter
         var needsUsage = CellUpgradeInventory.NeedsUsage(modules.Modules[index]);
         if (needsUsage && usage.Status == CellModuleUsage.ReadStatus.Pending) return;
         var available = needsUsage ? usage.Status == CellModuleUsage.ReadStatus.Ready : !usage.LayoutUnavailable;
-        var state = new CellModuleState(StorageCellTier.FromCellId(cell.identifier), modules, inWorkbench: true,
+        var state = new CellModuleState(StorageTier.FromCellId(cell.identifier), modules, inWorkbench: true,
             available, restoring: false, usage.StoredTypes, usage.AreaUnits);
         var check = CellUpgradeCallbacks.CanRemove(state, index);
         if (check.IsAllowed) return;

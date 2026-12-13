@@ -7,12 +7,12 @@ using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 namespace ProbablyStolen.DigitalStorage.Common.Tests;
 
 [TestFixture]
-public sealed class StorageCellTierTests
+public sealed class StorageTierTests
 {
     [Test]
     public void Catalog_ContainsExactUniqueDefinitions()
     {
-        var tiers = StorageCellTier.All;
+        var tiers = StorageTier.All;
         Assert.That(tiers.Select(t => t.Name), Is.EqualTo(new[] { "1k", "4k", "16k", "64k", "256k" }));
         Assert.That(tiers.Select(t => t.Multiplier), Is.EqualTo(new[] { 1, 4, 16, 64, 256 }));
         Assert.That(tiers.Select(t => t.ComponentValue), Is.EqualTo(new[] { 100, 200, 400, 800, 1600 }));
@@ -23,12 +23,12 @@ public sealed class StorageCellTierTests
         {
             Assert.That(tier.ComponentId, Is.EqualTo("digital_storage.cell_component_" + tier.Name));
             Assert.That(tier.CellId, Is.EqualTo("digital_storage.item_storage_cell_" + tier.Name));
-            Assert.That(StorageCellTier.FromComponentId(tier.ComponentId), Is.SameAs(tier));
-            Assert.That(StorageCellTier.FromCellId(tier.CellId), Is.SameAs(tier));
+            Assert.That(StorageTier.FromComponentId(tier.ComponentId), Is.SameAs(tier));
+            Assert.That(StorageTier.FromCellId(tier.CellId), Is.SameAs(tier));
         }
-        Assert.That(StorageCellTier.FromCellId("digital_storage.item_storage_cell_128k"), Is.Null);
-        Assert.That(StorageCellTier.FromComponentId("digital_storage.cell_component_1K"), Is.Null);
-        Assert.That(StorageCellTier.FromCellId(null), Is.Null);
+        Assert.That(StorageTier.FromCellId("digital_storage.item_storage_cell_128k"), Is.Null);
+        Assert.That(StorageTier.FromComponentId("digital_storage.cell_component_1K"), Is.Null);
+        Assert.That(StorageTier.FromCellId(null), Is.Null);
     }
 
     [TestCase(1, "1k")]
@@ -43,14 +43,14 @@ public sealed class StorageCellTierTests
     [TestCase(100, "256k")]
     public void MerchantRoll_UsesInclusiveWeightedIntervals(int roll, string name)
     {
-        Assert.That(StorageCellTier.FromMerchantRoll(roll).Name, Is.EqualTo(name));
+        Assert.That(StorageTier.FromMerchantRoll(roll).Name, Is.EqualTo(name));
     }
 
     [TestCase(0)]
     [TestCase(101)]
     public void MerchantRoll_RejectsOutOfRange(int roll)
     {
-        Assert.Throws<System.ArgumentOutOfRangeException>((System.Action)(() => StorageCellTier.FromMerchantRoll(roll)));
+        Assert.Throws<System.ArgumentOutOfRangeException>((System.Action)(() => StorageTier.FromMerchantRoll(roll)));
     }
 
     [TestCase(1, 4, 1, "1k")]
@@ -65,7 +65,7 @@ public sealed class StorageCellTierTests
     [TestCase(100, 256, 256, "256k")]
     public void MerchantRoll_WithCeilingRenormalizesEligibleWeights(int roll, int ceiling, int multiplier, string name)
     {
-        var tier = StorageCellTier.FromMerchantRoll(roll, ceiling);
+        var tier = StorageTier.FromMerchantRoll(roll, ceiling);
         Assert.That(tier.Name, Is.EqualTo(name));
         Assert.That(tier.Multiplier, Is.EqualTo(multiplier));
         Assert.That(tier.Multiplier, Is.LessThanOrEqualTo(ceiling));
@@ -77,16 +77,16 @@ public sealed class StorageCellTierTests
     public void MerchantRoll_WithCeilingRejectsOutOfRange(int ceiling, int roll)
     {
         Assert.Throws<System.ArgumentOutOfRangeException>((System.Action)(() =>
-            StorageCellTier.FromMerchantRoll(roll, ceiling)));
+            StorageTier.FromMerchantRoll(roll, ceiling)));
     }
 
     [Test]
     public void Pairing_OnlyMatchingTiersAreComplete()
     {
         var recipe = new StorageCellDisassemblyRecipe(new StorageComponent());
-        foreach (var cell in StorageCellTier.All)
+        foreach (var cell in StorageTier.All)
         {
-            foreach (var component in StorageCellTier.All)
+            foreach (var component in StorageTier.All)
             {
                 Assert.That(recipe.CanAssemble(StorageCellDisassemblyRecipe.HousingId, 1,
                     component.ComponentId, 1, 1, 2, false, false), Is.True);
@@ -100,6 +100,6 @@ public sealed class StorageCellTierTests
     [Test]
     public void PageLimit_LargestTierStaysWithinTheRestorableLimit()
     {
-        Assert.That(CellRules.For(StorageCellTier.All[4]).MaxPages, Is.LessThanOrEqualTo(LayoutDescriptor.MaxPages));
+        Assert.That(CellRules.For(StorageTier.All[4]).MaxPages, Is.LessThanOrEqualTo(LayoutDescriptor.MaxPages));
     }
 }

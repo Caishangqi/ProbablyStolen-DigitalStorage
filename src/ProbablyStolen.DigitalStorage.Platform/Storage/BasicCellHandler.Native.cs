@@ -7,7 +7,7 @@ using ProbablyStolen.DigitalStorage.Platform.Events;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 
-internal static partial class BasicCellHandler
+internal sealed partial class BasicCellHandler
 {
 
     /// <summary>
@@ -15,9 +15,13 @@ internal static partial class BasicCellHandler
     /// loads the contents. Returns null for cells that must not be mounted: locked, unavailable, still decoding, or
     /// unreadable. An unreadable cell becomes unavailable; it is never treated as empty.
     /// </summary>
-    internal static BasicCellInventory? GetCellInventory(GameItem cell, CellDiagnostics diagnostics,
-        TransferOperation? operation = null, Func<bool>? stillMounted = null, Action<ItemStored>? itemStored = null)
+    public IStorageCell? GetCellInventory(GameItem cell, CellMountContext context) => GetItemInventory(cell, context);
+
+    /// <summary>Opens an item cell; see <see cref="GetCellInventory"/>.</summary>
+    internal BasicCellInventory? GetItemInventory(GameItem cell, CellMountContext context)
     {
+        if (context == null) throw new ArgumentNullException(nameof(context));
+        var diagnostics = context.Diagnostics;
         if (!IsCell(cell) || SaveManager.IsDecoding || CellPages.Tabs(cell) == null) return null;
         var health = CellHealth.Get(cell);
         if (!health.IsMountable) return null;
@@ -39,7 +43,7 @@ internal static partial class BasicCellHandler
             diagnostics.Once(cell, LogVerbosity.Verbose, "cell_mounted", "Cell mounted.", () =>
                 CellLogFields.For(cell, LogField.Of("types", view.TypeCount), LogField.Of("area", view.Usage.AreaUnits)));
             return new BasicCellInventory(view,
-                new CellRootPort(cell, StorageService.Identify, view, operation, stillMounted, itemStored));
+                new CellRootPort(cell, StorageService.Identify, view, context.Operation, context.StillMounted, context.ItemStored));
         }
         catch (Exception error) when (error is InvalidOperationException or ArgumentException)
         {

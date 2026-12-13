@@ -60,12 +60,12 @@ public sealed class TerminalSearchCachingTests
         var first = screen.GetPage();
         var afterFilter = calls;
         screen.SetScroll(9);
-        Assert.That(screen.GetPage().Slots[0].Entry!.Key.Identifier, Is.EqualTo("id9"));
+        Assert.That(screen.GetPage().Slots[0].Entry!.Item.Identifier, Is.EqualTo("id9"));
         screen.SetRows(4);
         var resized = screen.GetPage();
         Assert.That(resized.ScrollRow, Is.EqualTo(6));
         Assert.That(resized.Slots.Count, Is.EqualTo(4));
-        Assert.That(resized.Slots[3].Entry!.Key.Identifier, Is.EqualTo("id9"));
+        Assert.That(resized.Slots[3].Entry!.Item.Identifier, Is.EqualTo("id9"));
         screen.SetSearchText("alias");
         Assert.That(screen.GetPage(), Is.SameAs(resized), "Redundant input callbacks must not rebuild the page or reset scrolling.");
         Assert.That(calls, Is.EqualTo(afterFilter));
@@ -89,9 +89,9 @@ public sealed class TerminalSearchCachingTests
         screen.UpdateEntriesInOrder(new[] { Entry("a", "Apple", "metal", 17) });
         Assert.That(screen.GetPage().State, Is.EqualTo(TerminalDisplayState.Empty));
         screen.SetEntriesInOrder(new[] { Entry("b", "Banana"), Entry("a", "Apple") });
-        Assert.That(screen.GetPage().Slots[0].Entry!.Key.Identifier, Is.EqualTo("b"));
+        Assert.That(screen.GetPage().Slots[0].Entry!.Item.Identifier, Is.EqualTo("b"));
         screen.UpdateEntriesInOrder(new[] { Entry("a", "Apple"), Entry("b", "Banana") });
-        Assert.That(screen.GetPage().Slots[0].Entry!.Key.Identifier, Is.EqualTo("a"));
+        Assert.That(screen.GetPage().Slots[0].Entry!.Item.Identifier, Is.EqualTo("a"));
         screen.SetOffline();
         Assert.That(screen.GetPage().State, Is.EqualTo(TerminalDisplayState.Offline));
         Assert.That(screen.HasSearchResults("#fruit"), Is.False);
@@ -294,8 +294,8 @@ public sealed class TerminalSearchCachingTests
         var metal = second.GetPage();
         Assert.That(first.GetPage(), Is.SameAs(fruit));
         Assert.That(second.GetPage(), Is.SameAs(metal));
-        Assert.That(fruit.Slots[0].Entry!.Key.Identifier, Is.EqualTo("a"));
-        Assert.That(metal.Slots[0].Entry!.Key.Identifier, Is.EqualTo("b"));
+        Assert.That(fruit.Slots[0].Entry!.Item.Identifier, Is.EqualTo("a"));
+        Assert.That(metal.Slots[0].Entry!.Item.Identifier, Is.EqualTo("b"));
         service.UpdateConfiguration(new SearchConfiguration(tags: SearchMode.Disabled));
         Assert.That(first.GetPage().State, Is.EqualTo(TerminalDisplayState.Empty));
         Assert.That(second.GetPage().State, Is.EqualTo(TerminalDisplayState.Empty));

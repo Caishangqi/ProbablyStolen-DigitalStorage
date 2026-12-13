@@ -47,9 +47,9 @@ public sealed class UiTerminalRegistrationTests
         actionsOwner.ReleaseStagedEntries();
         groupsOwner.ReleaseStagedEntries();
 
-        Assert.That(ApiVersion.Major, Is.EqualTo(4));
-        Assert.That(ApiVersion.Minor, Is.EqualTo(1));
-        Assert.That(DigitalStorageRuntimeKeys.RuntimeServiceKey, Is.EqualTo("api.v2"));
+        Assert.That(ApiVersion.Major, Is.EqualTo(5));
+        Assert.That(ApiVersion.Minor, Is.EqualTo(0));
+        Assert.That(DigitalStorageRuntimeKeys.RuntimeServiceKey, Is.EqualTo("api.v3"));
         Assert.That(DigitalStorageContentKeys.ContentServiceKey, Is.EqualTo("content.v2"));
         Assert.That(groupsKey.EntryId.ToString(), Is.EqualTo("digital_storage:ui_terminal_action_group"));
         Assert.That(actionsKey.EntryId.ToString(), Is.EqualTo("digital_storage:ui_terminal_action"));

@@ -229,7 +229,7 @@ public sealed class ExportBusWorkTests
     public void SourceFloor_AfterPartialMerge_UsesLiveUnitsForTheNextKey()
     {
         var pages = new MemoryCellPages();
-        var cell = new BasicCellInventory(MemoryCellPages.EmptyView(StorageCellTier.All[0]), pages);
+        var cell = new BasicCellInventory(MemoryCellPages.EmptyView(StorageTier.All[0]), pages);
         var size = new BoundingSize(1, 1);
         var player = new PlayerSource("tester");
         cell.Insert(new MemoryInventory().With(size, Apple, 5).With(size, RedApple, 5), Actionable.Modulate, player);

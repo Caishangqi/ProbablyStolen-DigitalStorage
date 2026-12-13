@@ -14,8 +14,10 @@ using ProbablyStolen.DigitalStorage.Common.Domain.Recipes;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Common.Initialization;
 using ProbablyStolen.DigitalStorage.Platform.Api;
+using ProbablyStolen.DigitalStorage.Platform.Behaviors;
 using ProbablyStolen.DigitalStorage.Platform.Client;
 using ProbablyStolen.DigitalStorage.Platform.Client.Bus;
+using ProbablyStolen.DigitalStorage.Platform.Client.Rendering;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.AdvancedLogistics;
 using ProbablyStolen.DigitalStorage.Platform.Compatibility;
@@ -68,8 +70,7 @@ public sealed class PlatformComposition : IDisposable
     private readonly StorageVendors _vendors;
     private readonly StorageManualItem _manual;
     private readonly DigitalStorageNetwork _network;
-    private readonly NetworkSprites _networkSprites;
-    private readonly NetworkSprites _logisticsSprites;
+    private readonly NetworkSprites[] _networkSprites;
     private readonly NativeCustomerCatalog _customers;
     private readonly TerminalSearchComposition _search;
     private readonly ItemTypeBackfill _typeBackfill;
@@ -100,8 +101,7 @@ public sealed class PlatformComposition : IDisposable
     private PlatformComposition(ModLog log, PlatformLogs logs, StartupStatusPresenter statusPresenter, string modId,
         TooltipComposition tooltip, ItemAppearance appearance,
         StorageContentRegistration content, ItemContentService itemContent, CellHealth health, CellRecovery recovery, LegacyMigration migration, StorageEventBus events,
-        DigitalStorageSettings settings, StorageVendors vendors, StorageManualItem manual, DigitalStorageNetwork network, NetworkSprites networkSprites,
-        NetworkSprites logisticsSprites,
+        DigitalStorageSettings settings, StorageVendors vendors, StorageManualItem manual, DigitalStorageNetwork network, NetworkSprites[] networkSprites,
         NativeCustomerCatalog customers,
         TerminalSearchComposition search, CellWorkbenchItem workbench, NativeItemWindows nativeWindows,
         DigitalStorageContentService contentApi, TerminalRegistry terminalRegistry, DigitalStorageRuntime runtime,
@@ -129,7 +129,6 @@ public sealed class PlatformComposition : IDisposable
         _manual = manual;
         _network = network ?? throw new ArgumentNullException(nameof(network));
         _networkSprites = networkSprites ?? throw new ArgumentNullException(nameof(networkSprites));
-        _logisticsSprites = logisticsSprites ?? throw new ArgumentNullException(nameof(logisticsSprites));
         _customers = customers ?? throw new ArgumentNullException(nameof(customers));
         _search = search ?? throw new ArgumentNullException(nameof(search));
         _typeBackfill = new ItemTypeBackfill(logs.Storage);
@@ -212,6 +211,7 @@ public sealed class PlatformComposition : IDisposable
             });
         var logs = new PlatformLogs(diagnosticLogger, categories);
         var buttonIcons = new ButtonIcons(logs.Ui.Sink(LogVerbosity.Error, "button_icons_failed"));
+        KeyRendering.Register(new FluidKeyRenderer(buttonIcons.Overlay));
         var appearance = new ItemAppearance(identity!);
         var componentDefinition = new StorageComponent();
         var recipe = new StorageCellDisassemblyRecipe(componentDefinition);
@@ -233,6 +233,9 @@ public sealed class PlatformComposition : IDisposable
             logs.Network.Sink(LogVerbosity.Error, "network_scan_failed"),
             drive => NativeCellResolver.Get(drive));
         var cellHealth = new CellHealth(text, cellDiagnostics);
+        StorageCells.AddCellHandler(FluidCellHandler.Instance);
+        CellHealth.AddRecordAudit(FluidCellRestore.Audit);
+        ContainerItemStrategies.Register(FluidContainerItemStrategy.Instance);
         var migration = new LegacyMigration(cellHealth, cellDiagnostics);
         var recovery = new CellRecovery(new ICellRecoveryStrategy[]
         {
@@ -256,6 +259,7 @@ public sealed class PlatformComposition : IDisposable
         }, cellDiagnostics, networkPowerSettings.GetControllerEnergyCapacity,
             logs.Network.Sink(LogVerbosity.Error, "energy_ledger_failed"), networkEvents,
             Schedule, inventoryPolicies, storedItems);
+        networkPower.Storage.AddEntrySource(networkPower.Storage.FluidEntrySource);
         var cellLore = new CellLoreCache(routine => ModHelper.StartCoroutine(identity.Id, routine) != null,
             () => UnityEngine.Time.frameCount,
             error => logs.Ui.Warning("cell_lore_refresh_failed", $"Cell tooltip summary could not be refreshed ({error.GetType().Name})."));
@@ -277,9 +281,11 @@ public sealed class PlatformComposition : IDisposable
             eventBus.Post(new NetworkChanged(NetworkChangeReason.ItemMetadataChanged));
         }, logs.Content.Sink(LogVerbosity.Error, "item_content_failed"), diagnostics);
         var component = new StorageComponentFactory(appearance, componentDefinition, recipe);
-        var cell = new StorageCellItem(text, appearance, recipe, logs.Storage, networkPowerSettings.GetShowCellPages,
-            itemContent.Changed);
+        var cell = new BasicStorageCell(CellFamily.Items, text, appearance, recipe, logs.Storage,
+            networkPowerSettings.GetShowCellPages, itemContent.Changed);
         var housing = new MaterialItem(cell);
+        var fluidCell = new BasicStorageCell(CellFamily.Fluids, text, appearance, recipe, logs.Storage,
+            networkPowerSettings.GetShowCellPages, itemContent.Changed);
         var drive = new DriveItem(appearance, windows, inventory, networkEvents, text,
             () => new DriveWindow(text, networkPowerSettings, buttonIcons, slotMetrics, logs.Ui));
         var controller = new ControllerItem(appearance, windows,
@@ -303,8 +309,12 @@ public sealed class PlatformComposition : IDisposable
         var modules = new CellModuleFactory(appearance, itemContent.Changed, text, logs.Content.Sink(LogVerbosity.Error, "module_failed"));
         itemContent.SetModulePresenter(modules.Present);
         var goods = new StorageGoods(modules);
-        var networkSprites = new NetworkSprites(NetworkSprites.DigitalSheet, logs.Content);
-        var logisticsSprites = new NetworkSprites(NetworkSprites.LogisticsSheet, logs.Content);
+        var networkSprites = new[]
+        {
+            new NetworkSprites(NetworkSprites.DigitalSheet, logs.Content),
+            new NetworkSprites(NetworkSprites.LogisticsSheet, logs.Content),
+            new NetworkSprites(NetworkSprites.FluidSheet, logs.Content),
+        };
         var customers = new NativeCustomerCatalog(logs.Content);
         var coordinator = new IoPortCoordinator(networkScanner, networkPower.Storage, transferDiagnostics, networkEvents,
             networkPowerSettings, () => UnityEngine.Time.frameCount, networkPower.CreateTransferEnergyPort);
@@ -335,8 +345,8 @@ public sealed class PlatformComposition : IDisposable
             _ => IOBusWindow.Create(IOBusDefinition.Export, text, networkPowerSettings, buttonIcons, slotMetrics, buses, busDisplay, busTargets,
                 advancedLogistics, logs.Ui));
         var manual = new StorageManualItem(identity!.Id, appearance, text, logs.Ui, buttonIcons);
-        var content = new StorageContentRegistration(terminal, drive, cell, controller, component, housing, workbench,
-            modules, new TerminalModuleFactory(appearance), ioPort, importBus, exportBus, new BusModuleFactory(appearance), manual,
+        var content = new StorageContentRegistration(terminal, drive, cell, controller, component, housing,
+            new FluidCellHousing(fluidCell), fluidCell, new FluidBucketItem(text), workbench, modules, new TerminalModuleFactory(appearance), ioPort, importBus, exportBus, new BusModuleFactory(appearance), manual,
             itemContent, logs.Content);
         var manualDistribution = new ManualDistribution(content.OwnsManualFactory, manual.CanDistribute,
             () =>
@@ -350,7 +360,7 @@ public sealed class PlatformComposition : IDisposable
             tooltip, appearance, content, itemContent, cellHealth, recovery, migration, eventBus,
             networkPowerSettings, new StorageVendors(text, logs.Content, goods, customers, manualDistribution), manual,
             new DigitalStorageNetwork(identity.Id, text, goods, logs.Content,
-                new DigitalLogisticsNetwork(identity.Id, text, goods, logs.Content), manualDistribution), networkSprites, logisticsSprites,
+                new DigitalLogisticsNetwork(identity.Id, text, goods, logs.Content), manualDistribution), networkSprites,
             customers, search, workbench, nativeWindows,
             contentApi, terminalRegistry,
             new DigitalStorageRuntime(networkPower, networkScanner, logs.Comp.Sink(LogVerbosity.Warning, "public_api"),
@@ -633,8 +643,7 @@ public sealed class PlatformComposition : IDisposable
         _vendors.Dispose();
         _network.Dispose();
         _manual.Dispose();
-        _networkSprites.Dispose();
-        _logisticsSprites.Dispose();
+        foreach (var sprites in _networkSprites) sprites.Dispose();
         _customers.Dispose();
         _content.Dispose();
         _itemContent.Dispose();
@@ -780,8 +789,7 @@ public sealed class PlatformComposition : IDisposable
             _logs.Comp.Warning("integrations_unavailable", $"mod integrations could not register ({error.GetType().Name}: {error.Message}).");
         }
 
-        _networkSprites.Load(mod);
-        _logisticsSprites.Load(mod);
+        foreach (var sprites in _networkSprites) sprites.Load(mod);
         FreezeContentRegistries();
         TerminalFeatures.Complete(_terminalRegistry, _contentApi);
         _assetsReady = true;
@@ -839,9 +847,11 @@ public sealed class PlatformComposition : IDisposable
             _appearance.EnsureReady(BusModuleFactory.SlotExpansionSprite);
             _appearance.EnsureReady(BusModuleFactory.AdvancedLogisticsSprite);
             _appearance.EnsureReady(MaterialItem.SpriteKey);
-            foreach (var tier in StorageCellTier.All)
+            _appearance.EnsureReady(FluidCellHousing.SpriteKey);
+            foreach (var tier in StorageTier.All)
             {
                 _appearance.EnsureReady("item_storage_cell_" + tier.Name);
+                _appearance.EnsureReady(BasicStorageCell.SpriteOf(CellFamily.Fluids, tier));
                 _appearance.EnsureReady("cell_component_" + tier.Name);
             }
         }

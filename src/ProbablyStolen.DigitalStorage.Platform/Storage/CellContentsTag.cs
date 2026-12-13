@@ -51,7 +51,7 @@ public static class CellContentsTag
     internal static bool TryIdentify(GameItem root, GameGridInventory page, out ItemKey key)
     {
         key = null!;
-        if (CellPages.OwnerOfPage(page) is not { } cell || BasicCellHandler.TryGetContents(cell, out _, out _))
+        if (CellPages.OwnerOfPage(page) is not { } cell || BasicCellHandler.Instance.TryGetContents(cell, out _, out _))
             return false;
         if (!_hints.TryGetValue(cell, out var hint))
         {
@@ -59,7 +59,7 @@ public static class CellContentsTag
             hint = _hints.GetValue(cell, Parse);
             CellReadProfile.AddParse(parse);
         }
-        if (hint.Pages == null || hint.Version != BasicCellHandler.Version(cell)) return false;
+        if (hint.Pages == null || hint.Version != BasicCellHandler.Instance.Version(cell)) return false;
         if (_changedRoots.TryGetValue(root, out _) || !hint.Pages.TryGetValue(page, out var pageIndex) ||
             !hint.Roots!.TryGetValue((pageIndex, root.modifiedShape.minX, root.modifiedShape.minY), out var record) ||
             !Matches(record, hint.Types![record.Type], root))
@@ -80,7 +80,7 @@ public static class CellContentsTag
         Tracked.Add(cell);
         if (CellPages.HasExcludedRoots(cell)) _current.Remove(cell);
         else if (_hints.TryGetValue(cell, out var hint) && hint.Pages != null && hint.Misses == 0 &&
-                 hint.Version == BasicCellHandler.Version(cell))
+                 hint.Version == BasicCellHandler.Instance.Version(cell))
             MarkCurrent(cell, hint.Version);
         DiscardHint(cell);
     }
@@ -127,7 +127,7 @@ public static class CellContentsTag
                     Tracked.Remove(cell);
                     continue;
                 }
-                var version = BasicCellHandler.Version(cell);
+                var version = BasicCellHandler.Instance.Version(cell);
                 if (_current.TryGetValue(cell, out var stamp) && stamp.Version == version) continue;
                 var text = Build(cell);
                 if (text != null) cell.ModifyTag(Tag, state => state.Enable().SetString(text));
@@ -271,7 +271,7 @@ public static class CellContentsTag
                 if (root.Page >= pages.Count) return Hint.None;
                 roots.Add((root.Page, root.X, root.Y), root);
             }
-            return new Hint(BasicCellHandler.Version(cell), pageIndex, roots, record.Types);
+            return new Hint(BasicCellHandler.Instance.Version(cell), pageIndex, roots, record.Types);
         }
         catch (Exception error) when (error is InvalidOperationException or ArgumentException)
         {

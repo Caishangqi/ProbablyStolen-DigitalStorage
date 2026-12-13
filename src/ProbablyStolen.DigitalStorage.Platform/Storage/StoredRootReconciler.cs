@@ -26,7 +26,7 @@ internal sealed class StoredRootReconciler
 
     /// <summary>Binds the reconciler to the cells' loaded contents.</summary>
     internal static StoredRootReconciler ForCells() =>
-        new(BasicCellHandler.StillCounted, BasicCellHandler.UpdateRoot, BasicCellHandler.Invalidate);
+        new(BasicCellHandler.Instance.StillCounted, BasicCellHandler.Instance.UpdateRoot, BasicCellHandler.Instance.Invalidate);
 
     /// <summary>Checks one cell's changed roots. Returns whether its contents changed or were dropped.</summary>
     internal bool Reconcile(PendingCell pending)

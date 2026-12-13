@@ -30,7 +30,7 @@ public sealed class TerminalSearchPresentationTests
         {
             Assert.That(allowCapture, Is.True, "View-only changes must not call the native capture port.");
             captures++;
-            return entry.Key.Identifier + " picture";
+            return entry.Item.Identifier + " picture";
         });
         var service = new TerminalSearchService(Registry(), new SearchConfiguration());
         var screen = new StorageScreen(2, 1, search: service);
@@ -39,7 +39,7 @@ public sealed class TerminalSearchPresentationTests
         screen.SetEntries(entries);
         allowCapture = false;
         screen.SetSearchText("#fruit");
-        Assert.That(screen.GetPage().Slots[0].Entry!.Key.Identifier, Is.EqualTo("apple"));
+        Assert.That(screen.GetPage().Slots[0].Entry!.Item.Identifier, Is.EqualTo("apple"));
         Assert.That(cache.Get(screen.GetPage().Slots[0].Entry!.Key), Is.EqualTo("apple picture"));
         screen.SetSearchText("#metal");
         Assert.That(cache.Get(screen.GetPage().Slots[0].Entry!.Key), Is.EqualTo("iron picture"));
@@ -113,10 +113,10 @@ public sealed class TerminalSearchPresentationTests
         screen.SetEntries(new[] { Entry("a", "foo bar", "fruit"), Entry("b", "foo", "metal") });
         screen.SetSearchText("foo\\ ");
         Assert.That(screen.GetPage().SearchText, Is.EqualTo("foo\\ "));
-        Assert.That(screen.GetPage().Slots[0].Entry!.Key.Identifier, Is.EqualTo("a"));
+        Assert.That(screen.GetPage().Slots[0].Entry!.Item.Identifier, Is.EqualTo("a"));
         Assert.That(screen.GetPage().Slots[1].Entry, Is.Null);
         screen.SetSearchText("\"foo b");
-        Assert.That(screen.GetPage().Slots[0].Entry!.Key.Identifier, Is.EqualTo("a"));
+        Assert.That(screen.GetPage().Slots[0].Entry!.Item.Identifier, Is.EqualTo("a"));
         Assert.That(service.Matches(new SearchDocument("slash\\"), "slash\\"), Is.True);
         Assert.That(service.Matches(new SearchDocument("#literal"), "#literal"), Is.False);
         service.UpdateConfiguration(new SearchConfiguration(tags: SearchMode.Disabled));
@@ -165,7 +165,7 @@ public sealed class TerminalSearchPresentationTests
         var failures = 0;
         var cache = new TerminalSnapshotCache<string>(entry =>
         {
-            if (entry.Key.Identifier == "broken") throw new InvalidOperationException("synthetic picture failure");
+            if (entry.Item.Identifier == "broken") throw new InvalidOperationException("synthetic picture failure");
             return "picture";
         }, (_, error) =>
         {

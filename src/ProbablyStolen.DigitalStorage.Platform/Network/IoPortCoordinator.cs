@@ -59,7 +59,7 @@ internal sealed class IoPortCoordinator : IDisposable
         _networkEvents = events.Subscribe(OnNetworkChanged);
         _transferRetry = events.SubscribeTransferRetry(RouseWaiting);
         CellUpgradeInventory.ModulesChanged += OnCellSettingsChanged;
-        CellPartitionTags.Committed += OnCellSettingsChanged;
+        CellPartitionEvents.Committed += OnCellSettingsChanged;
         CellPages.UsageChanged += OnCellPagesChanged;
     }
 
@@ -86,7 +86,7 @@ internal sealed class IoPortCoordinator : IDisposable
         _networkEvents.Dispose();
         _transferRetry.Dispose();
         CellUpgradeInventory.ModulesChanged -= OnCellSettingsChanged;
-        CellPartitionTags.Committed -= OnCellSettingsChanged;
+        CellPartitionEvents.Committed -= OnCellSettingsChanged;
         CellPages.UsageChanged -= OnCellPagesChanged;
         EndRun();
     }

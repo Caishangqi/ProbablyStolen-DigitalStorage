@@ -80,7 +80,7 @@ internal sealed class DirectWholeRootSinkTests
             _ => true, _ => true, _ => true, false, () => true, out var restored);
 
         Assert.That(outcome, Is.EqualTo(DirectRootOutcome.Uncertain));
-        Assert.That(BasicCellHandler.IsLoaded(cell), Is.False);
+        Assert.That(BasicCellHandler.Instance.IsLoaded(cell), Is.False);
         Assert.That(restored!(), Is.False);
         Assert.That(counter.childItems, Is.Empty);
         root.modifiedShape = shape;

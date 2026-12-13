@@ -41,7 +41,7 @@ public sealed class CellAssemblyCallbacks
     /// </summary>
     public bool StageExceedsTier(PhysicalItemSnapshot candidate)
     {
-        var tier = StorageCellTier.FromComponentId(candidate.Identifier);
+        var tier = StorageTier.FromComponentId(candidate.Identifier);
         return tier != null && !ModuleBayExpansion.Fits(_port.Read().ExpansionStage, tier);
     }
 

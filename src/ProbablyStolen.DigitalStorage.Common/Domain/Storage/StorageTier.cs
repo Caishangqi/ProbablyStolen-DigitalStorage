@@ -5,18 +5,18 @@ using System.Collections.ObjectModel;
 namespace ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 
 /// <summary>A supported storage cell tier and its exact native identities.</summary>
-public sealed class StorageCellTier
+public sealed class StorageTier
 {
-    private static readonly ReadOnlyCollection<StorageCellTier> Tiers = Array.AsReadOnly(new[]
+    private static readonly ReadOnlyCollection<StorageTier> Tiers = Array.AsReadOnly(new[]
     {
-        new StorageCellTier("1k", 1, 100, 50),
-        new StorageCellTier("4k", 4, 200, 25),
-        new StorageCellTier("16k", 16, 400, 15),
-        new StorageCellTier("64k", 64, 800, 8),
-        new StorageCellTier("256k", 256, 1600, 2)
+        new StorageTier("1k", 1, 100, 50),
+        new StorageTier("4k", 4, 200, 25),
+        new StorageTier("16k", 16, 400, 15),
+        new StorageTier("64k", 64, 800, 8),
+        new StorageTier("256k", 256, 1600, 2)
     });
 
-    private StorageCellTier(string name, int multiplier, int componentValue, int merchantWeight)
+    private StorageTier(string name, int multiplier, int componentValue, int merchantWeight)
     {
         Name = name;
         Multiplier = multiplier;
@@ -27,9 +27,9 @@ public sealed class StorageCellTier
     }
 
     /// <summary>Gets the immutable ordered catalog.</summary>
-    public static IReadOnlyList<StorageCellTier> All => Tiers;
+    public static IReadOnlyList<StorageTier> All => Tiers;
     /// <summary>Selects a merchant tier from an inclusive 1..100 draw.</summary>
-    public static StorageCellTier FromMerchantRoll(int roll)
+    public static StorageTier FromMerchantRoll(int roll)
     {
         if (roll < 1 || roll > 100) throw new ArgumentOutOfRangeException(nameof(roll));
         foreach (var tier in Tiers)
@@ -40,7 +40,7 @@ public sealed class StorageCellTier
         throw new InvalidOperationException("Merchant tier weights must total 100.");
     }
     /// <summary>Selects a merchant tier using only tiers up to <paramref name="maximumMultiplier"/>.</summary>
-    internal static StorageCellTier FromMerchantRoll(int roll, int maximumMultiplier)
+    internal static StorageTier FromMerchantRoll(int roll, int maximumMultiplier)
     {
         var totalWeight = 0;
         foreach (var tier in Tiers)
@@ -70,7 +70,7 @@ public sealed class StorageCellTier
     public string CellId { get; }
 
     /// <summary>Finds a tier by exact component identity, or null.</summary>
-    public static StorageCellTier? FromComponentId(string? id)
+    public static StorageTier? FromComponentId(string? id)
     {
         foreach (var tier in Tiers)
             if (string.Equals(tier.ComponentId, id, StringComparison.Ordinal)) return tier;
@@ -78,7 +78,7 @@ public sealed class StorageCellTier
     }
 
     /// <summary>Finds a tier by exact cell identity, or null.</summary>
-    public static StorageCellTier? FromCellId(string? id)
+    public static StorageTier? FromCellId(string? id)
     {
         foreach (var tier in Tiers)
             if (string.Equals(tier.CellId, id, StringComparison.Ordinal)) return tier;

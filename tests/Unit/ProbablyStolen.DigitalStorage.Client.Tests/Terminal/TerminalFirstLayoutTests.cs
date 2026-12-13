@@ -100,7 +100,7 @@ internal sealed class TerminalFirstLayoutTests
         AssertEquivalent(main, menu);
 
         static IReadOnlyList<ProjectedGroup> ByThree(IReadOnlyList<TerminalEntry> items) => items
-            .GroupBy(item => int.Parse(item.Key.Components[0].Value, System.Globalization.CultureInfo.InvariantCulture) / 3)
+            .GroupBy(item => int.Parse(item.Item.Components[0].Value, System.Globalization.CultureInfo.InvariantCulture) / 3)
             .Select(group => new ProjectedGroup("g" + group.Key, group.ToArray())).ToArray();
     }
 
@@ -181,7 +181,7 @@ internal sealed class TerminalFirstLayoutTests
         var entries = new[] { Entry(0), Entry(1) };
         var checks = 0;
         Action build = () => StorageMenu.BuildSnapshot(new TerminalInventorySnapshot(true, entries), TerminalSortOrder.Name,
-            TerminalSortDirection.Ascending, StorageViewPlan.Identity, () => { if (++checks == 8) throw new OperationCanceledException(); });
+            TerminalSortDirection.Ascending, StorageViewPlan.Identity, _ => true, () => { if (++checks == 8) throw new OperationCanceledException(); });
         Assert.That(build, Throws.TypeOf<OperationCanceledException>());
     }
 
@@ -190,7 +190,8 @@ internal sealed class TerminalFirstLayoutTests
         TerminalSortDirection direction = TerminalSortDirection.Ascending,
         Func<IReadOnlyList<TerminalEntry>, IReadOnlyList<ProjectedGroup>>? project = null,
         Func<TerminalEntry, bool>? filter = null) =>
-        TerminalFirstLayout.TryStart(entries, false, order, direction, new StorageViewPlan(filter, project), 0, "test", schedule);
+        TerminalFirstLayout.TryStart(entries, false, order, direction, new StorageViewPlan(filter, project), _ => true, 0,
+            "test", schedule);
 
     private static TerminalEntry Entry(int index, long? amount = null)
     {

@@ -9,7 +9,7 @@ using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Content;
 
-internal sealed class StorageCellItem
+internal sealed class BasicStorageCell
 {
     internal const string ItemId = "digital_storage.item_storage_cell_1k";
     internal const string SpriteKey = "item_storage_cell_1k";
@@ -17,6 +17,7 @@ internal sealed class StorageCellItem
     internal const int Height = 2;
     internal const string NameKey = "item_storage_cell_1k_name";
     internal const string DescriptionKey = "item_storage_cell_1k_desc";
+    private readonly CellFamily _family;
     private readonly ModText _text;
     private readonly ItemAppearance _appearance;
     private readonly StorageCellDisassemblyRecipe _recipe;
@@ -24,10 +25,11 @@ internal sealed class StorageCellItem
     private readonly Func<bool> _showPages;
     private readonly Action<GameItem> _contentChanged;
 
-    internal StorageCellItem(ModText text, ItemAppearance appearance,
+    internal BasicStorageCell(CellFamily family, ModText text, ItemAppearance appearance,
         StorageCellDisassemblyRecipe recipe, CategoryLog log, Func<bool> showPages,
         Action<GameItem> contentChanged)
     {
+        _family = family ?? throw new ArgumentNullException(nameof(family));
         _showPages = showPages ?? throw new ArgumentNullException(nameof(showPages));
         _contentChanged = contentChanged ?? throw new ArgumentNullException(nameof(contentChanged));
         _text = text;
@@ -36,22 +38,33 @@ internal sealed class StorageCellItem
         _log = log;
     }
 
-    internal GameItem Create(StorageCellTier tier, Func<GameItem> createComponent) =>
+    internal CellFamily Family => _family;
+
+    /// <summary>Gets the sprite of a family's housing, or of its cell when <paramref name="tier"/> is given.</summary>
+    internal static string SpriteOf(CellFamily family, StorageTier? tier)
+    {
+        var fluid = ReferenceEquals(family, CellFamily.Fluids);
+        if (tier == null) return fluid ? FluidCellHousing.SpriteKey : "item_cell_housing";
+        return (fluid ? "item_fluid_storage_cell_" : "item_storage_cell_") + tier.Name;
+    }
+
+    internal GameItem Create(StorageTier tier, Func<GameItem> createComponent) =>
         CreateHost(true, createComponent ?? throw new ArgumentNullException(nameof(createComponent)), tier);
 
-    internal GameItem CreateHost(bool assembled, Func<GameItem>? createComponent = null, StorageCellTier? tier = null)
+    internal GameItem CreateHost(bool assembled, Func<GameItem>? createComponent = null, StorageTier? tier = null)
     {
         if (assembled && tier == null) throw new ArgumentNullException(nameof(tier));
-        var spriteKey = assembled ? "item_storage_cell_" + tier!.Name : "item_cell_housing";
+        var spriteKey = SpriteOf(_family, assembled ? tier : null);
         _appearance.EnsureReady(spriteKey);
-        var item = ItemDirectory.CreateEmptyItem(assembled ? tier!.CellId : StorageCellDisassemblyRecipe.HousingId);
+        var item = ItemDirectory.CreateEmptyItem(assembled ? _family.CellId(tier!) : _family.HousingId);
         try
         {
             _appearance.Apply(item, spriteKey, Width, Height);
-            var content = new CellContentWindow(item, _recipe, _appearance, _text, _log, _showPages, _contentChanged);
+            var content = new CellContentWindow(item, _family, _recipe, _appearance, _text, _log, _showPages, _contentChanged);
             // Without the schema tag a new cell reads as schema 1 until the network or a load migrates it, and the
             // workbench refuses it meanwhile.
             CellTags.WriteNew(item);
+            if (ReferenceEquals(_family, CellFamily.Fluids)) FluidCellTags.WriteNew(item);
             var initializeSample = assembled && !SaveManager.IsDecoding;
             item.onSlotAddItemFunc += (_, _, _) =>
             {

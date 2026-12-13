@@ -1,5 +1,7 @@
+using System;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Client.Interaction.Drag;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
 
 namespace ProbablyStolen.DigitalStorage.Client.Tests.Interaction;
 
@@ -24,7 +26,7 @@ public sealed class DragAmountModelTests
 
         Assert.That(model.Begin(11, allPieces: true), Is.True);
         Assert.That(model.Halve(11), Is.EqualTo(6));
-        Assert.That(model.ApplyWheel(-1, 11), Is.EqualTo(5));
+        Assert.That(model.ApplyWheel(-1, 11, DragAmountModel.Pieces), Is.EqualTo(5));
         Assert.That(model.Begin(11, allPieces: false), Is.True);
         Assert.That(model.Halve(11), Is.EqualTo(1));
     }
@@ -34,11 +36,11 @@ public sealed class DragAmountModelTests
     {
         var model = new DragAmountModel();
         model.Begin(5, allPieces: false);
-        Assert.That(model.ApplyWheel(1, 5), Is.EqualTo(2));
-        Assert.That(model.ApplyWheel(-1, 5), Is.EqualTo(1));
-        Assert.That(model.ApplyWheel(-10, 5), Is.EqualTo(1));
-        Assert.That(model.ApplyWheel(100, 5), Is.EqualTo(5));
-        Assert.That(model.ApplyWheel(0, 3), Is.EqualTo(3));
+        Assert.That(model.ApplyWheel(1, 5, DragAmountModel.Pieces), Is.EqualTo(2));
+        Assert.That(model.ApplyWheel(-1, 5, DragAmountModel.Pieces), Is.EqualTo(1));
+        Assert.That(model.ApplyWheel(-10, 5, DragAmountModel.Pieces), Is.EqualTo(1));
+        Assert.That(model.ApplyWheel(100, 5, DragAmountModel.Pieces), Is.EqualTo(5));
+        Assert.That(model.ApplyWheel(0, 3, DragAmountModel.Pieces), Is.EqualTo(3));
     }
 
     [Test]
@@ -46,7 +48,7 @@ public sealed class DragAmountModelTests
     {
         var model = new DragAmountModel();
         model.Begin(long.MaxValue, allPieces: true);
-        Assert.That(model.ApplyWheel(1, long.MaxValue), Is.EqualTo(long.MaxValue));
+        Assert.That(model.ApplyWheel(1, long.MaxValue, DragAmountModel.Pieces), Is.EqualTo(long.MaxValue));
         Assert.That(model.Halve(long.MaxValue), Is.EqualTo(long.MaxValue / 2 + 1));
     }
 
@@ -57,7 +59,7 @@ public sealed class DragAmountModelTests
         Assert.That(model.Begin(0, allPieces: false), Is.False);
         Assert.That(model.Begin(-1, allPieces: true), Is.False);
         Assert.That(model.Begin(1, allPieces: false), Is.True);
-        Assert.That(model.ApplyWheel(1, 0), Is.Zero);
+        Assert.That(model.ApplyWheel(1, 0, DragAmountModel.Pieces), Is.Zero);
         Assert.That(model.IsActive, Is.False);
     }
 
@@ -71,5 +73,53 @@ public sealed class DragAmountModelTests
         Assert.That(model.RequestedPieces, Is.Zero);
         Assert.That(model.Begin(7, allPieces: false), Is.True);
         Assert.That(model.RequestedPieces, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void FluidWheel_StepsInTheUnitTheLabelShows()
+    {
+        var model = new DragAmountModel();
+        model.Begin(5_000_000, allPieces: true);
+        Func<long, long> litres = FluidAmountSteps.StepOf;
+
+        Assert.That(model.RequestedPieces, Is.EqualTo(5_000_000), "A fluid drag starts with everything.");
+        Assert.That(model.Halve(5_000_000), Is.EqualTo(2_500_000));
+        Assert.That(model.ApplyWheel(1, 5_000_000, litres), Is.EqualTo(2_510_000));
+        Assert.That(model.ApplyWheel(-2, 5_000_000, litres), Is.EqualTo(2_490_000));
+        Assert.That(model.ApplyWheel(1, 5_000_000, litres), Is.EqualTo(2_500_000));
+    }
+
+    [Test]
+    public void FluidWheel_CrossesUnitBoundariesOneSmallerStepAtATime()
+    {
+        var model = new DragAmountModel();
+        model.Begin(1_000_000, allPieces: true);
+        Func<long, long> litres = FluidAmountSteps.StepOf;
+
+        Assert.That(model.ApplyWheel(-1, 1_000_000, litres), Is.EqualTo(999_000), "Below 1 L the step is 1 mL.");
+        Assert.That(model.ApplyWheel(1, 1_000_000, litres), Is.EqualTo(1_000_000));
+        Assert.That(model.ApplyWheel(1, 1_005_000, litres), Is.EqualTo(1_005_000), "The last notch stops at what is there.");
+    }
+
+    [Test]
+    public void FluidHalve_RoundsUpAndNeverReachesZero()
+    {
+        var model = new DragAmountModel();
+        model.Begin(3, allPieces: true);
+
+        Assert.That(model.Halve(3), Is.EqualTo(2));
+        Assert.That(model.Halve(3), Is.EqualTo(1));
+        Assert.That(model.Halve(3), Is.EqualTo(1));
+        Assert.That(model.ApplyWheel(-5, 3, FluidAmountSteps.StepOf), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void ApplyWheel_RefusesBadSteps()
+    {
+        var model = new DragAmountModel();
+        model.Begin(10, allPieces: false);
+
+        Assert.Throws<ArgumentNullException>(new Action(() => model.ApplyWheel(1, 10, null!)));
+        Assert.Throws<InvalidOperationException>(new Action(() => model.ApplyWheel(1, 10, _ => 0)));
     }
 }

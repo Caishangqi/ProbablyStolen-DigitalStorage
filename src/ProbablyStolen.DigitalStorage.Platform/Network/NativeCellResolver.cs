@@ -35,7 +35,7 @@ internal static class NativeCellResolver
 
     /// <summary>Gets the native cell items mounted in a drive, in bay order.</summary>
     internal static IReadOnlyList<GameItem> GetCellItems(GameItem drive) =>
-        GetBays(drive).Select(bay => bay.childItem).Where(BasicCellHandler.IsCell).Select(cell => cell!).ToArray();
+        GetBays(drive).Select(bay => bay.childItem).Where(StorageCells.IsCellHandled).Select(cell => cell!).ToArray();
 
     /// <summary>Gets every cell bay slot of a drive, empty or not, in bay order.</summary>
     internal static IReadOnlyList<GameSlotInventory> GetBays(GameItem drive)
@@ -52,28 +52,15 @@ internal static class NativeCellResolver
 
     // Grid status scans run for every terminal operation and tooltip and only ask whether a cell is present, so they
     // use this cheap adapter instead of reading every page. Storing and extracting go through
-    // StorageService.GetInventory, which mounts real BasicCellInventory instances; these calls refuse without
-    // touching any item.
+    // StorageService.GetInventory, which mounts real BasicCellInventory instances.
     private sealed class MountedCell : IStorageCell
     {
         public CellState GetStatus() => CellState.Empty;
 
-        public bool IsPreferredStorageFor(ItemKey what, IActionSource source) => false;
+        public KeyType GetKeyType() => KeyType.Items();
 
-        public InsertResult Insert(IRootSource roots, Actionable mode, IActionSource source) =>
-            new(0, TransferStep.Rejected(StoreRejection.ReadOnly), new StorageChangeSet());
-
-        public ExtractResult Extract(ItemKey what, long amount, IRootSink destination, Actionable mode,
-            IActionSource source) => new(0, TransferStep.SourceEmpty, new StorageChangeSet());
-
-        public void GetAvailableStacks(KeyCounter output)
+        public void Persist()
         {
         }
-
-        public void GetAvailablePieces(KeyCounter output)
-        {
-        }
-
-        public string GetDescription() => "status-only mounted cell";
     }
 }

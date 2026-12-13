@@ -66,10 +66,10 @@ public sealed class GroupPresentationTests
         menu.SetPaused(true);
         menu.BroadcastChanges(Snapshot(("a#1", "A", 1), ("a#2", "A", 9), ("b#1", "B", 5)));
 
-        Assert.That(menu.GetEntries().Select(group => group.Representative.Key.Identifier), Is.EqualTo(new[] { "b", "a" }));
+        Assert.That(menu.GetEntries().Select(group => group.Representative.Item.Identifier), Is.EqualTo(new[] { "b", "a" }));
         Assert.That(menu.GetEntries()[1].Total, Is.EqualTo(10));
         menu.SetPaused(false);
-        Assert.That(menu.GetEntries().Select(group => group.Representative.Key.Identifier), Is.EqualTo(new[] { "a", "b" }));
+        Assert.That(menu.GetEntries().Select(group => group.Representative.Item.Identifier), Is.EqualTo(new[] { "a", "b" }));
     }
 
     [Test]
@@ -206,7 +206,7 @@ public sealed class GroupPresentationTests
     }
 
     private static IReadOnlyList<ProjectedGroup> ByIdentifier(IReadOnlyList<TerminalEntry> entries) =>
-        entries.GroupBy(entry => entry.Key.Identifier).Select(group => new ProjectedGroup("id:" + group.Key, group.ToArray()))
+        entries.GroupBy(entry => entry.Item.Identifier).Select(group => new ProjectedGroup("id:" + group.Key, group.ToArray()))
             .ToArray();
 
     private static StorageMenu MenuWith(params (string Id, string Name, long Amount)[] items)
@@ -232,7 +232,7 @@ public sealed class GroupPresentationTests
         return new ItemKey(parts[0], new Dictionary<string, string> { ["variant"] = parts.Length > 1 ? parts[1] : "" });
     }
 
-    private static string Variant(TerminalEntry entry) => entry.Key.Components.Single().Value;
+    private static string Variant(TerminalEntry entry) => entry.Item.Components.Single().Value;
 
     private static TerminalSearchService Search()
     {

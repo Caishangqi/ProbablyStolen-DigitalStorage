@@ -86,14 +86,14 @@ public sealed class StorageScreenRevisionTests
 
         Assert.That(scrolled.ViewRevision, Is.GreaterThan(top.ViewRevision));
         Assert.That(scrolled.ContentRevision, Is.EqualTo(top.ContentRevision));
-        Assert.That(scrolled.Entries.Select(group => group.Representative.Key.Identifier),
+        Assert.That(scrolled.Entries.Select(group => group.Representative.Item.Identifier),
             Is.EqualTo(new[] { "apple", "pear", "plum" }));
         Assert.That(scrolled.Slots[0].Group, Is.SameAs(scrolled.Entries[2]));
 
         screen.SetSearchText("ea");
         var searched = screen.GetPage();
         Assert.That(searched.ContentRevision, Is.GreaterThan(scrolled.ContentRevision));
-        Assert.That(searched.Entries.Select(group => group.Representative.Key.Identifier), Is.EqualTo(new[] { "pear" }));
+        Assert.That(searched.Entries.Select(group => group.Representative.Item.Identifier), Is.EqualTo(new[] { "pear" }));
 
         screen.UpdateEntriesInOrder(new[] { Entry("pear", 1, 2), Entry("plum", 1, 3), Entry("prune", 1, 4) });
         Assert.That(screen.GetPage().ContentRevision, Is.GreaterThan(searched.ContentRevision));

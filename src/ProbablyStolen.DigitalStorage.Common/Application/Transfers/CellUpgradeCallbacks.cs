@@ -60,7 +60,7 @@ public readonly struct ModuleChangeCheck
 public sealed class CellModuleState
 {
     /// <summary>Creates a snapshot; <paramref name="tier"/> is null for a housing without a component.</summary>
-    public CellModuleState(StorageCellTier? tier, IUpgradeInventory modules, bool inWorkbench, bool available,
+    public CellModuleState(StorageTier? tier, IUpgradeInventory modules, bool inWorkbench, bool available,
         bool restoring, int storedTypes, long storedAreaUnits)
     {
         if (storedTypes < 0) throw new ArgumentOutOfRangeException(nameof(storedTypes));
@@ -75,7 +75,7 @@ public sealed class CellModuleState
     }
 
     /// <summary>Gets the component tier, or null for a housing.</summary>
-    public StorageCellTier? Tier { get; }
+    public StorageTier? Tier { get; }
 
     /// <summary>Gets the modules installed now.</summary>
     public IUpgradeInventory Modules { get; }

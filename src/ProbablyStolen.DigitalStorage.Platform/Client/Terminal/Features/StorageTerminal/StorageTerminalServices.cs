@@ -6,6 +6,7 @@ using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Search;
 using ProbablyStolen.DigitalStorage.Client.Ui;
 using ProbablyStolen.DigitalStorage.Common.Application.Events;
+using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Fluids;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Integration;
@@ -32,8 +33,10 @@ internal sealed class StorageTerminalServices
         Func<GameItemElement, RichText> renderStoredTooltip,
         CategoryLog log, Func<bool> identityLogEnabled, CategoryLog identityLog,
         Func<Action<NetworkChanged>, IDisposable> subscribeNetwork, TerminalSearchService search, TransferDiagnostics transfers,
-        IntegrationDecorationCatalog decorations, string modId, Func<DragAmountBadgeStyle> readDragBadgeStyle, InventoryPolicies inventoryPolicies)
+        IntegrationDecorationCatalog decorations, string modId, Func<DragAmountBadgeStyle> readDragBadgeStyle, InventoryPolicies inventoryPolicies,
+        Func<GameItem?, FluidActionPort>? fluids = null)
     {
+        Fluids = fluids;
         InventoryPolicies = inventoryPolicies ?? throw new ArgumentNullException(nameof(inventoryPolicies));
         ReadDragBadgeStyle = readDragBadgeStyle ?? throw new ArgumentNullException(nameof(readDragBadgeStyle));
         ModId = modId;
@@ -57,6 +60,9 @@ internal sealed class StorageTerminalServices
     }
 
     internal InventoryPolicies InventoryPolicies { get; }
+
+    /// <summary>Opens the fluid actions for one player container, or for none to drain; null where fluids are off.</summary>
+    internal Func<GameItem?, FluidActionPort>? Fluids { get; }
     internal string ModId { get; }
     internal TransferDiagnostics Transfers { get; }
     internal ModText Text { get; }
@@ -93,7 +99,7 @@ internal sealed class StorageTerminalServices
     internal IReadOnlyList<ItemKey> StoredKeys()
     {
         using var read = ReadInventory();
-        return read?.Snapshot?.Entries.Select(entry => entry.Key).ToArray() ?? Array.Empty<ItemKey>();
+        return read?.Snapshot?.Entries.Select(entry => entry.Key).OfType<ItemKey>().ToArray() ?? Array.Empty<ItemKey>();
     }
 
     /// <summary>Reads the whole inventory in one committed read, or null when it cannot be read; the caller disposes it.</summary>

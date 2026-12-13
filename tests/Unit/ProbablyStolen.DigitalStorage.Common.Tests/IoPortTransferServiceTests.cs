@@ -144,7 +144,7 @@ public sealed class IoPortTransferServiceTests
     public void Transfer_TargetThatRefusesEverythingSettlesAsWaitingAndCompletesWork()
     {
         var source = NewCell(1);
-        var target = NewCell(0, tier: StorageCellTier.All[0]);
+        var target = NewCell(0, tier: StorageTier.All[0]);
         Fill(target);
         var power = new Energy(10);
 
@@ -176,7 +176,7 @@ public sealed class IoPortTransferServiceTests
     public void Transfer_CursorNeverRetriesARefusedType()
     {
         var source = new CountingStorage(NewCell(3));
-        var target = NewCell(0, tier: StorageCellTier.All[0]);
+        var target = NewCell(0, tier: StorageTier.All[0]);
         Fill(target);
         var cursor = new IoPortTransferCursor();
         var power = new Energy(10);
@@ -194,7 +194,7 @@ public sealed class IoPortTransferServiceTests
     public void IsCompletionSatisfied_ReadsTheLiveCellForEmptyAndFull()
     {
         var empty = NewCell(0);
-        var full = NewCell(0, tier: StorageCellTier.All[0]);
+        var full = NewCell(0, tier: StorageTier.All[0]);
         Fill(full);
 
         Assert.That(_service.IsCompletionSatisfied(IoPortCompletionMode.Empty, empty, null), Is.True);
@@ -219,9 +219,9 @@ public sealed class IoPortTransferServiceTests
         _service.Transfer(job, source, target, Actor, power, fee => power.Available >= fee ? null : IoPortRuntimeStatus.Unpowered,
             maxRoots, hasTime ?? (() => true));
 
-    private static BasicCellInventory NewCell(int roots, int units = 1, StorageCellTier? tier = null)
+    private static BasicCellInventory NewCell(int roots, int units = 1, StorageTier? tier = null)
     {
-        var cell = new BasicCellInventory(MemoryCellPages.EmptyView(tier ?? StorageCellTier.All[2]), new MemoryCellPages());
+        var cell = new BasicCellInventory(MemoryCellPages.EmptyView(tier ?? StorageTier.All[2]), new MemoryCellPages());
         var source = new MemoryInventory();
         for (var index = 0; index < roots; index++) source.With(Size, "item.a", units);
         Assert.That(cell.Insert(source, Actionable.Modulate, Actor).InsertedUnits, Is.EqualTo(roots * units));

@@ -5,7 +5,7 @@ using ProbablyStolen.DigitalStorage.Client.Terminal.Search;
 
 namespace ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 
-/// <summary>Immutable display data for one stored item; it never owns a physical item.</summary>
+/// <summary>Immutable display data for one stored key; it never owns a physical item or liquid.</summary>
 public sealed class TerminalEntry
 {
     /// <summary>Creates a display entry or a zero-quantity placeholder retained during paused reordering.</summary>
@@ -18,7 +18,7 @@ public sealed class TerminalEntry
     /// <param name="serial">The menu serial, or -1 before synchronization.</param>
     /// <param name="document">The detached search metadata.</param>
     /// <param name="totalUnits">The units the pieces hold together, or a negative value when every piece holds one.</param>
-    public TerminalEntry(ItemKey key, long amount, string displayName, string spriteKey,
+    public TerminalEntry(Key key, long amount, string displayName, string spriteKey,
         int spriteWidth = 1, int spriteHeight = 1, long serial = -1, SearchDocument? document = null,
         long totalUnits = -1)
     {
@@ -54,7 +54,7 @@ public sealed class TerminalEntry
         SpriteKey = spriteKey;
         SpriteWidth = spriteWidth;
         SpriteHeight = spriteHeight;
-        Document = document ?? new SearchDocument(displayName, key.Identifier);
+        Document = document ?? new SearchDocument(displayName, key.GetId());
         TotalUnits = totalUnits < 0 ? amount : totalUnits;
     }
 
@@ -62,7 +62,11 @@ public sealed class TerminalEntry
     public long Serial { get; }
 
     /// <summary>Gets the authoritative storage identity.</summary>
-    public ItemKey Key { get; }
+    public Key Key { get; }
+
+    /// <summary>Gets the item identity; only item entries reach item-only features such as stacking.</summary>
+    /// <exception cref="InvalidOperationException">The entry does not hold an item.</exception>
+    public ItemKey Item => Key as ItemKey ?? throw new InvalidOperationException("The entry does not hold an item.");
 
     /// <summary>Gets the stored pieces, or zero for a temporarily retained view placeholder.</summary>
     public long Amount { get; }
@@ -89,14 +93,21 @@ public sealed class TerminalEntry
     public TerminalEntry WithAmount(long amount) =>
         new(Key, amount, DisplayName, SpriteKey, SpriteWidth, SpriteHeight, Serial, Document, amount == Amount ? TotalUnits : amount);
 
-    internal static string BuildIdentityGroupKey(ItemKey key)
+    internal static string BuildIdentityGroupKey(Key key)
     {
         var builder = new StringBuilder();
-        AppendOrdinalString(builder, key.Identifier);
-        builder.Append(key.IsCanonical ? '\u0001' : '\0');
-        if (key.IsCanonical)
+        if (key is not ItemKey item)
         {
-            foreach (var value in key.CopyCanonicalState())
+            AppendOrdinalString(builder, key.GetKeyType().Id);
+            AppendOrdinalString(builder, key.GetId());
+            return builder.ToString();
+        }
+
+        AppendOrdinalString(builder, item.Identifier);
+        builder.Append(item.IsCanonical ? '\u0001' : '\0');
+        if (item.IsCanonical)
+        {
+            foreach (var value in item.CopyCanonicalState())
             {
                 builder.Append('\u0001').Append((char)value);
             }
@@ -105,7 +116,7 @@ public sealed class TerminalEntry
             return builder.ToString();
         }
 
-        foreach (var component in key.Components)
+        foreach (var component in item.Components)
         {
             builder.Append('\u0001');
             AppendOrdinalString(builder, component.Key);

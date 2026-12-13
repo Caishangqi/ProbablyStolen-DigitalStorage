@@ -21,7 +21,7 @@ public sealed class DisplayEntry
         var list = members.ToList();
         if (list.Count == 0 || list.Any(member => member == null))
             throw new ArgumentException("A group needs members.", nameof(members));
-        if (list.Select(member => member.Key.Identifier).Distinct(StringComparer.Ordinal).Count() != 1)
+        if (list.Select(member => member.Key.GetId()).Distinct(StringComparer.Ordinal).Count() != 1)
             throw new ArgumentException("A group holds one item definition.", nameof(members));
         Members = new ReadOnlyCollection<TerminalEntry>(list);
         long total = 0;

@@ -117,7 +117,7 @@ public sealed class CellAssemblyTests
     [TestCase(2, 4, true)]
     public void Assembly_HousingExpandedBeyondTheComponentTier_IsRefused(int stage, int tierIndex, bool allowed)
     {
-        var tier = StorageCellTier.All[tierIndex];
+        var tier = StorageTier.All[tierIndex];
         var component = new PhysicalItemSnapshot(tier.ComponentId, 1, 1, 2);
         var callbacks = new CellAssemblyCallbacks(Recipe(), new SnapshotPort(() => new CellAssemblySnapshot(
             new PhysicalItemSnapshot(StorageCellDisassemblyRecipe.HousingId, 1, 1, 2), null,

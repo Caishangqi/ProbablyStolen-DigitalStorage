@@ -64,6 +64,28 @@ public sealed class TerminalFeatureTests
     }
 
     [Test]
+    public void FluidPartitionFeature_SharesTheSlotGridWithoutAListMode()
+    {
+        var registry = FluidPartitionTerminalFeature.CreateRegistry(new MemoryConfig(), _log.Add, _ => "fluid-view", _ => { },
+            _ => new TestScreen(DisplaySettingsFeature.ScreenId), new FakeSlotActions());
+        var bar = new UiDockModel(registry, new UniversalTerminalHandler(registry, new MemoryStore(), _log.Add), _log.Add);
+
+        Assert.That(registry.Terminals.Select(item => item.TerminalName), Is.EqualTo(new[] { FluidPartitionTerminalFeature.TerminalName }));
+        Assert.That(Rail(bar, Context(FluidPartitionTerminalFeature.TerminalName), TerminalRailSide.Left).Entries.Select(item => item.Id),
+            Is.EqualTo(new[]
+            {
+                PartitionTerminalFeature.SizeSettingName, DisplaySettingsFeature.ActionId, FluidPartitionTerminalFeature.ClearActionName
+            }));
+        Assert.That(registry.Actions.Select(item => item.Scope), Is.EqualTo(new[]
+        {
+            UiActionScope.AllViews, UiActionScope.AllViews, UiActionScope.Screen(DisplaySettingsFeature.ScreenId),
+            UiActionScope.View(FluidPartitionTerminalFeature.TerminalName), UiActionScope.View(FluidPartitionTerminalFeature.TerminalName),
+            UiActionScope.View(FluidPartitionTerminalFeature.TerminalName), UiActionScope.View(FluidPartitionTerminalFeature.TerminalName),
+            UiActionScope.Screen(FluidPartitionTerminalFeature.SlotScreenId)
+        }));
+    }
+
+    [Test]
     public void PartitionRuleScreen_LeftDockReturnsOnePage()
     {
         var registry = PartitionTerminalFeature.CreateRegistry(new MemoryConfig(), _log.Add, _ => "partition-view",

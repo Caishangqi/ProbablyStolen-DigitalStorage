@@ -391,7 +391,7 @@ internal sealed class ShapeRecoveryStrategy : ICellRecoveryStrategy
                     LogField.Of("failure", "postcheck_failed")),
                 new RecoveryException("cell:verify:postcheck_failed"));
         }
-        BasicCellHandler.InvalidateWithRoots(cell);
+        BasicCellHandler.Instance.InvalidateWithRoots(cell);
         return true;
     }
 

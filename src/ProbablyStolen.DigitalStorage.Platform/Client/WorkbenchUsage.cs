@@ -33,7 +33,7 @@ internal sealed class WorkbenchUsage
     internal void InvalidateContents(GameItem cell)
     {
         if (FindSlot(cell) is not { } slot) return;
-        BasicCellHandler.Invalidate(cell);
+        BasicCellHandler.Instance.Invalidate(cell);
         slot.Invalidate();
     }
 
@@ -116,13 +116,16 @@ internal sealed class WorkbenchUsage
             if (ReferenceEquals(_cell, cell)) return false;
 
             var revision = _revision;
-            var usage = CellUpgradeInventory.ReadUsage(cell, LoadView, _reportError);
+            // Module usage counts item types; a fluid cell takes no modules, so it has no usage to read.
+            var usage = ReferenceEquals(CellFamily.OfCell(cell.identifier), CellFamily.Fluids)
+                ? CellModuleUsage.Unavailable(layoutUnavailable: false)
+                : CellUpgradeInventory.ReadUsage(cell, LoadView, _reportError);
             if (_revision != revision || SaveManager.IsDecoding || !ReferenceEquals(VisibleCell, cell)) return false;
             _cell = cell;
             _usage = usage;
             return true;
         }
 
-        private static CellView LoadView(GameItem cell) => BasicCellHandler.LoadView(cell, CellWriteState.ExtractOnly);
+        private static CellView LoadView(GameItem cell) => BasicCellHandler.Instance.LoadView(cell, CellWriteState.ExtractOnly);
     }
 }

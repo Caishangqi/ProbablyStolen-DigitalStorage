@@ -7,6 +7,7 @@ using ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Platform.Background;
+using ProbablyStolen.DigitalStorage.Platform.Client.Rendering;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
 using UnityEngine;
 
@@ -198,7 +199,7 @@ internal sealed partial class StorageTerminalView
     {
         var read = _loadingInventory = _services.BeginRead();
         var inventoryRevision = _inventoryRevision;
-        var pictures = new Dictionary<ItemKey, ItemPicture>();
+        var pictures = new Dictionary<Key, ItemPicture>();
         StorageMenu? menu = null;
         StorageScreen? screen = null;
         long pipelineRevision = -1;
@@ -206,6 +207,7 @@ internal sealed partial class StorageTerminalView
         long searchRevision = -1;
         var sortOrder = _services.Settings.SortOrder;
         var sortDirection = _services.Settings.SortDirection;
+        var shownTypes = ShownKeyTypes();
         string? query = null;
         int row = 0;
         int rows = 0;
@@ -310,7 +312,8 @@ internal sealed partial class StorageTerminalView
                 if (!IsCurrentLoad(load) || !PresentationIsCurrent()) yield break;
                 var queuedAt = Stopwatch.GetTimestamp();
                 using var layout = TerminalFirstLayout.TryStart(prepared, snapshot.StorageUnavailable, sortOrder,
-                    sortDirection, new StorageViewPlan(_host.Pipeline.DetachFilter(_host.Context), detached), queuedAt,
+                    sortDirection, new StorageViewPlan(_host.Pipeline.DetachFilter(_host.Context), detached),
+                    ShownPredicate(shownTypes), queuedAt,
                     _services.ModId, static (modId, work) => ModHelper.RunInBackground(modId, work));
                 if (layout == null) load!.RejectLayoutSubmission();
                 else
@@ -357,6 +360,7 @@ internal sealed partial class StorageTerminalView
                     var menuStart = Stopwatch.GetTimestamp();
                     menu = new StorageMenu();
                     menu.SetSort(sortOrder, sortDirection);
+                    menu.SetKeyTypes(ShownPredicate(shownTypes));
                     menu.SetPlan(MainPlan());
                     menu.BroadcastChanges(new TerminalInventorySnapshot(snapshot.Online, prepared, snapshot.StorageUnavailable,
                         snapshot.OfflineReason));
@@ -391,16 +395,17 @@ internal sealed partial class StorageTerminalView
                 {
                     if (!pictures.TryGetValue(entry.Key, out picture))
                     {
-                        if (TerminalPictures.TryGet(entry.Key, out picture)) keptCount++;
+                        if (entry.Key is not ItemKey item) picture = KeyRendering.Picture(entry);
+                        else if (TerminalPictures.TryGet(item, out picture)) keptCount++;
                         else
                         {
                             var captureStart = Stopwatch.GetTimestamp();
                             try
                             {
-                                picture = ItemPictureCapture.CaptureSample(read.FindSample(entry.Key), entry.SpriteKey);
-                                TerminalPictures.Keep(entry.Key, picture);
+                                picture = ItemPictureCapture.CaptureSample(read.FindSample(item), entry.SpriteKey);
+                                TerminalPictures.Keep(item, picture);
                             }
-                            catch (Exception error) { picture = _pictureCapture.Failed(entry.Key, entry.SpriteKey, error); }
+                            catch (Exception error) { picture = _pictureCapture.Failed(item, entry.SpriteKey, error); }
                             captureTicks += Stopwatch.GetTimestamp() - captureStart;
                             capturedCount++;
                         }
@@ -430,7 +435,7 @@ internal sealed partial class StorageTerminalView
             _host.Pipeline.FilterRevision == filterRevision &&
             _services.Search.ConfigurationRevision == searchRevision && _services.Settings.SortOrder == sortOrder &&
             _services.Settings.SortDirection == sortDirection && _loadScrollRow == row && _host.Rows == rows &&
-            _services.SearchText == query;
+            _services.SearchText == query && ShownKeyTypes().SequenceEqual(shownTypes);
 
         bool Commit()
         {

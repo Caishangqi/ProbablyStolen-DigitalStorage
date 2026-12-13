@@ -44,6 +44,7 @@ internal sealed partial class StorageService
     private readonly StoredItemEvents? _storedItems;
     private const string NoSpaceKey = "terminal_storage_reject_no_space";
     private static readonly IActionSource Player = new PlayerSource("player");
+    private readonly List<ITerminalEntrySource> _entrySources = new();
     private readonly Func<GameItem, bool> _migrate;
     // Set when a move ended without being accounted for: a failed native move or an exception during an operation.
     private bool _contentsUncertain;
@@ -250,7 +251,7 @@ internal sealed partial class StorageService
                 GridStorageStatus.StorageUnavailable, true, Array.Empty<GameItem>()), storage, inventories, handlers);
         if (!network.Online) return new MountedNetwork(network, storage, inventories, handlers);
 
-        var drives = new List<(GameItem? Drive, List<IRootStorage> Inventories)>();
+        var drives = new List<(GameItem? Drive, List<IRootStorage> Inventories, List<IFluidStorage> Fluids)>();
         foreach (var cell in network.Cells)
         {
             if (migratePending) _migrate(cell);
@@ -259,23 +260,33 @@ internal sealed partial class StorageService
                 NativeNetworkScanner.CanAccessGrid(network.Anchor) &&
                 (_scanner.TopologyRevision == network.Revision || Connect(network.Anchor).Cells.Contains(cell));
             Action<ItemStored>? notify = _storedItems == null ? null : _storedItems.Queue;
-            var inventory = BasicCellHandler.GetCellInventory(cell, _diagnostics, operation, StillMounted, notify);
-            if (inventory == null) continue;
-            var readOnly = inventory.View.WriteState == CellWriteState.ExtractOnly;
-            var handler = new InventoryHandler(inventory, inventory.View.Partition, allowInsertion: !readOnly);
+            var opened = StorageCells.GetCellInventory(cell, new CellMountContext(_diagnostics, operation, StillMounted, notify));
+            if (opened == null) continue;
             var drive = bay?.GetParentItem();
             if (drives.Count == 0 || !ReferenceEquals(drives[drives.Count - 1].Drive, drive))
-                drives.Add((drive, new List<IRootStorage>()));
+                drives.Add((drive, new List<IRootStorage>(), new List<IFluidStorage>()));
+            if (opened is IFluidStorage fluid)
+            {
+                drives[drives.Count - 1].Fluids.Add(fluid);
+                continue;
+            }
+            if (opened is not BasicCellInventory inventory) continue;
+            var readOnly = inventory.View.WriteState == CellWriteState.ExtractOnly;
+            var handler = new InventoryHandler(inventory, inventory.View.Partition, allowInsertion: !readOnly);
             drives[drives.Count - 1].Inventories.Add(handler);
             handlers.Add(handler, inventory);
             inventories.Add((cell, inventory));
         }
 
-        foreach (var (drive, opened) in drives)
+        foreach (var (drive, opened, fluids) in drives)
         {
-            if (drive != null) new DriveHost(drive, opened).MountInventories(storage);
+            if (drive != null) new DriveHost(drive, opened, fluids).MountInventories(storage);
             // A cell caught without a drive, as while a save loads, keeps the default priority like an untagged drive.
-            else foreach (var handler in opened) storage.Mount(handler, IStorageMounts.DefaultPriority);
+            else
+            {
+                foreach (var handler in opened) storage.Mount(handler, IStorageMounts.DefaultPriority);
+                foreach (var fluid in fluids) storage.Mount(fluid, IStorageMounts.DefaultPriority);
+            }
         }
         return new MountedNetwork(network, storage, inventories, handlers);
     }
@@ -295,16 +306,17 @@ internal sealed partial class StorageService
     {
         foreach (var (cell, inventory) in inventories)
         {
-            if (_contentsUncertain) BasicCellHandler.Invalidate(cell);
-            else BasicCellHandler.Keep(cell, inventory.View);
+            if (_contentsUncertain) BasicCellHandler.Instance.Invalidate(cell);
+            else BasicCellHandler.Instance.Keep(cell, inventory.View);
         }
     }
 
     // A cell dropped during the operation, such as a stored root whose type changed in native callbacks.
     private static bool HasStaleView(IEnumerable<(GameItem Cell, BasicCellInventory Inventory)> inventories) =>
-        inventories.Any(pair => !BasicCellHandler.IsCurrent(pair.Cell, pair.Inventory.View));
+        inventories.Any(pair => !BasicCellHandler.Instance.IsCurrent(pair.Cell, pair.Inventory.View));
 
-    internal BasicCellInventory? ReadCell(GameItem cell) => BasicCellHandler.GetCellInventory(cell, _diagnostics);
+    internal BasicCellInventory? ReadCell(GameItem cell) =>
+        BasicCellHandler.Instance.GetItemInventory(cell, new CellMountContext(_diagnostics));
 
     /// <summary>
     /// Mounts the drives of a grid the IO Port already captured and reads its input cells the same way, so one
@@ -323,7 +335,7 @@ internal sealed partial class StorageService
         var mounted = Mount(Connect(machine, snapshot, grid), migratePending: false, operation: null);
         var read = new List<(GameItem, BasicCellInventory)>(localCells.Count);
         foreach (var cell in localCells)
-            if (BasicCellHandler.GetCellInventory(cell, _diagnostics) is { } inventory)
+            if (BasicCellHandler.Instance.GetItemInventory(cell, new CellMountContext(_diagnostics)) is { } inventory)
                 read.Add((cell, inventory));
         local = read;
         return mounted;
@@ -791,7 +803,7 @@ internal sealed partial class StorageService
             var bays = NativeCellResolver.GetBays(snapshot.FindMachine(node));
             for (var index = 0; index < bays.Count; index++)
             {
-                if (BasicCellHandler.IsCell(bays[index].childItem))
+                if (StorageCells.IsCellHandled(bays[index].childItem))
                 {
                     result.Add(new CellBayReference(drive, index + 1, bays[index]));
                 }
@@ -799,6 +811,13 @@ internal sealed partial class StorageService
         }
 
         return result;
+    }
+
+    /// <summary>Lists another cell family's entries in terminal reads; the same source again is ignored.</summary>
+    internal void AddEntrySource(ITerminalEntrySource source)
+    {
+        if (source == null) throw new ArgumentNullException(nameof(source));
+        if (!_entrySources.Contains(source)) _entrySources.Add(source);
     }
 
     private Network Connect(GameItem terminal)

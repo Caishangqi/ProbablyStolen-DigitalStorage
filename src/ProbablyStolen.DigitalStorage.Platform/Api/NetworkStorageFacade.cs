@@ -197,11 +197,11 @@ internal sealed class NetworkStorageFacade : IStorage, IWholeRootExtraction, IDi
                 // Direct moves can change other slots during source callbacks while cell observers defer invalidation.
                 if (direct is { TouchedSource: true } or { Outcome: DirectRootOutcome.Uncertain })
                 {
-                    BasicCellHandler.Invalidate(cell);
+                    BasicCellHandler.Instance.Invalidate(cell);
                     StoredRootKeys.ForgetCell(cell);
                 }
-                else if (settled) BasicCellHandler.Keep(cell, inventory.View);
-                else BasicCellHandler.Invalidate(cell);
+                else if (settled) BasicCellHandler.Instance.Keep(cell, inventory.View);
+                else BasicCellHandler.Instance.Invalidate(cell);
                 if (direct == null || direct.Outcome == DirectRootOutcome.Moved) _access.Touched(cell);
             }
         }

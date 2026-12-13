@@ -8,7 +8,7 @@ namespace ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 public sealed class GridInventoryEntry
 {
     /// <summary>Creates a complete entry or an incremental update for a previous serial.</summary>
-    public GridInventoryEntry(long serial, ItemKey? what, long storedAmount, long requestableAmount = 0,
+    public GridInventoryEntry(long serial, Key? what, long storedAmount, long requestableAmount = 0,
         bool craftable = false, string? displayName = null, string? spriteKey = null, int spriteWidth = 1,
         int spriteHeight = 1, SearchDocument? searchDocument = null, long totalUnits = -1)
     {
@@ -32,7 +32,7 @@ public sealed class GridInventoryEntry
     public long Serial { get; }
 
     /// <summary>Gets the key on complete updates, or null when metadata can be reused by serial.</summary>
-    public ItemKey? What { get; }
+    public Key? What { get; }
 
     /// <summary>Gets the quantity currently stored under the key.</summary>
     public long StoredAmount { get; }
@@ -63,10 +63,10 @@ public sealed class GridInventoryEntry
 
     internal TerminalEntry ToTerminalEntry()
     {
-        if (What is not ItemKey itemKey ||
+        if (What is not { } key ||
             string.IsNullOrWhiteSpace(DisplayName) || string.IsNullOrWhiteSpace(SpriteKey))
             throw new InvalidOperationException("The terminal repository entry is incomplete for display.");
-        return new TerminalEntry(itemKey, StoredAmount, DisplayName, SpriteKey, SpriteWidth, SpriteHeight, Serial, SearchDocument,
+        return new TerminalEntry(key, StoredAmount, DisplayName, SpriteKey, SpriteWidth, SpriteHeight, Serial, SearchDocument,
             TotalUnits);
     }
 }

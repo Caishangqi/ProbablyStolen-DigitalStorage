@@ -90,7 +90,7 @@ public sealed class StoredItemChangePipeline
         // A read compares the root's count when it ends; an item inside a root counts toward the root's type.
         if (StoredItemReadScope.Absorb(located.Root, restorable: isRoot)) return;
         _current.Mark(located.Cell, located.Root,
-            isRoot ? BasicCellHandler.Count(located.Cell, previousUnits) : null);
+            isRoot ? BasicCellHandler.Instance.Count(located.Cell, previousUnits) : null);
     }
 
     /// <summary>
@@ -148,7 +148,7 @@ public sealed class StoredItemChangePipeline
         if (_closed) return;
         StoredRootKeys.Forget(root);
         // A cell still loading step by step may already have read the old state, so its load starts over.
-        if (BasicCellHandler.TryGetContents(cell, out _, out _)) BasicCellHandler.NoteChange(cell);
+        if (BasicCellHandler.Instance.TryGetContents(cell, out _, out _)) BasicCellHandler.Instance.NoteChange(cell);
         else CellPages.QueueInventoryChange(cell);
         _queue.Mark(cell, root, counted);
         ScheduleTurn();

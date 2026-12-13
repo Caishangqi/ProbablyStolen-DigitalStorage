@@ -179,17 +179,17 @@ public sealed class NoTerminalFeatureData : ITerminalFeatureData
 public sealed class EntryAttributes
 {
     private static readonly IReadOnlyDictionary<string, long> None = new Dictionary<string, long>();
-    private readonly IReadOnlyDictionary<ItemKey, IReadOnlyDictionary<string, long>> _values;
+    private readonly IReadOnlyDictionary<Key, IReadOnlyDictionary<string, long>> _values;
 
     /// <summary>Creates attributes.</summary>
-    public EntryAttributes(IReadOnlyDictionary<ItemKey, IReadOnlyDictionary<string, long>> values) =>
+    public EntryAttributes(IReadOnlyDictionary<Key, IReadOnlyDictionary<string, long>> values) =>
         _values = values ?? throw new ArgumentNullException(nameof(values));
 
     /// <summary>Gets attributes with no values.</summary>
-    public static EntryAttributes Empty { get; } = new(new Dictionary<ItemKey, IReadOnlyDictionary<string, long>>());
+    public static EntryAttributes Empty { get; } = new(new Dictionary<Key, IReadOnlyDictionary<string, long>>());
 
     /// <summary>Gets the values read for one entry; empty when none were read.</summary>
-    public IReadOnlyDictionary<string, long> For(ItemKey key) =>
+    public IReadOnlyDictionary<string, long> For(Key key) =>
         key != null && _values.TryGetValue(key, out var values) ? values : None;
 }
 

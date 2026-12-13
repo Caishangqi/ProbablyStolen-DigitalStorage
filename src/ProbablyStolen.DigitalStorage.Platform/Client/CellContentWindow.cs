@@ -21,6 +21,7 @@ internal sealed class CellContentWindow : ICellAssemblyPort
     private const string ComponentPanelRole = "component";
     internal const string BayPrefix = "digital_storage.cell_bay.";
     private readonly GameItem _host;
+    private readonly CellFamily _family;
     private readonly ItemAppearance _appearance;
     private readonly CategoryLog _log;
     private readonly ModText _text;
@@ -30,11 +31,12 @@ internal sealed class CellContentWindow : ICellAssemblyPort
 
     internal GameSlotInventory Slot { get; }
 
-    internal CellContentWindow(GameItem host, StorageCellDisassemblyRecipe recipe,
+    internal CellContentWindow(GameItem host, CellFamily family, StorageCellDisassemblyRecipe recipe,
         ItemAppearance appearance, ModText text, CategoryLog log, Func<bool> showPages,
         Action<GameItem> contentChanged)
     {
         _host = host;
+        _family = family;
         _appearance = appearance;
         _log = log;
         _text = text;
@@ -106,8 +108,8 @@ internal sealed class CellContentWindow : ICellAssemblyPort
         SyncPages();
         host.mayStackItemFunc = (_, _) => false;
         host.maxSlotAmountItemFunc = (_, _, _) => 1;
-        var initialTier = StorageCellTier.FromCellId(host.identifier);
-        if (initialTier != null || host.identifier == StorageCellDisassemblyRecipe.HousingId)
+        var initialTier = family.TierOfCell(host.identifier);
+        if (initialTier != null || host.identifier == family.HousingId)
             PresentInitial(initialTier);
     }
 
@@ -134,6 +136,8 @@ internal sealed class CellContentWindow : ICellAssemblyPort
 
     private bool CanInstall(GameGridInventory bay, GameItem item)
     {
+        // Cell modules change item type limits and distribution, which fluid cells do not have.
+        if (ReferenceEquals(_family, CellFamily.Fluids)) return false;
         if (!GeneralHelper.IsItemOwned(item) || !item.IsTag(CellUpgradeInventory.ModuleType)) return false;
         var module = CellUpgradeInventory.Module(item);
         if (module == null) return false;
@@ -156,15 +160,21 @@ internal sealed class CellContentWindow : ICellAssemblyPort
             { content: GameSlotInventory { identifier: SlotId } slot }
             ? slot.childItem : null;
 
-    internal static StorageContentsState StorageState(GameItem host) =>
-        !CellPages.IsComplete(host) || CellHealth.IsUnavailable(host) ? StorageContentsState.Unavailable
-        : CellPages.IsEmpty(host) ? StorageContentsState.Empty : StorageContentsState.NonEmpty;
+    internal static StorageContentsState StorageState(GameItem host)
+    {
+        if (!CellPages.IsComplete(host) || CellHealth.IsUnavailable(host)) return StorageContentsState.Unavailable;
+        // A fluid cell keeps empty buckets on its pages; only liquid makes it non-empty.
+        if (ReferenceEquals(CellFamily.Of(host.identifier), CellFamily.Fluids))
+            return FluidBucketPort.HoldsNoLiquid(host) ? StorageContentsState.Empty : StorageContentsState.NonEmpty;
+        return CellPages.IsEmpty(host) ? StorageContentsState.Empty : StorageContentsState.NonEmpty;
+    }
 
     internal static int ExpansionStage(GameItem host) => CellUpgradeInventory.Stage(host);
 
     internal static bool HasModules(GameItem host) => CellUpgradeInventory.HasModules(host);
 
-    internal static bool HasPartitionRules(GameItem host) => CellPartitionTags.HasRules(host);
+    internal static bool HasPartitionRules(GameItem host) =>
+        CellPartitionTags.HasRules(host) || FluidCellTags.HasPartition(host);
 
     internal static bool IsMounted(GameItem host) =>
         NativeCellResolver.IsInDriveBay(host) || IoPortItem.IsCellInBay(host);
@@ -195,9 +205,9 @@ internal sealed class CellContentWindow : ICellAssemblyPort
 
     private void Present(bool assembled)
     {
-        var tier = assembled ? StorageCellTier.FromComponentId(Slot.childItem?.identifier) : null;
+        var tier = assembled ? StorageTier.FromComponentId(Slot.childItem?.identifier) : null;
         if (assembled && tier == null) throw new InvalidOperationException("Unknown storage component tier.");
-        _host.identifier = assembled ? tier!.CellId : StorageCellDisassemblyRecipe.HousingId;
+        _host.identifier = assembled ? _family.CellId(tier!) : _family.HousingId;
         PresentInitial(tier);
         if (!SaveManager.IsDecoding) _contentChanged(_host);
         SyncTitle();
@@ -208,27 +218,30 @@ internal sealed class CellContentWindow : ICellAssemblyPort
         }
     }
 
-    private void PresentInitial(StorageCellTier? tier)
+    private void PresentInitial(StorageTier? tier)
     {
         var assembled = tier != null;
         // A housing is a material customers buy. An assembled cell is not: its value includes the stored items, so
         // selling it to a customer would sell its contents. Item types and their tags are both saved.
         if (assembled) _host.RemoveGameItemType(ItemPrices.MaterialType);
         else _host.SetGameItemType(ItemPrices.MaterialType);
-        _appearance.SetPreparedSprite(_host, assembled ? "item_storage_cell_" + tier!.Name : "item_cell_housing");
+        _appearance.SetPreparedSprite(_host, BasicStorageCell.SpriteOf(_family, tier));
         SyncTitle();
     }
 
-    private bool ShellReady() => _host.identifier != StorageCellDisassemblyRecipe.HousingId ||
+    private bool ShellReady() => _host.identifier != _family.HousingId ||
         CellPages.IsAtAnchor(_host);
 
     private void RetryReset()
     {
-        if (SaveManager.IsDecoding || _host.identifier != StorageCellDisassemblyRecipe.HousingId || Slot.childItem != null)
+        if (SaveManager.IsDecoding || _host.identifier != _family.HousingId || Slot.childItem != null)
             return;
         if (!CellPages.SwapOf(_host).Pending && ShellReady()) return;
         try
         {
+            if (ReferenceEquals(_family, CellFamily.Fluids) && !CellPages.IsEmpty(_host) &&
+                !FluidBucketPort.RemoveEmptyBuckets(_host))
+                throw new InvalidOperationException("The housing still holds liquid.");
             CellPages.ResetToAnchor(_host);
         }
         catch (Exception error)
@@ -250,7 +263,7 @@ internal sealed class CellContentWindow : ICellAssemblyPort
     private void OnAssemblyChanged()
     {
         if (SaveManager.IsDecoding) return;
-        var valid = BasicCellHandler.IsAssemblyConsistent(_host);
+        var valid = BasicCellHandler.Instance.IsAssemblyConsistent(_host);
         if (!valid && !_reportedInvalid)
         {
             _log.Error("cell_assembly_inconsistent", "inconsistent cell assembly retained. Mounting and disassembly are unavailable.");

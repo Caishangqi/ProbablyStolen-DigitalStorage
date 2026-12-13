@@ -4,6 +4,7 @@ using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Domain.Network;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Upgrades;
 using ProbablyStolen.DigitalStorage.Common.Ports;
 using ProbablyStolen.DigitalStorage.Platform.Client;
@@ -57,20 +58,39 @@ internal sealed class WorkbenchUsageTests
     }
 
     [Test]
+    public void FluidCell_ReadsNoModuleUsageAndSummarizesItsRuleSlots()
+    {
+        using var fixture = new Fixture();
+        var bench = fixture.Workbench(0);
+        var tier = StorageTier.All[0];
+        bench.Cell.identifier = CellFamily.Fluids.CellId(tier);
+        var reads = bench.RootReads;
+
+        Assert.That(bench.Refresh.Refresh(), Is.True);
+        Assert.That(fixture.Usage.Find(bench.Cell)?.Status, Is.EqualTo(CellModuleUsage.ReadStatus.Unavailable));
+        Assert.That(bench.RootReads, Is.EqualTo(reads));
+        var summary = WorkbenchCellSummary.Render(bench.Cell, null, new ModText(), fixture.Usage.Find,
+            error => throw new InvalidOperationException("summary failed", error));
+        Assert.That(summary, Does.Contain($"workbench_info_rules: <color=#ABCDEF>0/{FluidCellUsage.Of(tier).RuleSlots}</color>"));
+        Assert.That(summary, Does.Not.Contain("workbench_info_types"));
+        Assert.That(fixture.Errors, Is.Empty);
+    }
+
+    [Test]
     public void ViewOf_ReusesThePageContentsAndReadsTheCurrentModulesOncePerProjection()
     {
         using var fixture = new Fixture();
         var bench = fixture.Workbench(129);
         var row = (MachineryPanelRow)bench.Cell.contentWindow!.childElement!;
         var before = row.ModulePanelReads;
-        var withModule = BasicCellHandler.LoadView(bench.Cell, CellWriteState.Writable);
+        var withModule = BasicCellHandler.Instance.LoadView(bench.Cell, CellWriteState.Writable);
         Assert.That((withModule.StorageTypeLimit, withModule.PartitionRuleLimit), Is.EqualTo((352, 142)));
         Assert.That(withModule.Upgrades.GetInstalledUpgrades(CellModuleKind.TypeLimit), Is.EqualTo(1));
         Assert.That(row.ModulePanelReads - before, Is.EqualTo(1));
 
         bench.Bay.childItems.Clear();
         before = row.ModulePanelReads;
-        var withoutModule = BasicCellHandler.LoadView(bench.Cell, CellWriteState.Writable);
+        var withoutModule = BasicCellHandler.Instance.LoadView(bench.Cell, CellWriteState.Writable);
         Assert.That((withoutModule.StorageTypeLimit, withoutModule.PartitionRuleLimit), Is.EqualTo((256, 128)));
         Assert.That(withoutModule.Upgrades.GetInstalledUpgrades(CellModuleKind.TypeLimit), Is.Zero);
         Assert.That(withoutModule.Usage, Is.SameAs(withModule.Usage));
@@ -110,28 +130,28 @@ internal sealed class WorkbenchUsageTests
         other.Refresh.Refresh();
         var page = CellInventoryFixture.Tabs(bench.Cell).GetTabInventory(1)!;
         var root = new GameItem("temporary_root");
-        var oldSeatedVersion = BasicCellHandler.Version(bench.Cell);
-        var otherVersion = BasicCellHandler.Version(other.Cell);
+        var oldSeatedVersion = BasicCellHandler.Instance.Version(bench.Cell);
+        var otherVersion = BasicCellHandler.Instance.Version(other.Cell);
 
         page.Place(root);
         page.onSlotAddItemEndFunc?.Invoke(root, page, null);
-        var addedVersion = BasicCellHandler.Version(bench.Cell);
+        var addedVersion = BasicCellHandler.Instance.Version(bench.Cell);
         Assert.That(addedVersion, Is.Not.EqualTo(oldSeatedVersion));
         Assert.That(fixture.Lines(bench.Module), Is.Empty);
         Assert.That(fixture.Usage.Find(bench.Cell)?.Status, Is.EqualTo(CellModuleUsage.ReadStatus.Pending));
         Assert.That(fixture.Lines(other.Module), Is.EqualTo(new[] { "module_refusal_typesexceedlimit:4" }));
         Assert.That(page.Expel(root), Is.True);
         page.onSlotRemoveItemEndFunc?.Invoke(root, page, null);
-        var removedVersion = BasicCellHandler.Version(bench.Cell);
+        var removedVersion = BasicCellHandler.Instance.Version(bench.Cell);
         Assert.That(removedVersion, Is.Not.EqualTo(addedVersion));
         bench.SetContents(268);
         CellPages.NotifyLayoutWritten(bench.Cell, contentsFollow: false);
-        Assert.That(BasicCellHandler.Version(bench.Cell), Is.Not.EqualTo(removedVersion));
-        var unseated = new GameItem(StorageCellTier.All[0].CellId) { parentInventory = bench.Inventory };
+        Assert.That(BasicCellHandler.Instance.Version(bench.Cell), Is.Not.EqualTo(removedVersion));
+        var unseated = new GameItem(StorageTier.All[0].CellId) { parentInventory = bench.Inventory };
         CellPages.NotifyLayoutWritten(unseated, contentsFollow: false);
 
         Assert.That((bench.LayoutChecks, bench.RootReads), Is.EqualTo((1, 1)));
-        Assert.That(BasicCellHandler.Version(other.Cell), Is.EqualTo(otherVersion));
+        Assert.That(BasicCellHandler.Instance.Version(other.Cell), Is.EqualTo(otherVersion));
         Assert.That(bench.Refresh.Refresh(), Is.True);
         Assert.That(bench.Refresh.Refresh(), Is.False);
         Assert.That(other.Refresh.Refresh(), Is.False);

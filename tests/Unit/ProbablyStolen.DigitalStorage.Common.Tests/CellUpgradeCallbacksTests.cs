@@ -9,10 +9,10 @@ namespace ProbablyStolen.DigitalStorage.Common.Tests;
 [TestFixture]
 public sealed class CellUpgradeCallbacksTests
 {
-    private static readonly StorageCellTier Tier1K = StorageCellTier.All[0];
+    private static readonly StorageTier Tier1K = StorageTier.All[0];
     private static readonly InstalledModule Common8 = InstalledModule.TypeLimit(new TypeLimitRoll(ModuleQuality.Common, 8, 5));
 
-    private static CellModuleState State(IUpgradeInventory? modules = null, StorageCellTier? tier = null,
+    private static CellModuleState State(IUpgradeInventory? modules = null, StorageTier? tier = null,
         bool inWorkbench = true, bool available = true, bool restoring = false, int types = 0, long area = 0,
         bool housing = false) =>
         new(housing ? null : tier ?? Tier1K, modules ?? UpgradeInventory.Empty, inWorkbench, available, restoring, types, area);

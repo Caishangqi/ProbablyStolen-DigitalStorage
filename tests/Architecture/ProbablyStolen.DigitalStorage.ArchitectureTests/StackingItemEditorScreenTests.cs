@@ -18,7 +18,7 @@ public sealed class StackingItemEditorScreenTests
         var tick = Method(source, "Tick");
 
         using var scope = Assert.EnterMultipleScope();
-        Assert.That(picker, Does.Match(@"(?s)using var inventory = _storage\.ReadInventory\(\);.*?var options = _draft\.MenuOptions\(snapshot\.Entries\.Select\(entry => entry\.Key\), _editor\.Config\.Advanced\)"));
+        Assert.That(picker, Does.Match(@"(?s)using var inventory = _storage\.ReadInventory\(\);.*?var options = _draft\.MenuOptions\(snapshot\.Entries\.Select\(entry => entry\.Key\)\.OfType<ItemKey>\(\), _editor\.Config\.Advanced\)"));
         Assert.That(rows, Does.Match(@"(?s)var readInventory = _visibilityDirty && !advanced;.*?if \(readInventory\).*?inventory = _storage.ReadInventory\(\);"));
         Assert.That(tick, Does.Contain("!_editor.Config.Advanced"));
     }

@@ -26,7 +26,7 @@ internal sealed class CellLoreCacheTests
         work.Drain();
         Assert.That(work.StoredTypes(cell), Is.Zero);
         var page = CellPages.PageAt(cell, 1)!;
-        var view = BasicCellHandler.LoadView(cell, CellWriteState.Writable);
+        var view = BasicCellHandler.Instance.LoadView(cell, CellWriteState.Writable);
         var root = new GameItem("bread");
         var reads = page.childItems.SnapshotReads;
 
@@ -34,7 +34,7 @@ internal sealed class CellLoreCacheTests
         Assert.That(work.StoredTypes(cell), Is.Zero, "Keep the last committed value until the move settles.");
         Assert.That(work.Pending, Has.Count.EqualTo(1));
         view.RecordStored(1, 0, new ItemKey(root.identifier), root.unitCount, footprint);
-        BasicCellHandler.Keep(cell, view);
+        BasicCellHandler.Instance.Keep(cell, view);
         work.Drain();
 
         Assert.That(work.StoredTypes(cell), Is.EqualTo(1));
@@ -71,12 +71,12 @@ internal sealed class CellLoreCacheTests
         using var work = new CellLoreTestWork();
         var previous = CellInventoryFixture.Create();
         work.Cache.Reset();
-        var broken = new GameItem(StorageCellTier.All[0].CellId);
+        var broken = new GameItem(StorageTier.All[0].CellId);
         work.Cache.Enqueue(broken);
         work.Drain();
 
         Assert.That(work.Cache.Read(previous).Single().Key, Is.EqualTo("cell_storage_pending"));
-        Assert.That(BasicCellHandler.TryGetContents(previous, out _, out _), Is.False);
+        Assert.That(BasicCellHandler.Instance.TryGetContents(previous, out _, out _), Is.False);
         Assert.That(work.Cache.Read(broken).Single().Key, Is.EqualTo("cell_storage_unavailable"));
     }
 
@@ -129,13 +129,13 @@ internal sealed class CellLoreCacheTests
         {
             decoded = CellInventoryFixture.Create();
             work.NextFrame();
-            Assert.That(BasicCellHandler.TryGetContents(first, out _, out _), Is.False);
-            Assert.That(BasicCellHandler.TryGetContents(decoded, out _, out _), Is.False);
+            Assert.That(BasicCellHandler.Instance.TryGetContents(first, out _, out _), Is.False);
+            Assert.That(BasicCellHandler.Instance.TryGetContents(decoded, out _, out _), Is.False);
         }
         finally { SaveManager.IsDecoding = false; }
         var latest = CellInventoryFixture.Create();
         work.Advance();
-        Assert.That(BasicCellHandler.TryGetContents(latest, out _, out _), Is.False);
+        Assert.That(BasicCellHandler.Instance.TryGetContents(latest, out _, out _), Is.False);
         work.Drain();
         Assert.That(work.StoredTypes(first), Is.Zero);
         Assert.That(work.StoredTypes(decoded), Is.Zero);
@@ -148,7 +148,7 @@ internal sealed class CellLoreCacheTests
         using var work = new CellLoreTestWork();
         var cell = CellInventoryFixture.Create();
         work.Drain();
-        BasicCellHandler.Invalidate(cell);
+        BasicCellHandler.Instance.Invalidate(cell);
         Assert.That(work.Pending, Is.Empty);
         Assert.That(work.StoredTypes(cell), Is.Zero);
     }
@@ -194,7 +194,7 @@ internal sealed class CellLoreCacheTests
             Assert.That(cell.TagWrites, Is.EqualTo(tagWrites));
             Assert.That(cell.GetTagReadonly(CellContentsTag.Tag).GetString(), Is.EqualTo("old record"));
 
-            BasicCellHandler.LoadView(cell, CellWriteState.Writable);
+            BasicCellHandler.Instance.LoadView(cell, CellWriteState.Writable);
             CellContentsTag.BeforeSave();
             Assert.That(cell.IsTag(CellContentsTag.Tag), Is.False);
         }
@@ -207,13 +207,13 @@ internal sealed class CellLoreCacheTests
         var cell = CellInventoryFixture.Create();
         var page = CellPages.PageAt(cell, 0)!;
         var reads = page.childItems.SnapshotReads;
-        Assert.That(BasicCellHandler.IsAssemblyConsistent(cell), Is.True);
+        Assert.That(BasicCellHandler.Instance.IsAssemblyConsistent(cell), Is.True);
         var component = CellContentWindow.Component(cell)!;
         component.unitCount = 2;
-        Assert.That(BasicCellHandler.IsAssemblyConsistent(cell), Is.False);
+        Assert.That(BasicCellHandler.Instance.IsAssemblyConsistent(cell), Is.False);
         Assert.That(component.parentInventory.Expel(component), Is.True);
         cell.identifier = StorageCellDisassemblyRecipe.HousingId;
-        Assert.That(BasicCellHandler.IsAssemblyConsistent(cell), Is.True);
+        Assert.That(BasicCellHandler.Instance.IsAssemblyConsistent(cell), Is.True);
         Assert.That(page.childItems.SnapshotReads, Is.EqualTo(reads));
     }
 }

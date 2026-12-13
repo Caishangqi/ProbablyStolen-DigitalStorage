@@ -11,6 +11,7 @@ internal static class GamePatchGroups
         StoredScanFilterPatch.Group(),
         StoredNightPassPatch.Group(),
         StoredLiquidUpdatePatches.Group(),
+        FluidStoragePatches.Group(),
         StoredItemChangePatches.Group(),
         StoredItemChangePatches.EnumTagGroup(),
         StoredItemChangePatches.AmountGroup(),

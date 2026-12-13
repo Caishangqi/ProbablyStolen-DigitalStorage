@@ -179,12 +179,12 @@ internal sealed class StorageVendors : IDisposable
             _log.Info("vendor_counter_full", $"{vendor} could not place {string.Join(", ", skipped)}; the counter is full.");
     }
 
-    private static StorageCellTier DrawTier()
+    private static StorageTier DrawTier()
     {
         var maximumMultiplier = DigitalStorageNetwork.IsExpertUnlocked() ? 256 :
             DigitalStorageNetwork.IsAdvancedUnlocked() ? 64 : 4;
-        var eligible = StorageCellTier.All.Where(tier => tier.Multiplier <= maximumMultiplier).ToArray();
+        var eligible = StorageTier.All.Where(tier => tier.Multiplier <= maximumMultiplier).ToArray();
         var totalWeight = eligible.Sum(tier => tier.MerchantWeight);
-        return StorageCellTier.FromMerchantRoll(RNG.GetRandomInt(1, totalWeight), maximumMultiplier);
+        return StorageTier.FromMerchantRoll(RNG.GetRandomInt(1, totalWeight), maximumMultiplier);
     }
 }

@@ -66,8 +66,10 @@ internal sealed class IntegrationDecorationCatalog
         var samples = new List<GameItem>();
         foreach (var slot in page.Slots)
         {
-            if (slot.Group is not { } group || group.Representative.Amount <= 0) continue;
-            var sample = findSample(group.Representative.Key);
+            // Integrations decorate items; liquid slots have no sample to show them.
+            if (slot.Group is not { } group || group.Representative.Amount <= 0 || group.Representative.Key is not ItemKey key)
+                continue;
+            var sample = findSample(key);
             if (sample == null) continue;
             slotIndices.Add(slot.Index);
             samples.Add(sample);

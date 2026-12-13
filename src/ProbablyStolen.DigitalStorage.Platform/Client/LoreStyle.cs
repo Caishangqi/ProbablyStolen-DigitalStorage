@@ -20,6 +20,9 @@ internal static class LoreStyle
         builder.AddLine(text, ignoreEmpty: true, RenderHandler.ColorPalette.LightCyan);
 
     /// <summary>Something the player should notice.</summary>
+    internal static RichTextBuilder Caution(this RichTextBuilder builder, string text) =>
+        builder.AddLine(text, ignoreEmpty: true, RenderHandler.ColorPalette.Yellow);
+
     internal static RichTextBuilder Warning(this RichTextBuilder builder, string text) =>
         builder.AddLine(text, ignoreEmpty: true, RenderHandler.ColorPalette.Red);
 

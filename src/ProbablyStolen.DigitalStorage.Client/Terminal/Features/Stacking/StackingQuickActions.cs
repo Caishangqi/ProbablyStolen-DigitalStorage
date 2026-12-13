@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
@@ -129,11 +130,13 @@ public static class StackingQuickActions
         if (context == null) throw new ArgumentNullException(nameof(context));
         if (config == null || !StackingModule.IsInstalled(context)) return StackingQuickSelection.None;
         var selection = context.Selection;
+        // Stacking rules describe items; a selection with any liquid offers none.
+        if (selection.Any(group => group.Representative.Key is not ItemKey)) return StackingQuickSelection.None;
         if (selection.Count >= 2)
         {
-            var itemId = selection[0].Representative.Key.Identifier;
+            var itemId = selection[0].Representative.Item.Identifier;
             // Members share the group's comparison key, so one representative is enough per group.
-            if (selection.Any(group => group.Representative.Key.Identifier != itemId) ||
+            if (selection.Any(group => group.Representative.Item.Identifier != itemId) ||
                 selection.Select(group => group.Id).Distinct(StringComparer.Ordinal).Count() != selection.Count)
                 return StackingQuickSelection.None;
             var hasRule = config.Find(itemId) != null;
@@ -144,7 +147,7 @@ public static class StackingQuickActions
         // Global rows alone can merge a slot, so a merged slot offers editing even before its item has a rule.
         if (selection.Count == 1 && selection[0].IsMixed)
         {
-            var itemId = selection[0].Representative.Key.Identifier;
+            var itemId = selection[0].Representative.Item.Identifier;
             return new StackingQuickSelection(StackingQuickKind.EditMixed, itemId, selection, config.Find(itemId) != null);
         }
 
@@ -333,14 +336,14 @@ public static class StackingQuickActions
 
     private static (Api.Stacks.ItemKey Key, StackingAttributes Attributes)[] Members(StackingQuickSelection selection,
         EntryAttributes attributes) =>
-        selection.Groups.Select(group => group.Representative.Key)
+        selection.Groups.Select(group => group.Representative.Item)
             .Select(key => (Key: key, Attributes: new StackingAttributes(attributes.For(key)))).ToArray();
 
     private static IEnumerable<string> AppliedFields(StackingQuickSelection selection, StackingConfig config,
         EntryAttributes attributes)
     {
         var members = selection.Groups[0].Members
-            .Select(member => (member.Key, new StackingAttributes(attributes.For(member.Key)))).ToArray();
+            .Select(member => (member.Item, new StackingAttributes(attributes.For(member.Key)))).ToArray();
         return StackingProjection.AppliedIgnoredFields(members, config).Select(field => field.Id);
     }
 

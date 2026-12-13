@@ -24,7 +24,7 @@ public sealed class NetworkStorageTests
     private static InventoryHandler Cell(CellPartition partition, params ItemKey[] stored)
     {
         var inventory = new BasicCellInventory(
-            MemoryCellPages.EmptyView(StorageCellTier.All[0], partition: partition), new MemoryCellPages());
+            MemoryCellPages.EmptyView(StorageTier.All[0], partition: partition), new MemoryCellPages());
         foreach (var key in stored)
             inventory.Insert(new MemoryInventory().With(OneByOne, key.Identifier, 1), Actionable.Modulate, Player);
         return new InventoryHandler(inventory, partition);
@@ -156,7 +156,7 @@ public sealed class NetworkStorageTests
     [Test]
     public void ReadOnlyHandler_RefusesInsertionButStillExtracts()
     {
-        var inner = new BasicCellInventory(MemoryCellPages.EmptyView(StorageCellTier.All[0]), new MemoryCellPages());
+        var inner = new BasicCellInventory(MemoryCellPages.EmptyView(StorageTier.All[0]), new MemoryCellPages());
         inner.Insert(new MemoryInventory().With(OneByOne, "item.apple", 2), Actionable.Modulate, Player);
         var (network, _) = Mount((0, new InventoryHandler(inner, CellPartition.Unfiltered, allowInsertion: false)));
         var bag = new MemoryInventory();
@@ -243,7 +243,7 @@ public sealed class NetworkStorageTests
     public void Insert_Enforces256TypeLimitAcrossLargeBatchAndRetainsRemainder()
     {
         var cell = new BasicCellInventory(
-            MemoryCellPages.EmptyView(StorageCellTier.All[0]), new MemoryCellPages());
+            MemoryCellPages.EmptyView(StorageTier.All[0]), new MemoryCellPages());
         var network = new NetworkStorage();
         network.Mount(new InventoryHandler(cell, CellPartition.Unfiltered), 0);
         var items = new MemoryInventory();

@@ -83,7 +83,7 @@ internal sealed partial class IoPortItem
     {
         if (slot.GetParentItem() is not { identifier: ItemId } owner ||
             (slot.childItem != null && !ReferenceEquals(slot.childItem, cell)) ||
-            !GeneralHelper.CanAddItemToInv(cell, owner) || !BasicCellHandler.IsCell(cell) ||
+            !GeneralHelper.CanAddItemToInv(cell, owner) || !BasicCellHandler.Instance.IsCell(cell) ||
             cell.shape.width != 1 || cell.shape.height != 2) return false;
 
         // The output bank only takes cells the machine ejects. Native decoding restores children by unchecked inventory

@@ -12,7 +12,7 @@ public sealed class ModuleBayExpansionTests
     [Test]
     public void MaxStage_IsNoneForLowTiersOneForMiddleTiersAndTwoFor256K()
     {
-        var stages = StorageCellTier.All.Select(ModuleBayExpansion.MaxStage).ToArray();
+        var stages = StorageTier.All.Select(ModuleBayExpansion.MaxStage).ToArray();
 
         Assert.That(stages, Is.EqualTo(new[] { 0, 0, 1, 1, 2 }));
     }
@@ -20,14 +20,14 @@ public sealed class ModuleBayExpansionTests
     [Test]
     public void CanExpand_StopsAtTheTierLimitAndFitsAllowsReachingIt()
     {
-        var tier16K = StorageCellTier.All[2];
+        var tier16K = StorageTier.All[2];
 
         Assert.That(ModuleBayExpansion.CanExpand(0, tier16K), Is.True);
         Assert.That(ModuleBayExpansion.CanExpand(1, tier16K), Is.False);
         Assert.That(ModuleBayExpansion.CanExpand(-1, tier16K), Is.False);
         Assert.That(ModuleBayExpansion.Fits(1, tier16K), Is.True);
         Assert.That(ModuleBayExpansion.Fits(2, tier16K), Is.False);
-        Assert.That(ModuleBayExpansion.CanExpand(0, StorageCellTier.All[0]), Is.False);
+        Assert.That(ModuleBayExpansion.CanExpand(0, StorageTier.All[0]), Is.False);
     }
 
     [TestCase(0, 26)]
@@ -46,7 +46,7 @@ public sealed class ModuleBayExpansionTests
     public void Apply_RestoresThePriorStageWhenTheFinalValidationFails()
     {
         var calls = new System.Collections.Generic.List<string>();
-        Assert.Throws<InvalidOperationException>(new Action(() => ModuleBayExpansion.Apply(0, StorageCellTier.All[2],
+        Assert.Throws<InvalidOperationException>(new Action(() => ModuleBayExpansion.Apply(0, StorageTier.All[2],
             (shape, _) => calls.Add("shape:" + shape), stage => calls.Add("stage:" + stage),
             () =>
             {
@@ -66,7 +66,7 @@ public sealed class ModuleBayExpansionTests
     {
         var shapes = new System.Collections.Generic.List<string>();
         var stageWrites = 0;
-        Assert.Throws<InvalidOperationException>(new Action(() => ModuleBayExpansion.Apply(0, StorageCellTier.All[2],
+        Assert.Throws<InvalidOperationException>(new Action(() => ModuleBayExpansion.Apply(0, StorageTier.All[2],
             (shape, _) => shapes.Add(shape), _ =>
             {
                 stageWrites++;

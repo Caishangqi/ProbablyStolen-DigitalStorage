@@ -101,7 +101,7 @@ internal static class ItemContentRepairRules
     internal static bool IsInstalledComponent(string? componentId, int componentCount, bool locked,
         bool correctSlot, string? hostId, int hostCount, bool sameComponent)
     {
-        var tier = StorageCellTier.FromComponentId(componentId);
+        var tier = StorageTier.FromComponentId(componentId);
         return tier != null && componentCount == 1 && locked && correctSlot && hostCount == 1 && sameComponent &&
             string.Equals(hostId, tier.CellId, StringComparison.Ordinal);
     }

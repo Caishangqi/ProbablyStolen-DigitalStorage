@@ -10,7 +10,9 @@ using ProbablyStolen.DigitalStorage.Client.Ui;
 using ProbablyStolen.DigitalStorage.Common.Application.Events;
 using ProbablyStolen.DigitalStorage.Platform.Client;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
+using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Fluids;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.StorageTerminal;
+using ProbablyStolen.DigitalStorage.Platform.Compatibility;
 using ProbablyStolen.DigitalStorage.Platform.Events;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
 using ProbablyStolen.DigitalStorage.Platform.Network;
@@ -97,7 +99,7 @@ internal sealed class TerminalItem
             var storage = new StorageTerminalServices(_text, _view,
                 () => _networkPower.BeginTerminalRead(item),
                 (entry, pieces, operation) =>
-                    _networkPower.ExtractPiecesToPlayer(item, entry.Key, pieces, _view.ExtractionPreference, operation),
+                    _networkPower.ExtractPiecesToPlayer(item, entry.Item, pieces, _view.ExtractionPreference, operation),
                 (batch, target, operation) => _networkPower.ExtractBatch(item, batch, target, operation),
                 TerminalFeatures.AttributeCaptures,
                 (items, diagnostic) => _networkPower.StoreSelected(item, items, diagnostic),
@@ -105,7 +107,8 @@ internal sealed class TerminalItem
                 (sources, amount, checkCapacity) => _networkPower.StoreRefusals(item, sources, amount, checkCapacity),
                 RenderStoredTooltip,
                 _logs.Ui, _identityLogEnabled, _logs.Storage, _events.Subscribe, _search, _transfers,
-                _decorations, _modId, _readDragBadgeStyle, _networkPower.Storage.InventoryPolicies);
+                _decorations, _modId, _readDragBadgeStyle, _networkPower.Storage.InventoryPolicies,
+                GamePatchStatus.IsActive(GameFeature.FluidStorage) ? container => new FluidActionPort(_networkPower.Storage, item, container) : null);
             new TerminalWindow(_registry, storage, _view, _testViewEnabled, _icons, _slotMetrics).Attach(item);
             new TerminalItemDrop(item, (sources, amount) => _networkPower.StoreRefusals(item, sources, amount, amount.HasValue),
                 (source, amount) => _networkPower.StoreSingle(item, source, amount), _text,

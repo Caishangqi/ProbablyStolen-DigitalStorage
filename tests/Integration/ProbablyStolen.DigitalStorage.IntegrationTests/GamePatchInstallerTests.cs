@@ -51,6 +51,36 @@ internal sealed class GamePatchInstallerTests
     }
 
     [Test]
+    public void MembersOnly_IsActiveWhenEveryMemberIsPresentAndPatchesNothing()
+    {
+        var applier = new RecordingApplier();
+        var results = GamePatchInstaller.Install(new[]
+        {
+            GamePatchGroup.MembersOnly(GameFeature.FluidStorage, GamePatchTier.Core,
+                new (string, Func<bool>)[] { ("Game.liquids", () => true), ("Game.write", () => true) }),
+        }, applier);
+
+        Assert.That(results.Single().State, Is.EqualTo(GamePatchState.Applied));
+        Assert.That(applier.Applied, Is.Empty);
+        Assert.That(GamePatchStatus.IsActive(GameFeature.FluidStorage), Is.True);
+    }
+
+    [Test]
+    public void MembersOnly_StaysOffWithAMissingMemberAndNeedsAtLeastOne()
+    {
+        var results = GamePatchInstaller.Install(new[]
+        {
+            GamePatchGroup.MembersOnly(GameFeature.FluidStorage, GamePatchTier.Core,
+                new (string, Func<bool>)[] { ("Game.liquids", () => true), ("Game.gone", () => false) }),
+        }, new RecordingApplier());
+
+        Assert.That(results.Single().Missing, Is.EqualTo(new[] { "Game.gone" }));
+        Assert.That(GamePatchStatus.IsActive(GameFeature.FluidStorage), Is.False);
+        Assert.Throws<ArgumentException>(new Action(() =>
+            GamePatchGroup.MembersOnly(GameFeature.FluidStorage, GamePatchTier.Core, Array.Empty<(string, Func<bool>)>())));
+    }
+
+    [Test]
     public void Install_TreatsAFalseOrThrowingRequirementAndAFailedLookupAsMissing()
     {
         var applier = new RecordingApplier();

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
+using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Platform.Background;
@@ -22,14 +23,16 @@ internal sealed class TerminalFirstLayout : IDisposable
     private readonly TerminalSortOrder _order;
     private readonly TerminalSortDirection _direction;
     private readonly StorageViewPlan _plan;
+    private readonly Predicate<KeyType> _shown;
     private BackgroundBatch? _batch;
     private StorageMenu? _menu;
     private bool _finished;
 
     private TerminalFirstLayout(IReadOnlyList<TerminalEntry> entries, bool storageUnavailable, TerminalSortOrder order,
-        TerminalSortDirection direction, StorageViewPlan plan)
+        TerminalSortDirection direction, StorageViewPlan plan, Predicate<KeyType> shown)
     {
         _plan = plan;
+        _shown = shown;
         _snapshot = new TerminalInventorySnapshot(true, entries, storageUnavailable);
         _order = order;
         _direction = direction;
@@ -37,10 +40,11 @@ internal sealed class TerminalFirstLayout : IDisposable
 
     internal static TerminalFirstLayout? TryStart(IReadOnlyList<TerminalEntry> entries, bool storageUnavailable,
         TerminalSortOrder order, TerminalSortDirection direction,
-        StorageViewPlan plan, long queuedAt, string modId, Func<string, Action<CancellationToken>, bool> schedule)
+        StorageViewPlan plan, Predicate<KeyType> shown, long queuedAt, string modId,
+        Func<string, Action<CancellationToken>, bool> schedule)
     {
         var job = new TerminalFirstLayout(entries, storageUnavailable, order, direction,
-            plan ?? throw new ArgumentNullException(nameof(plan)));
+            plan ?? throw new ArgumentNullException(nameof(plan)), shown ?? throw new ArgumentNullException(nameof(shown)));
         job._batch = BackgroundBatch.TryStart(Lane, 1, job.Run, queuedAt, Stopwatch.Frequency, modId, schedule);
         return job._batch == null ? null : job;
     }
@@ -67,7 +71,7 @@ internal sealed class TerminalFirstLayout : IDisposable
     }
 
     private void Run(int chunk, Action checkCancellation) =>
-        Volatile.Write(ref _menu, StorageMenu.BuildSnapshot(_snapshot, _order, _direction, _plan, checkCancellation));
+        Volatile.Write(ref _menu, StorageMenu.BuildSnapshot(_snapshot, _order, _direction, _plan, _shown, checkCancellation));
 
     internal sealed class Result
     {

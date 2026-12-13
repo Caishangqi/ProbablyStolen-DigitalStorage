@@ -19,21 +19,21 @@ public sealed class StorageCellDisassemblyRecipe
         _component = component ?? throw new ArgumentNullException(nameof(component));
     }
 
-    /// <summary>Allows one correctly sized component into an empty, unmounted housing.</summary>
+    /// <summary>Allows one correctly sized component into an empty, unmounted housing of any family.</summary>
     public bool CanAssemble(string? housingId, int housingCount, string? componentId,
         int componentCount, int width, int height, bool occupied, bool mounted) =>
-        string.Equals(housingId, HousingId, StringComparison.Ordinal) && housingCount == 1 &&
+        CellFamily.OfHousing(housingId) != null && housingCount == 1 &&
         _component.IsStorageComponent(componentId) && componentCount == 1 &&
         width == 1 && height == 2 && !occupied && !mounted;
 
-    /// <summary>Requires exactly one original component inside one assembled cell.</summary>
+    /// <summary>Requires exactly one component of the cell's own tier inside one assembled cell.</summary>
     public bool IsComplete(string? cellId, int cellCount, string? componentId, int componentCount) =>
         cellCount == 1 && componentCount == 1 && _component.IsStorageComponent(componentId) &&
-        StorageCellTier.FromCellId(cellId) is { } tier && tier == StorageCellTier.FromComponentId(componentId);
+        CellFamily.OfCell(cellId)?.TierOfCell(cellId) is { } tier && tier == StorageTier.FromComponentId(componentId);
 
-    /// <summary>Recognizes an empty housing without changing inconsistent objects.</summary>
+    /// <summary>Recognizes an empty housing of any family without changing inconsistent objects.</summary>
     public bool IsHousing(string? identifier, int count, bool occupied) =>
-        string.Equals(identifier, HousingId, StringComparison.Ordinal) && count == 1 && !occupied;
+        CellFamily.OfHousing(identifier) != null && count == 1 && !occupied;
 
     /// <summary>Requires a complete cell, an unlocked component, and no machine bay mounting.</summary>
     public bool CanDisassemble(string? cellId, int cellCount, string? componentId, int componentCount,

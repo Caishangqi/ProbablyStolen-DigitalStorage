@@ -50,18 +50,20 @@ internal sealed class EntryAttributeReader
         complete = true;
         if (names.Count == 0) return EntryAttributes.Empty;
         var captures = _captures.Where(capture => names.Contains(capture.Name)).ToArray();
-        var values = new Dictionary<ItemKey, IReadOnlyDictionary<string, long>>();
+        var values = new Dictionary<Key, IReadOnlyDictionary<string, long>>();
         foreach (var entry in entries)
         {
-            if (!_cache.TryGetValue(entry.Key, out var read))
+            // Attributes are read from item samples; liquids have none.
+            if (entry.Key is not ItemKey item) continue;
+            if (!_cache.TryGetValue(item, out var read))
             {
-                read = ReadOne(entry.Key, captures);
+                read = ReadOne(item, captures);
                 // A value that could not be read yet, for example before the store loads, is read again next time.
-                if (read.Count == captures.Length) _cache[entry.Key] = read;
+                if (read.Count == captures.Length) _cache[item] = read;
                 else complete = false;
             }
 
-            values[entry.Key] = read;
+            values[item] = read;
         }
 
         return new EntryAttributes(values);

@@ -37,7 +37,7 @@ internal sealed class LegacyMigration
         int pending = 0, failed = 0;
         foreach (var cell in StoredScans.Everything(EmporiumEntry.Instance).Where(item => CellPages.Tabs(item) != null).ToArray())
         {
-            if (StorageCellTier.FromCellId(cell.identifier) == null || !IsPending(cell)) continue;
+            if (StorageTier.FromCellId(cell.identifier) == null || !IsPending(cell)) continue;
             pending++;
             if (!TryMigrate(cell)) failed++;
         }
@@ -64,7 +64,7 @@ internal sealed class LegacyMigration
     /// </summary>
     internal bool TryMigrate(GameItem cell)
     {
-        if (StorageCellTier.FromCellId(cell.identifier) == null || !IsPending(cell) || !_running.Add(cell)) return true;
+        if (StorageTier.FromCellId(cell.identifier) == null || !IsPending(cell) || !_running.Add(cell)) return true;
         try
         {
             Migrate(cell);

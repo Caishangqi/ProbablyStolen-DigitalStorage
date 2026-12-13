@@ -86,8 +86,33 @@ internal readonly struct TerminalDropPreview
 }
 
 /// <summary>Receives native single/group releases before their ordinary inventory placement.</summary>
+/// <summary>
+/// The liquid side of drags over a terminal grid: a held liquid container pours on a right click, and the wheel sets how
+/// much. The terminal takes the right click and the wheel from the native drag only for such a container.
+/// </summary>
+internal interface ITerminalFluidDrop
+{
+    /// <summary>
+    /// Updates the liquid preview of the dragged items over the grid; returns true when a right click pours, which
+    /// takes the right click and the wheel from the native drag.
+    /// </summary>
+    bool Hover(IReadOnlyList<GameItem> items, bool group);
+
+    /// <summary>Drops the liquid preview once the drag leaves the grid or ends.</summary>
+    void Leave();
+
+    /// <summary>Changes the requested amount by wheel notches.</summary>
+    void Wheel(float steps);
+
+    /// <summary>Pours the items, whose native drag has already ended with each item back in place.</summary>
+    void Pour(IReadOnlyList<GameItem> items, bool group);
+}
+
 internal sealed class TerminalDropInputHandler : EmptyActionHandler
 {
+    private ITerminalFluidDrop? _fluid;
+    private bool _fluidTracking;
+    private bool _fluidHover;
     private CustomUIWindow? _window;
     private InputActionManager? _manager;
     private Func<bool>? _isCurrentSession;
@@ -124,6 +149,20 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
     private int _consumedGestureFrame = -1;
 
     internal bool OwnsGesture => _ownsGesture;
+
+    internal void SetFluidDrop(ITerminalFluidDrop? fluid)
+    {
+        LeaveFluid();
+        _fluid = fluid;
+    }
+
+    private void LeaveFluid()
+    {
+        _fluidHover = false;
+        if (!_fluidTracking) return;
+        _fluidTracking = false;
+        _fluid?.Leave();
+    }
     internal bool SuppressesViewInput => _ownsGesture || _consumedGestureFrame == Time.frameCount;
     internal bool SuppressesPrimaryClick => _primaryClicks.SuppressesClick(_ownsGesture,
         _ownsGesture && _allowsPrimaryClick?.Invoke() == true, _consumedGestureFrame == Time.frameCount);
@@ -254,6 +293,11 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
 
     protected override void OnEventPress(ISet<KeyCode> keysPressed)
     {
+        if (_fluidHover && keysPressed.Contains(KeyCode.Mouse1) && IsCurrent)
+        {
+            PourDragged();
+            return;
+        }
         if (_ownsGesture)
         {
             if (keysPressed.Contains(KeyCode.Mouse1))
@@ -281,6 +325,12 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
 
     protected override void OnEventMouseScroll(Vector2 delta)
     {
+        if (_fluidHover && !_ownsGesture && ItemMouseDragHandler.current?.IsDraggingItem == true)
+        {
+            DragWheel.Claim();
+            _fluid?.Wheel(delta.y);
+            return;
+        }
         if (_ownsGesture && !TerminalContentInputShield.IsTopmostAt(Input.mousePosition))
             _gesture?.Invoke(Gesture(PointerGesturePhase.Wheel, GestureButton.Primary, Input.mousePosition,
                 wheel: delta.y), null);
@@ -349,6 +399,34 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
         }
     }
 
+    /// <summary>
+    /// Pours the held liquid containers. The native drag ends first, with each container back where it was, so the
+    /// liquid moves the way it does for any container at rest; the right click is claimed so the drag's flip or rotation
+    /// is skipped in this frame.
+    /// </summary>
+    private void PourDragged()
+    {
+        DragWheel.ClaimPress();
+        var group = ItemMultiSelectHandler.current;
+        var single = ItemMouseDragHandler.current;
+        var items = DraggedItems(out var groupDrag, out _);
+        LeaveFluid();
+        ResetPreview();
+        ClearHint();
+        _setHighlight?.Invoke(TerminalDropHighlight.Hidden);
+        if (items.Length == 0) return;
+        try
+        {
+            var cancelled = groupDrag ? group!.Cancel() : single != null && NativeTerminalDragAccess.CancelWithoutPlacement(single);
+            _diagnostics?.Record("pour_dispatch", $"mode={(groupDrag ? "group" : "single")} selected={items.Length} native_cancelled={cancelled}");
+            if (cancelled) _fluid?.Pour(items, groupDrag);
+        }
+        catch
+        {
+            _diagnostics?.Record("pour_failed", "native_fallback=false");
+        }
+    }
+
     private void CancelLoadingRelease(ISet<KeyCode> keysReleased)
     {
         var group = ItemMultiSelectHandler.current;
@@ -414,6 +492,7 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
         if (!IsCurrent)
         {
             CancelGesture();
+            LeaveFluid();
             ResetPreview();
             ClearHint();
             _setHighlight?.Invoke(TerminalDropHighlight.Hidden);
@@ -422,6 +501,12 @@ internal sealed class TerminalDropInputHandler : EmptyActionHandler
 
         var items = DraggedItems(out var groupDrag, out var amount);
         var key = groupDrag ? ItemMultiSelectHandler.current!.key : ItemMouseDragHandler.current?.key ?? KeyCode.Mouse0;
+        if (items.Length > 0 && _fluid != null && PointerTarget(items) == "terminal")
+        {
+            _fluidTracking = true;
+            _fluidHover = _fluid.Hover(items, groupDrag);
+        }
+        else LeaveFluid();
         if (Input.GetKeyUp(key) && _releaseFrame != Time.frameCount)
         {
             _diagnostics?.Record("release_unobserved", $"registered={_manager?.actionHandlers.Contains(this)} priority={priority}");

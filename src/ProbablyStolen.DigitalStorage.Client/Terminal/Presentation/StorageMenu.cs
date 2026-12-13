@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Search;
+using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 
 namespace ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 
@@ -11,7 +12,7 @@ public sealed class StorageMenu
 {
     private readonly IncrementalUpdateHelper _updateHelper = new();
     private readonly Repo _repository = new();
-    private Dictionary<ItemKey, TerminalEntry> _previous = new();
+    private Dictionary<Key, TerminalEntry> _previous = new();
     private LinkState _linkState = LinkState.Disconnected();
     private bool _hasSnapshot;
     private bool _paused;
@@ -24,11 +25,12 @@ public sealed class StorageMenu
     /// it can run off the main thread.
     /// </summary>
     internal static StorageMenu BuildSnapshot(TerminalInventorySnapshot snapshot, TerminalSortOrder order,
-        TerminalSortDirection direction, StorageViewPlan plan, Action checkCancellation)
+        TerminalSortDirection direction, StorageViewPlan plan, Predicate<KeyType> shown, Action checkCancellation)
     {
         checkCancellation();
         var menu = new StorageMenu();
         menu.SetSort(order, direction);
+        menu.SetKeyTypes(shown);
         menu.SetPlan(plan);
         menu.BroadcastChanges(snapshot, checkCancellation);
         checkCancellation();
@@ -51,9 +53,9 @@ public sealed class StorageMenu
                 checkCancellation?.Invoke();
                 return entry.Key;
             })
-            : new Dictionary<ItemKey, TerminalEntry>();
+            : new Dictionary<Key, TerminalEntry>();
         var updates = new List<GridInventoryEntry>();
-        var removedKeys = new List<ItemKey>();
+        var removedKeys = new List<Key>();
 
         if (fullUpdate)
         {
@@ -107,7 +109,7 @@ public sealed class StorageMenu
     /// <summary>Applies absolute amounts for the supplied keys without replacing the inventory baseline.</summary>
     public bool ApplyChanges(IReadOnlyList<TerminalEntry> changes) => ApplyChanges(changes, null);
 
-    internal bool ApplyChanges(IReadOnlyList<TerminalEntry> changes, HashSet<ItemKey>? changedSamples)
+    internal bool ApplyChanges(IReadOnlyList<TerminalEntry> changes, HashSet<Key>? changedSamples)
     {
         if (!_hasSnapshot || !_linkState.IsConnected || changes.Count == 0) return false;
         var updates = new List<GridInventoryEntry>(changes.Count);
@@ -146,10 +148,10 @@ public sealed class StorageMenu
     }
 
     /// <summary>Finds the stable serial currently assigned to a key.</summary>
-    public long? GetSerial(ItemKey key) => _updateHelper.GetSerial(key);
+    public long? GetSerial(Key key) => _updateHelper.GetSerial(key);
 
     /// <summary>Finds the current key represented by a terminal entry serial.</summary>
-    public ItemKey? GetStackBySerial(long serial) => _updateHelper.GetBySerial(serial);
+    public Key? GetStackBySerial(long serial) => _updateHelper.GetBySerial(serial);
 
     /// <summary>Returns the current link state. Operation handlers still revalidate the live grid.</summary>
     public LinkState GetLinkState() => _linkState;
@@ -168,6 +170,31 @@ public sealed class StorageMenu
 
     /// <summary>Changes the repository ordering used by <see cref="GetEntries"/>.</summary>
     public void SetSort(TerminalSortOrder order, TerminalSortDirection direction) => _repository.SetSort(order, direction);
+
+    /// <inheritdoc cref="Repo.SetKeyTypes" />
+    public void SetKeyTypes(Predicate<KeyType> shown) => _repository.SetKeyTypes(shown);
+
+    /// <summary>
+    /// Sends a fill or pour of the carried container. Filling needs the bucket being dragged; pouring goes to
+    /// <paramref name="target"/> when it is a bucket and lets the network choose when it is null.
+    /// </summary>
+    public FluidTransferResult HandleInventoryAction(InventoryAction action, Key? target, long amount,
+        IFluidActionPort port, FluidPreviewStamp? stamp = null)
+    {
+        if (port == null) throw new ArgumentNullException(nameof(port));
+        if (amount <= 0) throw new ArgumentOutOfRangeException(nameof(amount), amount, "Request at least one microlitre.");
+        var bucket = target switch
+        {
+            null when action == InventoryAction.EmptyItem => (FluidBucketTarget?)null,
+            FluidBucketKey key => key.ToTarget(),
+            _ => throw new ArgumentException($"{action} cannot use target '{target?.GetId()}'.", nameof(target)),
+        };
+        return action switch
+        {
+            InventoryAction.FillItem or InventoryAction.EmptyItem => port.Transfer(action, bucket, amount, stamp),
+            _ => throw new ArgumentOutOfRangeException(nameof(action), action, "Unknown inventory action."),
+        };
+    }
 
     /// <inheritdoc cref="Repo.SetPlan" />
     public void SetPlan(StorageViewPlan plan) => _repository.SetPlan(plan);
@@ -229,14 +256,15 @@ public sealed class StorageMenu
                 !repositoryById.TryGetValue(currentGroup.Id, out var repositoryGroup) ||
                 repositoryGroup.Total <= 0 || !SameMembersInOrder(currentGroup, repositoryGroup) ||
                 currentGroup.Total <= 0) return null;
-            if (currentGroup.Members.Any(member => !Equals(GetStackBySerial(member.Serial), member.Key))) return null;
+            if (currentGroup.Members.Any(member => member.Key is not ItemKey || !Equals(GetStackBySerial(member.Serial), member.Key)))
+                return null;
 
             var request = requestedPieces ?? currentGroup.Total;
             request = Math.Min(request, currentGroup.Total);
             if (request <= 0) return null;
             foreach (var step in GroupExtractionPlan.Steps(currentGroup, request))
             {
-                steps.Add(new TerminalDragStep(currentGroup.Id, step.Member.Serial, step.Member.Key, step.Pieces));
+                steps.Add(new TerminalDragStep(currentGroup.Id, step.Member.Serial, step.Member.Item, step.Pieces));
                 totalRequested = checked(totalRequested + step.Pieces);
             }
         }

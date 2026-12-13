@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 
 namespace ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 
@@ -19,7 +20,7 @@ public sealed class ExportStock
     public ExportStock(KeyCounter available)
     {
         if (available == null) throw new ArgumentNullException(nameof(available));
-        foreach (var (key, units) in available.Snapshot().OrderBy(entry => entry.Key))
+        foreach (var (key, units) in available.ItemSnapshot().OrderBy(entry => entry.Key))
         {
             if (units <= 0) continue;
             _units.Add(key, units);

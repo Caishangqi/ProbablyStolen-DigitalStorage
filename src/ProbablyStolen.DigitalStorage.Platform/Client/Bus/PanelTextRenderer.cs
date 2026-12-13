@@ -25,6 +25,7 @@ internal static class PanelTextRenderer
                 PanelTone.Title => builder.Title(value),
                 PanelTone.Status => builder.Status(value),
                 PanelTone.Warning => builder.Warning(value),
+                PanelTone.Caution => builder.Caution(value),
                 PanelTone.Muted => builder.Section(value),
                 PanelTone.Hint => builder.Hint(value),
                 _ => builder.Detail(value)
