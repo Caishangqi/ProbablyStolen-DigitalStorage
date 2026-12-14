@@ -28,8 +28,8 @@ internal abstract class SubScreen : ITerminalBackHandler, ITerminalScreen
     /// <summary>The status message key shown on the view when this page cannot be opened.</summary>
     internal virtual string UnavailableKey => DefaultUnavailableKey;
 
-    internal virtual bool FitsContent => false;
-    internal virtual bool FitsContentHeight => FitsContent;
+    internal virtual float MinimumContentWidth => 0f;
+    internal virtual bool FitsContentHeight => false;
 
     /// <summary>The terminal window this page belongs to.</summary>
     protected TerminalWindowHost Window { get; }

@@ -57,34 +57,33 @@ internal sealed class NativeWindowSizer : MonoBehaviour
             return;
         }
 
-        // Native window roots need not fill the screen or use a centered origin.
+        // Keep the complete design footprint at native scale. If it exceeds the game viewport, centering exposes as much
+        // of the window as possible; the viewport/screen edge clips the remainder rather than shrinking controls.
         _viewport.localPosition = new Vector3((minimum.x + maximum.x) / 2f, (minimum.y + maximum.y) / 2f, 0f);
         _viewport.sizeDelta = new Vector2(Mathf.Abs(maximum.x - minimum.x), Mathf.Abs(maximum.y - minimum.y));
-        // The window keeps its design size; only a window larger than the viewport shrinks. Side extents (the terminal
-        // docks) widen the box that is fitted and clamped, whose centre moves by half their difference. A registered
-        // dock keeps its extent while collapsed, so the window does not jump when the dock's buttons come and go.
+        // The complete frame, internal category column and external docks define the footprint for positioning.
+        // If it exceeds the viewport, the clamp centres it at native scale and the screen edge crops the remainder.
         var designWidth = Mathf.RoundToInt(window.rect.width + _leftExtent + _rightExtent);
         var designHeight = Mathf.RoundToInt(window.rect.height);
-        var scale = TerminalWindowMetrics.GetScale(width, height, canvasScale, designWidth, designHeight);
-        window.localScale = new Vector3(scale, scale, 1f);
+        window.localScale = new Vector3(TerminalWindowMetrics.NativeScale, TerminalWindowMetrics.NativeScale, 1f);
         var position = window.anchoredPosition;
-        var shift = (_leftExtent - _rightExtent) * scale / 2f;
+        var shift = (_leftExtent - _rightExtent) * TerminalWindowMetrics.NativeScale / 2f;
         window.anchoredPosition = new Vector2(
-            TerminalWindowMetrics.GetClampedOffset(position.x - shift, _viewport.rect.width, designWidth * scale) + shift,
-            TerminalWindowMetrics.GetClampedOffset(position.y, _viewport.rect.height, window.rect.height * scale));
-
+            TerminalWindowMetrics.GetClampedOffset(position.x - shift, _viewport.rect.width,
+                designWidth * TerminalWindowMetrics.NativeScale) + shift,
+            TerminalWindowMetrics.GetClampedOffset(position.y, _viewport.rect.height,
+                designHeight * TerminalWindowMetrics.NativeScale));
         if (_width == width && _height == height && _x == x && _y == y && _canvasScale == canvasScale)
         {
             return;
         }
-
         _width = width;
         _height = height;
         _x = x;
         _y = y;
         _canvasScale = canvasScale;
         _diagnostics?.Record("window_size",
-            $"design={designWidth}x{designHeight} local_scale={scale:0.###} canvas_scale={canvasScale:0.###} viewport={width}x{height}");
+            $"design={designWidth}x{designHeight} local_scale={TerminalWindowMetrics.NativeScale:0.###} canvas_scale={canvasScale:0.###} viewport={width}x{height}");
         _diagnostics?.Record("window_position",
             $"viewport_origin={x},{y} viewport_local={_viewport.rect.width:0.##}x{_viewport.rect.height:0.##} offset={window.anchoredPosition.x:0.##},{window.anchoredPosition.y:0.##} clamped=true");
     }

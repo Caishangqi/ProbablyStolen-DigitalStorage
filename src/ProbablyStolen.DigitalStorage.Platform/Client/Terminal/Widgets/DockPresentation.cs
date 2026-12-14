@@ -82,7 +82,11 @@ internal sealed class DockPresentation : MonoBehaviour
     {
         foreach (var rail in _rails) rail.Layout(fit: !rail.Cacheable);
         var model = OpenFlyout(models);
-        if (model != null) _flyout = PrepareFlyout(_rails, model, previous?.FlyoutPage(model.Identity) ?? 0);
+        if (model != null)
+        {
+            var opposingDock = OpposingPanel(_rails, model.Identity.Side);
+            _flyout = PrepareFlyout(_rails, model, previous?.FlyoutPage(model.Identity) ?? 0, opposingDock);
+        }
     }
 
     internal void Publish()
@@ -180,8 +184,10 @@ internal sealed class DockPresentation : MonoBehaviour
                 var rail = nextRails.Find(rail => rail.Side == modelToOpen.Identity.Side);
                 var requestedPage = FlyoutPage(modelToOpen.Identity);
                 var trigger = rail?.Button(modelToOpen.Identity.TriggerId);
+                var opposingDock = OpposingPanel(nextRails, modelToOpen.Identity.Side);
                 nextFlyout = trigger != null && locale == _locale && _flyout is { } shown && shown.Page == requestedPage &&
-                    shown.Matches(modelToOpen, trigger) ? shown : PrepareFlyout(nextRails, modelToOpen, requestedPage);
+                    shown.Matches(modelToOpen, trigger, opposingDock) ? shown :
+                    PrepareFlyout(nextRails, modelToOpen, requestedPage, opposingDock);
             }
             if (!CanInteract()) return;
             foreach (var rail in nextRails)
@@ -215,7 +221,11 @@ internal sealed class DockPresentation : MonoBehaviour
     private static UiFlyoutSnapshot? OpenFlyout(IReadOnlyList<UiDockSnapshot> models) =>
         models.FirstOrDefault(model => model.Flyout != null)?.Flyout;
 
-    private FlyoutRenderer? PrepareFlyout(List<DockRenderer> rails, UiFlyoutSnapshot model, int page)
+    private static RectTransform? OpposingPanel(IReadOnlyList<DockRenderer> rails, TerminalRailSide side) =>
+        rails.FirstOrDefault(rail => rail.Side != side)?.Panel;
+
+    private FlyoutRenderer? PrepareFlyout(List<DockRenderer> rails, UiFlyoutSnapshot model, int page,
+        RectTransform? opposingDockPanel)
     {
         var identity = model.Identity;
         var rail = rails.Find(rail => rail.Side == identity.Side);
@@ -223,7 +233,7 @@ internal sealed class DockPresentation : MonoBehaviour
         var candidate = new FlyoutRenderer(_window, _text, _icons, _slots, model, trigger);
         try
         {
-            if (candidate.Prepare(panel, page, id => Select(identity, id), requested =>
+            if (candidate.Prepare(panel, opposingDockPanel, page, id => Select(identity, id), requested =>
             {
                 if (!CanInteract() || !ReferenceEquals(identity, _host.Docks.OpenFlyout)) return;
                 _requestedFlyout = (identity, requested);

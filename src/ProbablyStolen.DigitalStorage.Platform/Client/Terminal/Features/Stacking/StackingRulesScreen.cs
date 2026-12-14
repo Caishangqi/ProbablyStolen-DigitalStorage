@@ -67,7 +67,8 @@ internal sealed class StackingRulesScreen : SubScreen
     public override string ScreenId => StackingFeature.RulesScreenId;
 
 
-    internal override bool FitsContent => true;
+    internal override float MinimumContentWidth => 468f;
+    internal override bool FitsContentHeight => true;
 
     // Stacking pages keep the original width; only the slot grids follow the slot size setting.
     private static float BodyWidth => TerminalWindowMetrics.GetGridWidth(ProbablyStolen.DigitalStorage.Api.Client.UiMetricsSnapshot.Default) + 36f;

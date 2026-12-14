@@ -22,6 +22,7 @@ internal sealed class FlyoutRenderer
     private readonly ModText _text;
     private readonly UiFlyoutSnapshot _model;
     private readonly RectTransform _trigger;
+    private RectTransform? _opposingDockPanel;
     private readonly UiMetricsSnapshot _slots;
     private readonly Vector3[] _corners = new Vector3[4];
     private RectTransform? _root;
@@ -45,10 +46,10 @@ internal sealed class FlyoutRenderer
     internal bool ContainsOrTrigger(Transform? target) => target != null &&
         (target.IsChildOf(_trigger) || _root != null && target.IsChildOf(_root));
 
-    internal bool ViewportChanged => _viewport != ViewportBounds(_window.Rect);
+    internal bool ViewportChanged => _viewport != ViewportBounds(_window.Rect, _opposingDockPanel, Identity.Side);
 
-    internal bool Matches(UiFlyoutSnapshot model, RectTransform trigger) => _trigger == trigger &&
-        _model.SamePresentation(model) && !ViewportChanged;
+    internal bool Matches(UiFlyoutSnapshot model, RectTransform trigger, RectTransform? opposingDockPanel) =>
+        _trigger == trigger && _opposingDockPanel == opposingDockPanel && _model.SamePresentation(model) && !ViewportChanged;
 
     internal void Publish()
     {
@@ -58,7 +59,8 @@ internal sealed class FlyoutRenderer
 
     internal void Conceal() => _staging?.Hide();
 
-    internal bool Prepare(RectTransform dockPanel, int page, Action<string> select, Action<int> changePage)
+    internal bool Prepare(RectTransform dockPanel, RectTransform? opposingDockPanel, int page, Action<string> select,
+        Action<int> changePage)
     {
         var entries = _model.Entries;
         if (entries.Count == 0) return false;
@@ -66,7 +68,8 @@ internal sealed class FlyoutRenderer
         var side = TerminalWindowMetrics.GetDockButton(_slots);
         _trigger.GetWorldCorners(_corners);
         var triggerTop = -windowRoot.InverseTransformPoint(_corners[1]).y / _window.Scale;
-        _viewport = ViewportBounds(windowRoot);
+        _opposingDockPanel = opposingDockPanel;
+        _viewport = ViewportBounds(windowRoot, opposingDockPanel, Identity.Side);
         dockPanel.GetWorldCorners(_corners);
         var dockLeft = windowRoot.InverseTransformPoint(_corners[1]).x / _window.Scale;
         var dockRight = windowRoot.InverseTransformPoint(_corners[2]).x / _window.Scale;
@@ -140,14 +143,27 @@ internal sealed class FlyoutRenderer
     }
 
     /// <summary>The viewport edges in window coordinates, with y measured downward.</summary>
-    private Vector4 ViewportBounds(RectTransform windowRoot)
+    private Vector4 ViewportBounds(RectTransform windowRoot, RectTransform? opposingDockPanel, TerminalRailSide side)
     {
         if (_window.Viewport is not { } viewport)
             return new Vector4(float.MinValue, float.MaxValue, float.MinValue, float.MaxValue);
         viewport.GetWorldCorners(_corners);
         var bottomLeft = windowRoot.InverseTransformPoint(_corners[0]);
         var topRight = windowRoot.InverseTransformPoint(_corners[2]);
-        return new Vector4(bottomLeft.x, topRight.x, -topRight.y, -bottomLeft.y) / _window.Scale;
+        var left = bottomLeft.x / _window.Scale;
+        var right = topRight.x / _window.Scale;
+        if (opposingDockPanel != null)
+        {
+            opposingDockPanel.GetWorldCorners(_corners);
+            var opposingBottomLeft = windowRoot.InverseTransformPoint(_corners[0]);
+            var opposingTopRight = windowRoot.InverseTransformPoint(_corners[2]);
+            var opposingLeft = opposingBottomLeft.x / _window.Scale;
+            var opposingRight = opposingTopRight.x / _window.Scale;
+            (left, right) = SelectionPanelLayout.ExcludeOpposingDock(left, right, side, opposingLeft,
+                opposingRight, PanelGap);
+        }
+
+        return new Vector4(left, right, -topRight.y / _window.Scale, -bottomLeft.y / _window.Scale);
     }
 
     private static void StretchToParent(RectTransform rect)

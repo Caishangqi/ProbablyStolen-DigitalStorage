@@ -32,6 +32,17 @@ public static class SelectionPanelLayout
 
     internal const int GroupPageControlHeight = 18;
 
+    /// <summary>Reserves an opposing dock and its gap from the flyout's horizontal viewport bounds.</summary>
+    internal static (float Left, float Right) ExcludeOpposingDock(float viewportLeft, float viewportRight,
+        TerminalRailSide side, float opposingDockLeft, float opposingDockRight, float panelGap)
+    {
+        if (side == TerminalRailSide.Left)
+            viewportRight = Math.Min(viewportRight, opposingDockLeft - panelGap);
+        else
+            viewportLeft = Math.Max(viewportLeft, opposingDockRight + panelGap);
+        return (viewportLeft, viewportRight);
+    }
+
     /// <summary>Places a named group within the viewport using its rail and layout preference.</summary>
     internal static (PanelGeometry Geometry, PanelPlacement Placement)? PlaceGroup(int count, TerminalRailSide side,
         UiActionGroupLayout layout, int buttonSize, int gap, int padding, float dockLeft, float dockRight, float triggerY,

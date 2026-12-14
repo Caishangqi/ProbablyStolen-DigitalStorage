@@ -20,7 +20,8 @@ internal sealed class KeyTypeSelectionScreen : SubScreen
     /// <inheritdoc />
     public override string ScreenId => KeyTypeSelectionFeature.ScreenId;
 
-    internal override bool FitsContent => true;
+    internal override float MinimumContentWidth => 384f;
+    internal override bool FitsContentHeight => true;
 
     internal override SubScreen CreateLayoutPage() => new KeyTypeSelectionScreen(Window, _hasFluidCells);
 
@@ -28,7 +29,7 @@ internal sealed class KeyTypeSelectionScreen : SubScreen
     {
         if (Window is not IKeyTypeSelectionHost host) return false;
         var text = Window.Text;
-        var width = TerminalWindowMetrics.GetGridWidth(Window.Metrics);
+        var width = 384f;
         var menu = new KeyTypeSelectionMenu(host.GetKeyTypeSelection(), _hasFluidCells);
         MachinerySection.BeginPanel(builder, text.Get(KeyTypeSelectionFeature.TitleKey), width);
         foreach (var toggle in menu.Toggles())

@@ -34,7 +34,8 @@ internal sealed class CategoryConfigScreen : SubScreen
 
     public override string ScreenId => CategoryTerminalFeature.ConfigScreenId;
 
-    internal override bool FitsContent => true;
+    internal override float MinimumContentWidth => 468f;
+    internal override bool FitsContentHeight => true;
 
     protected override bool BuildContent(UiComposition builder)
     {

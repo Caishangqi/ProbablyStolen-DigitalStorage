@@ -322,7 +322,7 @@ internal sealed class ItemPartitionBoard : IPartitionBoard, IRuleDetailHost
         _buildingRuleScreen = screen;
         try
         {
-            var width = RuleDetailPanel.WidthFor(_window.BodyWidth);
+            var width = RuleDetailPanel.WidthFor(384f);
             var key = _draft.At(_detailSlot)?.DisplayKey;
             MachinerySection.BeginPanel(builder, _text.Get("partition_rule_title"), width);
             panel.Build(builder, _detail, _detailSample, key, Picture(key), width);

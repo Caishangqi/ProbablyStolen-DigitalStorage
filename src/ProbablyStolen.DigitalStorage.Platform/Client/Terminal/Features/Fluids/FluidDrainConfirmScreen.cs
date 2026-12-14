@@ -36,14 +36,15 @@ internal sealed class FluidDrainConfirmScreen : SubScreen
     /// <inheritdoc />
     public override string ScreenId => FluidEntryFeature.DrainScreenId;
 
-    internal override bool FitsContent => true;
+    internal override float MinimumContentWidth => 384f;
+    internal override bool FitsContentHeight => true;
 
     internal override SubScreen CreateLayoutPage() => new FluidDrainConfirmScreen(Window, _port, _buckets) { _result = _result };
 
     protected override bool BuildContent(UiComposition builder)
     {
         var text = Window.Text;
-        var width = TerminalWindowMetrics.GetGridWidth(Window.Metrics);
+        var width = 384f;
         var present = _buckets.Select(key => (Key: key, Detail: _port.Describe(key))).Where(pair => pair.Detail != null)
             .Select(pair => (pair.Key, Detail: pair.Detail!)).ToArray();
         var total = present.Aggregate(0L, (sum, pair) => checked(sum + pair.Detail.Bucket.Contents.Total));

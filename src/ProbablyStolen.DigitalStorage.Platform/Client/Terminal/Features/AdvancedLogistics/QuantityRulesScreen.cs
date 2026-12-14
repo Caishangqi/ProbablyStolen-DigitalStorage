@@ -53,7 +53,8 @@ internal sealed class QuantityRulesScreen : SubScreen
 
     public override string ScreenId => AdvancedLogisticsFeature.ScreenId;
 
-    internal override bool FitsContent => true;
+    internal override float MinimumContentWidth => 468f;
+    internal override bool FitsContentHeight => true;
 
     internal override bool HasTransientInteraction => _dropdown?.IsOpen == true;
 
@@ -74,7 +75,7 @@ internal sealed class QuantityRulesScreen : SubScreen
         if (read.Config == null) _session.Editor = null;
         else _session.Editor ??= new QuantityRuleEditor(read.Config.NodeOf(_ruleId));
 
-        var width = RuleDetailPanel.WidthFor(TerminalWindowMetrics.GetGridWidth(_owner.Metrics));
+        var width = RuleDetailPanel.WidthFor(384f);
         MachinerySection.BeginPanel(builder, text.Get("bus_quantity_rules_title"), width);
         if (_session.Editor is not { } editor)
         {

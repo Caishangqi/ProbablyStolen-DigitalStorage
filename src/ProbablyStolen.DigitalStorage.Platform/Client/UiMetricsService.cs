@@ -151,8 +151,7 @@ internal sealed class UiMetricsService
 
     private UiMetricsSnapshot Resolve(SizeTier? slot = null, IconMarginTier? margin = null, SizeTier? dock = null)
     {
-        var (width, height, scale) = _viewport();
         return TerminalWindowMetrics.Resolve(slot ?? _settings.SlotSize, margin ?? _settings.IconMargin,
-            dock ?? _settings.DockButtonSize, width, height, scale);
+            dock ?? _settings.DockButtonSize);
     }
 }

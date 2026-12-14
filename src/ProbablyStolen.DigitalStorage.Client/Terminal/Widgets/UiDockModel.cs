@@ -153,7 +153,7 @@ public sealed class UiDockModel
             {
                 var choices = views.Select(view => new UiDockEntry(view.TerminalName,
                     new UiActionAppearance(view.IconKey, view.TranslationKey), view.TerminalName == context.CurrentTerminal)).ToList();
-                flyout = new UiFlyoutSnapshot(open!, UiActionGroupLayout.Default, choices);
+                flyout = new UiFlyoutSnapshot(open!, UiActionGroupLayout.InwardHorizontalFirst, choices);
             }
         }
         return new UiDockSnapshot(dock.Side, _registry.DockTitleKey(dock, context), entries, flyout);

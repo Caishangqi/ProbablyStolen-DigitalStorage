@@ -8,6 +8,21 @@ namespace ProbablyStolen.DigitalStorage.Client.Tests.Terminal;
 public sealed class ActionGroupLayoutTests
 {
     [Test]
+    public void PlaceGroup_ReservesTheOpposingRailAndItsSingleGap()
+    {
+        var bounds = SelectionPanelLayout.ExcludeOpposingDock(0, 600, TerminalRailSide.Left,
+            opposingDockLeft: 195, opposingDockRight: 247, panelGap: 4);
+        Assert.That(bounds, Is.EqualTo((0f, 191f)));
+
+        var result = SelectionPanelLayout.PlaceGroup(2, TerminalRailSide.Left, UiActionGroupLayout.InwardHorizontalFirst,
+            40, 3, 6, dockLeft: 80, dockRight: 132, triggerY: 124,
+            viewportLeft: bounds.Left, viewportRight: bounds.Right, viewportTop: 0, viewportBottom: 600, panelGap: 4)!.Value;
+
+        Assert.That(result.Placement.X, Is.EqualTo(136f));
+        Assert.That(result.Placement.X + result.Geometry.Width, Is.LessThanOrEqualTo(bounds.Right));
+    }
+
+    [Test]
     public void PlaceGroup_LeftDefaultFitsOutwardExactlyAndCentresShortFinalColumn()
     {
         var result = SelectionPanelLayout.PlaceGroup(5, TerminalRailSide.Left, UiActionGroupLayout.Default,

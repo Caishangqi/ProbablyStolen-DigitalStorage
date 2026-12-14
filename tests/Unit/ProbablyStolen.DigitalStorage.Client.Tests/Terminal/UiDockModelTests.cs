@@ -186,6 +186,9 @@ public sealed class UiDockModelTests
 
         Assert.That(FlyoutEntries(_docks, context, TerminalRailSide.Left).Select(entry => (entry.Id, entry.Selected)),
             Is.EqualTo(new[] { ("storage", true), ("test", false) }));
+        Assert.That(Rail(_docks, context, TerminalRailSide.Left).Flyout!.Layout,
+            Is.EqualTo(UiActionGroupLayout.InwardHorizontalFirst),
+            "The shared terminal chooser uses the inward layout when its outward area is constrained.");
         SelectOpen(_docks, context, "test");
 
         Assert.That(commands.Calls, Is.EqualTo(new[] { "switch:test" }));

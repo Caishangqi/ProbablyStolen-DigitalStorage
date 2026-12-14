@@ -74,7 +74,7 @@ internal sealed class FluidSlotScreen : SubScreen
     protected override bool BuildContent(UiComposition builder)
     {
         var text = Window.Text;
-        var width = RuleDetailPanel.WidthFor(TerminalWindowMetrics.GetGridWidth(Window.Metrics));
+        var width = RuleDetailPanel.WidthFor(384f);
         _dropdown ??= new PopupDropdown(Window.CustomWindow, text,
             (label, query) => label.IndexOf(query, StringComparison.CurrentCultureIgnoreCase) >= 0);
         if (_owner.Editor is not { Selected: { } slot } editor)

@@ -40,11 +40,6 @@ public static class TerminalWindowMetrics
     public const int ViewportMargin = 40;
     /// <summary>Gets the correction from doubled machinery controls to native window coordinates.</summary>
     public const float NativeScale = 0.5f;
-    /// <summary>Gets the maximum width as a fraction of the game viewport.</summary>
-    public const float MaximumWidthFraction = 0.4f;
-    /// <summary>Gets the maximum height as a fraction of the game viewport.</summary>
-    public const float MaximumHeightFraction = 0.95f;
-
     /// <summary>Gets the grid width in design units.</summary>
     public static int GetGridWidth(UiMetricsSnapshot slots) => Columns * Slot(slots) + (Columns - 1) * CellSpacing;
 
@@ -109,46 +104,14 @@ public static class TerminalWindowMetrics
         return Math.Max(MinimumRows, possibleRows * quarter / 4);
     }
 
-    /// <summary>
-    /// Gets the largest size up to <paramref name="requested"/> whose window fits the viewport at native scale with the
-    /// minimum rows. <see cref="SizeTier.Default"/> is the floor; when even that does not fit, the window shrinks
-    /// through <see cref="GetScale(float, float, float, int, int)"/>. An unknown viewport keeps the request.
-    /// </summary>
-    public static SizeTier ResolveTier(SizeTier requested, float viewportWidth, float viewportHeight,
-        float canvasScale)
+    /// <summary>Creates metrics for the requested display sizes without reducing them to fit the viewport.</summary>
+    public static UiMetricsSnapshot Resolve(SizeTier requested, IconMarginTier margin, SizeTier dock)
     {
         if (!Enum.IsDefined(typeof(SizeTier), requested)) throw new ArgumentOutOfRangeException(nameof(requested));
-        for (var tier = requested; tier > SizeTier.Default; tier--)
-        {
-            var slots = UiMetricsSnapshot.Create(tier, tier, IconMarginTier.Standard, SizeTier.Default);
-            if (GetScale(viewportWidth, viewportHeight, canvasScale, GetWidth(slots, 0), GetHeight(slots, MinimumRows)) >=
-                NativeScale)
-                return tier;
-        }
-
-        return SizeTier.Default;
+        return UiMetricsSnapshot.Create(requested, requested, margin, dock);
     }
 
-    /// <summary>Gets the measurements of a requested slot size, margin and dock button size on the given viewport.</summary>
-    public static UiMetricsSnapshot Resolve(SizeTier requested, IconMarginTier margin, SizeTier dock, float viewportWidth,
-        float viewportHeight, float canvasScale) =>
-        UiMetricsSnapshot.Create(requested, ResolveTier(requested, viewportWidth, viewportHeight, canvasScale), margin, dock);
-
-    /// <summary>Fits a window of the given design width and height; only windows larger than the viewport shrink.</summary>
-    public static float GetScale(float viewportWidth, float viewportHeight, float canvasScale, int width, int height)
-    {
-        if (!IsPositiveFinite(viewportWidth) || !IsPositiveFinite(viewportHeight) ||
-            !IsPositiveFinite(canvasScale) || width <= 0 || height <= 0)
-        {
-            return NativeScale;
-        }
-
-        var widthScale = viewportWidth / width / canvasScale * MaximumWidthFraction;
-        var heightScale = viewportHeight / height / canvasScale * MaximumHeightFraction;
-        return Math.Min(NativeScale, Math.Min(widthScale, heightScale));
-    }
-
-    /// <summary>Clamps a centered window offset so the full window remains inside its viewport.</summary>
+    /// <summary>Gets the window position offset that keeps it inside the viewport when possible and centres overflow.</summary>
     public static float GetClampedOffset(float offset, float viewportLength, float windowLength, float margin = 0)
     {
         if (!IsPositiveFinite(viewportLength) || !IsPositiveFinite(windowLength) ||
@@ -158,7 +121,8 @@ public static class TerminalWindowMetrics
         }
 
         var padding = IsPositiveFinite(margin) ? margin : 0;
-        var limit = Math.Max(0, (viewportLength - windowLength) / 2 - padding);
+        var excess = Math.Abs(viewportLength - windowLength) / 2;
+        var limit = windowLength <= viewportLength ? Math.Max(0, excess - padding) : excess;
         return Math.Max(-limit, Math.Min(limit, offset));
     }
 

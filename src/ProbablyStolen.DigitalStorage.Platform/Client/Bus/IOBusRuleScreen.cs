@@ -55,7 +55,8 @@ internal sealed class IOBusRuleScreen : SubScreen, IRuleDetailHost
 
     public override string ScreenId => IOBusTerminalFeature.RuleScreenId;
 
-    internal override bool FitsContent => true;
+    internal override float MinimumContentWidth => 468f;
+    internal override bool FitsContentHeight => true;
 
     /// <summary>Gets the identifier of the item rule being edited, or null for a global rule.</summary>
     internal string? ItemRuleId => _global ? null : Stored.RuleId;
@@ -72,7 +73,7 @@ internal sealed class IOBusRuleScreen : SubScreen, IRuleDetailHost
         {
             _dropdown = new PopupDropdown(Window.CustomWindow, Window.Text,
                 (text, query) => text.IndexOf(query, StringComparison.CurrentCultureIgnoreCase) >= 0);
-            var width = RuleDetailPanel.WidthFor(TerminalWindowMetrics.GetGridWidth(_owner.Metrics));
+            var width = RuleDetailPanel.WidthFor(384f);
             MachinerySection.BeginPanel(builder, Window.Text.Get("partition_rule_title"), width);
             _panel.Build(builder, _rule, Sample, Stored.DisplayKey, _owner.RulePicture(Stored), width);
             builder.End();

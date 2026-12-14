@@ -73,7 +73,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
 
     public override string ScreenId => IOBusTerminalFeature.SlotScreenId;
 
-    internal override bool FitsContent => true;
+    internal override bool FitsContentHeight => true;
 
     private BusDraft Draft => _owner.Draft;
 

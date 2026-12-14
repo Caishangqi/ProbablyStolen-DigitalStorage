@@ -16,7 +16,8 @@ internal static class NativeWindowLayer
     /// <summary>
     /// Moves the window under a private viewport in <c>RenderHandler.windowRoot</c>. Native dragged ghosts and lore are
     /// drawn in <c>overlayRoot</c>, above that layer, so a dragged item stays visible over the window instead of being
-    /// covered by it. Returns the viewport, or null when the native layer is unavailable and the window is unchanged.
+    /// covered by it. The window stays at native scale; if it exceeds the viewport, the screen edge crops the overflow.
+    /// Returns the viewport, or null when the native layer is unavailable and the window is unchanged.
     /// </summary>
     /// <param name="window">The window to move.</param>
     /// <param name="viewportName">The viewport object name.</param>
@@ -58,8 +59,8 @@ internal static class NativeWindowLayer
         }
 
         var drag = window.root.AddComponent<UIDragHandler>();
-        // The window layer's canvas scales differently from the overlay; NativeWindowSizer fits and clamps the window,
-        // so the drag handler does not clamp.
+        // so the drag handler does not clamp. NativeWindowSizer keeps the window at native scale and repositions it
+        // against the viewport; oversized content is naturally cropped by the screen boundary.
         drag.ignoreClamp = true;
         drag.moveFrontObjects = new List<GameObject> { viewport.gameObject };
         if (window.frame != null) window.frame.dragHandle = drag;
