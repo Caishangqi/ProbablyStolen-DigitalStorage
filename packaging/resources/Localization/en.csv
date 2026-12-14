@@ -433,7 +433,7 @@ partition_issue_unsupportedoperator,A condition uses an unsupported comparison.
 partition_issue_missingvalue,Fill in every value.
 partition_input_number_required,Enter a whole number.
 partition_input_number_invalid,Enter a whole number from -9223372036854775808 to 9223372036854775807.
-partition_input_range_reversed,The lower bound must be at most the upper bound.
+partition_input_range_reversed,The lower bound can't be greater than the upper bound.
 partition_issue_invalidvalue,A value is not valid.
 partition_issue_duplicateruleid,Duplicate rule.
 partition_issue_invalidslot,Invalid rule position.
@@ -675,8 +675,8 @@ bus_scheduling_default,Default
 bus_scheduling_default_desc,Start with the first entry and send as much as possible before trying the next.
 bus_scheduling_round_robin,Round Robin
 bus_scheduling_round_robin_desc,Start after the last entry that moved items.
-bus_import_scheduling_default_desc,Visit marked slots in queue order during the day.
-bus_import_scheduling_round_robin_desc,Rotate the starting connection slot between runs.
+bus_import_scheduling_default_desc,"During the day, process slots in the order they're queued."
+bus_import_scheduling_round_robin_desc,Rotate which connection slot is checked first.
 bus_scheduling_random,Random
 bus_scheduling_random_desc,Start at a random entry each time.
 bus_info_scheduling,Mode: {0}
@@ -757,8 +757,8 @@ bus_state_out_of_stage,Beyond the current stage
 bus_state_unlinked,Not linked
 bus_status_config_unreadable,Configuration unreadable: the bus is idle and the panel is read-only
 bus_status_rules_dropped,Some saved rules could not be read and were removed. The next change saves the list without them.
-bus_status_config_recovery_pending,These settings could not be read. The bus will try to save empty settings.
-bus_status_config_recovery_failed,Empty settings could not be saved. Reopen the panel to retry.
+bus_status_config_recovery_pending,Can't read the bus settings. The bus will try to save a blank configuration.
+bus_status_config_recovery_failed,Couldn't save the blank configuration. Reopen the panel to try again.
 bus_target_tip,Hold and drag onto a grid to link; right click: clear link
 bus_info_state,State: {0}
 bus_info_history,History:
@@ -1153,6 +1153,6 @@ fluid_partition_remove,Remove rule slot
 fluid_partition_search,Search liquids
 network_card_fluid,Fluid Operations
 network_fluid_basic_title,Fluid Storage Basics
-network_fluid_basic_desc,"Get an empty 1k Fluid Storage Cell. Afterward, the Data Scientist tries to stock one Fluid Cell Housing on every visit."
+network_fluid_basic_desc,Get an empty 1k Fluid Storage Cell. The Data Scientist will try to stock one Fluid Cell Housing on each visit.
 network_fluid_planned_title,Coming later
 network_fluid_planned_desc,This upgrade isn't available to buy yet.

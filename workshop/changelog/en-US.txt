@@ -1,11 +1,11 @@
-1.3.6
+1.3.13
 
-Digital Storage now stores liquids alongside items in the terminal grid. Use Shown types to filter the view.
+Import Buses now support round-robin scheduling, and item rules can compare numeric tag values.
 
-- Unlock Fluid Storage Basics in Wild's Digital Storage tab to get a 1k Fluid Storage Cell, or fit a storage component into a Fluid Cell Housing. Use a liquid sample at the workbench to make a recipe rule, then install the cell in a drive on a powered network.
-- Drag a container of liquid over the terminal grid, scroll to set the amount, and right-click to pour. To fill a container from a bucket, drag the container onto its card and release the left mouse button.
-- Fluid cells support Type Limit and Equal Distribution Modules. Hover over a cell to see filled bucket slots, configured rule slots, and the storage format. The in-game guide has a new section on fluids.
-- Fixed terminal window sizing and the view chooser layout.
-- Added support for DS Stocking 0.8.0 refill scans. Buses now respond to stack changes in Probably Industrial inventories.
-- The public API is now 5.1.
-- Item cells in the old v1 format are now locked. If you still use these cells, back up your save and use mod version 0.4.0 to convert them and save before upgrading.
+- Round Robin changes which Import Bus connection slot goes first. The default mode still processes queued slots in order during the day.
+- If a bus can't read its saved configuration, it tries to save a blank one. Reopen the panel to try again if saving fails.
+- Partitions, Import and Export Buses, and custom terminal categories can compare integer tag values or match a range. Existing text rules still match the original text.
+- The Data Scientist now tries to stock a terminal on every visit. After you unlock Fluid Storage Basics, the Data Scientist also tries to stock one Fluid Cell Housing per visit.
+- Dragging an item over a gap in the partition rule grid no longer highlights the first slot. Stacking rule pages can now fit narrower windows.
+- Fluid slots now show quantities in volume units, and the droplet icon has been updated.
+- Verbose transfer logs now show how long bus processing takes per frame and how long export transfers take.
