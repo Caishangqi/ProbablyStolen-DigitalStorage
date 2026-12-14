@@ -44,6 +44,14 @@ class ManualAssetTests(unittest.TestCase):
                 self.assertIn("<color=#9C3738>", text["manual_cells_remove"])
                 self.assertIn("manual_rule_conditions_heading", keys)
 
+    def test_fluid_chapter_links_from_the_contents_through_transfers(self):
+        pages = {page["name"]: page["elements"] for page in self.book["pages"]}
+        for source, target in (("toc", "fluid_storage"), ("fluid_storage", "fluid_rules"),
+                               ("fluid_rules", "fluid_terminal"), ("terminal", "fluid_terminal")):
+            with self.subTest(source=source, target=target):
+                actions = {element.get("action") for element in pages[source] if element["type"] == "button"}
+                self.assertIn(f"goto:{target}", actions)
+
     def test_display_settings_navigation_matches_each_manual_page(self):
         pages = {page["name"]: {element.get("loc") for element in page["elements"]} for page in self.book["pages"]}
         self.assertIn("manual_dock_display", pages["partition_controls"])
@@ -87,6 +95,9 @@ class ManualAssetTests(unittest.TestCase):
                 self.assertTrue(all(element["y"] >= title["y"] + title["h"] for element in contents))
 
     def test_subsections_use_native_bands_above_the_body(self):
+        element_ids = [element["id"] for element in self.book["chrome"] if element.get("id")]
+        element_ids.extend(element["id"] for page in self.book["pages"] for element in page["elements"]
+                           if element.get("id"))
         for page in self.book["pages"]:
             with self.subTest(page=page["name"]):
                 by_location = {element["loc"]: element for element in page["elements"] if "loc" in element}
@@ -100,6 +111,8 @@ class ManualAssetTests(unittest.TestCase):
                 self.assertTrue(labels)
                 self.assertEqual(len(labels), len(bands))
                 for index, (label, band) in enumerate(zip(labels, bands, strict=True)):
+                    self.assertTrue(band.get("id"), label["loc"])
+                    self.assertEqual(element_ids.count(band["id"]), 1, band["id"])
                     body = by_location[label["loc"].removesuffix("_heading")]
                     self.assertEqual((label["y"], label["h"]), (band["y"], band["h"]))
                     self.assertAlmostEqual(label["x"] + label["w"] / 2, band["x"] + band["w"] / 2)
@@ -118,7 +131,7 @@ class ManualAssetTests(unittest.TestCase):
         bands = template["elements"]
         self.assertEqual(len(bands), 6)
         pages = {page["name"]: page for page in self.book["pages"]}
-        for name, column_count in (("storage_cells", 4), ("bus_controls", 2)):
+        for name, column_count in (("storage_cells", 4), ("fluid_storage", 4), ("bus_controls", 2)):
             with self.subTest(page=name):
                 page = pages[name]
                 self.assertEqual(page["template"], template["id"])

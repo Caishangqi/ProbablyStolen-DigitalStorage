@@ -809,6 +809,7 @@ manual_cells_assembly,打开元件外壳，把存储组件拖入组件槽。组�
 manual_table_tier,档位
 manual_table_bytes,字节容量
 manual_table_types,基础种类上限
+manual_table_fluid_slots,基础槽数
 manual_table_bay_upgrades,模块栏拓展次数
 manual_table_types_note,表中种类上限为未安装种类上限模块时的数值。
 manual_table_modules_installed,槽位拓展模块数
@@ -822,17 +823,17 @@ manual_capacity_bytes,未装种类上限模块时，每种占 2 字节。物品�
 manual_capacity_fit_heading,还有空间也可能拒收
 manual_capacity_fit,字节不足、种类达到上限或分区拒收时，元件可能存不进物品。终端里合并显示的格子不会改变这些判定。
 manual_workbench_fit_heading,放入元件
-manual_workbench_fit,打开元件工作台，把元件放入元件槽。信息栏会分别显示已用字节、物品种类和分区规则槽。购买「进阶数据管理」可以获得工作台。
+manual_workbench_fit,把物品或流体元件放进工作台，就能查看字节用量、已存种类、规则槽和已装模块。解锁「进阶数据管理」可领取工作台。
 manual_workbench_partition_heading,配置分区
-manual_workbench_partition,点「配置分区」，决定哪些物品能存入这块元件。拖入样本即可建立第一条规则。已经存入的货物仍能从终端取出。
+manual_workbench_partition,点「配置分区」，拖入样品就能创建规则。物品元件使用白名单或黑名单。流体元件每次存入都需要匹配一条配方。
 manual_workbench_modules_heading,安装元件模块
 manual_workbench_modules,元件放在工作台中时，将兼容模块拖进中间的模块栏。悬停元件或查看工作台信息栏，可以看到容量上限变化。
 manual_module_types_heading,种类上限模块
-manual_module_types,普通、稀有和史诗模块各有随机词条。把固定加值加到基础种类上限，再乘以一加合计百分比。分区规则槽的固定加值只计十分之一，再乘同样的比例。
+manual_module_types,计算物品元件的种类上限时，先把固定加值加到基础上限，再乘以（1 ＋ 百分比加成之和）。算物品规则槽时，用模块提示里较小的固定加值，百分比照旧。流体槽见「流体存储」。
 manual_module_distribution_heading,均分模块
-manual_module_distribution,为每种物品设面积配额，避免一种物品占满元件。配额使用分区规则槽上限计算。已经超过配额的那一类物品可以取出。
+manual_module_distribution,物品元件按当前种类上限划分配额。流体元件把可用体积均分给已配置的槽。超过配额的内容仍可取出。
 manual_module_remove_heading,卸下模块
-manual_module_remove,在工作台取下模块。上限降低后，可能要先取出物品或减少规则，才能继续存入或新增规则。已存物品和已有规则会保留。
+manual_module_remove,物品元件卸下模块后仍保留货物和规则，超出新上限时可能存不进新物品。流体元件会检查已存种类、字节用量和规则位置，有一项超出新上限就不能卸下模块。
 manual_partition_mode_heading,白名单和黑名单
 manual_partition_mode,<b>白名单</b> 命中时接收，未命中时拒收。<b>黑名单</b> 命中时拒收，未命中时接收。空名单在两种模式下都不筛选，容量等限制仍然生效。
 manual_partition_height_heading,窗口高度
@@ -858,6 +859,28 @@ manual_partition_water_heading,按物品类型筛选
 manual_partition_water,要接收净水用品，在一张白名单规则卡中设「类型 <b>包含</b> WATER_PURIFICATION_SUPPLY」。水质检测盒带有此类型。黑名单使用相同条件会拒收这些物品。
 manual_partition_routing_heading,两块元件都接收时
 manual_partition_routing,若蓝血同时命中 A、B 的白名单，两块都允许它存入。网络会先尝试较高优先级的驱动器；优先级相同时，按挂载顺序选择。名单不自动互斥，需调整条件或优先级。
+manual_fluid_storage,流体存储
+manual_fluid_rules,流体规则
+manual_fluid_terminal,流体存取
+manual_fluid_assembly_heading,获取流体元件
+manual_fluid_assembly,把存储组件装进流体元件外壳，或在 Wild 的「数字存储」页签解锁「基础流体存储」领取 1k 元件。到工作台设好规则，再把元件装进已接入供电网络的驱动器。
+manual_fluid_capacity,装了液体的槽各算一种，槽和液体体积都占字节。把鼠标移到元件上可查看用量和上限。
+manual_fluid_modules_heading,扩槽与均分
+manual_fluid_modules,在工作台打开「模块」。种类上限模块能增加种类和规则槽上限。均分模块给每个已配置的槽分一份体积，空槽也算。超出配额的液体仍能取出。
+manual_fluid_sample_heading,用样品创建规则
+manual_fluid_sample,打开「配置分区」，把装着液体的容器拖进规则网格。工作台照样品设一条配方，容器和液体都留在原处。先设规则，元件才能接收液体。
+manual_fluid_recipe_heading,编辑配方
+manual_fluid_recipe,双击规则打开详情。来液的成分要和配方完全一致，还得满足各项条件。点加号可以加成分，也能在详情里改终端卡片的名称和颜色。
+manual_fluid_rule_changes_heading,修改或删除规则
+manual_fluid_rule_changes,改完规则后，下次倒入就按新配方检查。桶里原有的液体照常取出。要删规则，先把对应的桶取净或排空。
+manual_fluid_visibility_heading,显示流体
+manual_fluid_visibility,点终端左侧的「可见类型」，勾选「流体」。每个装着液体的桶在网格里各有一张卡片。
+manual_fluid_pour_heading,倒入液体
+manual_fluid_pour,把装液容器拖到终端网格上，滚轮调量，再按右键倒入。指针对着哪张液桶卡片，就只尝试往那个桶倒。在网格的其他位置松开左键会把容器当物品存入。
+manual_fluid_fill_heading,装到容器里
+manual_fluid_fill,把液桶卡片拖到自己的容器上，拖动时可以用滚轮调量。也可以把容器拖到卡片上，再松开左键装液。
+manual_fluid_drain_heading,排空液桶
+manual_fluid_drain,只选液桶卡片，然后点右侧的「排空」。排掉的液体找不回来。合计超过 1 L 时，按住确认按钮，等进度条走满。
 manual_terminal_deposit_heading,存入物品
 manual_terminal_deposit,把自己的物品拖到终端网格，或把模块拖到终端图标上存入网络。要安装模块，请把它拖进「模块」面板的槽位。存不进去的物品留在原处。一整堆算一件。
 manual_terminal_withdraw_heading,取出物品

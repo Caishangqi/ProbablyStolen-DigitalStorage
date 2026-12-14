@@ -298,10 +298,11 @@ def check_manual(output: Path) -> set[str]:
     names = [page.get("name") for page in pages]
     if not names or names[0] != "toc" or any(not name for name in names) or len(names) != len(set(names)):
         raise ContentValidationError("The manual needs a first contents page and unique page names.")
-    chapters = {"getting_started", "network_power", "storage_cells", "terminal", "io_port", "import_bus", "export_bus"}
+    chapters = {"getting_started", "network_power", "storage_cells", "terminal", "fluid_storage", "io_port",
+                "import_bus", "export_bus"}
     if {element.get("action") for element in pages[0]["elements"] if element.get("type") == "button"} != {
             "goto:" + name for name in chapters}:
-        raise ContentValidationError("The manual contents must link to all seven chapters.")
+        raise ContentValidationError("The manual contents must link to all chapters.")
     chrome = book["chrome"]
     if not any(element.get("type") == "button" and element.get("action") == "goto:toc" for element in chrome):
         raise ContentValidationError("The manual must offer a return to the contents page.")
