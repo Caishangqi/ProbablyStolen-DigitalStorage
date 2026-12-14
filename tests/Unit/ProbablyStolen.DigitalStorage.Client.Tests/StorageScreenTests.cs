@@ -235,6 +235,21 @@ public sealed class StorageScreenTests
         Assert.That(TerminalQuantityFormatter.Format(count), Is.EqualTo(expected));
     }
 
+    [TestCase(250L, "250 µL")]
+    [TestCase(125_000L, "125 mL")]
+    [TestCase(9_000_000L, "9 L")]
+    [TestCase(9_259_999L, "9.25 L")]
+    public void FluidQuantityBadge_UsesVolumeWithoutChangingSlotAmount(long amount, string expected)
+    {
+        var screen = new StorageScreen(columns: 1, rows: 1);
+        screen.SetEntries(new[] { new TerminalEntry(new FluidBucketKey(1, 0), amount, "Water", "water") });
+
+        var slot = screen.GetPage().Slots[0];
+
+        Assert.That(slot.QuantityBadge, Is.EqualTo(expected));
+        Assert.That(slot.Amount, Is.EqualTo(amount));
+    }
+
     private static TerminalEntry Entry(string id, long amount, string name, string sprite,
         int width = 1, int height = 1, string? state = null)
     {

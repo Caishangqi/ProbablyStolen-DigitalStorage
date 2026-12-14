@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Search;
 
 namespace ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
@@ -15,7 +16,12 @@ public sealed class TerminalSlotView
     {
         Index = index;
         Group = group;
-        if (group != null) QuantityBadge = TerminalQuantityFormatter.Format(group.Total);
+        if (group == null) return;
+
+        var key = group.Representative.Key;
+        QuantityBadge = KeyType.Fluids().Contains(key)
+            ? key.FormatAmount(group.Total, AmountFormat.Slot)
+            : TerminalQuantityFormatter.Format(group.Total);
     }
 
     /// <summary>Gets the stable zero-based slot index.</summary>
@@ -27,7 +33,7 @@ public sealed class TerminalSlotView
     /// <summary>Gets the group's first member, which supplies the picture and tooltip, or null for an empty slot.</summary>
     public TerminalEntry? Entry => Group?.Representative;
 
-    /// <summary>Gets the stored pieces of the slot, zero for an empty slot or placeholder.</summary>
+    /// <summary>Gets the stored item count or fluid volume in microlitres, zero for an empty slot or placeholder.</summary>
     public long Amount => Group?.Total ?? 0;
 
     /// <summary>Gets the quantity badge text, or an empty string for an empty slot.</summary>

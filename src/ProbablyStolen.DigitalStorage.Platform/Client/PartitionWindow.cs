@@ -720,7 +720,8 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
         }
         if (_terminalSampleHover == null) EndRuleDrag();
         _terminalSampleHover = (landingOf, detailed);
-        var landing = landingOf(target.Position, detailed);
+        // A gap between cells has no origin. The board would search from slot zero if given a negative origin.
+        var landing = target.Position < 0 ? -1 : landingOf(target.Position, detailed);
         SetTarget(landing, refused: landing < 0 ? target.Position : -1);
     }
 
@@ -749,7 +750,7 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
     private Action? PrepareSample<TSink>(PointerPoint point, Func<int, PartitionChange> add) where TSink : class, ISampleSink
     {
         var pointer = new Vector2(point.X, point.Y);
-        if (SampleTargetAt(pointer) is not { } target) return null;
+        if (SampleTargetAt(pointer) is not { Position: >= 0 } target) return null;
         return () =>
         {
             if (!ReferenceEquals(TerminalSampleSinks.Find<TSink>(point), this) || !target.Matches(SampleTargetAt(pointer))) return;

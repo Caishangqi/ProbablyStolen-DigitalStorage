@@ -8,8 +8,8 @@ using UnityEngine;
 namespace ProbablyStolen.DigitalStorage.Platform.Client.Rendering;
 
 /// <summary>
-/// Draws a bucket as a grey droplet multiplied by the bucket's display color, under a fixed outline that stays readable
-/// on light, dark and black liquids. The color travels in the entry's sprite key, so a color change redraws the card.
+/// Draws a bucket as a droplet tinted with its display color. The color travels in the entry's sprite key so a color
+/// change redraws the card.
 /// </summary>
 internal sealed class FluidKeyRenderer : IKeyRenderer
 {
@@ -18,9 +18,6 @@ internal sealed class FluidKeyRenderer : IKeyRenderer
 
     /// <summary>The grey droplet the color multiplies.</summary>
     internal const string FillKey = "slot_fluid_fill";
-
-    /// <summary>The fixed outline drawn over the droplet.</summary>
-    internal const string OutlineKey = "slot_fluid_outline";
 
     private readonly Func<string, Sprite?> _sprite;
 
@@ -61,12 +58,11 @@ internal sealed class FluidKeyRenderer : IKeyRenderer
 
     private static ItemPicture Picture(Func<string, Sprite?> sprite, Color color)
     {
-        var layers = new List<NativeItemView.Layer>(2);
-        if (sprite(FillKey) is { } fill) layers.Add(Layer(fill, color));
-        if (sprite(OutlineKey) is { } outline) layers.Add(Layer(outline, Color.white));
-        return layers.Count == 0 ? new ItemPicture(null, null) : new ItemPicture(new NativeItemView.Picture(layers, complete: true), null);
+        if (sprite(FillKey) is not { } fill) return new ItemPicture(null, null);
+        var layers = new List<NativeItemView.Layer>(1)
+        {
+            new(fill, color, Vector2.zero, Vector2.one, Quaternion.identity, false, false)
+        };
+        return new ItemPicture(new NativeItemView.Picture(layers, complete: true), null);
     }
-
-    private static NativeItemView.Layer Layer(Sprite sprite, Color color) =>
-        new(sprite, color, Vector2.zero, Vector2.one, Quaternion.identity, false, false);
 }

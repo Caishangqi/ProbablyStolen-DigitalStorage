@@ -87,7 +87,6 @@ internal sealed class StackingItemEditorScreen : SubScreen
     public override string ScreenId => StackingFeature.ItemEditorScreenId;
 
 
-    internal override float MinimumContentWidth => 468f;
     internal override bool FitsContentHeight => true;
 
     // Stacking pages keep the original width; only the slot grids follow the slot size setting.
