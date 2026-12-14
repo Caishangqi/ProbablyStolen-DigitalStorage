@@ -127,8 +127,14 @@ public class GameItem : GraphNodeStorage
     internal string? UnreadableAt;
     internal Func<GameItem, GameItem, bool>? mayStackItemFunc;
     internal Func<GameItem, GameItem, int, int>? maxSlotAmountItemFunc;
+    internal ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids.FluidMixture TestLiquid =
+        ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids.FluidMixture.Empty;
+    internal bool TestUnknownLiquid { get; set; }
+    internal Action? AfterTestLiquidWrite { get; set; }
+    internal long TestLiquidCapacity = 50_000_000L;
     internal int TagWrites;
     internal Action<string>? BeforeTagWrite { get; set; }
+    internal Func<string, TagState, TagState>? ReadTag { get; set; }
     internal int uniqueId = 0;
     internal int GetUniqueID() => uniqueId;
     internal GridShape modifiedShape = new(0, 0);
@@ -202,9 +208,12 @@ public class GameItem : GraphNodeStorage
         ? ContainerTooltip
         : (Stuck && tag == ModuleHelper.MODULE_STUCK_TAG) ||
           (modifiedState.dict.TryGetValue(tag, out var value) && value.valueEnabled);
-    internal TagState GetTagReadonly(string tag) => ReceivingModuleBonus && tag == "IS_RECEIVING_BONUS_FROM_MODULE_BOOL"
-        ? new TagState().Enable()
-        : modifiedState.GetTag(tag).Clone();
+    internal TagState GetTagReadonly(string tag)
+    {
+        var value = ReceivingModuleBonus && tag == "IS_RECEIVING_BONUS_FROM_MODULE_BOOL"
+            ? new TagState().Enable() : modifiedState.GetTag(tag).Clone();
+        return ReadTag?.Invoke(tag, value) ?? value;
+    }
 
     internal List<T> FindAdjacentType<T>() => parentInventory is GameGridInventory grid
         ? grid.Neighbors(this).OfType<T>().ToList()

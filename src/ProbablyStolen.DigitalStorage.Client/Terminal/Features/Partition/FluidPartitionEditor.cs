@@ -219,6 +219,26 @@ public sealed class FluidPartitionEditor
         return FluidEditorOutcome.Done;
     }
 
+    internal bool TryCommitEdit(Func<bool> edit, Func<FluidPartitionConfig, bool> save)
+    {
+        var previous = Config;
+        var selection = SelectedSlotId;
+        var committed = false;
+        try
+        {
+            committed = edit() && save(Config);
+            return committed;
+        }
+        finally
+        {
+            if (!committed)
+            {
+                Config = previous;
+                SelectedSlotId = selection;
+            }
+        }
+    }
+
     private FluidEditorOutcome Insert(int origin, Func<int, FluidRuleSlot> create, out int position)
     {
         position = LandingSlot(origin);

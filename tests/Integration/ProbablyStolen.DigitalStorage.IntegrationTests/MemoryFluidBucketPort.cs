@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Storage;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
 using ProbablyStolen.DigitalStorage.Common.Ports;
@@ -39,7 +40,17 @@ internal sealed class MemoryFluidBucketPort : IFluidBucketPort
 
     internal long CapacityOf(int slotId) => _bound[slotId].Capacity;
 
-    public IFluidEndpoint? Open(FluidSlotRef slot) => _bound.TryGetValue(slot.SlotId, out var bucket) ? bucket : null;
+    public bool TryOpen(FluidSlotRef slot, out IFluidEndpoint? endpoint)
+    {
+        endpoint = _bound.TryGetValue(slot.SlotId, out var bucket) ? bucket : null;
+        return true;
+    }
+
+    public bool TryOpenSnapshot(out IReadOnlyDictionary<int, IFluidEndpoint> endpoints)
+    {
+        endpoints = _bound.ToDictionary(pair => pair.Key, pair => (IFluidEndpoint)pair.Value);
+        return true;
+    }
 
     public FluidPortOutcome BindSpare(FluidSlotRef slot)
     {

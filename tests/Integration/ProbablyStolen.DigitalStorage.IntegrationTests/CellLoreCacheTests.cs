@@ -3,10 +3,13 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
+using ProbablyStolen.DigitalStorage.Common.Application.Events;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines;
 using ProbablyStolen.DigitalStorage.Common.Domain.Recipes;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
+using ProbablyStolen.DigitalStorage.Platform.Content;
 using ProbablyStolen.DigitalStorage.Platform.Client;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
 
@@ -16,6 +19,39 @@ namespace ProbablyStolen.DigitalStorage.IntegrationTests;
 [NonParallelizable]
 internal sealed class CellLoreCacheTests
 {
+    [Test]
+    public void FluidHover_CountsFilledSlotsAndReadsPagesOnlyOnDeferredRefresh()
+    {
+        using var work = new CellLoreTestWork();
+        var cell = CellInventoryFixture.Create();
+        cell.identifier = CellFamily.Fluids.CellId(StorageTier.All[0]);
+        FluidCellTags.WriteNew(cell);
+        var row = (MachineryPanelRow)cell.contentWindow!.childElement!;
+        var reads = row.StorageReads;
+        Assert.That(work.Cache.Read(cell).Single().Key, Is.EqualTo("cell_storage_pending"));
+        Assert.That(row.StorageReads, Is.EqualTo(reads));
+        work.Drain();
+        Assert.That(work.Cache.Read(cell).Single(line => line.Key == "cell_storage_fluid_rules").Arguments, Is.EqualTo(new[] { 0, 9 }));
+
+        var water = FluidKey.Of("water");
+        var alcohol = FluidKey.Of("alcohol");
+        var mixture = FluidMixture.Of(new[] { new KeyValuePair<FluidKey, long>(water, 100_000), new(alcohol, 1) });
+        var rule = FluidRuleSlot.FromSample(7, mixture, "Mixture");
+        Assert.That(FluidCellTags.TryWritePartition(cell, FluidPartitionConfig.Of(9, new[] { (8, rule) }, 8)), Is.True);
+        Assert.That(CellPages.TryAppendBucketPage(cell, PageGeometry.Bucket(new BoundingSize(1, 2))), Is.True);
+        Assert.That(CellPages.TryAppendBucketPage(cell, PageGeometry.Bucket(new BoundingSize(1, 2))), Is.True);
+        CellPages.PageAt(cell, 1)!.Place(new GameItem(FluidBucketItem.ItemId) { TestLiquid = mixture });
+        CellPages.PageAt(cell, 2)!.Place(new GameItem(FluidBucketItem.ItemId));
+        Assert.That(FluidCellTags.TryWriteBindings(cell, FluidBucketBinding.None.Bind(7, 1).Bind(99, 2).Release(99, out _)), Is.True);
+        CellChangeEvents.Partition(cell);
+        work.Drain();
+        reads = row.StorageReads;
+        Assert.That(work.Cache.Read(cell).Select(line => line.ToString()), Does.Contain("cell_storage_bytes(58,1024)"));
+        Assert.That(work.Cache.Read(cell).Select(line => line.ToString()), Does.Contain("cell_storage_fluid_types(1,9)"));
+        Assert.That(work.Cache.Read(cell).Select(line => line.ToString()), Does.Contain("cell_storage_fluid_rules(1,9)"));
+        Assert.That(row.StorageReads, Is.EqualTo(reads));
+    }
+
     [Test]
     public void OwnMoveRefreshesCommittedUsageWithoutReadingThePagesAgain()
     {
@@ -31,7 +67,7 @@ internal sealed class CellLoreCacheTests
         var reads = page.childItems.SnapshotReads;
 
         NativeItemMove.Mutate(page, () => page.UncheckedAccept(root));
-        Assert.That(work.StoredTypes(cell), Is.Zero, "Keep the last committed value until the move settles.");
+        Assert.That(work.StoredTypes(cell), Is.Zero);
         Assert.That(work.Pending, Has.Count.EqualTo(1));
         view.RecordStored(1, 0, new ItemKey(root.identifier), root.unitCount, footprint);
         BasicCellHandler.Instance.Keep(cell, view);
@@ -55,7 +91,7 @@ internal sealed class CellLoreCacheTests
         var checks = pages.StorageReads;
         var module = new GameItem(CellUpgradeInventory.EqualDistributionId);
         CellUpgradeInventory.Bay(cell)!.Place(module);
-        CellUpgradeInventory.RaiseModulesChanged(cell);
+        CellChangeEvents.Modules(cell);
         CellHealth.Set(cell, new CellHealthState(CellHealthStatus.ReadOnly));
         Assert.That(work.Pending, Has.Count.EqualTo(1));
         work.Drain();
@@ -138,18 +174,22 @@ internal sealed class CellLoreCacheTests
         Assert.That(BasicCellHandler.Instance.TryGetContents(latest, out _, out _), Is.False);
         work.Drain();
         Assert.That(work.StoredTypes(first), Is.Zero);
+        Assert.That(work.Cache.Read(decoded).Single().Key, Is.EqualTo("cell_storage_pending"));
+        work.Drain();
         Assert.That(work.StoredTypes(decoded), Is.Zero);
         Assert.That(work.StoredTypes(latest), Is.Zero);
     }
 
     [Test]
-    public void ConservativeStorageInvalidationDoesNotStartAnotherRead()
+    public void ConservativeStorageInvalidationDefersReadUntilHover()
     {
         using var work = new CellLoreTestWork();
         var cell = CellInventoryFixture.Create();
         work.Drain();
         BasicCellHandler.Instance.Invalidate(cell);
         Assert.That(work.Pending, Is.Empty);
+        Assert.That(work.Cache.Read(cell).Single().Key, Is.EqualTo("cell_storage_pending"));
+        work.Drain();
         Assert.That(work.StoredTypes(cell), Is.Zero);
     }
 
@@ -224,10 +264,12 @@ internal sealed class CellLoreTestWork : IDisposable
     internal readonly CellLoreCache Cache;
     private readonly List<Exception> _errors = new();
     private int _frame;
+    private readonly StorageEventBus _events = new(Assert.Fail);
 
     internal CellLoreTestWork()
     {
-        Cache = new CellLoreCache(routine => { Pending.Enqueue(routine); return true; }, () => _frame, _errors.Add);
+        CellChangeEvents.Bus = _events;
+        Cache = new CellLoreCache(_events, routine => { Pending.Enqueue(routine); return true; }, () => _frame, _errors.Add);
         Cache.Enable();
     }
 
@@ -252,5 +294,10 @@ internal sealed class CellLoreTestWork : IDisposable
         Assert.That(_errors, Is.Empty);
     }
 
-    public void Dispose() => Cache.Dispose();
+    public void Dispose()
+    {
+        Cache.Dispose();
+        if (CellChangeEvents.Bus == _events) CellChangeEvents.Bus = null;
+        _events.Dispose();
+    }
 }

@@ -1,4 +1,6 @@
 using System;
+using ProbablyStolen.DigitalStorage.Api.Stacks;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Upgrades;
 
@@ -29,7 +31,10 @@ public enum ModuleChangeFailure
     HousingOnly = 6,
 
     /// <summary>The native save decoder is still restoring the cell.</summary>
-    Restoring = 7
+    Restoring = 7,
+
+    /// <summary>A configured fluid slot is beyond the proposed grid limit.</summary>
+    FluidRuleOutsideLimit = 8
 }
 
 /// <summary>The outcome of a module change check.</summary>
@@ -61,17 +66,19 @@ public sealed class CellModuleState
 {
     /// <summary>Creates a snapshot; <paramref name="tier"/> is null for a housing without a component.</summary>
     public CellModuleState(StorageTier? tier, IUpgradeInventory modules, bool inWorkbench, bool available,
-        bool restoring, int storedTypes, long storedAreaUnits)
+        bool restoring, int storedTypes, long storedAmount, KeyType? medium = null, int lastRulePosition = -1)
     {
         if (storedTypes < 0) throw new ArgumentOutOfRangeException(nameof(storedTypes));
-        if (storedAreaUnits < 0) throw new ArgumentOutOfRangeException(nameof(storedAreaUnits));
+        if (storedAmount < 0) throw new ArgumentOutOfRangeException(nameof(storedAmount));
         Tier = tier;
         Modules = modules ?? throw new ArgumentNullException(nameof(modules));
         InWorkbench = inWorkbench;
         Available = available;
         Restoring = restoring;
         StoredTypes = storedTypes;
-        StoredAreaUnits = storedAreaUnits;
+        StoredAmount = storedAmount;
+        Medium = medium ?? KeyType.Items();
+        LastRulePosition = lastRulePosition;
     }
 
     /// <summary>Gets the component tier, or null for a housing.</summary>
@@ -92,8 +99,14 @@ public sealed class CellModuleState
     /// <summary>Gets the stored type count.</summary>
     public int StoredTypes { get; }
 
-    /// <summary>Gets the stored area units.</summary>
-    public long StoredAreaUnits { get; }
+    /// <summary>Gets the stored area units or microlitres.</summary>
+    public long StoredAmount { get; }
+
+    /// <summary>Gets the medium.</summary>
+    public KeyType Medium { get; }
+
+    /// <summary>Gets the last configured fluid rule position, or -1 for none.</summary>
+    public int LastRulePosition { get; }
 }
 
 /// <summary>Decides module installation and removal; the native module bay asks it before moving an item.</summary>
@@ -131,11 +144,17 @@ public static class CellUpgradeCallbacks
         if (cell.Tier == null || module.Kind != CellModuleKind.TypeLimit || !module.IsValid) return ModuleChangeCheck.Allowed;
 
         var after = new UpgradeInventory(cell.Modules.Modules).Without(index);
-        var limit = CellTypeLimit.Calculate(cell.Tier, after).StorageTypeLimit;
+        var limits = CellTypeLimit.Calculate(cell.Tier, after, cell.Medium);
+        var limit = limits.StorageTypeLimit;
         if (cell.StoredTypes > limit)
             return ModuleChangeCheck.Fail(ModuleChangeFailure.TypesExceedLimit, cell.StoredTypes - limit);
 
-        var used = CellView.UsedBytes(cell.StoredTypes, cell.StoredAreaUnits, cell.Tier.GetTypeBudget(), limit);
+        var fluid = cell.Medium == KeyType.Fluids();
+        if (fluid && cell.LastRulePosition >= limits.PartitionRuleLimit)
+            return ModuleChangeCheck.Fail(ModuleChangeFailure.FluidRuleOutsideLimit, limits.PartitionRuleLimit);
+
+        var used = fluid ? FluidCellUsage.Of(cell.Tier).UsedBytes(cell.StoredTypes, cell.StoredAmount, limit)
+            : CellView.UsedBytes(cell.StoredTypes, cell.StoredAmount, cell.Tier.GetTypeBudget(), limit);
         var over = checked(used - cell.Tier.GetBytes());
         return over > 0 ? ModuleChangeCheck.Fail(ModuleChangeFailure.BytesExceedCapacity, over) : ModuleChangeCheck.Allowed;
     }

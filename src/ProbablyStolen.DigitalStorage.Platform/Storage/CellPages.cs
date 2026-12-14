@@ -462,8 +462,9 @@ internal static partial class CellPages
         geometry.Kind == PageKind.Strip && TryAppendPage(cell, geometry, beforeAttach);
 
     /// <summary>Appends one empty bucket page the same way as <see cref="TryAppendStripPage"/>.</summary>
-    internal static bool TryAppendBucketPage(GameItem cell, PageGeometry geometry) =>
-        geometry.Kind == PageKind.Bucket && TryAppendPage(cell, geometry, null);
+    internal static bool TryAppendBucketPage(GameItem cell, PageGeometry geometry,
+        Action<GameGridInventory>? beforeAttach = null) =>
+        geometry.Kind == PageKind.Bucket && TryAppendPage(cell, geometry, beforeAttach);
 
     private static bool TryAppendPage(GameItem cell, PageGeometry geometry, Action<GameGridInventory>? beforeAttach)
     {
@@ -565,9 +566,33 @@ internal static partial class CellPages
         TryRemoveEmptyTailPage(cell, pageIndex, page => page.Kind == PageKind.Strip && page.SlotSize.Equals(size),
             expectedPage);
 
-    /// <summary>Removes only an empty tail bucket page, after its bucket could not be placed or kept.</summary>
-    internal static bool TryRemoveEmptyTailBucketPage(GameItem cell, int pageIndex, GameGridInventory? expectedPage) =>
-        TryRemoveEmptyTailPage(cell, pageIndex, page => page.Kind == PageKind.Bucket, expectedPage);
+    internal static bool CanRemoveNewBucketPage(GameItem cell, LayoutDescriptor before, PageGeometry geometry,
+        GameGridInventory page)
+    {
+        if (geometry.Kind != PageKind.Bucket || Tabs(cell) is not { } tabs) return false;
+        var appended = before.WithAppended(geometry);
+        return (CellTags.HasLayout(cell, before) || CellTags.HasLayout(cell, appended)) &&
+            ReferenceEquals(tabs.GetTabInventory(before.Pages.Count), page) && IsLinked(cell, tabs, appended);
+    }
+
+    internal static bool TryRemoveNewBucketPage(GameItem cell, LayoutDescriptor before, PageGeometry geometry,
+        GameGridInventory page)
+    {
+        if (page.childItems.Count != 0 || !CanRemoveNewBucketPage(cell, before, geometry, page) ||
+            Tabs(cell) is not { } tabs || tabs.GetPage(before.Pages.Count) is not { } element || !tabs.Detach(element))
+            return false;
+
+        try
+        {
+            if (!CellTags.HasLayout(cell, before)) CellTags.WriteLayout(cell, before);
+            Refresh(cell);
+            return CellTags.HasLayout(cell, before) && IsLinked(cell, tabs, before);
+        }
+        finally
+        {
+            UnityEngine.Object.Destroy(element.handler.gameObject);
+        }
+    }
 
     private static bool TryRemoveEmptyTailPage(GameItem cell, int pageIndex, Func<PageGeometry, bool> expected,
         GameGridInventory? expectedPage)

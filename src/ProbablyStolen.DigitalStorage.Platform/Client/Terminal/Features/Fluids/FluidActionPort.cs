@@ -65,7 +65,7 @@ internal sealed class FluidActionPort : IFluidActionPort
     /// <inheritdoc />
     public FluidTransferResult Transfer(InventoryAction action, FluidBucketTarget? target, long amount, FluidPreviewStamp? stamp)
     {
-        var result = _service.FluidTransfers.Execute(Request(_service.NextFluidRequestId(), action, target, amount, stamp), Scene());
+        var result = Execute(Request(_service.NextFluidRequestId(), action, target, amount, stamp));
         Settle(action, result);
         return result;
     }
@@ -85,7 +85,7 @@ internal sealed class FluidActionPort : IFluidActionPort
             requests.Add(request);
         }
 
-        var summary = FluidDepositBatch.Run(_service.FluidTransfers, requests, request => ports[request.RequestId].Scene());
+        var summary = FluidDepositBatch.Settle(requests, request => ports[request.RequestId].Execute(request));
         foreach (var pair in requests.Zip(summary.Results, (request, result) => (Port: ports[request.RequestId], Result: result)))
             pair.Port.Settle(InventoryAction.EmptyItem, pair.Result);
         return summary;
@@ -95,21 +95,20 @@ internal sealed class FluidActionPort : IFluidActionPort
     public FluidDrainResult Drain(IReadOnlyList<FluidBucketTarget> targets)
     {
         if (targets == null) throw new ArgumentNullException(nameof(targets));
-        var reading = _service.ReadFluids(_terminal);
-        var result = _service.FluidTransfers.Drain(new FluidDrainRequest(_service.NextFluidRequestId(), targets),
-            _service.FluidScene(reading, null));
-        if (result.Entries.Count > 0) FluidCellTokens.Touch();
-        return result;
+        var reading = _service.ReadFluids(_terminal, protectInvalidRecord: true);
+        var request = new FluidDrainRequest(_service.NextFluidRequestId(), targets);
+        var scene = _service.FluidScene(reading, null);
+        return FluidCellSettlement.Drain(_service.FluidTransfers, request, scene);
     }
 
     /// <summary>Gets whether the terminal's network has a readable fluid cell mounted.</summary>
-    internal bool HasCells => _service.ReadFluids(_terminal).Cells.Count > 0;
+    internal bool HasCells => _service.ReadFluids(_terminal, protectInvalidRecord: false).Cells.Count > 0;
 
     /// <summary>Reads one bucket and where its cell sits, or null when the bucket is gone.</summary>
     internal FluidBucketDetail? Describe(FluidBucketKey key)
     {
         if (key == null) throw new ArgumentNullException(nameof(key));
-        var reading = _service.ReadFluids(_terminal);
+        var reading = _service.ReadFluids(_terminal, protectInvalidRecord: false);
         var mount = reading.Cells.FirstOrDefault(cell => cell.CellToken == key.CellToken);
         if (mount == null || !reading.Places.TryGetValue(key.CellToken, out var place)) return null;
         var buckets = new List<FluidBucketView>();
@@ -118,19 +117,24 @@ internal sealed class FluidActionPort : IFluidActionPort
         return bucket == null ? null : new FluidBucketDetail(bucket, place.DriveName, place.Bay);
     }
 
-    private FluidTransferScene Scene()
+    private FluidTransferScene Scene() => Scene(_service.ReadFluids(_terminal, protectInvalidRecord: false));
+
+    private FluidTransferScene Scene(FluidReading reading)
     {
-        var reading = _service.ReadFluids(_terminal);
         var context = _container == null
             ? null
             : ContainerItemStrategies.FindCarriedContext(KeyType.Fluids(), _container, out _);
         return _service.FluidScene(reading, context);
     }
 
+    private FluidTransferResult Execute(FluidTransferRequest request)
+    {
+        var scene = Scene(_service.ReadFluids(_terminal, protectInvalidRecord: true));
+        return FluidCellSettlement.Execute(_service.FluidTransfers, request, scene);
+    }
+
     private void Settle(InventoryAction action, FluidTransferResult result)
     {
-        if (result.Outcome is FluidTransferOutcome.Moved or FluidTransferOutcome.Restored or FluidTransferOutcome.Uncertain)
-            FluidCellTokens.Touch();
         if (result.Outcome != FluidTransferOutcome.Moved || _container == null) return;
         var strategy = FluidContainerItemStrategy.Instance;
         if (action == InventoryAction.FillItem) strategy.PlayFillSound(_container);

@@ -25,7 +25,6 @@ public sealed class FluidCellUsageTests
         Assert.That(System.Math.Min(oneSlotMicrolitres, FluidBucketCapacity.SafeMaximum) / FluidKeys.Litre,
             Is.EqualTo(name switch { "1k" => 96, "4k" => 398, "16k" => 1608, _ => 2000 }));
         Assert.That(cell.GetKeyType(), Is.SameAs(KeyType.Fluids()));
-        Assert.That(FluidCellUsage.FromCellId(cell.CellId), Is.SameAs(cell));
     }
 
     [Test]

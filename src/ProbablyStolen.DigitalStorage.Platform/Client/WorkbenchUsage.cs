@@ -8,15 +8,15 @@ namespace ProbablyStolen.DigitalStorage.Platform.Client;
 /// <summary>Owns the usage previews of this composition's workbench slots.</summary>
 internal sealed class WorkbenchUsage
 {
-    private readonly Action<Exception> _reportError;
+    private readonly Func<GameItem, CellStatusSnapshot> _read;
     private readonly ConditionalWeakTable<GameSlotInventory, Slot> _slots = new();
 
-    internal WorkbenchUsage(Action<Exception> reportError) => _reportError = reportError;
+    internal WorkbenchUsage(Func<GameItem, CellStatusSnapshot> read) => _read = read;
 
     internal Slot Register(GameSlotInventory inventory, GameItem workbench, PixelWindow window,
         Func<bool> isVisible, Action refreshSummary)
     {
-        var slot = new Slot(inventory, workbench, window, isVisible, refreshSummary, _reportError);
+        var slot = new Slot(inventory, workbench, window, isVisible, refreshSummary, _read);
         _slots.Add(inventory, slot);
         return slot;
     }
@@ -26,14 +26,13 @@ internal sealed class WorkbenchUsage
         foreach (var entry in _slots) entry.Value.Detach(redrawVisible: true);
     }
 
-    internal CellModuleUsage? Find(GameItem cell) => FindSlot(cell)?.Get(cell);
+    internal CellStatusSnapshot? Find(GameItem cell) => FindSlot(cell)?.Get(cell);
 
     internal void RefreshSummary(GameItem cell) => FindSlot(cell)?.RefreshSummary();
 
     internal void InvalidateContents(GameItem cell)
     {
         if (FindSlot(cell) is not { } slot) return;
-        BasicCellHandler.Instance.Invalidate(cell);
         slot.Invalidate();
     }
 
@@ -48,20 +47,20 @@ internal sealed class WorkbenchUsage
         private readonly PixelWindow _window;
         private readonly Func<bool> _isVisible;
         private readonly Action _refreshSummary;
-        private readonly Action<Exception> _reportError;
+        private readonly Func<GameItem, CellStatusSnapshot> _read;
         private GameItem? _cell;
-        private CellModuleUsage _usage;
+        private CellStatusSnapshot? _usage;
         private int _revision;
 
         internal Slot(GameSlotInventory inventory, GameItem workbench, PixelWindow window, Func<bool> isVisible,
-            Action refreshSummary, Action<Exception> reportError)
+            Action refreshSummary, Func<GameItem, CellStatusSnapshot> read)
         {
             _inventory = inventory;
             _workbench = workbench;
             _window = window;
             _isVisible = isVisible;
             _refreshSummary = refreshSummary;
-            _reportError = reportError;
+            _read = read;
         }
 
         internal bool IsDetached { get; private set; }
@@ -97,11 +96,10 @@ internal sealed class WorkbenchUsage
             }
         }
 
-        internal CellModuleUsage? Get(GameItem cell)
+        internal CellStatusSnapshot? Get(GameItem cell)
         {
             if (SaveManager.IsDecoding || !ReferenceEquals(VisibleCell, cell)) return null;
-            if (CellHealth.IsUnavailable(cell)) return CellModuleUsage.Unavailable(layoutUnavailable: true);
-            return ReferenceEquals(_cell, cell) ? _usage : default(CellModuleUsage);
+            return _read(cell);
         }
 
         internal bool Refresh()
@@ -113,19 +111,14 @@ internal sealed class WorkbenchUsage
                 Invalidate();
                 return true;
             }
-            if (ReferenceEquals(_cell, cell)) return false;
-
             var revision = _revision;
-            // Module usage counts item types; a fluid cell takes no modules, so it has no usage to read.
-            var usage = ReferenceEquals(CellFamily.OfCell(cell.identifier), CellFamily.Fluids)
-                ? CellModuleUsage.Unavailable(layoutUnavailable: false)
-                : CellUpgradeInventory.ReadUsage(cell, LoadView, _reportError);
+            var usage = _read(cell);
+            if (ReferenceEquals(_cell, cell) && ReferenceEquals(_usage, usage)) return false;
             if (_revision != revision || SaveManager.IsDecoding || !ReferenceEquals(VisibleCell, cell)) return false;
             _cell = cell;
             _usage = usage;
             return true;
         }
 
-        private static CellView LoadView(GameItem cell) => BasicCellHandler.Instance.LoadView(cell, CellWriteState.ExtractOnly);
     }
 }

@@ -24,6 +24,7 @@ internal sealed class FluidTerminalWiringTests
     }
 
     [TestCase(FluidTransferOutcome.Rejected, FluidStoreReason.Mismatch, "fluid_reason_mismatch")]
+    [TestCase(FluidTransferOutcome.Moved, FluidStoreReason.DistributionQuota, "fluid_reason_distribution_quota")]
     [TestCase(FluidTransferOutcome.Rejected, FluidStoreReason.TargetFull, "fluid_reason_target_full")]
     [TestCase(FluidTransferOutcome.Replan, FluidStoreReason.None, "fluid_reason_replan")]
     [TestCase(FluidTransferOutcome.Uncertain, FluidStoreReason.None, "fluid_reason_uncertain")]

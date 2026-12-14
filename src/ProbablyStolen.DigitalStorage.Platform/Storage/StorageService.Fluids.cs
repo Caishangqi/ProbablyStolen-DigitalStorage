@@ -57,7 +57,7 @@ internal sealed partial class StorageService
     internal long NextFluidRequestId() => ++_fluidRequests;
 
     /// <summary>Opens the healthy fluid cells of the terminal's network in mount order, each with its drive priority.</summary>
-    internal FluidReading ReadFluids(GameItem terminal)
+    internal FluidReading ReadFluids(GameItem terminal, bool protectInvalidRecord)
     {
         var network = Connect(terminal);
         var cells = new List<FluidCellMount>();
@@ -67,9 +67,8 @@ internal sealed partial class StorageService
         {
             if (!FluidCellHandler.Instance.IsCell(cell)) continue;
             var bay = cell.parentInventory;
-            bool StillMounted() => ReferenceEquals(cell.parentInventory, bay) && NativeCellResolver.IsInDriveBay(cell) &&
-                NativeNetworkScanner.CanAccessGrid(network.Anchor);
-            if (FluidCellHandler.Instance.GetCellInventory(cell, new CellMountContext(_diagnostics, null, StillMounted, null))
+            if (FluidCellHandler.Instance.GetCellInventory(cell,
+                    new CellMountContext(_diagnostics, protectInvalidFluidRecord: protectInvalidRecord))
                 is not FluidCellInventory inventory) continue;
             var drive = bay?.GetParentItem();
             var token = FluidCellTokens.Of(cell);
@@ -92,7 +91,7 @@ internal sealed partial class StorageService
 
     /// <summary>Gets the scene the transfer service plans and commits against.</summary>
     internal FluidTransferScene FluidScene(FluidReading reading, IFluidEndpoint? container) =>
-        new(reading.Online, container, reading.Cells, new FluidCellGuard(reading));
+        new(reading.Online, container, reading.Cells, FluidCellSettlement.Guard);
 
     /// <summary>Builds one terminal entry per bucket that holds liquid.</summary>
     internal static IReadOnlyList<TerminalEntry> FluidEntries(FluidReading reading)
@@ -146,24 +145,9 @@ internal sealed partial class StorageService
 
         public long Revision => FluidCellTokens.Revision;
 
-        public IReadOnlyList<TerminalEntry> Read(GameItem terminal) => FluidEntries(_service.ReadFluids(terminal));
+        public IReadOnlyList<TerminalEntry> Read(GameItem terminal) => FluidEntries(_service.ReadFluids(terminal, protectInvalidRecord: false));
     }
 
     private static string DriveName(GameItem drive) => string.IsNullOrWhiteSpace(drive.name) ? drive.identifier : drive.name;
 
-    // Protects cells whose bucket could not be confirmed: the cell is no longer mounted and nothing writes to it again.
-    private sealed class FluidCellGuard : IFluidCellGuard
-    {
-        private readonly FluidReading _reading;
-
-        internal FluidCellGuard(FluidReading reading) => _reading = reading;
-
-        public void Protect(int cellToken)
-        {
-            var cell = _reading.Places.TryGetValue(cellToken, out var place) ? place.Cell : FluidCellTokens.Find(cellToken);
-            if (cell == null) return;
-            CellHealth.Set(cell, new CellHealthState(CellHealthStatus.Protected, CellUnavailableReason.RecordInvalid));
-            FluidCellTokens.Touch();
-        }
-    }
 }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Upgrades;
 
@@ -32,20 +33,6 @@ internal static class CellUpgradeInventory
 
     /// <summary>The native tag holding the module bay expansion stage; native machines use the same key.</summary>
     internal const string StageTag = "MODULE_UPGRADE_STAGE_INT";
-
-    /// <summary>
-    /// Raised with the cell after a module enters or leaves its bay during play, the only change of its installed
-    /// upgrades: a module's roll never changes in a bay, and an expansion changes only the bay's shape.
-    /// </summary>
-    internal static event Action<GameItem>? ModulesChanged;
-
-    /// <summary>Decoding adds existing modules again, so this notification must not change their state.</summary>
-    internal static void RaiseModulesChanged(GameItem cell)
-    {
-        if (SaveManager.IsDecoding) return;
-        CellPages.QueueInventoryChange(cell);
-        ModulesChanged?.Invoke(cell);
-    }
 
     private static readonly ConditionalWeakTable<GameSlotInventory, Action<GameItem, ModuleChangeCheck>> RefusalListeners = new();
 
@@ -123,14 +110,18 @@ internal static class CellUpgradeInventory
     internal static void ApplyShape(GameItem cell) => ModuleBayExpansionHooks.Initialize(cell);
 
     /// <summary>Gets whether a cell sits in a cell workbench.</summary>
-    internal static bool InWorkbench(GameItem cell) => cell.parentInventory?.identifier == WorkbenchSlotId;
+    internal static bool InWorkbench(GameItem cell) => cell.parentInventory is GameSlotInventory { identifier: WorkbenchSlotId } slot &&
+        ReferenceEquals(slot.childItem, cell);
+
+    internal static ModuleChangeCheck PreviewInstall(GameItem cell, CellStatusSnapshot status, InstalledModule module) =>
+        CellUpgradeCallbacks.CanInstall(State(cell, status, status.Upgrades), module.Kind);
 
     internal static CellModuleState InstallationState(GameItem cell)
     {
-        var tier = StorageTier.FromCellId(cell.identifier);
-        var restoring = SaveManager.IsDecoding;
-        return new CellModuleState(tier, Read(cell), InWorkbench(cell),
-            !restoring && tier != null && HasCompleteLayout(cell), restoring, 0, 0);
+        var family = CellFamily.Of(cell.identifier);
+        var tier = family?.TierOfCell(cell.identifier);
+        var modules = Read(cell);
+        return ReadLiveModuleState(cell, family, tier, modules);
     }
 
     internal static bool TryReadModuleIndex(GameGridInventory bay, GameItem item, out IUpgradeInventory modules, out int index)
@@ -148,58 +139,71 @@ internal static class CellUpgradeInventory
         return index >= 0;
     }
 
-    internal static bool NeedsUsage(InstalledModule module) => module.Kind == CellModuleKind.TypeLimit && module.IsValid;
-
-    // The bay callback still checks the removal itself, even when the workbench already shows a ready preview.
     internal static bool CanRemove(GameItem cell, GameGridInventory bay, GameItem item)
     {
         if (item.identifier != TypeLimitId && item.identifier != EqualDistributionId) return true;
         if (!TryReadModuleIndex(bay, item, out var modules, out var index)) return false;
-        var tier = StorageTier.FromCellId(cell.identifier);
-        var inWorkbench = InWorkbench(cell);
+        var family = CellFamily.Of(cell.identifier);
+        var state = ReadLiveModuleState(cell, family, family?.TierOfCell(cell.identifier), modules);
+        var check = CellUpgradeCallbacks.CanRemove(state, index);
+        if (!check.IsAllowed && !SaveManager.IsDecoding) ReportRefusal(cell, check);
+        return check.IsAllowed;
+    }
+
+    internal static CellModuleState State(GameItem cell, CellStatusSnapshot status, IUpgradeInventory modules) =>
+        new(status.Tier, modules, InWorkbench(cell), status.Status == CellStatusSnapshot.ReadStatus.Ready,
+            SaveManager.IsDecoding, status.StoredTypes, status.StoredAmount, status.Medium,
+            status.FluidPartition is { Positions.Count: > 0 } partition ? partition.Positions[partition.Positions.Count - 1] : -1);
+
+    private static CellModuleState ReadLiveModuleState(GameItem cell, CellFamily? family, StorageTier? tier, IUpgradeInventory modules)
+    {
         var restoring = SaveManager.IsDecoding;
-        var available = false;
-        var usage = default(CellModuleUsage);
-        if (!restoring && inWorkbench && tier != null)
+        var inWorkbench = InWorkbench(cell);
+        if (!restoring && inWorkbench && family != null && tier != null)
+            return State(cell, ReadStatus(cell, family, tier, modules, ReadLive), modules);
+        return new CellModuleState(tier, modules, inWorkbench, false, restoring, 0, 0, family?.KeyType);
+    }
+
+    internal static CellStatusSnapshot ReadStatus(GameItem cell, CellFamily family, StorageTier tier,
+        IUpgradeInventory modules, Func<GameItem, CellView> read, Action<Exception>? reportError = null)
+    {
+        var snapshot = new CellStatusSnapshot
         {
-            if (NeedsUsage(modules.Modules[index]))
+            Tier = tier,
+            Medium = family.KeyType,
+            Schema = CellTags.ReadSchema(cell),
+            Health = CellHealth.Get(cell),
+            Upgrades = modules,
+            ExpansionStage = Stage(cell),
+            Status = CellStatusSnapshot.ReadStatus.Unavailable
+        };
+        try
+        {
+            if (!BasicCellHandler.IsAssembled(cell, family) || !snapshot.Health.IsMountable ||
+                snapshot.Health.Status == CellHealthStatus.Protected || !CellPages.IsComplete(cell)) return snapshot;
+            if (family == CellFamily.Fluids)
             {
-                var pageFault = CellHealth.Get(cell).Status == CellHealthStatus.Protected;
-                usage = ReadUsage(cell, ReadLive);
-                available = usage.Status == CellModuleUsage.ReadStatus.Ready &&
-                    (pageFault || !CellPages.HasExcludedRoots(cell));
+                if (FluidCellRestore.Read(cell, modules, out var partition, out var filled, out var volume) != null) return snapshot;
+                snapshot.FluidPartition = partition;
+                snapshot.StoredTypes = filled;
+                snapshot.StoredAmount = volume;
             }
             else
             {
-                available = HasCompleteLayout(cell);
+                var view = read(cell);
+                if (view.Pages.Any(page => page.IsProtected) || CellPages.HasExcludedRoots(cell)) return snapshot;
+                snapshot.Partition = view.Partition;
+                snapshot.StoredTypes = view.TypeCount;
+                snapshot.StoredAmount = view.Usage.AreaUnits;
             }
-        }
-
-        var state = new CellModuleState(tier, modules, inWorkbench, available, restoring, usage.StoredTypes, usage.AreaUnits);
-        return CellUpgradeCallbacks.CanRemove(state, index).IsAllowed;
-    }
-
-    internal static CellModuleUsage ReadUsage(GameItem cell, Func<GameItem, CellView> read, Action<Exception>? reportError = null)
-    {
-        var layoutAvailable = false;
-        try
-        {
-            if (!HasCompleteLayout(cell)) return CellModuleUsage.Unavailable(layoutUnavailable: true);
-            layoutAvailable = true;
-            var view = read(cell);
-            return view.Pages.Any(page => page.IsProtected)
-                ? CellModuleUsage.Unavailable(layoutUnavailable: false)
-                : CellModuleUsage.Ready(view.TypeCount, view.Usage.AreaUnits);
+            snapshot.Status = CellStatusSnapshot.ReadStatus.Ready;
         }
         catch (Exception error)
         {
-            // A partial or failed read cannot authorize a capacity reduction.
             reportError?.Invoke(error);
-            return CellModuleUsage.Unavailable(layoutUnavailable: !layoutAvailable);
         }
+        return snapshot;
     }
-
-    private static bool HasCompleteLayout(GameItem cell) => !CellHealth.IsUnavailable(cell) && CellPages.IsComplete(cell);
 
     private static CellView ReadLive(GameItem cell) => CellPages.Read(cell, StorageService.Identify, CellWriteState.Writable);
 }

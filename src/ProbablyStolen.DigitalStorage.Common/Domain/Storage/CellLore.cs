@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using ProbablyStolen.DigitalStorage.Api.Stacks;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Upgrades;
 
@@ -26,7 +28,7 @@ public readonly struct LoreLine
 }
 
 /// <summary>What a cell's lore shows.</summary>
-public sealed class CellLoreInput
+public sealed class CellStatusSnapshot
 {
     /// <summary>Gets or sets the recorded schema.</summary>
     public int Schema { get; set; } = CellSchema.Current;
@@ -37,8 +39,31 @@ public sealed class CellLoreInput
     /// <summary>Gets or sets the cell's tier.</summary>
     public StorageTier? Tier { get; set; }
 
-    /// <summary>Gets or sets the verified usage, or null before it is known.</summary>
-    public CellUsage? Usage { get; set; }
+    /// <summary>Gets the status of the usage read.</summary>
+    public enum ReadStatus
+    {
+        /// <summary>The read is scheduled.</summary>
+        Pending,
+        /// <summary>The usage is verified.</summary>
+        Ready,
+        /// <summary>The usage could not be verified.</summary>
+        Unavailable
+    }
+
+    /// <summary>Gets or sets whether the usage is ready.</summary>
+    public ReadStatus Status { get; set; }
+
+    /// <summary>Gets or sets the medium.</summary>
+    public KeyType Medium { get; set; } = KeyType.Items();
+
+    /// <summary>Gets or sets the verified number of stored types.</summary>
+    public int StoredTypes { get; set; }
+
+    /// <summary>Gets or sets the verified area units or microlitres.</summary>
+    public long StoredAmount { get; set; }
+
+    /// <summary>Gets or sets the verified fluid partition.</summary>
+    public FluidPartitionConfig? FluidPartition { get; set; }
 
     /// <summary>Gets or sets the cell's partition configuration.</summary>
     public CellPartition? Partition { get; set; }
@@ -57,20 +82,24 @@ public sealed class CellLoreInput
 public static class CellLore
 {
     /// <summary>Gets the lore lines.</summary>
-    public static IReadOnlyList<LoreLine> Lines(CellLoreInput input)
+    public static IReadOnlyList<LoreLine> Lines(CellStatusSnapshot input)
     {
         if (input == null) throw new ArgumentNullException(nameof(input));
+        if (input.Status == CellStatusSnapshot.ReadStatus.Pending) return new[] { new LoreLine("cell_storage_pending") };
         var lines = new List<LoreLine>();
-        if (input.Tier is { } tier && input.Usage is { } usage && input.Partition is { } partition)
+        if (input.Tier is { } tier && input.Status == CellStatusSnapshot.ReadStatus.Ready)
         {
-            var limits = CellTypeLimit.Calculate(tier, input.Upgrades);
-            var bytes = CellView.UsedBytes(usage.TypeCount, usage.AreaUnits, tier.GetTypeBudget(), limits.StorageTypeLimit);
+            var fluid = input.Medium == KeyType.Fluids();
+            var limits = CellTypeLimit.Calculate(tier, input.Upgrades, input.Medium);
+            var bytes = fluid ? FluidCellUsage.Of(tier).UsedBytes(input.StoredTypes, input.StoredAmount, limits.StorageTypeLimit)
+                : CellView.UsedBytes(input.StoredTypes, input.StoredAmount, tier.GetTypeBudget(), limits.StorageTypeLimit);
             lines.Add(new LoreLine("cell_storage_bytes", bytes, tier.GetBytes()));
-            lines.Add(new LoreLine("cell_storage_types", usage.TypeCount, limits.StorageTypeLimit));
-            if (!partition.IsValid)
-                lines.Add(new LoreLine("cell_storage_partition_invalid"));
-            else if (partition.RuleCount > 0)
-                lines.Add(new LoreLine(PartitionKey(partition), partition.RuleCount, limits.PartitionRuleLimit));
+            lines.Add(new LoreLine(fluid ? "cell_storage_fluid_types" : "cell_storage_types", input.StoredTypes, limits.StorageTypeLimit));
+            if (input.FluidPartition is { } fluidPartition)
+                lines.Add(new LoreLine("cell_storage_fluid_rules", fluidPartition.Slots.Count, limits.PartitionRuleLimit));
+            else if (input.Partition is { } partition)
+                lines.Add(partition.IsValid ? new LoreLine(PartitionKey(partition), partition.RuleCount, limits.PartitionRuleLimit)
+                    : new LoreLine("cell_storage_partition_invalid"));
             var typeModules = input.Upgrades.GetInstalledUpgrades(CellModuleKind.TypeLimit);
             if (typeModules > 0) lines.Add(new LoreLine("cell_storage_type_modules", typeModules));
             if (input.Upgrades.IsInstalled(CellModuleKind.EqualDistribution))
@@ -81,13 +110,15 @@ public static class CellLore
 
         lines.Add(new LoreLine("cell_storage_schema", input.Schema, CellSchema.Current));
         if (StatusLine(input) is { } status) lines.Add(status);
+        else if (input.Status != CellStatusSnapshot.ReadStatus.Ready)
+            lines.Add(new LoreLine("cell_storage_unavailable"));
         return lines;
     }
 
     private static string PartitionKey(CellPartition partition) =>
         partition.Mode == PartitionMode.Blacklist ? "cell_storage_partition_exclude" : "cell_storage_partition_include";
 
-    private static LoreLine? StatusLine(CellLoreInput input)
+    private static LoreLine? StatusLine(CellStatusSnapshot input)
     {
         var health = input.Health;
         switch (health.Status)
@@ -95,7 +126,7 @@ public static class CellLore
             case CellHealthStatus.ReadOnly:
                 return new LoreLine("cell_storage_migration_refused");
             case CellHealthStatus.Protected:
-                return new LoreLine("cell_storage_page_protected");
+                return new LoreLine(input.Medium == KeyType.Fluids() ? "cell_storage_unavailable" : "cell_storage_page_protected");
             case CellHealthStatus.CompactionBlocked:
                 return new LoreLine("cell_storage_compaction_blocked");
             case CellHealthStatus.Locked:

@@ -14,7 +14,7 @@ namespace ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
 public sealed class FluidBucketBinding : IEquatable<FluidBucketBinding>
 {
     /// <summary>The longest text accepted.</summary>
-    public const int MaxTextLength = 4096;
+    public const int MaxTextLength = 32 * 1024;
 
     /// <summary>A cell with no buckets.</summary>
     public static readonly FluidBucketBinding None = new(new SortedDictionary<int, int>(), null);
@@ -87,6 +87,16 @@ public sealed class FluidBucketBinding : IEquatable<FluidBucketBinding>
     /// <summary>Formats the binding.</summary>
     public string Format()
     {
+        if (!TryFormat(out var text)) throw new InvalidOperationException("Fluid bindings exceed the codec bounds.");
+        return text!;
+    }
+
+    /// <summary>Formats only bindings that fit the persisted bounds.</summary>
+    public bool TryFormat(out string? text)
+    {
+        text = null;
+        if (_pages.Count > FluidPartitionCodec.MaxSlotLines || AllPages.Any(page => page < 1 || page >= LayoutDescriptor.MaxPages) ||
+            _pages.Keys.Any(slot => slot < 0)) return false;
         var builder = new StringBuilder();
         foreach (var (slot, page) in _pages)
         {
@@ -96,7 +106,9 @@ public sealed class FluidBucketBinding : IEquatable<FluidBucketBinding>
 
         builder.Append('|');
         if (SparePage is { } spare) builder.Append(spare.ToString(CultureInfo.InvariantCulture));
-        return builder.ToString();
+        if (builder.Length > MaxTextLength) return false;
+        text = builder.ToString();
+        return true;
     }
 
     /// <summary>Strictly parses binding text; pages must be positive and distinct, because page 0 is the anchor.</summary>
@@ -114,6 +126,7 @@ public sealed class FluidBucketBinding : IEquatable<FluidBucketBinding>
             {
                 var pair = entry.Split(':');
                 if (pair.Length != 2 || !TryNumber(pair[0], 0, out var slot) || !TryNumber(pair[1], 1, out var page) ||
+                    page >= LayoutDescriptor.MaxPages || pages.Count == FluidPartitionCodec.MaxSlotLines ||
                     pages.ContainsKey(slot) || !used.Add(page)) return false;
                 pages[slot] = page;
             }
@@ -122,7 +135,7 @@ public sealed class FluidBucketBinding : IEquatable<FluidBucketBinding>
         int? spare = null;
         if (parts[1].Length > 0)
         {
-            if (!TryNumber(parts[1], 1, out var sparePage) || !used.Add(sparePage)) return false;
+            if (!TryNumber(parts[1], 1, out var sparePage) || sparePage >= LayoutDescriptor.MaxPages || !used.Add(sparePage)) return false;
             spare = sparePage;
         }
 

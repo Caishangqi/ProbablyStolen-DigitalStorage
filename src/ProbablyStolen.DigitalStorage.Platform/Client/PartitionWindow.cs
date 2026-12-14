@@ -193,7 +193,7 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
 
     private bool SlotScreenShown => _board.SlotScreen is { } screen && IsTopScreen(screen);
 
-    private void Close()
+    internal void Close()
     {
         if (_window != null && _window.IsAlive) _window.Close();
         else if (_session.IsActive)

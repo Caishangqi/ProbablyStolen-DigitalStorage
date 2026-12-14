@@ -1,4 +1,6 @@
 using System;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Upgrades;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -207,14 +209,14 @@ internal sealed partial class DigitalStorageContentService : IDigitalStorageCont
             ["digital_storage.storage_network_controller"] = ("digital_storage:vanilla_standard", "digital_storage:native_standard", 2),
             ["digital_storage.io_port"] = ("digital_storage:vanilla_standard", "digital_storage:native_standard", 2),
             ["digital_storage.import_bus"] = ("digital_storage:terminal", "digital_storage:native_standard", 10),
-            ["digital_storage.export_bus"] = ("digital_storage:terminal", "digital_storage:native_standard", 10),
-            ["digital_storage.item_storage_cell_1k"] = ("digital_storage:vanilla_standard", "digital_storage:cell", 0),
-            ["digital_storage.item_storage_cell_4k"] = ("digital_storage:vanilla_standard", "digital_storage:cell", 0),
-            ["digital_storage.item_storage_cell_16k"] = ("digital_storage:vanilla_standard", "digital_storage:cell", 1),
-            ["digital_storage.item_storage_cell_64k"] = ("digital_storage:vanilla_standard", "digital_storage:cell", 1),
-            ["digital_storage.item_storage_cell_256k"] = ("digital_storage:vanilla_standard", "digital_storage:cell", 2),
-            ["digital_storage.item_cell_housing"] = ("digital_storage:vanilla_standard", "digital_storage:cell", 2)
+            ["digital_storage.export_bus"] = ("digital_storage:terminal", "digital_storage:native_standard", 10)
         };
+        foreach (var family in CellFamily.All)
+        {
+            foreach (var tier in StorageTier.All)
+                required.Add(family.CellId(tier), ("digital_storage:vanilla_standard", "digital_storage:cell", ModuleBayExpansion.MaxStage(tier)));
+            required.Add(family.HousingId, ("digital_storage:vanilla_standard", "digital_storage:cell", ModuleBayExpansion.MaxNativeStage));
+        }
         foreach (var item in required)
         {
             var binding = builtin.SelectMany(batch => batch.Values<ModuleBayBinding>(BindingRegistryId)).SingleOrDefault(value => value.NativeItemId == item.Key);

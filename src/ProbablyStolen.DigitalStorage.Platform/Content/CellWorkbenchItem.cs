@@ -1,4 +1,5 @@
 using System;
+using ProbablyStolen.DigitalStorage.Common.Application.Events;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Platform.Client;
 using ProbablyStolen.DigitalStorage.Platform.Compatibility;
@@ -25,11 +26,13 @@ internal sealed class CellWorkbenchItem
     private readonly Action<GameItem> _cellLeft;
     private readonly Action<string> _log;
     private readonly WorkbenchUsage _usage;
+    private readonly IDisposable[] _cellChanges;
     private readonly NativeItemWindows _windows;
     private bool _summaryFailureLogged;
 
     internal CellWorkbenchItem(ModText text, ItemAppearance appearance,
-        Action<GameItem> openPartition, Action<GameItem> cellLeft, Action<string> log, NativeItemWindows windows)
+        Action<GameItem> openPartition, Action<GameItem> cellLeft, Action<string> log, NativeItemWindows windows,
+        StorageEventBus events, CellLoreCache lore)
     {
         _windows = windows;
         _log = log ?? throw new ArgumentNullException(nameof(log));
@@ -37,21 +40,22 @@ internal sealed class CellWorkbenchItem
         _appearance = appearance ?? throw new ArgumentNullException(nameof(appearance));
         _openPartition = openPartition ?? throw new ArgumentNullException(nameof(openPartition));
         _cellLeft = cellLeft ?? throw new ArgumentNullException(nameof(cellLeft));
-        _usage = new WorkbenchUsage(error => ReportSummaryFailure("count the cell's stored types", error));
-        CellPages.UsageChanged += _usage.InvalidateContents;
-        CellUpgradeInventory.ModulesChanged += _usage.RefreshSummary;
-        CellPartitionEvents.Committed += _usage.RefreshSummary;
+        _usage = new WorkbenchUsage(lore.ReadStatus);
+        _cellChanges = new[]
+        {
+            events.Subscribe<CellContentsChanged>(change => _usage.InvalidateContents(change.Cell)),
+            events.Subscribe<CellModulesChanged>(change => _usage.RefreshSummary(change.Cell)),
+            events.Subscribe<CellPartitionCommitted>(change => _usage.RefreshSummary(change.Cell))
+        };
     }
 
     internal void Detach()
     {
-        CellPages.UsageChanged -= _usage.InvalidateContents;
-        CellUpgradeInventory.ModulesChanged -= _usage.RefreshSummary;
-        CellPartitionEvents.Committed -= _usage.RefreshSummary;
+        foreach (var change in _cellChanges) change.Dispose();
         _usage.Detach();
     }
 
-    internal CellModuleUsage? FindUsage(GameItem cell) => _usage.Find(cell);
+    internal CellStatusSnapshot? FindUsage(GameItem cell) => _usage.Find(cell);
 
     private string Summary(GameItem? cell, string? notice) =>
         WorkbenchCellSummary.Render(cell, notice, _text, FindUsage, error => ReportSummaryFailure("summarize its cell", error));
@@ -123,9 +127,8 @@ internal sealed class CellWorkbenchItem
                 // Without the close patches an open editor would outlive its cell's removal from the slot.
                 if (cell == null || !GamePatchStatus.IsActive(GameFeature.PartitionEditorClose)) configure.Disable();
                 else configure.Enable();
-                // Modules apply to item cells only; a fluid cell's bay stays out of reach so nothing is installed into it.
                 if (bayView.handler.gameObject.activeInHierarchy && cell != null &&
-                    ReferenceEquals(CellFamily.OfCell(cell.identifier), CellFamily.Items) &&
+                    CellFamily.OfCell(cell.identifier) != null &&
                     CellUpgradeInventory.Bay(cell) is { } bay && CellUpgradeInventory.BayHolder(cell) is { } home)
                     bayView.Show(bay, home);
                 else

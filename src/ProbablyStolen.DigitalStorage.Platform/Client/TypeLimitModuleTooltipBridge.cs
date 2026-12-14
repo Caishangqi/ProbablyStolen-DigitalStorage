@@ -28,7 +28,7 @@ public static class TypeLimitModuleTooltipBridge
         try { roll = ModuleTags.Read(item); }
         catch (Exception error) { registration.Report(error); }
         var effect = roll != null && TypeLimitRolls.IsValid(roll)
-            ? TypeLimitModuleText.Effect(registration.Text, roll, roll.EffectiveAdd, registration.Report)
+            ? TypeLimitModuleText.MediaEffect(registration.Text, roll, registration.Report)
             : TypeLimitModuleText.Invalid(registration.Text, registration.Report);
 
         // Localization and diagnostics may call other code. Project over the view still active after they return.

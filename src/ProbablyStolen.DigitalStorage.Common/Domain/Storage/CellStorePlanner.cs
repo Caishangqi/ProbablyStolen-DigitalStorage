@@ -30,7 +30,8 @@ public static class CellStorePlanner
             if (usedAfter > cell.Rules.Tier.GetBytes()) return StorePlan.Reject(StoreRejection.Capacity);
 
             if (cell.EqualDistribution &&
-                checked(cell.Usage.Get(item.Key).AreaUnits + area) > cell.EqualShareQuota())
+                checked(cell.Usage.Get(item.Key).AreaUnits + area) > EqualDistribution.Quota(ItemCellCapacityPolicy.Instance,
+                    cell.Rules.Tier, cell.StorageTypeLimit, cell.StorageTypeLimit))
                 return StorePlan.Reject(StoreRejection.DistributionQuota);
         }
 

@@ -32,7 +32,7 @@ internal static class FluidCellTags
     {
         cell.ModifyTag(ContentTag, state => state.Enable().SetString(FluidCellSchema.ContentValue));
         cell.ModifyTag(SchemaTag, state => state.Enable().SetInt(FluidCellSchema.Current));
-        WriteBindings(cell, FluidBucketBinding.None);
+        TryWriteBindings(cell, FluidBucketBinding.None);
     }
 
     /// <summary>
@@ -50,12 +50,15 @@ internal static class FluidCellTags
         return FluidPartitionCodec.TryParse(cell.GetTagReadonly(PartitionTag).GetString(), capacity, out config);
     }
 
-    internal static void WritePartition(GameItem cell, FluidPartitionConfig config)
+    internal static string? PartitionText(GameItem cell) =>
+        cell.IsTag(PartitionTag) ? cell.GetTagReadonly(PartitionTag).GetString() : null;
+
+    internal static bool TryWritePartition(GameItem cell, FluidPartitionConfig config)
     {
         if (config == null) throw new ArgumentNullException(nameof(config));
-        var text = FluidPartitionCodec.Format(config);
-        cell.ModifyTag(PartitionTag, state => state.Enable().SetString(text));
-        CellPages.QueueInventoryChange(cell);
+        if (!FluidPartitionCodec.TryFormat(config, out var text)) return false;
+        cell.ModifyTag(PartitionTag, state => state.Enable().SetString(text!));
+        return cell.IsTag(PartitionTag) && cell.GetTagReadonly(PartitionTag).GetString() == text;
     }
 
     /// <summary>Gets whether the cell has a partition tag with at least one rule slot, readable or not.</summary>
@@ -71,10 +74,11 @@ internal static class FluidCellTags
         return cell.IsTag(BindingsTag) && FluidBucketBinding.TryParse(cell.GetTagReadonly(BindingsTag).GetString(), out binding);
     }
 
-    internal static void WriteBindings(GameItem cell, FluidBucketBinding binding)
+    internal static bool TryWriteBindings(GameItem cell, FluidBucketBinding binding)
     {
         if (binding == null) throw new ArgumentNullException(nameof(binding));
-        var text = binding.Format();
-        cell.ModifyTag(BindingsTag, state => state.Enable().SetString(text));
+        if (!binding.TryFormat(out var text)) return false;
+        cell.ModifyTag(BindingsTag, state => state.Enable().SetString(text!));
+        return TryReadBindings(cell, out var read) && binding.Equals(read);
     }
 }

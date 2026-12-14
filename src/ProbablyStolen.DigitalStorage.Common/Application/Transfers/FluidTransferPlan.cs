@@ -122,12 +122,13 @@ public sealed class FluidDropPreview
 public sealed class FluidTransferResult
 {
     internal FluidTransferResult(FluidTransferOutcome outcome, FluidStoreReason reason, FluidBucketTarget? target,
-        FluidMixture moved)
+        FluidMixture moved, bool cellChanged = false)
     {
         Outcome = outcome;
         Reason = reason;
         Target = target;
         Moved = moved;
+        CellChanged = cellChanged;
     }
 
     /// <summary>Gets how the request ended.</summary>
@@ -144,6 +145,9 @@ public sealed class FluidTransferResult
 
     /// <summary>Gets the microlitres that moved.</summary>
     public long Amount => Moved.Total;
+
+    /// <summary>Gets whether a cell mutation settled or the cell had to be protected.</summary>
+    public bool CellChanged { get; }
 
     internal static FluidTransferResult Nothing(FluidTransferOutcome outcome, FluidStoreReason reason, FluidBucketTarget? target) =>
         new(outcome, reason, target, FluidMixture.Empty);

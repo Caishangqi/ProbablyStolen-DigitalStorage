@@ -16,6 +16,20 @@ public sealed class CellTypeLimitTests
     private static InstalledModule TypeLimit(ModuleQuality quality, int add, int percent) =>
         InstalledModule.TypeLimit(new TypeLimitRoll(quality, add, percent));
 
+    [TestCase(0, 9, 17)]
+    [TestCase(1, 18, 27)]
+    [TestCase(2, 27, 36)]
+    [TestCase(3, 36, 46)]
+    [TestCase(4, 45, 55)]
+    public void FluidSlots_UseRawFixedBonusAndFloorAfterPercent(int tierIndex, int baseSlots, int upgraded)
+    {
+        var tier = StorageTier.All[tierIndex];
+        var fluid = ProbablyStolen.DigitalStorage.Api.Stacks.KeyType.Fluids();
+        var modules = Modules(TypeLimit(ModuleQuality.Common, 8, 5), TypeLimit(ModuleQuality.Common, 7, 5));
+        Assert.That(CellTypeLimit.Calculate(tier, UpgradeInventory.Empty, fluid), Is.EqualTo((baseSlots, baseSlots)));
+        Assert.That(CellTypeLimit.Calculate(tier, modules, fluid), Is.EqualTo((upgraded, upgraded)));
+    }
+
     [Test]
     public void Calculate_DefaultsToTierStorageAnd128Rules()
     {

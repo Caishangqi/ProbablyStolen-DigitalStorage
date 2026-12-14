@@ -16,14 +16,22 @@ public static class FluidDepositBatch
         Func<FluidTransferRequest, FluidTransferScene> resolve)
     {
         if (service == null) throw new ArgumentNullException(nameof(service));
-        if (requests == null) throw new ArgumentNullException(nameof(requests));
         if (resolve == null) throw new ArgumentNullException(nameof(resolve));
+        return Settle(requests, request => service.Execute(request, resolve(request)));
+    }
+
+    /// <summary>Runs a batch with per-request settlement.</summary>
+    public static FluidDepositSummary Settle(IEnumerable<FluidTransferRequest> requests,
+        Func<FluidTransferRequest, FluidTransferResult> execute)
+    {
+        if (requests == null) throw new ArgumentNullException(nameof(requests));
+        if (execute == null) throw new ArgumentNullException(nameof(execute));
         var results = new List<FluidTransferResult>();
         foreach (var request in requests)
         {
             if (request.Kind != FluidTransferKind.Deposit)
                 throw new ArgumentException("A deposit batch holds deposits only.", nameof(requests));
-            results.Add(service.Execute(request, resolve(request)));
+            results.Add(execute(request));
         }
 
         return new FluidDepositSummary(results);

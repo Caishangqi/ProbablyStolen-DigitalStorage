@@ -20,6 +20,56 @@ public sealed class FluidPartitionEditorTests
     public void Build() => _buckets = new Dictionary<int, FluidMixture>();
 
     [Test]
+    public void TryCommitEdit_EncodingRefusalRestoresPreviousConfigAndAllowsAnotherEdit()
+    {
+        var name = new string('Һ', 30);
+        var sample = Mix((Water, 1));
+        var slots = new List<(int, FluidRuleSlot)>();
+        var previous = FluidPartitionConfig.Empty(400);
+        for (var id = 0; id < 400; id++)
+        {
+            slots.Add((id, FluidRuleSlot.FromSample(id, sample, name)));
+            var candidate = FluidPartitionConfig.Of(400, slots, id + 1);
+            if (!FluidPartitionCodec.TryFormat(candidate, out _)) break;
+            previous = candidate;
+        }
+        var editor = Editor(previous);
+        editor.Select(0);
+        Assert.That(FluidPartitionCodec.TryFormat(previous, out _), Is.True);
+
+        var saves = 0;
+        bool Save(FluidPartitionConfig config)
+        {
+            if (!FluidPartitionCodec.TryFormat(config, out _)) return false;
+            saves++;
+            return true;
+        }
+        Assert.That(editor.TryCommitEdit(() => editor.SetNames(new string('Һ', FluidRuleSlot.MaxNameLength), name) == FluidEditorOutcome.Done, Save), Is.False);
+        Assert.That(editor.Config, Is.SameAs(previous));
+        Assert.That(editor.SelectedSlotId, Is.EqualTo(0));
+        Assert.That(saves, Is.Zero);
+
+        Assert.That(editor.TryCommitEdit(() => editor.SetNames("Water", null) == FluidEditorOutcome.Done, Save), Is.True);
+        Assert.That(editor.Selected!.PartitionName, Is.EqualTo("Water"));
+        Assert.That(saves, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void TryCommitEdit_UnconfirmedRemovalRestoresTheSelectionAndExactConfig()
+    {
+        var editor = Editor(FluidPartitionConfig.Empty(9));
+        editor.AddSample(Mix((Water, 1)), 3, out _);
+        editor.Select(0);
+        var previous = editor.Config;
+
+        Assert.That(editor.TryCommitEdit(() => editor.RemoveSelected() == FluidEditorOutcome.Done, _ => false), Is.False);
+
+        Assert.That(editor.Config, Is.SameAs(previous));
+        Assert.That(editor.SelectedSlotId, Is.EqualTo(0));
+        Assert.That(editor.At(3), Is.SameAs(editor.Selected));
+    }
+
+    [Test]
     public void DroppedSample_CreatesASlotInTheCellItLandsOn()
     {
         var editor = Editor(FluidPartitionConfig.Empty(9));

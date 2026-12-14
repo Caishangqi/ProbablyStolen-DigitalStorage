@@ -117,10 +117,10 @@ public sealed class CellRecordTests
                     ProbablyStolen.DigitalStorage.Common.Domain.Storage.Upgrades.ModuleQuality.Common, 8, 5)),
             ProbablyStolen.DigitalStorage.Common.Domain.Storage.Upgrades.InstalledModule.EqualDistribution()
         });
-        var lines = CellLore.Lines(new CellLoreInput
+        var lines = CellLore.Lines(new CellStatusSnapshot
         {
             Tier = StorageTier.All[2],
-            Usage = new CellUsage(),
+            Status = CellStatusSnapshot.ReadStatus.Ready,
             Partition = CellPartition.Invalid(PartitionMode.Whitelist, CellPartitionFailure.MalformedRule),
             Upgrades = modules,
             ExpansionStage = 1
@@ -137,11 +137,11 @@ public sealed class CellRecordTests
     public void Lore_ListsBytesTypesPartitionSchemaAndStatusInOrder()
     {
         var partition = Partitions.Blacklist(new ItemKey("item.a"));
-        var lines = CellLore.Lines(new CellLoreInput
+        var lines = CellLore.Lines(new CellStatusSnapshot
         {
             Schema = 1,
             Tier = StorageTier.All[0],
-            Usage = new CellUsage(),
+            Status = CellStatusSnapshot.ReadStatus.Ready,
             Partition = partition,
             Health = new CellHealthState(CellHealthStatus.ReadOnly)
         });
@@ -166,7 +166,7 @@ public sealed class CellRecordTests
     [TestCase(CellHealthStatus.Unavailable, CellUnavailableReason.RestoreFailed, "cell_storage_unavailable")]
     public void Lore_StatusLineForEachState(CellHealthStatus status, CellUnavailableReason reason, string? expected)
     {
-        var lines = CellLore.Lines(new CellLoreInput { Schema = 1, Health = new CellHealthState(status, reason) });
+        var lines = CellLore.Lines(new CellStatusSnapshot { Schema = 1, Health = new CellHealthState(status, reason), Status = CellStatusSnapshot.ReadStatus.Ready });
 
         Assert.That(lines[0].Key, Is.EqualTo("cell_storage_schema"), "Unreadable cells still show their format.");
         Assert.That(lines.Count > 1 ? lines[1].Key : null, Is.EqualTo(expected));

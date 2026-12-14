@@ -29,23 +29,26 @@ internal sealed class FluidCellHandler : ICellHandler
     public IStorageCell? GetCellInventory(GameItem cell, CellMountContext context)
     {
         if (context == null) throw new ArgumentNullException(nameof(context));
-        if (!IsCell(cell) || SaveManager.IsDecoding || CellPages.Tabs(cell) == null) return null;
+        if (!IsCell(cell) || SaveManager.IsDecoding || FluidCellTokens.IsSettling(cell) || CellPages.Tabs(cell) == null) return null;
         var health = CellHealth.Get(cell);
         if (health.Status is not (CellHealthStatus.Available or CellHealthStatus.CompactionBlocked or CellHealthStatus.ReadOnly))
             return null;
         var usage = FluidCellUsage.Of(CellFamily.Fluids.TierOfCell(cell.identifier)!);
-        if (!CellPages.IsComplete(cell) || !FluidCellTags.TryReadPartition(cell, usage.RuleSlots, out var partition) ||
-            FluidCellRestore.Check(cell) != null)
+        var upgrades = CellUpgradeInventory.Read(cell);
+        if (!CellPages.IsComplete(cell) || FluidCellRestore.Read(cell, upgrades, out var partition, out _, out _) != null)
         {
-            CellHealth.Set(cell, new CellHealthState(CellHealthStatus.Protected, CellUnavailableReason.RecordInvalid));
-            context.Diagnostics.Once(cell, LogVerbosity.Error, "cell_record_audit_failed",
-                "A cell was kept as it is because its record does not check out.",
-                () => CellLogFields.For(cell, LogField.Of("reason", "fluid_record")));
+            if (context.ProtectInvalidFluidRecord)
+            {
+                CellHealth.Set(cell, new CellHealthState(CellHealthStatus.Protected, CellUnavailableReason.RecordInvalid));
+                context.Diagnostics.Once(cell, LogVerbosity.Error, "cell_record_audit_failed",
+                    "A cell was kept as it is because its record does not check out.",
+                    () => CellLogFields.For(cell, LogField.Of("reason", "fluid_record")));
+            }
             return null;
         }
 
         var state = health.Status == CellHealthStatus.ReadOnly ? CellWriteState.ExtractOnly : CellWriteState.Writable;
-        return new FluidCellInventory(usage, partition!, new FluidBucketPort(cell, CreateBucket, context.Diagnostics), state);
+        return new FluidCellInventory(usage, partition!, new FluidBucketPort(cell, CreateBucket, context.Diagnostics), state, upgrades);
     }
 
     private static GameItem CreateBucket() => DirectoryMaster.GetFactory<GameItem>(FluidBucketItem.ItemId)();

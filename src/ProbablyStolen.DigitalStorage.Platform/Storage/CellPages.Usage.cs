@@ -1,18 +1,12 @@
-using System;
-using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
-
 namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 
 internal static partial class CellPages
 {
-    internal static event Action<GameItem>? UsageChanged;
-    internal static event Action<GameItem>? InventoryChanged;
-
     internal static void NotifyLayoutWritten(GameItem cell, bool contentsFollow)
     {
+        if (FluidCellTokens.IsSettling(cell)) return;
         if (!contentsFollow) BasicCellHandler.Instance.Invalidate(cell);
-        QueueInventoryChange(cell);
-        NotifyUsageChanged(cell);
+        CellChangeEvents.Contents(cell, usageChanged: true);
     }
 
     internal static GameItem? OwnerOfPage(GameInventory? page) => page is GameGridInventory
@@ -21,36 +15,9 @@ internal static partial class CellPages
         parent: MachineryPanelRow { parent: PixelWindow { parentItems.Count: 1 } window } row
     } && ReferenceEquals(window.childElement, row) ? window.parentItems[0] : null;
 
-    internal static void QueueInventoryChange(GameItem cell)
-    {
-        BasicCellHandler.Instance.NoteChange(cell);
-        if (InventoryChanged is not { } handlers) return;
-        foreach (Action<GameItem> handler in handlers.GetInvocationList())
-        {
-            try { handler(cell); }
-            catch (Exception error) { ReportListenerFailure(error); }
-        }
-    }
+    internal static void QueueInventoryChange(GameItem cell) => CellChangeEvents.Contents(cell, usageChanged: false);
 
-    /// <summary>Tells the cell's listeners that its contents and usage changed outside a page callback.</summary>
-    internal static void NotifyContentsChanged(GameItem cell)
-    {
-        QueueInventoryChange(cell);
-        NotifyUsageChanged(cell);
-    }
-
-    private static void NotifyUsageChanged(GameItem cell)
-    {
-        if (UsageChanged is not { } handlers) return;
-        foreach (Action<GameItem> handler in handlers.GetInvocationList())
-        {
-            try { handler(cell); }
-            catch (Exception error) { ReportListenerFailure(error); }
-        }
-    }
-
-    private static void ReportListenerFailure(Exception error) =>
-        PlatformLogs.Current?.Storage.Warning("cell_usage_listener_failed", $"Cell usage listener failed ({error.GetType().Name}).");
+    internal static void NotifyContentsChanged(GameItem cell) => CellChangeEvents.Contents(cell, usageChanged: true);
 
     internal static void ObserveRootChanges(GameGridInventory page)
     {
@@ -59,17 +26,16 @@ internal static partial class CellPages
         void NotifyRootChange(GameItem item)
         {
             StoredRootKeys.Forget(item);
-            if (OwnerOfPage(page) is not { } cell) return;
+            if (SaveManager.IsDecoding || OwnerOfPage(page) is not { } cell || FluidCellTokens.IsSettling(cell)) return;
             if (!NativeItemMove.IsMoving(cell)) LeftBehind(cell);
-            QueueInventoryChange(cell);
-            NotifyUsageChanged(cell);
+            CellChangeEvents.Contents(cell, usageChanged: true);
         }
 
         page.onSlotAddItemEndFunc += (item, _, _) => NotifyRootChange(item);
         page.onSlotRemoveItemEndFunc += (item, _, _) => NotifyRootChange(item);
         page.onSlotChangeAmountItemFunc += (item, _, _) =>
         {
-            if (OwnerOfPage(page) is not { } cell) return;
+            if (SaveManager.IsDecoding || OwnerOfPage(page) is not { } cell || FluidCellTokens.IsSettling(cell)) return;
             StoredRootKeys.Forget(item);
             if (!NativeItemMove.IsMoving(cell)) LeftBehind(cell);
             QueueInventoryChange(cell);

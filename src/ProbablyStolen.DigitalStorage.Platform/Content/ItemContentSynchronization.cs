@@ -285,8 +285,9 @@ internal static class ItemValueAdjustment
         }
 
         if (item.identifier == CellUpgradeInventory.EqualDistributionId) return baseValue;
-        var tier = StorageTier.FromCellId(item.identifier);
-        if (tier == null && item.identifier != MaterialItem.ItemId && !item.IsTag(MachineHelper.STANDARD_MACHINE_TAG)) return baseValue;
+        var family = CellFamily.Of(item.identifier);
+        var tier = family?.TierOfCell(item.identifier);
+        if (family == null && !item.IsTag(MachineHelper.STANDARD_MACHINE_TAG)) return baseValue;
         var stage = CellUpgradeInventory.Stage(item);
         var maxStage = readMaximumStage != null ? readMaximumStage(item)
             : tier == null ? ModuleBayExpansion.MaxNativeStage : ModuleBayExpansion.MaxStage(tier);

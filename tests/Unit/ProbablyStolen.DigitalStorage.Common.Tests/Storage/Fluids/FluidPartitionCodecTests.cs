@@ -67,6 +67,34 @@ public sealed class FluidPartitionCodecTests
     }
 
     [Test]
+    public void TryFormat_RoundTripsTheMaximumRulesAndPreservesPositionsAndIds()
+    {
+        var limit = FluidPartitionCodec.MaxSlotLines;
+        var config = FluidPartitionConfig.Of(limit, Enumerable.Range(0, limit).Select(position =>
+            (position, new FluidRuleSlot(position + 4, new[] { Water }, Array.Empty<FluidCondition>(), "W", autoNameMax: 1))), limit + 4);
+        Assert.That(FluidPartitionCodec.TryFormat(config, out var text), Is.True);
+        Assert.That(FluidPartitionCodec.TryParse(text, limit, out var read), Is.True);
+        Assert.That(read!.Positions, Is.EqualTo(config.Positions));
+        Assert.That(read.Slots.Select(slot => slot.SlotId), Is.EqualTo(config.Slots.Select(slot => slot.SlotId)));
+        Assert.That(read.NextSlotId, Is.EqualTo(config.NextSlotId));
+        Assert.That(FluidPartitionCodec.TryParse(text, 45, out _), Is.False);
+    }
+
+    [Test]
+    public void TryFormat_RefusesOverlongTextAndOutOfRangePositions()
+    {
+        var slot = FluidRuleSlot.FromSample(0, Mix((Water, 1)), "Water");
+        var limit = FluidPartitionCodec.MaxSlotLines;
+        var outside = FluidPartitionConfig.Of(limit + 1, new[] { (limit, slot) }, 1);
+        Assert.That(FluidPartitionCodec.TryFormat(outside, out var outsideText), Is.False);
+        Assert.That(outsideText, Is.Null);
+        var large = FluidPartitionConfig.Of(limit, Enumerable.Range(0, 200).Select(position =>
+            (position, FluidRuleSlot.FromSample(position, Mix((Water, 1)), new string('液', 64)))), 200);
+        Assert.That(FluidPartitionCodec.TryFormat(large, out var largeText), Is.False);
+        Assert.That(largeText, Is.Null);
+    }
+
+    [Test]
     public void TryReplace_ChangesAnyRuleButOnlyAnEmptySlotIsRemoved()
     {
         var config = TwoSlots();

@@ -16,7 +16,7 @@ internal sealed class CellTooltipContributor : INativeTooltipContributor
 
     public void Append(NativeTooltipContext context)
     {
-        if (StorageTier.FromCellId(context.Item.identifier) == null) return;
+        if (CellFamily.OfCell(context.Item.identifier) == null) return;
         foreach (var line in _lore.Read(context.Item))
         {
             if (!context.IsActive) return;

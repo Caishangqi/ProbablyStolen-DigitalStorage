@@ -7,6 +7,7 @@ using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Storage;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Upgrades;
 using ProbablyStolen.DigitalStorage.Common.Ports;
 
 namespace ProbablyStolen.DigitalStorage.Common.Application.Storage;
@@ -22,15 +23,20 @@ public sealed class FluidCellInventory : IStorageCell, IFluidStorage
     private readonly FluidPartitionConfig _partition;
     private readonly IFluidBucketPort _buckets;
     private readonly CellWriteState _state;
+    private readonly long _slotQuota;
 
     /// <summary>Creates the inventory over a partition read for this operation.</summary>
     public FluidCellInventory(FluidCellUsage usage, FluidPartitionConfig partition, IFluidBucketPort buckets,
-        CellWriteState state)
+        CellWriteState state, IUpgradeInventory? upgrades = null)
     {
         _usage = usage ?? throw new ArgumentNullException(nameof(usage));
         _partition = partition ?? throw new ArgumentNullException(nameof(partition));
         _buckets = buckets ?? throw new ArgumentNullException(nameof(buckets));
         _state = state;
+        _slotQuota = upgrades?.IsInstalled(CellModuleKind.EqualDistribution) == true
+            ? EqualDistribution.Quota(FluidCellCapacityPolicy.Instance, usage.GetTier(),
+                partition.IsEmpty ? partition.Capacity : partition.Slots.Count, partition.Capacity)
+            : long.MaxValue;
     }
 
     /// <summary>Gets the byte capacity.</summary>
@@ -40,14 +46,14 @@ public sealed class FluidCellInventory : IStorageCell, IFluidStorage
     public long GetUsedBytes()
     {
         var read = ReadAll();
-        return _usage.UsedBytes(Filled(read), Volume(read));
+        return _usage.UsedBytes(Filled(read), Volume(read), GetTotalTypes());
     }
 
     /// <summary>Gets the free bytes; never negative.</summary>
     public long GetFreeBytes() => Math.Max(0, checked(GetTotalBytes() - GetUsedBytes()));
 
-    /// <summary>Gets the rule slot limit of the tier.</summary>
-    public int GetTotalTypes() => _usage.GetTotalTypes();
+    /// <summary>Gets the effective type and rule slot limit.</summary>
+    public int GetTotalTypes() => _partition.Capacity;
 
     /// <inheritdoc />
     public CellState GetStatus()
@@ -56,8 +62,10 @@ public sealed class FluidCellInventory : IStorageCell, IFluidStorage
         var filled = Filled(read);
         if (filled == 0) return CellState.Empty;
         var volume = Volume(read);
-        if (_usage.FreeMicrolitres(filled, volume, slotIsNew: true) > 0) return CellState.NotEmpty;
-        return _usage.FreeMicrolitres(filled, volume, slotIsNew: false) > 0 ? CellState.TypesFull : CellState.Full;
+        if (_slotQuota == long.MaxValue && _usage.FreeMicrolitres(filled, volume, true, GetTotalTypes()) > 0)
+            return CellState.NotEmpty;
+        if (read.Any(slot => slot.Contents.IsEmpty && Room(slot, filled, volume).Room > 0)) return CellState.NotEmpty;
+        return read.Any(slot => Room(slot, filled, volume).Room > 0) ? CellState.TypesFull : CellState.Full;
     }
 
     /// <inheritdoc />
@@ -73,7 +81,7 @@ public sealed class FluidCellInventory : IStorageCell, IFluidStorage
     {
         if (what == null) throw new ArgumentNullException(nameof(what));
         if (_state == CellWriteState.ExtractOnly) return false;
-        return ReadAll().Any(slot => !slot.Contents.IsEmpty && FluidRuleMatcher.Accepts(slot.Rule, what));
+        return TryReadAll()?.Any(slot => !slot.Contents.IsEmpty && FluidRuleMatcher.Accepts(slot.Rule, what)) == true;
     }
 
     /// <inheritdoc />
@@ -85,7 +93,8 @@ public sealed class FluidCellInventory : IStorageCell, IFluidStorage
         if (source == null) throw new ArgumentNullException(nameof(source));
         if (_state == CellWriteState.ExtractOnly) return FluidInsertResult.Nothing(target, FluidStoreReason.ReadOnly);
 
-        var read = ReadAll();
+        var read = TryReadAll();
+        if (read == null) return FluidInsertResult.Nothing(target, FluidStoreReason.Uncertain);
         if (target is { } wanted && read.All(slot => slot.Rule.SlotId != wanted.SlotId))
             return FluidInsertResult.Nothing(target, FluidStoreReason.UnknownSlot);
 
@@ -124,8 +133,17 @@ public sealed class FluidCellInventory : IStorageCell, IFluidStorage
         if (source == null) throw new ArgumentNullException(nameof(source));
         if (_partition.Find(slot.SlotId) == null) return FluidExtractResult.Nothing(FluidStoreReason.UnknownSlot);
 
-        var endpoint = _buckets.Open(slot);
-        var contents = endpoint?.Read() ?? FluidMixture.Empty;
+        IFluidEndpoint? endpoint;
+        FluidMixture contents;
+        try
+        {
+            if (!_buckets.TryOpen(slot, out endpoint)) return FluidExtractResult.Nothing(FluidStoreReason.Uncertain);
+            contents = endpoint?.Read() ?? FluidMixture.Empty;
+        }
+        catch (Exception)
+        {
+            return FluidExtractResult.Nothing(FluidStoreReason.Uncertain);
+        }
         if (endpoint == null || contents.IsEmpty) return FluidExtractResult.Nothing(FluidStoreReason.Empty);
 
         var moved = FluidSplitter.Take(contents, amount);
@@ -134,20 +152,27 @@ public sealed class FluidCellInventory : IStorageCell, IFluidStorage
 
         var left = contents.Minus(moved);
         var next = left.IsEmpty ? FluidMixture.Empty : left;
-        switch (endpoint.Write(next))
+        switch (WriteLiquid(endpoint, next))
         {
             case FluidWriteOutcome.Refused:
                 return FluidExtractResult.Nothing(FluidStoreReason.Refused);
             case FluidWriteOutcome.Mismatch:
-                return FluidExtractResult.Nothing(FluidStoreReason.Uncertain);
+                return FluidExtractResult.Nothing(FluidStoreReason.Uncertain, liquidWriteUncertain: true);
         }
 
-        if (!next.IsEmpty) return new FluidExtractResult(moved, reason);
-
-        // The liquid already left the bucket; a release that cannot be confirmed still reports what moved, so the
-        // caller delivers it and protects the cell.
-        if (!endpoint.Read().IsEmpty || _buckets.ReleaseBucket(slot) == FluidPortOutcome.Uncertain)
-            return new FluidExtractResult(moved, FluidStoreReason.Uncertain);
+        if (next.IsEmpty)
+        {
+            // Keep delivering the confirmed extraction even when release fails after the liquid is gone.
+            try
+            {
+                if (!endpoint.Read().IsEmpty || _buckets.ReleaseBucket(slot) == FluidPortOutcome.Uncertain)
+                    return new FluidExtractResult(moved, FluidStoreReason.Uncertain);
+            }
+            catch (Exception)
+            {
+                return new FluidExtractResult(moved, FluidStoreReason.Uncertain);
+            }
+        }
         return new FluidExtractResult(moved, reason);
     }
 
@@ -155,7 +180,7 @@ public sealed class FluidCellInventory : IStorageCell, IFluidStorage
     public void GetAvailableBuckets(ICollection<FluidBucketView> output)
     {
         if (output == null) throw new ArgumentNullException(nameof(output));
-        foreach (var slot in ReadAll().Where(slot => !slot.Contents.IsEmpty))
+        foreach (var slot in (TryReadAll() ?? Array.Empty<SlotRead>()).Where(slot => !slot.Contents.IsEmpty))
             output.Add(new FluidBucketView(slot.Rule, slot.Contents, slot.Capacity));
     }
 
@@ -165,58 +190,93 @@ public sealed class FluidCellInventory : IStorageCell, IFluidStorage
     private FluidInsertResult InsertInto(SlotRead slot, FluidSlotRef slotRef, FluidMixture offered, long amount,
         FluidStoreReason reason)
     {
-        var endpoint = slot.Endpoint;
+        IFluidEndpoint? endpoint;
+        FluidMixture current;
         var bound = false;
-        if (endpoint == null)
+        var cellChanged = false;
+        try
         {
-            var outcome = _buckets.BindSpare(slotRef);
-            if (outcome == FluidPortOutcome.NoSpare) outcome = _buckets.AllocateBucket(slotRef);
-            if (outcome != FluidPortOutcome.Done) return FluidInsertResult.Nothing(slotRef, PortReason(outcome));
-            endpoint = _buckets.Open(slotRef);
-            bound = true;
-            if (endpoint == null || !endpoint.Read().IsEmpty)
+            // The bulk snapshot is for reads only. Resolve the target against the live bindings before writing.
+            if (!_buckets.TryOpen(slotRef, out endpoint) || (endpoint != null) != slot.IsBound)
                 return FluidInsertResult.Nothing(slotRef, FluidStoreReason.Uncertain);
-        }
-
-        var current = endpoint.Read();
-        var after = checked(current.Total + amount);
-        if (after > endpoint.GetCapacity())
-        {
-            var grown = _buckets.EnsureCapacity(slotRef, FluidBucketCapacity.StepFor(after));
-            if (grown == FluidPortOutcome.Uncertain) return FluidInsertResult.Nothing(slotRef, FluidStoreReason.Uncertain);
-            endpoint = _buckets.Open(slotRef);
-            if (endpoint == null) return FluidInsertResult.Nothing(slotRef, FluidStoreReason.Uncertain);
-            current = endpoint.Read();
-            var fits = Math.Max(0, endpoint.GetCapacity() - current.Total);
-            if (fits < amount)
+            if (endpoint == null)
             {
-                amount = fits;
-                reason = FluidStoreReason.BucketFull;
+                var outcome = _buckets.BindSpare(slotRef);
+                if (outcome == FluidPortOutcome.NoSpare)
+                {
+                    outcome = _buckets.AllocateBucket(slotRef);
+                    cellChanged = outcome == FluidPortOutcome.Done;
+                }
+                if (outcome != FluidPortOutcome.Done) return FluidInsertResult.Nothing(slotRef, PortReason(outcome));
+                bound = true;
+                if (!_buckets.TryOpen(slotRef, out endpoint) || endpoint == null)
+                    return FluidInsertResult.Nothing(slotRef, FluidStoreReason.Uncertain);
             }
 
-            if (amount == 0) return Abandon(slotRef, endpoint, bound, FluidStoreReason.BucketFull);
+            current = endpoint.Read();
+            if (!current.Equals(slot.Contents)) return FluidInsertResult.Nothing(slotRef, FluidStoreReason.Uncertain);
+            var after = checked(current.Total + amount);
+            if (after > endpoint.GetCapacity())
+            {
+                var grown = _buckets.EnsureCapacity(slotRef, FluidBucketCapacity.StepFor(after));
+                if (grown == FluidPortOutcome.Uncertain || !_buckets.TryOpen(slotRef, out endpoint) || endpoint == null ||
+                    !endpoint.Read().Equals(current)) return FluidInsertResult.Nothing(slotRef, FluidStoreReason.Uncertain);
+                cellChanged |= grown == FluidPortOutcome.Done;
+                var fits = Math.Max(0, endpoint.GetCapacity() - current.Total);
+                if (fits < amount)
+                {
+                    amount = fits;
+                    reason = FluidStoreReason.BucketFull;
+                }
+
+                if (amount == 0) return Abandon(slotRef, endpoint, bound, cellChanged, FluidStoreReason.BucketFull);
+            }
+        }
+        catch (Exception)
+        {
+            // A setup failure can affect the record, but the source liquid has not reached a bucket.
+            return FluidInsertResult.Nothing(slotRef, FluidStoreReason.Uncertain);
         }
 
         var moved = FluidSplitter.Take(offered, amount);
         var next = current.Plus(moved)
             .WithTemperature(FluidTemperature.Mix(current, moved))
             .WithLabels(FluidLabelRules.OnReceive(current.Labels, current.IsEmpty, offered.Labels));
-        return endpoint.Write(next) switch
+        return WriteLiquid(endpoint, next) switch
         {
-            FluidWriteOutcome.Written => new FluidInsertResult(moved, slotRef, reason),
-            FluidWriteOutcome.Refused => Abandon(slotRef, endpoint, bound, FluidStoreReason.Refused),
-            _ => FluidInsertResult.Nothing(slotRef, FluidStoreReason.Uncertain)
+            FluidWriteOutcome.Written => new FluidInsertResult(moved, slotRef, reason, cellChanged: true),
+            FluidWriteOutcome.Refused => Abandon(slotRef, endpoint, bound, cellChanged, FluidStoreReason.Refused),
+            _ => FluidInsertResult.Nothing(slotRef, FluidStoreReason.Uncertain, liquidWriteUncertain: true)
         };
+    }
+
+    private static FluidWriteOutcome WriteLiquid(IFluidEndpoint endpoint, FluidMixture next)
+    {
+        try
+        {
+            return endpoint.Write(next);
+        }
+        catch (Exception)
+        {
+            return FluidWriteOutcome.Mismatch;
+        }
     }
 
     // A bucket bound for this insertion goes back once it reads back empty, so a refused first fill does not leave
     // the slot holding an empty bucket.
-    private FluidInsertResult Abandon(FluidSlotRef slotRef, IFluidEndpoint endpoint, bool bound, FluidStoreReason reason)
+    private FluidInsertResult Abandon(FluidSlotRef slotRef, IFluidEndpoint endpoint, bool bound, bool cellChanged,
+        FluidStoreReason reason)
     {
-        if (!bound) return FluidInsertResult.Nothing(slotRef, reason);
-        if (!endpoint.Read().IsEmpty || _buckets.ReleaseBucket(slotRef) == FluidPortOutcome.Uncertain)
-            return FluidInsertResult.Nothing(slotRef, FluidStoreReason.Uncertain);
-        return FluidInsertResult.Nothing(slotRef, reason);
+        try
+        {
+            if (!bound || (endpoint.Read().IsEmpty && _buckets.ReleaseBucket(slotRef) == FluidPortOutcome.Done))
+                return FluidInsertResult.Nothing(slotRef, reason, cellChanged: cellChanged);
+        }
+        catch (Exception)
+        {
+            // The liquid write was refused. An unverified structural change still requires protection.
+        }
+        return FluidInsertResult.Nothing(slotRef, FluidStoreReason.Uncertain);
     }
 
     private static FluidStoreReason PortReason(FluidPortOutcome outcome) => outcome switch
@@ -230,10 +290,12 @@ public sealed class FluidCellInventory : IStorageCell, IFluidStorage
     private (long Room, FluidStoreReason Limit) Room(SlotRead slot, int filled, long volume)
     {
         var isNew = slot.Contents.IsEmpty;
-        if (isNew && (filled >= _usage.RuleSlots || _usage.UsedBytes(filled + 1, volume) > _usage.GetBytes()))
+        if (isNew && (filled >= GetTotalTypes() || _usage.UsedBytes(filled + 1, volume, GetTotalTypes()) > _usage.GetBytes()))
             return (0, FluidStoreReason.TypeLimit);
-        var byBytes = _usage.FreeMicrolitres(filled, volume, isNew);
+        var byBytes = _usage.FreeMicrolitres(filled, volume, isNew, GetTotalTypes());
         var byBucket = Math.Max(0, FluidBucketCapacity.SafeMaximum - slot.Contents.Total);
+        var byQuota = Math.Max(0, _slotQuota - slot.Contents.Total);
+        if (byQuota < Math.Min(byBytes, byBucket)) return (byQuota, FluidStoreReason.DistributionQuota);
         return byBucket < byBytes ? (byBucket, FluidStoreReason.BucketFull) : (byBytes, FluidStoreReason.Capacity);
     }
 
@@ -247,11 +309,24 @@ public sealed class FluidCellInventory : IStorageCell, IFluidStorage
         return matching.Where(slot => !slot.Contents.IsEmpty).Concat(matching.Where(slot => slot.Contents.IsEmpty)).ToList();
     }
 
-    private IReadOnlyList<SlotRead> ReadAll() => _partition.Slots.Select(rule =>
+    private IReadOnlyList<SlotRead> ReadAll() => TryReadAll() ?? throw new InvalidOperationException("Fluid bindings could not be read.");
+
+    private IReadOnlyList<SlotRead>? TryReadAll()
     {
-        var endpoint = _buckets.Open(new FluidSlotRef(rule.SlotId));
-        return new SlotRead(rule, endpoint, endpoint?.Read() ?? FluidMixture.Empty, endpoint?.GetCapacity() ?? 0);
-    }).ToArray();
+        try
+        {
+            if (!_buckets.TryOpenSnapshot(out var endpoints)) return null;
+            return _partition.Slots.Select(rule =>
+            {
+                endpoints.TryGetValue(rule.SlotId, out var endpoint);
+                return new SlotRead(rule, endpoint != null, endpoint?.Read() ?? FluidMixture.Empty, endpoint?.GetCapacity() ?? 0);
+            }).ToArray();
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
 
     private static int Filled(IReadOnlyList<SlotRead> read) => read.Count(slot => !slot.Contents.IsEmpty);
 
@@ -259,16 +334,16 @@ public sealed class FluidCellInventory : IStorageCell, IFluidStorage
 
     private sealed class SlotRead
     {
-        internal SlotRead(FluidRuleSlot rule, IFluidEndpoint? endpoint, FluidMixture contents, long capacity)
+        internal SlotRead(FluidRuleSlot rule, bool isBound, FluidMixture contents, long capacity)
         {
             Rule = rule;
-            Endpoint = endpoint;
+            IsBound = isBound;
             Contents = contents;
             Capacity = capacity;
         }
 
         internal FluidRuleSlot Rule { get; }
-        internal IFluidEndpoint? Endpoint { get; }
+        internal bool IsBound { get; }
         internal FluidMixture Contents { get; }
         internal long Capacity { get; }
     }

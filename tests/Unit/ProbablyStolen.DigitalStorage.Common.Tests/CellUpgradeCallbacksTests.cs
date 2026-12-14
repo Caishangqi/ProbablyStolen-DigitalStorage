@@ -17,6 +17,20 @@ public sealed class CellUpgradeCallbacksTests
         bool housing = false) =>
         new(housing ? null : tier ?? Tier1K, modules ?? UpgradeInventory.Empty, inWorkbench, available, restoring, types, area);
 
+    [TestCase(10, 9, 100_000_000L, ModuleChangeFailure.TypesExceedLimit, 1)]
+    [TestCase(9, 9, 100_000_000L, ModuleChangeFailure.FluidRuleOutsideLimit, 9)]
+    [TestCase(9, 8, 52_000_001L, ModuleChangeFailure.BytesExceedCapacity, 1)]
+    [TestCase(9, 8, 52_000_000L, ModuleChangeFailure.None, 0)]
+    public void FluidRemoval_ChecksStoredTypesThenConfiguredPositionsThenRecomputedBytes(int filled, int position,
+        long volume, ModuleChangeFailure expected, long shortfall)
+    {
+        var mods = UpgradeInventory.Empty.With(InstalledModule.TypeLimit(new TypeLimitRoll(ModuleQuality.Common, 8, 5)));
+        var state = new CellModuleState(StorageTier.All[0], mods, true, true, false, filled, volume,
+            ProbablyStolen.DigitalStorage.Api.Stacks.KeyType.Fluids(), position);
+        var check = CellUpgradeCallbacks.CanRemove(state, 0);
+        Assert.That((check.Failure, check.Shortfall), Is.EqualTo((expected, shortfall)));
+    }
+
     [Test]
     public void Install_RequiresAnAssembledAvailableCellInTheWorkbench()
     {

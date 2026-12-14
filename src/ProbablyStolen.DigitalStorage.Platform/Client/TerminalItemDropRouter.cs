@@ -166,9 +166,14 @@ public static class TerminalItemDropRouter
             if (drop == null || !drop.EndsInStore(source))
             {
                 ClearPaint();
+                var workbench = ModuleChangeTooltipPresenter.PreviewInstallation(source, NativeTerminalDragAccess.GetDropInventory(drag));
+                if (workbench is { } preview)
+                {
+                    ShowSingleHint(drag, source, preview);
+                    return;
+                }
                 var inventory = NativeTerminalDragAccess.GetValidDropInventory(drag, source);
-                var owner = inventory?.GetParentItem();
-                var ownerDrop = TerminalItemDrop.Find(owner);
+                var ownerDrop = TerminalItemDrop.Find(inventory?.GetParentItem());
                 if (ownerDrop != null && NativeMachinePage.TryFindBay(ownerDrop.Terminal, out var bay) && ReferenceEquals(bay, inventory))
                     ShowSingleHint(drag, source, ownerDrop.ModuleInstallHint());
                 return;

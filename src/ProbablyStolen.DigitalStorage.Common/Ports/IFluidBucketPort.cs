@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Storage;
 
 namespace ProbablyStolen.DigitalStorage.Common.Ports;
@@ -21,8 +22,11 @@ public enum FluidPortOutcome
 /// <summary>The internal buckets of one fluid cell; Platform keeps them on locked pages of the cell.</summary>
 public interface IFluidBucketPort
 {
-    /// <summary>Opens the bucket bound to a slot; null when the slot has none.</summary>
-    IFluidEndpoint? Open(FluidSlotRef slot);
+    /// <summary>Opens a slot against current bindings. A verified unbound slot returns true with no endpoint.</summary>
+    bool TryOpen(FluidSlotRef slot, out IFluidEndpoint? endpoint);
+
+    /// <summary>Takes one binding snapshot for a synchronous read pass. Its endpoints must not be used for writes.</summary>
+    bool TryOpenSnapshot(out IReadOnlyDictionary<int, IFluidEndpoint> endpoints);
 
     /// <summary>Binds the cell's empty spare bucket to a slot.</summary>
     FluidPortOutcome BindSpare(FluidSlotRef slot);

@@ -96,7 +96,8 @@ public static class FluidCellAudit
         var bound = new HashSet<int>(binding.AllPages);
         if (bound.Count != pages.Count - 1 || bound.Any(page => page < 1 || page >= pages.Count))
             return FluidAuditFailure.BindingMismatch;
-        if (binding.SlotPages.Keys.Any(slot => partition.Find(slot) == null)) return FluidAuditFailure.UnknownSlot;
+        var configured = new HashSet<int>(partition.Slots.Select(slot => slot.SlotId));
+        if (binding.SlotPages.Keys.Any(slot => !configured.Contains(slot))) return FluidAuditFailure.UnknownSlot;
         if (binding.SparePage is { } spare && pages[spare].Volume != 0) return FluidAuditFailure.SpareNotEmpty;
         for (var index = 1; index < pages.Count; index++)
         {

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using NUnit.Framework;
+using ProbablyStolen.DigitalStorage.Common.Application.Events;
 using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Domain.Network;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
@@ -30,7 +31,7 @@ internal sealed class WorkbenchUsageTests
     {
         using var fixture = new Fixture();
         var bench = fixture.Workbench(types, area);
-        Assert.That(fixture.Lines(bench.Module), Is.Empty);
+        Assert.That(fixture.Lines(bench.Module), Is.EqualTo(new[] { "cell_storage_pending" }));
         Assert.That(bench.Refresh.Refresh(), Is.True);
         for (var frame = 0; frame < 100; frame++)
         {
@@ -47,18 +48,18 @@ internal sealed class WorkbenchUsageTests
         using var fixture = new Fixture();
         var bench = fixture.Workbench(129);
         bench.Refresh.Refresh();
-        var row = (MachineryPanelRow)bench.Cell.contentWindow!.childElement!;
-        var before = row.ModulePanelReads;
-        var summary = WorkbenchCellSummary.Render(bench.Cell, null, new ModText(), fixture.Usage.Find,
+        var summary = WorkbenchCellSummary.Render(bench.Cell, null, new ModText
+        {
+            Translation = key => key is "cell_storage_partition_include" or "cell_storage_types" ? key + ":{0}/{1}" : null
+        }, fixture.Usage.Find,
             error => throw new InvalidOperationException("summary failed", error));
-        Assert.That(summary, Does.Contain("workbench_info_rules: <color=#ABCDEF>0/142</color>"));
-        Assert.That(summary, Does.Contain("workbench_info_types: <color=#ABCDEF>129/352</color>"));
-        Assert.That(row.ModulePanelReads - before, Is.EqualTo(1));
+        Assert.That(summary, Does.Contain("cell_storage_partition_include:0/142"));
+        Assert.That(summary, Does.Contain("cell_storage_types:129/352"));
         Assert.That(bench.RootReads, Is.EqualTo(1));
     }
 
     [Test]
-    public void FluidCell_ReadsNoModuleUsageAndSummarizesItsRuleSlots()
+    public void MalformedFluidCell_DisplaysUnavailable()
     {
         using var fixture = new Fixture();
         var bench = fixture.Workbench(0);
@@ -67,11 +68,11 @@ internal sealed class WorkbenchUsageTests
         var reads = bench.RootReads;
 
         Assert.That(bench.Refresh.Refresh(), Is.True);
-        Assert.That(fixture.Usage.Find(bench.Cell)?.Status, Is.EqualTo(CellModuleUsage.ReadStatus.Unavailable));
+        Assert.That(fixture.Usage.Find(bench.Cell)?.Status, Is.EqualTo(CellStatusSnapshot.ReadStatus.Unavailable));
         Assert.That(bench.RootReads, Is.EqualTo(reads));
         var summary = WorkbenchCellSummary.Render(bench.Cell, null, new ModText(), fixture.Usage.Find,
             error => throw new InvalidOperationException("summary failed", error));
-        Assert.That(summary, Does.Contain($"workbench_info_rules: <color=#ABCDEF>0/{FluidCellUsage.Of(tier).RuleSlots}</color>"));
+        Assert.That(summary, Does.Contain("cell_storage_unavailable"));
         Assert.That(summary, Does.Not.Contain("workbench_info_types"));
         Assert.That(fixture.Errors, Is.Empty);
     }
@@ -137,8 +138,8 @@ internal sealed class WorkbenchUsageTests
         page.onSlotAddItemEndFunc?.Invoke(root, page, null);
         var addedVersion = BasicCellHandler.Instance.Version(bench.Cell);
         Assert.That(addedVersion, Is.Not.EqualTo(oldSeatedVersion));
-        Assert.That(fixture.Lines(bench.Module), Is.Empty);
-        Assert.That(fixture.Usage.Find(bench.Cell)?.Status, Is.EqualTo(CellModuleUsage.ReadStatus.Pending));
+        Assert.That(fixture.Lines(bench.Module), Is.EqualTo(new[] { "cell_storage_pending" }));
+        Assert.That(fixture.Usage.Find(bench.Cell)?.Status, Is.EqualTo(CellStatusSnapshot.ReadStatus.Pending));
         Assert.That(fixture.Lines(other.Module), Is.EqualTo(new[] { "module_refusal_typesexceedlimit:4" }));
         Assert.That(page.Expel(root), Is.True);
         page.onSlotRemoveItemEndFunc?.Invoke(root, page, null);
@@ -169,17 +170,18 @@ internal sealed class WorkbenchUsageTests
 
         var added = TypeModule();
         bench.Bay.Place(added);
-        CellUpgradeInventory.RaiseModulesChanged(bench.Cell);
+        CellChangeEvents.Modules(bench.Cell);
         fixture.Usage.RefreshSummary(bench.Cell); // Same summary handler used for partition commits.
-        Assert.That(bench.SummaryCounts, Is.EqualTo(new[] { 261, 261 }));
+        Assert.That(bench.SummaryCounts, Is.EqualTo(new int?[] { null, null }));
+        Assert.That(bench.Refresh.Refresh(), Is.True);
         Assert.That(fixture.Lines(bench.Module), Is.Empty);
-        Assert.That(bench.Refresh.Refresh(), Is.False);
 
         bench.Bay.childItems.Remove(added);
-        CellUpgradeInventory.RaiseModulesChanged(bench.Cell);
+        CellChangeEvents.Modules(bench.Cell);
         Assert.That(fixture.Lines(added), Is.Empty, "A stale parent alone is insufficient for membership.");
+        Assert.That(bench.Refresh.Refresh(), Is.True);
         Assert.That(fixture.Lines(bench.Module), Is.EqualTo(new[] { "module_refusal_typesexceedlimit:5" }));
-        Assert.That((bench.LayoutChecks, bench.RootReads), Is.EqualTo((1, 1)));
+        Assert.That(bench.RootReads, Is.EqualTo(1));
     }
 
     [Test]
@@ -193,7 +195,7 @@ internal sealed class WorkbenchUsageTests
         Assert.That(bench.Refresh.Refresh(), Is.False);
         Assert.That(fixture.Lines(bench.Module), Is.Empty);
         bench.Visible = true;
-        Assert.That(fixture.Lines(bench.Module), Is.Empty);
+        Assert.That(fixture.Lines(bench.Module), Is.EqualTo(new[] { "module_refusal_typesexceedlimit:3" }));
         Assert.That(bench.Refresh.Refresh(), Is.True);
         Assert.That(fixture.Lines(bench.Module), Is.EqualTo(new[] { "module_refusal_typesexceedlimit:3" }));
 
@@ -202,7 +204,7 @@ internal sealed class WorkbenchUsageTests
         bench.SeatNewCell(263);
         Assert.That(fixture.Usage.Find(oldCell), Is.Null);
         Assert.That(fixture.Lines(oldModule), Is.Empty);
-        Assert.That(fixture.Lines(bench.Module), Is.Empty);
+        Assert.That(fixture.Lines(bench.Module), Is.EqualTo(new[] { "cell_storage_pending" }));
         bench.Refresh.Refresh();
         Assert.That(fixture.Lines(bench.Module), Is.EqualTo(new[] { "module_refusal_typesexceedlimit:7" }));
 
@@ -238,10 +240,10 @@ internal sealed class WorkbenchUsageTests
         Assert.That(fixture.Lines(bench.Module), Is.EqualTo(new[] { "module_refusal_typesexceedlimit:9" }));
     }
 
-    [TestCase("incomplete", true)]
-    [TestCase("unreadable", false)]
-    [TestCase("protected", false)]
-    public void FailedRefresh_HidesCountsAndOnlyBlocksEqualDistributionForUnavailableLayout(string failure, bool blockEqual)
+    [TestCase("incomplete")]
+    [TestCase("unreadable")]
+    [TestCase("protected")]
+    public void FailedRefresh_BlocksModuleChangesForUnreadableCells(string failure)
     {
         using var fixture = new Fixture();
         var bench = fixture.Workbench(259);
@@ -249,31 +251,18 @@ internal sealed class WorkbenchUsageTests
         bench.Bay.Place(equal);
         bench.Refresh.Refresh();
         CellPages.NotifyLayoutWritten(bench.Cell, contentsFollow: false);
-        Assert.That(fixture.Lines(equal), Is.Empty);
-        Assert.That(fixture.Lines(bench.Module), Is.Empty);
+        Assert.That(fixture.Lines(equal), Is.EqualTo(new[] { "cell_storage_pending" }));
+        Assert.That(fixture.Lines(bench.Module), Is.EqualTo(new[] { "cell_storage_pending" }));
         bench.FailRead(failure);
 
         Assert.That(bench.Refresh.Refresh(), Is.True);
-        if (failure == "incomplete")
-        {
-            Assert.That(fixture.Usage.Find(bench.Cell)?.Status, Is.EqualTo(CellModuleUsage.ReadStatus.Unavailable));
-            Assert.That(fixture.Usage.Find(bench.Cell)?.StoredTypes, Is.Zero);
-            Assert.That(fixture.Lines(bench.Module), Is.EqualTo(new[] { Unavailable }));
-            Assert.That(fixture.Lines(equal), Is.EqualTo(blockEqual ? new[] { Unavailable } : Array.Empty<string>()));
-        }
-        else
-        {
-            Assert.That(fixture.Usage.Find(bench.Cell)?.Status, Is.EqualTo(CellModuleUsage.ReadStatus.Ready));
-            Assert.That(fixture.Usage.Find(bench.Cell)?.StoredTypes, Is.EqualTo(259));
-            Assert.That(fixture.Lines(bench.Module), Is.EqualTo(new[] { "module_refusal_typesexceedlimit:3" }));
-            Assert.That(fixture.Lines(equal), Is.Empty);
-        }
+        Assert.That(fixture.Usage.Find(bench.Cell)?.Status, Is.EqualTo(CellStatusSnapshot.ReadStatus.Unavailable));
+        Assert.That(fixture.Lines(bench.Module), Is.EqualTo(new[] { Unavailable }));
+        Assert.That(fixture.Lines(equal), Is.EqualTo(new[] { Unavailable }));
         Assert.That(bench.Refresh.Refresh(), Is.False);
-        Assert.That(bench.LayoutChecks, Is.EqualTo(2));
         Assert.That(fixture.Errors, Is.Empty);
 
-        bench.RestoreLayout();
-        bench.SetContents(128);
+        bench.SeatNewCell(128);
         CellPages.NotifyLayoutWritten(bench.Cell, contentsFollow: false);
         Assert.That(bench.Refresh.Refresh(), Is.True);
         Assert.That(fixture.Lines(bench.Module), Is.Empty);
@@ -294,7 +283,8 @@ internal sealed class WorkbenchUsageTests
 
         var equal = new GameItem(CellUpgradeInventory.EqualDistributionId) { RemovalProbe = () => true };
         bench.Bay.Place(equal);
-        Assert.That(WorkbenchModuleHighlight.MayRemove(equal, null), Is.True);
+        Assert.That(WorkbenchModuleHighlight.MayRemove(equal, null), Is.False);
+        Assert.That(WorkbenchModuleHighlight.MayRemove(equal, equal), Is.True);
         module.RemovalProbe = () => true;
         bench.Bay.childItems.Remove(module);
         Assert.That(WorkbenchModuleHighlight.MayRemove(module, null), Is.True);
@@ -315,7 +305,7 @@ internal sealed class WorkbenchUsageTests
         Assert.That(CellUpgradeInventory.CanRemove(bench.Cell, bench.Bay, bench.Module), Is.False);
         bench.SetContents(257);
         Assert.That(CellUpgradeInventory.CanRemove(bench.Cell, bench.Bay, bench.Module), Is.False);
-        Assert.That(fixture.Lines(bench.Module), Is.Empty);
+        Assert.That(fixture.Lines(bench.Module), Is.EqualTo(new[] { "cell_storage_pending" }));
         Assert.That(bench.RootReads, Is.EqualTo(4));
     }
 
@@ -334,7 +324,7 @@ internal sealed class WorkbenchUsageTests
     }
 
     [Test]
-    public void InstallationAndEqualDistributionRemoval_DoNotReadUsage()
+    public void InstallationAndEqualDistributionRemoval_RequireLiveReadableContents()
     {
         using var fixture = new Fixture();
         var bench = fixture.Workbench(259);
@@ -342,7 +332,10 @@ internal sealed class WorkbenchUsageTests
         bench.Bay.Place(equal);
         Assert.That(CellUpgradeCallbacks.CanInstall(CellUpgradeInventory.InstallationState(bench.Cell), CellModuleKind.TypeLimit).IsAllowed, Is.True);
         Assert.That(CellUpgradeInventory.CanRemove(bench.Cell, bench.Bay, equal), Is.True);
-        Assert.That(bench.RootReads, Is.Zero);
+        Assert.That(bench.RootReads, Is.EqualTo(2));
+        bench.FailRead("unreadable");
+        Assert.That(CellUpgradeCallbacks.CanInstall(CellUpgradeInventory.InstallationState(bench.Cell), CellModuleKind.TypeLimit).IsAllowed, Is.False);
+        Assert.That(CellUpgradeInventory.CanRemove(bench.Cell, bench.Bay, equal), Is.False);
     }
 
     private static GameItem TypeModule()
@@ -357,19 +350,39 @@ internal sealed class WorkbenchUsageTests
         internal readonly List<string> Errors = new();
         internal readonly WorkbenchUsage Usage;
         private readonly TooltipComposition _composition;
+        private readonly StorageEventBus _events;
+        private readonly List<IDisposable> _subscriptions = new();
+        private readonly Dictionary<GameItem, (long Version, CellStatusSnapshot Status)> _snapshots = new();
 
         internal Fixture()
         {
             var text = new ModText();
-            Usage = new WorkbenchUsage(error => Errors.Add(error.Message));
-            CellPages.UsageChanged += Usage.InvalidateContents;
-            CellUpgradeInventory.ModulesChanged += Usage.RefreshSummary;
+            _events = new StorageEventBus(Errors.Add);
+            CellChangeEvents.Bus = _events;
+            Usage = new WorkbenchUsage(cell => _snapshots.TryGetValue(cell, out var entry) &&
+                entry.Version == BasicCellHandler.Instance.Version(cell) ? entry.Status : Pending);
+            _subscriptions.Add(_events.Subscribe<CellContentsChanged>(change => Usage.InvalidateContents(change.Cell)));
+            _subscriptions.Add(_events.Subscribe<CellModulesChanged>(change => Usage.RefreshSummary(change.Cell)));
             _composition = new TooltipComposition(new NativeNetworkScanner(new Settings()), new GridNetworkPowerCoordinator(),
-                text, new CellLoreCache(_ => false, () => 0, error => Errors.Add(error.Message)), Usage.Find, Errors.Add);
+                text, new CellLoreCache(_events, _ => false, () => 0, error => Errors.Add(error.Message)), Usage.Find, Errors.Add);
             _composition.Enable();
         }
 
-        internal Bench Workbench(int types, long area = 0) => new(Usage, types, area);
+        private static readonly CellStatusSnapshot Pending = new();
+
+        internal Bench Workbench(int types, long area = 0) => new(Usage, types, area, EarlyRead);
+
+        private void EarlyRead(GameItem cell)
+        {
+            if (SaveManager.IsDecoding) return;
+            var version = BasicCellHandler.Instance.Version(cell);
+            if (_snapshots.TryGetValue(cell, out var cached) && cached.Version == version) return;
+            var family = CellFamily.OfCell(cell.identifier)!;
+            var status = CellUpgradeInventory.ReadStatus(cell, family, family.TierOfCell(cell.identifier)!,
+                CellUpgradeInventory.Read(cell), item => BasicCellHandler.Instance.LoadView(item, CellWriteState.ExtractOnly),
+                error => Errors.Add(error.Message));
+            _snapshots[cell] = (version, status);
+        }
 
         internal List<string> Lines(GameItem item)
         {
@@ -381,8 +394,9 @@ internal sealed class WorkbenchUsageTests
         public void Dispose()
         {
             _composition.Dispose();
-            CellPages.UsageChanged -= Usage.InvalidateContents;
-            CellUpgradeInventory.ModulesChanged -= Usage.RefreshSummary;
+            foreach (var subscription in _subscriptions) subscription.Dispose();
+            if (CellChangeEvents.Bus == _events) CellChangeEvents.Bus = null;
+            _events.Dispose();
             Usage.Detach();
             SaveManager.IsDecoding = false;
         }
@@ -391,7 +405,9 @@ internal sealed class WorkbenchUsageTests
     private sealed class Bench
     {
         internal readonly GameSlotInventory Inventory = new() { identifier = CellUpgradeInventory.WorkbenchSlotId };
-        internal readonly WorkbenchUsage.Slot Refresh;
+        private readonly WorkbenchUsage.Slot _refresh;
+        private readonly Action<GameItem> _read;
+        internal RefreshFixture Refresh { get; }
         internal readonly List<int?> SummaryCounts = new();
         internal bool Visible = true;
         internal GameItem Cell => Inventory.childItem!;
@@ -400,17 +416,32 @@ internal sealed class WorkbenchUsageTests
         internal int RootReads => CellInventoryFixture.Tabs(Cell).GetTabInventory(0)!.childItems.SnapshotReads;
         internal int LayoutChecks => ((MachineryPanelRow)Cell.contentWindow!.childElement!).StorageReads;
 
-        internal Bench(WorkbenchUsage usage, int types, long area)
+        internal Bench(WorkbenchUsage usage, int types, long area, Action<GameItem> read)
         {
+            _read = read;
             SeatNewCell(types, area);
             var window = new PixelWindow();
             var workbench = new GameItem("digital_storage.cell_workbench") { contentWindow = window };
             window.parentItems.Add(workbench);
             window.childElement = new MachineryPanelRow { parent = window };
             Inventory.parent = window.childElement;
-            Refresh = usage.Register(Inventory, workbench, window, () => Visible,
-                () => SummaryCounts.Add(usage.Find(Cell) is { Status: CellModuleUsage.ReadStatus.Ready } snapshot
+            _refresh = usage.Register(Inventory, workbench, window, () => Visible,
+                () => SummaryCounts.Add(usage.Find(Cell) is { Status: CellStatusSnapshot.ReadStatus.Ready } snapshot
                     ? snapshot.StoredTypes : null));
+            Refresh = new RefreshFixture(this);
+        }
+
+        internal sealed class RefreshFixture
+        {
+            private readonly Bench _bench;
+            internal RefreshFixture(Bench bench) => _bench = bench;
+            internal bool Refresh()
+            {
+                if (_bench.Visible && !_bench._refresh.IsDetached) _bench._read(_bench.Cell);
+                return _bench._refresh.Refresh();
+            }
+            internal void Invalidate() => _bench._refresh.Invalidate();
+            internal void Detach() => _bench._refresh.Detach();
         }
 
         internal void SeatNewCell(int types, long area = 0)

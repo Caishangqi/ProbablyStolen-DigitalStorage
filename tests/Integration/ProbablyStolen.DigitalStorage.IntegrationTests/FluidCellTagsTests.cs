@@ -10,6 +10,19 @@ namespace ProbablyStolen.DigitalStorage.IntegrationTests;
 public sealed class FluidCellTagsTests
 {
     [Test]
+    public void UnsafeBindingWriteLeavesPreviousTagAndDoesNotCallNativeWrite()
+    {
+        var cell = new GameItem(CellFamily.Fluids.CellId(StorageTier.All[0]));
+        FluidCellTags.WriteNew(cell);
+        var writes = cell.TagWrites;
+        var invalid = FluidBucketBinding.None.Bind(0, LayoutDescriptor.MaxPages);
+        Assert.That(FluidCellTags.TryWriteBindings(cell, invalid), Is.False);
+        Assert.That(cell.TagWrites, Is.EqualTo(writes));
+        Assert.That(FluidCellTags.TryReadBindings(cell, out var read), Is.True);
+        Assert.That(read, Is.EqualTo(FluidBucketBinding.None));
+    }
+
+    [Test]
     public void WriteNewMarksAFluidCellWithTheCurrentFormatAndNoBuckets()
     {
         var cell = new GameItem(CellFamily.Fluids.HousingId);
@@ -33,7 +46,7 @@ public sealed class FluidCellTagsTests
         Assert.That(FluidCellTags.TryReadPartition(cell, 9, out var empty), Is.True);
         Assert.That(empty!.IsEmpty, Is.True);
 
-        FluidCellTags.WritePartition(cell, FluidPartitionConfig.Empty(9));
+        FluidCellTags.TryWritePartition(cell, FluidPartitionConfig.Empty(9));
         Assert.That(FluidCellTags.HasPartition(cell), Is.False);
         Assert.That(FluidCellTags.TryReadPartition(cell, 9, out var read), Is.True);
         Assert.That(read!.IsEmpty, Is.True);
@@ -58,7 +71,7 @@ public sealed class FluidCellTagsTests
     {
         var cell = new GameItem(CellFamily.Fluids.CellId(StorageTier.All[0]));
         var binding = FluidBucketBinding.None.Bind(3, 1).Bind(0, 2).Release(0, out _);
-        FluidCellTags.WriteBindings(cell, binding);
+        FluidCellTags.TryWriteBindings(cell, binding);
         Assert.That(FluidCellTags.TryReadBindings(cell, out var read), Is.True);
         Assert.That(read, Is.EqualTo(binding));
     }

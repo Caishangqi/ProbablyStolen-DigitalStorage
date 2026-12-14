@@ -32,6 +32,7 @@ internal sealed class IoPortCoordinator : IDisposable
     // Every IO Port callback of one frame shares this budget, so many machines never add up to a visible hitch.
     private readonly long _frameBudgetTicks;
     private readonly IDisposable _networkEvents;
+    private readonly IDisposable _cellContents, _cellPartitions, _cellModules;
     private readonly IDisposable _transferRetry;
     private readonly ConditionalWeakTable<GameItem, IoPortBanks> _banks = new();
     private readonly Dictionary<GameItem, Runtime> _runtime = new();
@@ -58,9 +59,12 @@ internal sealed class IoPortCoordinator : IDisposable
         _tuning = tuning ?? throw new ArgumentNullException(nameof(tuning));
         _networkEvents = events.Subscribe(OnNetworkChanged);
         _transferRetry = events.SubscribeTransferRetry(RouseWaiting);
-        CellUpgradeInventory.ModulesChanged += OnCellSettingsChanged;
-        CellPartitionEvents.Committed += OnCellSettingsChanged;
-        CellPages.UsageChanged += OnCellPagesChanged;
+        _cellModules = events.SubscribeCellChange<CellModulesChanged>(change => OnCellSettingsChanged(change.Cell));
+        _cellPartitions = events.SubscribeCellChange<CellPartitionCommitted>(change => OnCellSettingsChanged(change.Cell));
+        _cellContents = events.SubscribeCellChange<CellContentsChanged>(change =>
+        {
+            if (change.UsageChanged) OnCellPagesChanged(change.Cell);
+        });
     }
 
     // Bind only from the initialized new-game or late-load lifecycle hook. Factory attachment may precede this hook.
@@ -85,9 +89,9 @@ internal sealed class IoPortCoordinator : IDisposable
         _disposed = true;
         _networkEvents.Dispose();
         _transferRetry.Dispose();
-        CellUpgradeInventory.ModulesChanged -= OnCellSettingsChanged;
-        CellPartitionEvents.Committed -= OnCellSettingsChanged;
-        CellPages.UsageChanged -= OnCellPagesChanged;
+        _cellModules.Dispose();
+        _cellPartitions.Dispose();
+        _cellContents.Dispose();
         EndRun();
     }
 

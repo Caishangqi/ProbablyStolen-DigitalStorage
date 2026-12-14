@@ -6,8 +6,8 @@ namespace ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
 
 /// <summary>
 /// The rule slots of one fluid cell, each at a cell of the partition grid. Gaps are allowed, and slots are kept in grid
-/// order, which is also the order a batch tries them in. Slots holding liquid keep their recipe: a recipe change or
-/// removal is refused until the bucket is emptied or drained. Moving a slot never touches its bucket.
+/// order, which is also the order a batch tries them in. Slots holding liquid can change their rule, but removal
+/// is refused until the bucket is emptied or drained. Moving a slot never touches its bucket.
 /// </summary>
 public sealed class FluidPartitionConfig
 {
@@ -41,7 +41,7 @@ public sealed class FluidPartitionConfig
             throw new ArgumentException("Two rule slots share a grid cell.", nameof(placed));
         if (list.Select(entry => entry.Slot.SlotId).Distinct().Count() != list.Length)
             throw new ArgumentException("Rule slot ids repeat.", nameof(placed));
-        if (list.Any(entry => entry.Slot.SlotId >= nextSlotId))
+        if (nextSlotId < 0 || list.Any(entry => entry.Slot.SlotId >= nextSlotId))
             throw new ArgumentException("A rule slot id is not below the next id.", nameof(nextSlotId));
         return new FluidPartitionConfig(capacity, list.Select(entry => entry.Slot).ToArray(),
             list.Select(entry => entry.Position).ToArray(), nextSlotId);

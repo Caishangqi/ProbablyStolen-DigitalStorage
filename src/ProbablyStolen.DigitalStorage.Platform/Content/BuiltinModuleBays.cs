@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Upgrades;
 using ProbablyStolen.DigitalStorage.Api;
 using ProbablyStolen.DigitalStorage.Api.Content;
 using ProbablyStolen.DigitalStorage.Api.Registries;
@@ -45,11 +47,16 @@ internal static class BuiltinModuleBays
         // The bus shares the terminal's bay so the base stage already holds the four slot expansion modules of its layout.
         bindings.Register(IOBusDefinition.ImportItemId, () => new ModuleBayBinding(IOBusDefinition.ImportItemId, "digital_storage:terminal", "digital_storage:native_standard", 10));
         bindings.Register(IOBusDefinition.ExportItemId, () => new ModuleBayBinding(IOBusDefinition.ExportItemId, "digital_storage:terminal", "digital_storage:native_standard", 10));
-        bindings.Register("digital_storage.item_storage_cell_1k", () => new ModuleBayBinding("digital_storage.item_storage_cell_1k", "digital_storage:vanilla_standard", "digital_storage:cell", 0));
-        bindings.Register("digital_storage.item_storage_cell_4k", () => new ModuleBayBinding("digital_storage.item_storage_cell_4k", "digital_storage:vanilla_standard", "digital_storage:cell", 0));
-        bindings.Register("digital_storage.item_storage_cell_16k", () => new ModuleBayBinding("digital_storage.item_storage_cell_16k", "digital_storage:vanilla_standard", "digital_storage:cell", 1));
-        bindings.Register("digital_storage.item_storage_cell_64k", () => new ModuleBayBinding("digital_storage.item_storage_cell_64k", "digital_storage:vanilla_standard", "digital_storage:cell", 1));
-        bindings.Register("digital_storage.item_storage_cell_256k", () => new ModuleBayBinding("digital_storage.item_storage_cell_256k", "digital_storage:vanilla_standard", "digital_storage:cell", 2));
-        bindings.Register("digital_storage.item_cell_housing", () => new ModuleBayBinding("digital_storage.item_cell_housing", "digital_storage:vanilla_standard", "digital_storage:cell", 2));
+        foreach (var family in CellFamily.All)
+        {
+            foreach (var tier in StorageTier.All)
+            {
+                var cellId = family.CellId(tier);
+                var stage = ModuleBayExpansion.MaxStage(tier);
+                bindings.Register(cellId, () => new ModuleBayBinding(cellId, "digital_storage:vanilla_standard", "digital_storage:cell", stage));
+            }
+
+            bindings.Register(family.HousingId, () => new ModuleBayBinding(family.HousingId, "digital_storage:vanilla_standard", "digital_storage:cell", ModuleBayExpansion.MaxNativeStage));
+        }
     }
 }

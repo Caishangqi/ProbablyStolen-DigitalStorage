@@ -54,6 +54,8 @@ internal static class NativeTerminalDragAccess
         return previous;
     }
 
+    internal static GameInventory? GetDropInventory(ItemMouseDragHandler drag) => LastInventory?.GetValue(drag) as GameInventory;
+
     /// <summary>Gets the direct inventory whose current native slot can accept the dragged item.</summary>
     internal static GameInventory? GetValidDropInventory(ItemMouseDragHandler drag, GameItem source)
     {

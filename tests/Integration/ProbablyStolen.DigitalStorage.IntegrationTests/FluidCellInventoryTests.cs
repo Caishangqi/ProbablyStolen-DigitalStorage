@@ -9,6 +9,7 @@ using ProbablyStolen.DigitalStorage.Common.Application.Storage;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Storage;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Upgrades;
 
 namespace ProbablyStolen.DigitalStorage.IntegrationTests;
 
@@ -381,6 +382,27 @@ public sealed class FluidCellInventoryTests
         Assert.That(buckets.Select(bucket => (bucket.Slot.SlotId, bucket.Contents.Total)),
             Is.EqualTo(new[] { (2, Litre), (1, 2 * Litre) }));
         Assert.That(cell.GetKeyType(), Is.SameAs(KeyType.Fluids()));
+    }
+
+    [Test]
+    public void EqualDistribution_CapsSimulationAndCommitAtConfiguredSharesAndNeverBlocksExtraction()
+    {
+        var port = new MemoryFluidBucketPort();
+        var partition = FluidPartitionConfig.Of(17, new[] { (1, MixRule(0)), (15, WaterRule(1)) }, 2);
+        var upgrades = UpgradeInventory.Empty.With(InstalledModule.EqualDistribution());
+        var cell = new FluidCellInventory(Usage, partition, port, CellWriteState.Writable, upgrades);
+        var offer = Mix((Water, 40 * Litre), (Alcohol, 20 * Litre));
+        var slot = new FluidSlotRef(0);
+        // Floor(512 / 17) costs 30 bytes per filled bucket. Two configured shares get 48.2 L each.
+        var preview = cell.Insert(offer, offer.Total, slot, Actionable.Simulate, Source);
+        Assert.That((preview.Inserted, preview.Reason), Is.EqualTo((48_200_000L, FluidStoreReason.DistributionQuota)));
+        Assert.That(port.IsBound(0), Is.False);
+        var commit = cell.Insert(offer, offer.Total, slot, Actionable.Modulate, Source);
+        Assert.That(commit.Moved.SameAmounts(preview.Moved), Is.True);
+        Assert.That(offer.Minus(commit.Moved).Plus(port.ContentsOf(0)).SameAmounts(offer), Is.True);
+        port.Fill(0, offer, 100 * Litre);
+        Assert.That(cell.Insert(offer, Litre, slot, Actionable.Modulate, Source).Reason, Is.EqualTo(FluidStoreReason.DistributionQuota));
+        Assert.That(cell.Extract(slot, offer.Total, Actionable.Modulate, Source).Moved.SameAmounts(offer), Is.True);
     }
 
     private static FluidCellInventory Cell(MemoryFluidBucketPort port, params FluidRuleSlot[] slots) =>

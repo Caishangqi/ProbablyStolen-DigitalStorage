@@ -18,12 +18,22 @@ public static class FluidPartitionCodec
     /// <summary>The longest text accepted.</summary>
     public const int MaxTextLength = 64 * 1024;
 
-    private const int MaxSlotLines = 45;
+    /// <summary>The maximum rules supported by any fluid cell bay.</summary>
+    public const int MaxSlotLines = 1893;
 
     /// <summary>Formats a configuration.</summary>
     public static string Format(FluidPartitionConfig config)
     {
+        if (!TryFormat(config, out var text)) throw new ArgumentException("Fluid partition exceeds the codec bounds.", nameof(config));
+        return text!;
+    }
+
+    /// <summary>Formats a partition only if its text fits the codec bounds.</summary>
+    public static bool TryFormat(FluidPartitionConfig config, out string? text)
+    {
         if (config == null) throw new ArgumentNullException(nameof(config));
+        text = null;
+        if (config.Slots.Count > MaxSlotLines || config.Positions.Any(position => position >= MaxSlotLines)) return false;
         var builder = new StringBuilder("next=").Append(Number(config.NextSlotId));
         for (var index = 0; index < config.Slots.Count; index++)
         {
@@ -37,9 +47,11 @@ public static class FluidPartitionCodec
                 .Append(slot.AutoNameEnabled ? '1' : '0').Append('\t')
                 .Append(Number(slot.AutoNameMax)).Append('\t')
                 .Append(slot.ColorMode == FluidColorMode.Custom ? slot.CustomRgb!.Value.ToString("x6", CultureInfo.InvariantCulture) : "auto");
+            if (builder.Length > MaxTextLength) return false;
         }
 
-        return builder.ToString();
+        text = builder.ToString();
+        return true;
     }
 
     /// <summary>Strictly parses a configuration for a cell with <paramref name="capacity"/> slots.</summary>
@@ -53,7 +65,7 @@ public static class FluidPartitionCodec
         var slots = new List<(int Position, FluidRuleSlot Slot)>();
         for (var index = 1; index < lines.Length; index++)
         {
-            if (!TryParseSlot(lines[index], out var position, out var slot)) return false;
+            if (!TryParseSlot(lines[index], out var position, out var slot) || position >= MaxSlotLines) return false;
             slots.Add((position, slot!));
         }
 

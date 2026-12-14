@@ -32,6 +32,7 @@ internal sealed class IoPortTransferFixture : IDisposable
     private readonly CellDiagnostics _cellDiagnostics;
     private readonly StoredItemEvents? _itemEvents;
     private int _frame;
+    private readonly StorageEventBus? _previousCellEvents;
 
     internal IoPortTransferFixture(IoPortDirection direction = IoPortDirection.Forward, bool includeDrive = true,
         IoPortCompletionMode completion = IoPortCompletionMode.WorkComplete, TimeSpan? frameBudget = null,
@@ -82,6 +83,9 @@ internal sealed class IoPortTransferFixture : IDisposable
 
         // Each callback runs in its own frame with a generous budget, so the time slice never decides a test.
         var networkEvents = new NativeNetworkEvents(_events);
+        var cellEvents = CellChangeEvents.Bus ?? _events;
+        _previousCellEvents = CellChangeEvents.Bus;
+        CellChangeEvents.Bus = cellEvents;
         _coordinator = new IoPortCoordinator(_scanner, _storage, transferDiagnostics, networkEvents,
             Tuning, () => _frame, machine => new GridTransferEnergyPort(() => (EnergyOf(machine), null), networkEvents.PostEnergyChanged),
             frameBudget ?? TimeSpan.FromSeconds(10));
@@ -264,6 +268,7 @@ internal sealed class IoPortTransferFixture : IDisposable
     {
         _coordinator.Dispose();
         _itemEvents?.Dispose();
+        if (CellChangeEvents.Bus == _events) CellChangeEvents.Bus = _previousCellEvents;
         _events.Dispose();
         foreach (var cell in Grid.childItems.SelectMany(item => item.Slots).Select(slot => slot.childItem)
                      .Where(item => item != null).Cast<GameItem>()) BasicCellHandler.Instance.Invalidate(cell);

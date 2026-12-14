@@ -142,12 +142,11 @@ public sealed class CellStorePlannerTests
     public void DistributionQuota_LimitsEachTypeToItsShare()
     {
         var two = new[] { Apple, new ItemKey("item.pear") };
-        // The share follows the retained rule limit, regardless of the active rule count: (1024 - 512) * 8 / 128 = 32 area units per type.
+        // The effective storage type limit sets the share: (1024 - 512) * 8 / 256 = 16.
         var cell = Cell(partition: Partitions.Whitelist(two), equal: true);
 
-        Assert.That(cell.EqualShareQuota(), Is.EqualTo(32));
-        Assert.That(Plan(cell, OneByOne, units: 32).IsAccepted, Is.True);
-        Assert.That(Plan(cell, OneByOne, units: 33).Rejection, Is.EqualTo(StoreRejection.DistributionQuota));
+        Assert.That(Plan(cell, OneByOne, units: 16).IsAccepted, Is.True);
+        Assert.That(Plan(cell, OneByOne, units: 17).Rejection, Is.EqualTo(StoreRejection.DistributionQuota));
         Assert.That(Cell(partition: Partitions.Whitelist(two)).EqualDistribution, Is.False,
             "Only the equal distribution module enables the share.");
     }
@@ -219,9 +218,8 @@ public sealed class CellStorePlannerTests
         var keys = Enumerable.Range(0, 128).Select(i => new ItemKey($"item.t{i}")).ToArray();
         var cell = Cell(typeLimit: limits.StorageTypeLimit, ruleLimit: limits.PartitionRuleLimit, equal: true,
             partition: Partitions.Whitelist(keys));
-        Assert.That(cell.EqualShareQuota(), Is.EqualTo(29));
-        Assert.That(Plan(cell, OneByOne, keys[0], 29).IsAccepted, Is.True);
-        Assert.That(Plan(cell, OneByOne, keys[0], 30).Rejection, Is.EqualTo(StoreRejection.DistributionQuota));
+        Assert.That(Plan(cell, OneByOne, keys[0], 12).IsAccepted, Is.True);
+        Assert.That(Plan(cell, OneByOne, keys[0], 13).Rejection, Is.EqualTo(StoreRejection.DistributionQuota));
     }
 
     [Test]

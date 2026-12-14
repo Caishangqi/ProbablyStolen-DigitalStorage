@@ -78,9 +78,6 @@ public sealed class BasicCellInventory : IStorageCell, IRootStorage
         return usedAfter <= GetTotalBytes() && GetRemainingItemTypes() > 0;
     }
 
-    /// <summary>Gets the area units one type may hold under equal distribution.</summary>
-    public long GetEqualShareQuota() => _view.EqualShareQuota();
-
     /// <inheritdoc />
     public CellState GetStatus()
     {

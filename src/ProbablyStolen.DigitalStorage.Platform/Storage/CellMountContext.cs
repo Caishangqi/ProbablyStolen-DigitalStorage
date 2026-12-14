@@ -12,13 +12,15 @@ internal sealed class CellMountContext
     /// <param name="operation">The operation the moves belong to, or null for a read.</param>
     /// <param name="stillMounted">Tells whether the cell is still in its bay, or null for a read.</param>
     /// <param name="itemStored">Receives each item the operation stores, or null.</param>
+    /// <param name="protectInvalidFluidRecord">Whether a fluid commit may publish a failed mount audit.</param>
     internal CellMountContext(CellDiagnostics diagnostics, TransferOperation? operation = null,
-        Func<bool>? stillMounted = null, Action<ItemStored>? itemStored = null)
+        Func<bool>? stillMounted = null, Action<ItemStored>? itemStored = null, bool protectInvalidFluidRecord = false)
     {
         Diagnostics = diagnostics ?? throw new ArgumentNullException(nameof(diagnostics));
         Operation = operation;
         StillMounted = stillMounted;
         ItemStored = itemStored;
+        ProtectInvalidFluidRecord = protectInvalidFluidRecord;
     }
 
     /// <summary>Gets the diagnostics sink.</summary>
@@ -32,4 +34,6 @@ internal sealed class CellMountContext
 
     /// <summary>Gets the stored item sink, or null.</summary>
     internal Action<ItemStored>? ItemStored { get; }
+
+    internal bool ProtectInvalidFluidRecord { get; }
 }

@@ -277,7 +277,13 @@ public sealed class ModuleBayContentBootstrapTests
         ("digital_storage.item_storage_cell_16k", "vanilla_standard", "cell", 1),
         ("digital_storage.item_storage_cell_64k", "vanilla_standard", "cell", 1),
         ("digital_storage.item_storage_cell_256k", "vanilla_standard", "cell", 2),
-        ("digital_storage.item_cell_housing", "vanilla_standard", "cell", 2)
+        ("digital_storage.item_cell_housing", "vanilla_standard", "cell", 2),
+        ("digital_storage.item_fluid_storage_cell_1k", "vanilla_standard", "cell", 0),
+        ("digital_storage.item_fluid_storage_cell_4k", "vanilla_standard", "cell", 0),
+        ("digital_storage.item_fluid_storage_cell_16k", "vanilla_standard", "cell", 1),
+        ("digital_storage.item_fluid_storage_cell_64k", "vanilla_standard", "cell", 1),
+        ("digital_storage.item_fluid_storage_cell_256k", "vanilla_standard", "cell", 2),
+        ("digital_storage.item_fluid_cell_housing", "vanilla_standard", "cell", 2)
     };
 
     private static void RegisterBuiltin(DigitalStorageContentService service, int index = -1, string mutation = "",

@@ -20,6 +20,8 @@ internal sealed class NativeNetworkEvents
     /// <summary>Exposes subscription only, so views cannot post network signals.</summary>
     internal IDisposable Subscribe(Action<NetworkChanged> handler) => _bus.Subscribe(handler);
 
+    internal IDisposable SubscribeCellChange<T>(Action<T> handler) => _bus.Subscribe(handler);
+
     internal IDisposable SubscribeTransferRetry(Action retry) => _bus.Subscribe<TransferRetry>(_ => retry());
 
     internal IDisposable SubscribeEnergyChanged(Action changed) => _bus.Subscribe<EnergyChanged>(_ => changed());

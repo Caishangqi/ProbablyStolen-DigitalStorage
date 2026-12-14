@@ -288,6 +288,8 @@ priority_title,驱动器优先级
 priority_insert_rule,存入时: 高优先级设备优先
 priority_extract_rule,取出时: 低优先级设备优先
 cell_storage_bytes,已用 {0}/{1} 字节
+cell_storage_fluid_types,已有液体的桶槽 {0}/{1}
+cell_storage_fluid_rules,已配置流体槽 {0}/{1}
 cell_storage_types,{0}/{1} 种物品
 cell_storage_partition_include,白名单 · {0}/{1} 条规则
 cell_storage_partition_exclude,黑名单 · {0}/{1} 条规则
@@ -331,15 +333,17 @@ workbench_reject_not_owned,此元件不归你所有。
 module_type_limit_name,种类上限模块
 module_type_limit_desc,提高存储元件的种类上限。请在元件工作台中安装。
 module_equal_distribution_name,均分模块
-module_equal_distribution_desc,将存储元件的容量按物品种类均分。每个元件限装一个，请在元件工作台中安装。
+module_equal_distribution_desc,将容量按物品种类或已配置的流体槽均分。每个元件限装一个，请在元件工作台中安装。
 module_quality_common,普通
 module_quality_rare,稀有
 module_quality_epic,史诗
 module_type_limit_effect,{0}: 种类上限 +{1}，+{2}%
+module_type_limit_media_effect,"{0}: 物品种类 +{1}, 流体槽 +{2}, 两者 +{3}%"
 module_type_limit_invalid,无法读取的模块: 不生效
 module_refusal_notinworkbench,只能在元件工作台中装卸元件模块
 module_refusal_limitreached,此元件安装的这类模块已达上限
 module_refusal_typesexceedlimit,取出 {0} 种物品后才能拆除此模块
+module_refusal_fluidruleoutsidelimit,请将已配置的流体槽移至前 {0} 个位置。
 module_refusal_bytesexceedcapacity,请先取出物品，腾出 {0} 字节后再拆除此模块
 module_refusal_cellunavailable,元件存储当前不可用
 module_refusal_housingonly,请先装入存储组件
@@ -1058,6 +1062,7 @@ fluid_reason_nothing,没有液体可以移动。
 fluid_reason_mismatch,没有规则槽接受这种混合液。
 fluid_reason_capacity,元件容量已满。
 fluid_reason_type_limit,没有空余的规则槽。
+fluid_reason_distribution_quota,此槽已达到均分配额。
 fluid_reason_bucket_full,液桶已满。
 fluid_reason_read_only,这个元件只能取出液体。
 fluid_reason_empty,液桶是空的。
@@ -1092,6 +1097,7 @@ fluid_partition_unreadable,无法读取这个元件，不能编辑规则。
 fluid_partition_not_container,这件物品里没有液体，不能作为样品。
 fluid_partition_default_name,{0} 混合液
 fluid_partition_saved,规则已保存。
+fluid_partition_encoding_refused,这次编辑超过流体规则的大小上限，仍保留原先保存的规则。
 fluid_partition_save_failed,规则没有按预期写入元件，这个编辑器已停止保存。请关闭后重新打开元件，查看它实际保存的规则。
 fluid_partition_no_slot,没有选中的规则槽。
 fluid_partition_empty_sample,样品里没有液体。

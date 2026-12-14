@@ -260,7 +260,7 @@ public sealed class PlatformComposition : IDisposable
             logs.Network.Sink(LogVerbosity.Error, "energy_ledger_failed"), networkEvents,
             Schedule, inventoryPolicies, storedItems);
         networkPower.Storage.AddEntrySource(networkPower.Storage.FluidEntrySource);
-        var cellLore = new CellLoreCache(routine => ModHelper.StartCoroutine(identity.Id, routine) != null,
+        var cellLore = new CellLoreCache(eventBus, routine => ModHelper.StartCoroutine(identity.Id, routine) != null,
             () => UnityEngine.Time.frameCount,
             error => logs.Ui.Warning("cell_lore_refresh_failed", $"Cell tooltip summary could not be refreshed ({error.GetType().Name})."));
         // Entry names and search text depend on the language and settings; both changes are posted as ConfigChanged.
@@ -305,7 +305,7 @@ public sealed class PlatformComposition : IDisposable
             target => PartitionWindow.Open(text, target, networkPowerSettings, search.Service, logs.Ui,
                 buttonIcons, slotMetrics),
             PartitionWindow.CloseFor,
-            logs.Ui.Sink(LogVerbosity.Warning, "workbench_failed"), nativeWindows);
+            logs.Ui.Sink(LogVerbosity.Warning, "workbench_failed"), nativeWindows, eventBus, cellLore);
         var modules = new CellModuleFactory(appearance, itemContent.Changed, text, logs.Content.Sink(LogVerbosity.Error, "module_failed"));
         itemContent.SetModulePresenter(modules.Present);
         var goods = new StorageGoods(modules);
@@ -430,6 +430,7 @@ public sealed class PlatformComposition : IDisposable
             _cycleRunner?.Publish(_cycleActions);
         });
         _contentApi.AddBakeCallback(DigitalStorageRegistries.StoredScanScope, InstallScanScopes);
+        CellChangeEvents.Bus = _events;
         _isEnabled = true;
         try
         {
@@ -437,7 +438,7 @@ public sealed class PlatformComposition : IDisposable
             _tooltip.Enable(() => _buttonIcons.Frame("window_frame", 4), _slotMetrics);
             _cellLoreLayoutChanges = _contentApi.SubscribeLayoutChanged((item, _) =>
             {
-                _tooltip.CellLore.Enqueue(item);
+                _tooltip.CellLore.Invalidate(item);
                 if (item.parentInventory?.GetParentItem()?.contentWindow is CellWorkbenchPixelWindow workbench &&
                     workbench.VisibleModuleBay is { } bay && ReferenceEquals(CellUpgradeInventory.Bay(item), bay))
                     workbench.RefreshLayout();
@@ -459,7 +460,8 @@ public sealed class PlatformComposition : IDisposable
             ModHook.OnGameLoadedInit += _networkPower.EndRun;
             ModHook.OnGameLoadedInit += _buses.Clear;
             ModHook.OnGameLoadedInit += _itemContent.BeginLoad;
-            ModHook.OnGameLoadedInit += _tooltip.CellLore.Reset;
+            ModHook.OnGameLoadedInit += ResetCellPresentation;
+            ModHook.OnNewGameStarted += ResetCellPresentationForNewGame;
             ModHook.OnNewGameStarted += _itemContent.NewGame;
             ModHook.OnNewGameStarted += OnIoPortNewGameStarted;
             ModHook.OnNewGameStarted += OnBusNewGameStarted;
@@ -559,7 +561,8 @@ public sealed class PlatformComposition : IDisposable
         ModHook.OnGameLoadedInit -= _networkPower.EndRun;
         ModHook.OnGameLoadedInit -= _buses.Clear;
         ModHook.OnGameLoadedInit -= _itemContent.BeginLoad;
-        ModHook.OnGameLoadedInit -= _tooltip.CellLore.Reset;
+        ModHook.OnGameLoadedInit -= ResetCellPresentation;
+        ModHook.OnNewGameStarted -= ResetCellPresentationForNewGame;
         ModHook.OnNewGameStarted -= _itemContent.NewGame;
         ModHook.OnNewGameStarted -= OnIoPortNewGameStarted;
         ModHook.OnNewGameStarted -= OnBusNewGameStarted;
@@ -651,6 +654,7 @@ public sealed class PlatformComposition : IDisposable
         _storedItems.Dispose();
         _storedItemWindows.Dispose();
         _runtime.OnGameLoading();
+        if (CellChangeEvents.Bus == _events) CellChangeEvents.Bus = null;
         _events.Dispose();
         _search.Dispose();
     }
@@ -728,6 +732,14 @@ public sealed class PlatformComposition : IDisposable
         _integrations?.OnNewGameStarted(scenarioId);
     }
 
+    private void ResetCellPresentationForNewGame(string _) => ResetCellPresentation();
+
+    private void ResetCellPresentation()
+    {
+        _tooltip.CellLore.Reset();
+        FluidCellTokens.Reset();
+    }
+
     private void OnSceneUnloaded(Scene scene)
     {
         if (scene.name != "InventoryScene") return;
@@ -737,7 +749,7 @@ public sealed class PlatformComposition : IDisposable
         _ioPortCoordinator.EndRun();
         _networkPower.EndRun();
         _itemContent.EndGame();
-        _tooltip.CellLore.Reset();
+        ResetCellPresentation();
         CellContentsTag.Clear();
         TerminalPictures.Clear();
         _integrations?.OnGameUnloaded();

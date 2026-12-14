@@ -195,7 +195,7 @@ public sealed class CellView
     /// <summary>Gets the effective limit on stored item types.</summary>
     public int StorageTypeLimit { get; }
 
-    /// <summary>Gets the retained limit for partition rules and equal distribution shares.</summary>
+    /// <summary>Gets the retained limit for item partition rules.</summary>
     public int PartitionRuleLimit { get; }
 
     /// <summary>Gets the pages in native page order.</summary>
@@ -244,17 +244,6 @@ public sealed class CellView
 
     /// <summary>Gets the bytes this cell uses now.</summary>
     public long UsedBytes() => UsedBytes(TypeCount, Usage.AreaUnits, Rules.Tier.GetTypeBudget(), StorageTypeLimit);
-
-    /// <summary>
-    /// Gets the area units one type may hold under equal distribution. The retained partition rule limit sets the
-    /// number of shares, regardless of how many rules are filled or how many types they match.
-    /// </summary>
-    public long EqualShareQuota()
-    {
-        long shares = PartitionRuleLimit;
-        var free = checked(Rules.Tier.GetBytes() - Rules.Tier.GetTypeBudget());
-        return checked((free * AreaUnitsPerByte + shares - 1) / shares);
-    }
 
     /// <summary>Gets an independent copy for simulation; changes to the copy never reach this view.</summary>
     public CellView Clone() => new(Rules, StorageTypeLimit, PartitionRuleLimit, _pages.Select(page => page.Clone()), Usage.Clone(), Partition,

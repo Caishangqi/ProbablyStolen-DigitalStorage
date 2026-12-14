@@ -37,13 +37,13 @@ internal sealed class CellHealth
 
     internal static bool IsUnavailable(GameItem cell) => Get(cell).Status == CellHealthStatus.Unavailable;
 
-    internal static void Set(GameItem cell, CellHealthState state)
+    internal static void Set(GameItem cell, CellHealthState state, bool notify = true)
     {
         var previous = Get(cell);
         if (previous.Status == CellHealthStatus.Unavailable) return;
         if (state.Status == CellHealthStatus.Available) States.Remove(cell);
         else States[cell] = state;
-        if (previous.Status != state.Status || previous.Reason != state.Reason) CellPages.QueueInventoryChange(cell);
+        if (notify && (previous.Status != state.Status || previous.Reason != state.Reason)) CellPages.QueueInventoryChange(cell);
     }
 
     /// <summary>Checks every cell reachable from the store's inventories after a save loaded.</summary>

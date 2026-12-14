@@ -235,7 +235,11 @@ public sealed class FluidTransferServiceTests
     [Test]
     public void Deposit_ContainerCannotBeRestored_IsUncertainAndNeverReplayed()
     {
-        var container = new MemoryContainer(Mix((Water, Litre))) { Fault = _ => FluidWriteOutcome.Mismatch };
+        var container = new MemoryContainer(Mix((Water, Litre)))
+        {
+            Fault = index => index == 0 ? FluidWriteOutcome.Mismatch : FluidWriteOutcome.Refused,
+            WriteOnMismatch = true
+        };
         var request = Deposit();
         var scene = Scene(container, Mount(1, new MemoryFluidBucketPort(), WaterRule(0)));
 
@@ -262,7 +266,7 @@ public sealed class FluidTransferServiceTests
     }
 
     [Test]
-    public void Deposit_BucketRefusesAndContainerRestoreFails_ProtectsCell()
+    public void Deposit_BucketRefusesAndContainerRestoreFails_LeavesCellUnprotected()
     {
         var port = new MemoryFluidBucketPort { RefuseWrites = true };
         port.Fill(0, Mix((Water, Litre)));
@@ -271,7 +275,8 @@ public sealed class FluidTransferServiceTests
         var result = _service.Execute(Deposit(), Scene(container, Mount(7, port, WaterRule(0))));
 
         Assert.That(result.Outcome, Is.EqualTo(FluidTransferOutcome.Uncertain));
-        Assert.That(_guard.Protected, Is.EqualTo(new[] { 7 }));
+        Assert.That(result.CellChanged, Is.False);
+        Assert.That(_guard.Protected, Is.Empty);
     }
 
     [Test]
@@ -544,10 +549,12 @@ public sealed class FluidTransferServiceTests
 
         internal FluidMixture Contents { get; private set; }
 
-        /// <summary>Forces the outcome of a write by its index; Refused and Mismatch both leave the contents.</summary>
+        /// <summary>Forces the outcome of a write by its index.</summary>
         internal Func<int, FluidWriteOutcome?> Fault { get; set; } = _ => null;
 
         internal Action? OnWrite { get; set; }
+
+        internal bool WriteOnMismatch { get; set; }
 
         public FluidMixture Read() => Contents;
 
@@ -557,7 +564,11 @@ public sealed class FluidTransferServiceTests
         {
             OnWrite?.Invoke();
             var forced = Fault(_writes++);
-            if (forced != null) return forced.Value;
+            if (forced != null)
+            {
+                if (forced == FluidWriteOutcome.Mismatch && WriteOnMismatch) Contents = next;
+                return forced.Value;
+            }
             if (next.Total > _capacity) return FluidWriteOutcome.Refused;
             Contents = next;
             return FluidWriteOutcome.Written;

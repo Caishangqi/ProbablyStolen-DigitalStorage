@@ -12,8 +12,7 @@ internal sealed class CellModuleBayProvider : IModuleBayProvider
     public bool TryGetInventory(GameItem item, out GameGridInventory inventory)
     {
         inventory = item == null ? null! : CellUpgradeInventory.Bay(item)!;
-        return item != null && inventory != null && (StorageTier.FromCellId(item.identifier) != null ||
-            item.identifier == MaterialItem.ItemId);
+        return item != null && inventory != null && CellFamily.Of(item.identifier) != null;
     }
     public bool IsAvailable(GameItem item, out string? refusalReason)
     {

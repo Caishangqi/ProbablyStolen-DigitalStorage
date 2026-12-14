@@ -123,4 +123,6 @@ public sealed class FluidTransferScene
 
     /// <summary>Gets the guard that protects cells whose state could not be confirmed.</summary>
     public IFluidCellGuard Guard { get; }
+
+    internal Action<int>? BeginCellMutation { get; set; }
 }

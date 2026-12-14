@@ -39,6 +39,7 @@ internal sealed class FluidSlotScreen : SubScreen
     private PopupDropdown? _dropdown;
     private ScrollRect? _scroll;
     private float? _restoreScroll;
+    private FluidPartitionConfig? _displayedConfig;
 
     internal FluidSlotScreen(FluidPartitionBoard owner) : base(owner.Window) => _owner = owner;
 
@@ -83,6 +84,7 @@ internal sealed class FluidSlotScreen : SubScreen
             return true;
         }
 
+        _displayedConfig = editor.Config;
         var holdsLiquid = editor.HoldsLiquid(slot.SlotId);
         BuildNames(builder, text, slot, width);
         BuildColor(builder, text, slot, width);
@@ -312,15 +314,20 @@ internal sealed class FluidSlotScreen : SubScreen
 
     private void Edit(Func<FluidPartitionEditor, FluidEditorOutcome> edit)
     {
+        if (!CanApply()) return;
         _owner.Apply(edit);
         RefreshContent();
     }
 
     private void Remove()
     {
+        if (!CanApply()) return;
         if (_owner.Apply(current => current.RemoveSelected())) Window.PopScreen();
         else RefreshContent();
     }
+
+    private bool CanApply() => Window.IsTopScreen(this) && _displayedConfig != null &&
+        ReferenceEquals(_displayedConfig, _owner.Editor?.Config);
 
     private static bool TryPartsPerMillion(string? text, out int ppm)
     {

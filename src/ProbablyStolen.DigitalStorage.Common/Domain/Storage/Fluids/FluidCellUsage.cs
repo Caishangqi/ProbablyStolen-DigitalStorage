@@ -37,14 +37,6 @@ public sealed class FluidCellUsage : IBasicCellItem
     public static FluidCellUsage Of(StorageTier tier) =>
         ByTier.TryGetValue(tier ?? throw new ArgumentNullException(nameof(tier)), out var cell) ? cell : throw new ArgumentException("Unknown tier.", nameof(tier));
 
-    /// <summary>Finds a fluid cell by exact native identity, or null.</summary>
-    public static FluidCellUsage? FromCellId(string? id)
-    {
-        foreach (var cell in ByTier.Values)
-            if (string.Equals(cell.CellId, id, StringComparison.Ordinal)) return cell;
-        return null;
-    }
-
     /// <summary>Gets the native identity of the assembled cell.</summary>
     public string CellId { get; }
 
@@ -61,28 +53,28 @@ public sealed class FluidCellUsage : IBasicCellItem
     public long GetBytes() => _tier.GetBytes();
 
     /// <inheritdoc />
-    public long GetBytesPerType() => GetBytes() / 2 / RuleSlots;
+    public long GetBytesPerType() => FluidCellCapacityPolicy.Instance.TypeBytes(_tier, 1, RuleSlots);
 
     /// <inheritdoc />
     public int GetTotalTypes() => RuleSlots;
 
     /// <summary>Gets the bytes used by <paramref name="filledSlots"/> types holding <paramref name="microlitres"/> in total.</summary>
-    public long UsedBytes(int filledSlots, long microlitres)
+    public long UsedBytes(int filledSlots, long microlitres, int? effectiveSlots = null)
     {
         if (filledSlots < 0 || microlitres < 0) throw new ArgumentOutOfRangeException(nameof(microlitres));
-        long perByte = KeyType.Fluids().GetAmountPerByte();
-        return checked(filledSlots * GetBytesPerType() + (microlitres + perByte - 1) / perByte);
+        long perByte = FluidCellCapacityPolicy.Instance.AmountPerByte;
+        return checked(FluidCellCapacityPolicy.Instance.TypeBytes(_tier, filledSlots, effectiveSlots ?? RuleSlots) + (microlitres + perByte - 1) / perByte);
     }
 
     /// <summary>
     /// Gets how many more microlitres the cell can take into one slot, given what it holds; a slot that is still
     /// empty first pays its type cost.
     /// </summary>
-    public long FreeMicrolitres(int filledSlots, long microlitres, bool slotIsNew)
+    public long FreeMicrolitres(int filledSlots, long microlitres, bool slotIsNew, int? effectiveSlots = null)
     {
-        if (slotIsNew && filledSlots >= RuleSlots) return 0;
-        long perByte = KeyType.Fluids().GetAmountPerByte();
-        var bytesLeft = GetBytes() - UsedBytes(filledSlots + (slotIsNew ? 1 : 0), microlitres);
+        if (slotIsNew && filledSlots >= (effectiveSlots ?? RuleSlots)) return 0;
+        long perByte = FluidCellCapacityPolicy.Instance.AmountPerByte;
+        var bytesLeft = GetBytes() - UsedBytes(filledSlots + (slotIsNew ? 1 : 0), microlitres, effectiveSlots);
         if (bytesLeft < 0) return 0;
         // Bytes are charged on the cell total rounded up, so the unused part of the last byte is free too.
         var slack = microlitres % perByte == 0 ? 0 : perByte - microlitres % perByte;

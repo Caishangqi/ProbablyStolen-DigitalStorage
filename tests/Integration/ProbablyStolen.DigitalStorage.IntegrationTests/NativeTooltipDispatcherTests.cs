@@ -140,7 +140,7 @@ public sealed class NativeTooltipDispatcherTests
         before = row.StorageReads;
         builder = new RichTextBuilder();
         ModHook.RaiseTooltip(builder, cell);
-        Assert.That(builder.Lines, Is.EqualTo(new[] { "cell_storage_bytes", "cell_storage_types", "cell_storage_schema" }));
+        Assert.That(builder.Lines, Is.EqualTo(new[] { "cell_storage_bytes", "cell_storage_types", "cell_storage_partition_include", "cell_storage_schema" }));
         Assert.That(row.StorageReads, Is.EqualTo(before));
         Assert.That(work.Pending, Is.Empty);
     }
@@ -330,7 +330,7 @@ public sealed class NativeTooltipDispatcherTests
 
     private static TooltipComposition Create(Settings settings, GridNetworkPowerCoordinator power, List<string> errors,
         CellLoreCache? lore = null) => new(new NativeNetworkScanner(settings), power, new ModText(),
-        lore ?? new CellLoreCache(_ => false, () => 0, error => errors.Add(error.Message)), _ => null, errors.Add);
+        lore ?? new CellLoreCache(new ProbablyStolen.DigitalStorage.Common.Application.Events.StorageEventBus(errors.Add), _ => false, () => 0, error => errors.Add(error.Message)), _ => null, errors.Add);
 
     private sealed class TestContributor : INativeTooltipContributor
     {

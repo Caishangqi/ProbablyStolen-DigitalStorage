@@ -353,15 +353,18 @@ public sealed class BasicCellInventoryTests
         }
     }
 
-    [TestCase(0, 32)]
-    [TestCase(1, 128)]
-    [TestCase(2, 512)]
-    [TestCase(3, 2048)]
-    [TestCase(4, 8192)]
-    public void EqualShareQuota_WithNoTypeModuleRetainsTheLegacyTierQuota(int tier, int area)
+    [TestCase(0, 16)]
+    [TestCase(1, 16)]
+    [TestCase(2, 16)]
+    [TestCase(3, 16)]
+    [TestCase(4, 16)]
+    public void EqualDistribution_UsesEffectiveStorageTypesInEachTier(int tier, int area)
     {
         var (cell, _) = NewCell(StorageTier.All[tier], equal: true);
-        Assert.That(cell.GetEqualShareQuota(), Is.EqualTo(area));
+        var accepted = cell.Insert(new MemoryInventory().With(OneByOne, "item.a", area), Actionable.Modulate, Player);
+        Assert.That(accepted.StoppedBy.Rejection, Is.Null);
+        var rejected = cell.Insert(new MemoryInventory().With(OneByOne, "item.a", 1), Actionable.Modulate, Player);
+        Assert.That(rejected.StoppedBy.Rejection, Is.EqualTo(StoreRejection.DistributionQuota));
     }
 
     [Test]
@@ -390,8 +393,6 @@ public sealed class BasicCellInventoryTests
         var (cell, _) = NewCell(partition: Partitions.Whitelist(keys), equal: true);
         cell.Insert(new MemoryInventory().With(OneByOne, "item.a", 1), Actionable.Modulate, Player);
 
-        // The share uses the retained rule limit: (1024 - 512) * 8 / 128 = 32.
-        Assert.That(cell.GetEqualShareQuota(), Is.EqualTo(32));
         Assert.That(cell.IsPreferredStorageFor(keys[0], Player), Is.True);
         Assert.That(cell.IsPreferredStorageFor(keys[1], Player), Is.False);
     }

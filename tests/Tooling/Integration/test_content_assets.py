@@ -217,7 +217,11 @@ class ContentContractTests(unittest.TestCase):
         self.assertIn("_ioPortCoordinator.EndRun();", scene_handler)
         self.assertIn("_integrations?.OnGameUnloaded();", scene_handler)
         self.assertIn("networkPowerSettings, () => UnityEngine.Time.frameCount, networkPower.CreateTransferEnergyPort)", composition)
-        self.assertIn("var energy = _energyOf(machine);", coordinator)
+        runner = (platform / "Network/IoPortSessionRunner.cs").read_text(encoding="utf-8")
+        self.assertIn("var energy = _energyOf(_machine);", runner)
+        self.assertIn("SubscribeCellChange<CellContentsChanged>", coordinator)
+        self.assertIn("SubscribeCellChange<CellPartitionCommitted>", coordinator)
+        self.assertIn("SubscribeCellChange<CellModulesChanged>", coordinator)
 
     def test_io_port_content_constants_and_art_resources_match_the_contract(self):
         check_content(self.root, self.output)

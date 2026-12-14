@@ -1,4 +1,5 @@
 using System;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using System.Collections.Generic;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Registries;
@@ -24,6 +25,7 @@ internal sealed class TooltipComposition : IDisposable
     private NativeTooltipDispatcher? _dispatcher;
 #if !DIGITAL_STORAGE_INTEGRATION_TESTS
     private UiExtensionService? _service;
+    private readonly Func<GameItem, CellStatusSnapshot?> _findWorkbenchUsage;
 #endif
     private GridNetworkTooltipPresenter? _networkPresenter;
     private IDisposable? _moduleProjection;
@@ -31,9 +33,12 @@ internal sealed class TooltipComposition : IDisposable
     private bool _disposed;
 
     internal TooltipComposition(NativeNetworkScanner scanner, GridNetworkPowerCoordinator power,
-        ModText text, CellLoreCache cellLore, Func<GameItem, CellModuleUsage?> findWorkbenchUsage, Action<string> reportError,
+        ModText text, CellLoreCache cellLore, Func<GameItem, CellStatusSnapshot?> findWorkbenchUsage, Action<string> reportError,
         Func<INativeTooltipContributor>? createIoPortLines = null)
     {
+#if !DIGITAL_STORAGE_INTEGRATION_TESTS
+        _findWorkbenchUsage = findWorkbenchUsage;
+#endif
         _scanner = scanner;
         CellLore = cellLore;
         _text = text;
@@ -80,6 +85,8 @@ internal sealed class TooltipComposition : IDisposable
             var tooltips = new NativeTooltipService(rgbFrame, _reportError);
             _service = new UiExtensionService(metrics, tooltips);
             TerminalTooltipPresenter.SetService(tooltips);
+            ModuleChangeTooltipPresenter.FindWorkbenchStatus = _findWorkbenchUsage;
+            ModuleChangeTooltipPresenter.Text = _text;
 #endif
             CellLore.Enable();
             _moduleProjection = TypeLimitModuleTooltipBridge.Register(_text, _reportError);
@@ -111,6 +118,8 @@ internal sealed class TooltipComposition : IDisposable
         _service?.Dispose();
         _service = null;
         TerminalTooltipPresenter.SetService(null);
+        ModuleChangeTooltipPresenter.FindWorkbenchStatus = null;
+        ModuleChangeTooltipPresenter.Text = null;
 #endif
         _moduleProjection?.Dispose();
         _moduleProjection = null;

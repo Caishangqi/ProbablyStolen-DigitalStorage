@@ -10,9 +10,9 @@ internal sealed class ModuleTooltipContributor : INativeTooltipContributor
 {
     private static readonly Identifier ContributorId = new("digital_storage", "module");
     private readonly ModText _text;
-    private readonly Func<GameItem, CellModuleUsage?> _findUsage;
+    private readonly Func<GameItem, CellStatusSnapshot?> _findUsage;
 
-    internal ModuleTooltipContributor(ModText text, Func<GameItem, CellModuleUsage?> findUsage)
+    internal ModuleTooltipContributor(ModText text, Func<GameItem, CellStatusSnapshot?> findUsage)
     {
         _text = text;
         _findUsage = findUsage;

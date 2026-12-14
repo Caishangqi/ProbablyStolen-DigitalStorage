@@ -33,22 +33,28 @@ public enum FluidStoreReason
     /// <summary>The native bucket refused the change; nothing moved.</summary>
     Refused = 8,
 
-    /// <summary>A write was not confirmed by reading it back; the cell must be protected.</summary>
+    /// <summary>The cell state could not be verified and must be protected.</summary>
     Uncertain = 9,
 
     /// <summary>The receiving container is full.</summary>
-    TargetFull = 10
+    TargetFull = 10,
+
+    /// <summary>The destination slot reached its equal distribution quota.</summary>
+    DistributionQuota = 11
 }
 
 /// <summary>The result of <see cref="IFluidStorage.Insert"/>.</summary>
 public sealed class FluidInsertResult
 {
     /// <summary>Creates a result.</summary>
-    public FluidInsertResult(FluidMixture moved, FluidSlotRef? slot, FluidStoreReason reason)
+    public FluidInsertResult(FluidMixture moved, FluidSlotRef? slot, FluidStoreReason reason,
+        bool liquidWriteUncertain = false, bool cellChanged = false)
     {
         Moved = moved ?? throw new ArgumentNullException(nameof(moved));
         Slot = slot;
         Reason = reason;
+        LiquidWriteUncertain = liquidWriteUncertain;
+        CellChanged = cellChanged;
     }
 
     /// <summary>Gets the components that went in; the caller takes exactly these out of the source.</summary>
@@ -63,19 +69,26 @@ public sealed class FluidInsertResult
     /// <summary>Gets why less than requested moved; <see cref="FluidStoreReason.None"/> when the request was met.</summary>
     public FluidStoreReason Reason { get; }
 
-    /// <summary>Creates a result that moved nothing.</summary>
-    public static FluidInsertResult Nothing(FluidSlotRef? slot, FluidStoreReason reason) =>
-        new(FluidMixture.Empty, slot, reason);
+    /// <summary>Gets whether unconfirmed liquid may have entered the cell. In that case the source must not be refunded.</summary>
+    public bool LiquidWriteUncertain { get; }
+
+    /// <summary>Gets whether a committed insertion changed the cell, including metadata-only changes.</summary>
+    public bool CellChanged { get; }
+
+    /// <summary>Creates a result with no confirmed liquid moved.</summary>
+    public static FluidInsertResult Nothing(FluidSlotRef? slot, FluidStoreReason reason, bool liquidWriteUncertain = false,
+        bool cellChanged = false) => new(FluidMixture.Empty, slot, reason, liquidWriteUncertain, cellChanged);
 }
 
 /// <summary>The result of <see cref="IFluidStorage.Extract"/>.</summary>
 public sealed class FluidExtractResult
 {
     /// <summary>Creates a result.</summary>
-    public FluidExtractResult(FluidMixture moved, FluidStoreReason reason)
+    public FluidExtractResult(FluidMixture moved, FluidStoreReason reason, bool liquidWriteUncertain = false)
     {
         Moved = moved ?? throw new ArgumentNullException(nameof(moved));
         Reason = reason;
+        LiquidWriteUncertain = liquidWriteUncertain;
     }
 
     /// <summary>Gets the components that came out, with the bucket's temperature and labels.</summary>
@@ -87,8 +100,12 @@ public sealed class FluidExtractResult
     /// <summary>Gets why less than requested moved; <see cref="FluidStoreReason.None"/> when the request was met.</summary>
     public FluidStoreReason Reason { get; }
 
-    /// <summary>Creates a result that moved nothing.</summary>
-    public static FluidExtractResult Nothing(FluidStoreReason reason) => new(FluidMixture.Empty, reason);
+    /// <summary>Gets whether an unconfirmed write may have removed liquid from the bucket.</summary>
+    public bool LiquidWriteUncertain { get; }
+
+    /// <summary>Creates a result with no confirmed liquid moved.</summary>
+    public static FluidExtractResult Nothing(FluidStoreReason reason, bool liquidWriteUncertain = false) =>
+        new(FluidMixture.Empty, reason, liquidWriteUncertain);
 }
 
 /// <summary>One slot that holds liquid, as read from its bucket.</summary>

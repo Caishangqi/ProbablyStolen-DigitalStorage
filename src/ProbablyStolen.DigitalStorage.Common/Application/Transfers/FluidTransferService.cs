@@ -71,7 +71,16 @@ public sealed class FluidTransferService
         _committing = true;
         try
         {
-            var entries = request.Targets.Select(target => DrainOne(target, scene)).ToArray();
+            var entries = new List<FluidDrainEntry>();
+            var protectedCells = new HashSet<int>();
+            foreach (var target in request.Targets)
+            {
+                var entry = protectedCells.Contains(target.CellToken)
+                    ? FluidDrainEntry.Skipped(target, FluidTransferOutcome.Unavailable, FluidStoreReason.None)
+                    : DrainOne(target, scene);
+                if (entry.Outcome == FluidTransferOutcome.Uncertain) protectedCells.Add(target.CellToken);
+                entries.Add(entry);
+            }
             return new FluidDrainResult(FluidTransferOutcome.Moved, entries);
         }
         finally
@@ -87,15 +96,16 @@ public sealed class FluidTransferService
         if (request.Stamp != null && !request.Stamp.Equals(plan.Stamp))
             return FluidTransferResult.Nothing(FluidTransferOutcome.Replan, FluidStoreReason.None, plan.Target);
         return request.Kind == FluidTransferKind.Deposit
-            ? CommitDeposit(plan, scene.Container!, scene.Guard)
-            : CommitFill(plan, scene.Container!, scene.Guard);
+            ? CommitDeposit(plan, scene)
+            : CommitFill(plan, scene);
     }
 
-    private FluidTransferResult CommitDeposit(FluidTransferPlan plan, IFluidEndpoint container, IFluidCellGuard guard)
+    private FluidTransferResult CommitDeposit(FluidTransferPlan plan, FluidTransferScene scene)
     {
+        var container = scene.Container!;
         var before = plan.Giver;
         var taken = Leave(before, plan.Moved);
-        switch (container.Write(taken))
+        switch (WriteContainer(container, taken))
         {
             case FluidWriteOutcome.Refused:
                 return FluidTransferResult.Nothing(FluidTransferOutcome.Rejected, FluidStoreReason.Refused, plan.Target);
@@ -104,27 +114,33 @@ public sealed class FluidTransferService
         }
 
         // The full source is offered again so the rule sees every component; the same state splits the same way.
+        scene.BeginCellMutation?.Invoke(plan.Target.CellToken);
         var stored = plan.Cell.Storage.Insert(before, plan.Moved.Total, plan.Slot, Actionable.Modulate, _source);
-        if (stored.Reason == FluidStoreReason.Uncertain) return Protect(guard, plan, stored.Moved);
+        if (!stored.LiquidWriteUncertain && stored.Moved.IsEmpty)
+        {
+            var restored = Restore(container, before, plan.Target, stored.Reason, stored.CellChanged);
+            return stored.Reason == FluidStoreReason.Uncertain ? Protect(scene.Guard, plan, stored.Moved) : restored;
+        }
+        if (stored.LiquidWriteUncertain || stored.Reason == FluidStoreReason.Uncertain)
+            return Protect(scene.Guard, plan, stored.Moved);
         if (!stored.Moved.SameAmounts(plan.Moved))
         {
-            if (container.Write(Leave(before, stored.Moved)) != FluidWriteOutcome.Written)
-                return Protect(guard, plan, stored.Moved);
-            if (stored.Moved.IsEmpty)
-                return FluidTransferResult.Nothing(FluidTransferOutcome.Restored, stored.Reason, plan.Target);
+            if (WriteContainer(container, Leave(before, stored.Moved)) != FluidWriteOutcome.Written)
+                return Protect(scene.Guard, plan, stored.Moved);
         }
 
         var conserved = container.Read().SameAmounts(Leave(before, stored.Moved)) &&
             BucketOf(plan.Cell.Storage, plan.Slot).SameAmounts(plan.Receiver.Plus(stored.Moved));
         return conserved
-            ? new FluidTransferResult(FluidTransferOutcome.Moved, Reason(plan.Reason, stored.Reason), plan.Target, stored.Moved)
-            : Protect(guard, plan, stored.Moved);
+            ? new FluidTransferResult(FluidTransferOutcome.Moved, Reason(plan.Reason, stored.Reason), plan.Target, stored.Moved, cellChanged: true)
+            : Protect(scene.Guard, plan, stored.Moved);
     }
 
-    private FluidTransferResult CommitFill(FluidTransferPlan plan, IFluidEndpoint container, IFluidCellGuard guard)
+    private FluidTransferResult CommitFill(FluidTransferPlan plan, FluidTransferScene scene)
     {
+        var container = scene.Container!;
         var before = plan.Receiver;
-        switch (container.Write(plan.ReceiverAfter))
+        switch (WriteContainer(container, plan.ReceiverAfter))
         {
             case FluidWriteOutcome.Refused:
                 return FluidTransferResult.Nothing(FluidTransferOutcome.Rejected, FluidStoreReason.Refused, plan.Target);
@@ -132,25 +148,27 @@ public sealed class FluidTransferService
                 return Restore(container, before, plan.Target, FluidStoreReason.Refused);
         }
 
+        scene.BeginCellMutation?.Invoke(plan.Target.CellToken);
         var taken = plan.Cell.Storage.Extract(plan.Slot, plan.Moved.Total, Actionable.Modulate, _source);
         if (taken.Moved.IsEmpty)
         {
             // A bucket write that was not confirmed may have happened; the container keeps the liquid rather than
             // risk losing it.
-            if (taken.Reason == FluidStoreReason.Uncertain) return Protect(guard, plan, FluidMixture.Empty);
-            return Restore(container, before, plan.Target, taken.Reason);
+            if (taken.LiquidWriteUncertain) return Protect(scene.Guard, plan, FluidMixture.Empty);
+            var restored = Restore(container, before, plan.Target, taken.Reason);
+            return taken.Reason == FluidStoreReason.Uncertain ? Protect(scene.Guard, plan, FluidMixture.Empty) : restored;
         }
 
         var filled = Receive(before, taken.Moved);
-        if (!taken.Moved.SameAmounts(plan.Moved) && container.Write(filled) != FluidWriteOutcome.Written)
-            return Protect(guard, plan, taken.Moved);
-        if (taken.Reason == FluidStoreReason.Uncertain) return Protect(guard, plan, taken.Moved);
+        if (!taken.Moved.SameAmounts(plan.Moved) && WriteContainer(container, filled) != FluidWriteOutcome.Written)
+            return Protect(scene.Guard, plan, taken.Moved);
+        if (taken.Reason == FluidStoreReason.Uncertain) return Protect(scene.Guard, plan, taken.Moved);
 
         var conserved = container.Read().SameAmounts(filled) &&
             BucketOf(plan.Cell.Storage, plan.Slot).SameAmounts(plan.Giver.Minus(taken.Moved));
         return conserved
-            ? new FluidTransferResult(FluidTransferOutcome.Moved, plan.Reason, plan.Target, taken.Moved)
-            : Protect(guard, plan, taken.Moved);
+            ? new FluidTransferResult(FluidTransferOutcome.Moved, plan.Reason, plan.Target, taken.Moved, cellChanged: true)
+            : Protect(scene.Guard, plan, taken.Moved);
     }
 
     private FluidDrainEntry DrainOne(FluidBucketTarget target, FluidTransferScene scene)
@@ -161,6 +179,7 @@ public sealed class FluidTransferService
         var before = BucketOf(cell.Storage, target.Slot);
         if (before.IsEmpty) return FluidDrainEntry.Skipped(target, FluidTransferOutcome.Rejected, FluidStoreReason.Empty);
 
+        scene.BeginCellMutation?.Invoke(target.CellToken);
         var drained = cell.Storage.Extract(target.Slot, before.Total, Actionable.Modulate, _source);
         if (drained.Moved.IsEmpty)
         {
@@ -274,17 +293,37 @@ public sealed class FluidTransferService
     }
 
     private static FluidTransferResult Restore(IFluidEndpoint container, FluidMixture before, FluidBucketTarget target,
-        FluidStoreReason reason)
+        FluidStoreReason reason, bool cellChanged = false)
     {
-        if (container.Write(before) == FluidWriteOutcome.Written && container.Read().Equals(before))
-            return FluidTransferResult.Nothing(FluidTransferOutcome.Restored, reason, target);
-        return FluidTransferResult.Nothing(FluidTransferOutcome.Uncertain, FluidStoreReason.Uncertain, target);
+        WriteContainer(container, before);
+        try
+        {
+            if (container.Read().Equals(before))
+                return new FluidTransferResult(FluidTransferOutcome.Restored, reason, target, FluidMixture.Empty, cellChanged);
+        }
+        catch (Exception)
+        {
+            // Source state is uncertain if it cannot be read back and compared with the snapshot.
+        }
+        return new FluidTransferResult(FluidTransferOutcome.Uncertain, FluidStoreReason.Uncertain, target, FluidMixture.Empty, cellChanged);
+    }
+
+    private static FluidWriteOutcome WriteContainer(IFluidEndpoint container, FluidMixture contents)
+    {
+        try
+        {
+            return container.Write(contents);
+        }
+        catch (Exception)
+        {
+            return FluidWriteOutcome.Mismatch;
+        }
     }
 
     private static FluidTransferResult Protect(IFluidCellGuard guard, FluidTransferPlan plan, FluidMixture moved)
     {
         guard.Protect(plan.Target.CellToken);
-        return new FluidTransferResult(FluidTransferOutcome.Uncertain, FluidStoreReason.Uncertain, plan.Target, moved);
+        return new FluidTransferResult(FluidTransferOutcome.Uncertain, FluidStoreReason.Uncertain, plan.Target, moved, cellChanged: true);
     }
 
     private static FluidStoreReason Reason(FluidStoreReason planned, FluidStoreReason stored) =>

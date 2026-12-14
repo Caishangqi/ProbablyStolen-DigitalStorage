@@ -74,6 +74,9 @@ internal static class FluidDropHint
 
     private static HintLine[] Planned(ModText text, FluidDropPreview preview, string line) =>
         new[] { new HintLine(line, RenderHandler.ColorPalette.LightGreen) }
+            .Concat(preview.Reason == FluidStoreReason.DistributionQuota
+                ? new[] { new HintLine(text.Get("fluid_reason_distribution_quota"), RenderHandler.ColorPalette.Yellow) }
+                : System.Array.Empty<HintLine>())
             .Concat(preview.Warnings.Select(warning => new HintLine(text.Get("fluid_drop_dilution",
                 NativeLiquid.DisplayName(warning.Key), Percent(warning.BeforePartsPerMillion),
                 Percent(warning.AfterPartsPerMillion)), RenderHandler.ColorPalette.Yellow)))
@@ -107,6 +110,7 @@ internal static class FluidDropHint
             FluidStoreReason.Mismatch => "fluid_reason_mismatch",
             FluidStoreReason.Capacity => "fluid_reason_capacity",
             FluidStoreReason.TypeLimit => "fluid_reason_type_limit",
+            FluidStoreReason.DistributionQuota => "fluid_reason_distribution_quota",
             FluidStoreReason.BucketFull => "fluid_reason_bucket_full",
             FluidStoreReason.ReadOnly => "fluid_reason_read_only",
             FluidStoreReason.Empty => "fluid_reason_empty",

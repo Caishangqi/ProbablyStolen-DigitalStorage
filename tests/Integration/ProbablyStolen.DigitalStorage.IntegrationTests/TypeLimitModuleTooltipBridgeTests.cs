@@ -16,8 +16,8 @@ namespace ProbablyStolen.DigitalStorage.IntegrationTests;
 public sealed class TypeLimitModuleTooltipBridgeTests
 {
     private const string Effect = ModuleHelper.ADDITIONAL_EFFECT_STRING;
-    private const string English = "Common: type limit +80 and +5%";
-    private const string Chinese = "普通: 种类上限 +80，+5%";
+    private const string English = "Common: item types +80, fluid slots +8, both +5%";
+    private const string Chinese = "普通: 物品种类 +80, 流体槽 +8, 两者 +5%";
 
     [Test]
     public void RollAndPresent_ExistingAndNewModulesKeepTheirRawTagsAndPriceAcrossRefreshes()
@@ -131,7 +131,7 @@ public sealed class TypeLimitModuleTooltipBridgeTests
     public void LocalizationFailure_FallsBackToTheEffectiveLineAndKeepsNewRawEffects(string failure)
     {
         var text = new ModText();
-        text.Translation = key => key != "module_type_limit_effect" ? TranslateEnglish(key) : failure switch
+        text.Translation = key => key != "module_type_limit_media_effect" ? TranslateEnglish(key) : failure switch
         {
             "missing" => null,
             "malformed" => "{0}: +{1} and +{2}% {",
@@ -154,7 +154,7 @@ public sealed class TypeLimitModuleTooltipBridgeTests
         factory.Roll(fresh, new TypeLimitRoll(ModuleQuality.Common, 8, 5));
         Assert.That(fresh.state.dict[Effect].GetString(), Is.EqualTo("Common: type limit +8 and +5%"));
         Assert.That(Draw(fresh), Is.EqualTo(new[] { English }));
-        Assert.That(errors, Has.Count.EqualTo(2));
+        Assert.That(errors, Has.Count.EqualTo(1));
     }
 
     [Test]
@@ -281,6 +281,7 @@ public sealed class TypeLimitModuleTooltipBridgeTests
     {
         "module_quality_common" => "Common",
         "module_type_limit_effect" => "{0}: type limit +{1} and +{2}%",
+        "module_type_limit_media_effect" => "{0}: item types +{1}, fluid slots +{2}, both +{3}%",
         "module_type_limit_invalid" => "Unreadable module: no effect",
         _ => null
     };
@@ -289,6 +290,7 @@ public sealed class TypeLimitModuleTooltipBridgeTests
     {
         "module_quality_common" => "普通",
         "module_type_limit_effect" => "{0}: 种类上限 +{1}，+{2}%",
+        "module_type_limit_media_effect" => "{0}: 物品种类 +{1}, 流体槽 +{2}, 两者 +{3}%",
         _ => null
     };
 

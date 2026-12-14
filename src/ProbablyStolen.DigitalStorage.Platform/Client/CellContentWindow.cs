@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Contracts;
@@ -122,22 +123,27 @@ internal sealed class CellContentWindow : ICellAssemblyPort
         // that the type filter alone would accept.
         bay.mayInventoryAddItemFunc = (item, _) => CanInstall(bay, item);
         bay.mayInventoryRemoveItemFunc = (item, _) => CellUpgradeInventory.CanRemove(_host, bay, item);
-        bay.onSlotAddItemEndFunc += (_, _, _) =>
+        var published = new HashSet<GameItem>();
+        void Update(GameItem item, bool present)
         {
-            CellUpgradeInventory.RaiseModulesChanged(_host);
-            if (!SaveManager.IsDecoding) _contentChanged(_host);
+            if (CellUpgradeInventory.Module(item) == null) return;
+            var changed = present ? published.Add(item) : published.Remove(item);
+            if (!changed || SaveManager.IsDecoding) return;
+            CellChangeEvents.Modules(_host);
+            _contentChanged(_host);
+        }
+        bay.onSlotAddItemEndFunc += (item, _, _) =>
+        {
+            if (ReferenceEquals(item.parentInventory, bay) && bay.childItems.Contains(item)) Update(item, true);
         };
-        bay.onSlotRemoveItemEndFunc += (_, _, _) =>
+        bay.onSlotRemoveItemEndFunc += (item, _, _) =>
         {
-            CellUpgradeInventory.RaiseModulesChanged(_host);
-            if (!SaveManager.IsDecoding) _contentChanged(_host);
+            if (!ReferenceEquals(item.parentInventory, bay) && !bay.childItems.Contains(item)) Update(item, false);
         };
     }
 
     private bool CanInstall(GameGridInventory bay, GameItem item)
     {
-        // Cell modules change item type limits and distribution, which fluid cells do not have.
-        if (ReferenceEquals(_family, CellFamily.Fluids)) return false;
         if (!GeneralHelper.IsItemOwned(item) || !item.IsTag(CellUpgradeInventory.ModuleType)) return false;
         var module = CellUpgradeInventory.Module(item);
         if (module == null) return false;

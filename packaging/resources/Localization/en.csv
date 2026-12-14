@@ -288,6 +288,8 @@ priority_title,Drive Priority
 priority_insert_rule,Storing: higher priority devices first
 priority_extract_rule,Taking: lower priority devices first
 cell_storage_bytes,{0}/{1} bytes used
+cell_storage_fluid_types,{0}/{1} filled bucket slots
+cell_storage_fluid_rules,{0}/{1} configured fluid slots
 cell_storage_types,{0}/{1} item types
 cell_storage_partition_include,Whitelist · {0}/{1} rules
 cell_storage_partition_exclude,Blacklist · {0}/{1} rules
@@ -331,15 +333,17 @@ workbench_reject_not_owned,You do not own this cell.
 module_type_limit_name,Type Limit Module
 module_type_limit_desc,Raises a storage cell's type limit. Install it in a cell workbench.
 module_equal_distribution_name,Equal Distribution Module
-module_equal_distribution_desc,Shares a storage cell's capacity equally among item types. One per cell. Install it in a cell workbench.
+module_equal_distribution_desc,Shares capacity among item types or configured fluid slots. One per cell. Install it in a cell workbench.
 module_quality_common,Common
 module_quality_rare,Rare
 module_quality_epic,Epic
 module_type_limit_effect,{0}: type limit +{1} and +{2}%
+module_type_limit_media_effect,"{0}: Item types +{1}, fluid slots +{2}, both +{3}%"
 module_type_limit_invalid,Unreadable module: no effect
 module_refusal_notinworkbench,Cell modules can only be changed in a cell workbench
 module_refusal_limitreached,This cell cannot hold any more modules of this type
 module_refusal_typesexceedlimit,Remove {0} stored types before removing this module
+module_refusal_fluidruleoutsidelimit,Move configured fluid slots into the first {0} positions.
 module_refusal_bytesexceedcapacity,Remove enough stored items to free {0} bytes before removing this module
 module_refusal_cellunavailable,This cell's storage is unavailable
 module_refusal_housingonly,Install a storage component first
@@ -1058,6 +1062,7 @@ fluid_reason_nothing,No liquid can move.
 fluid_reason_mismatch,No rule slot accepts this mixture.
 fluid_reason_capacity,The cell is full.
 fluid_reason_type_limit,No free rule slot is left.
+fluid_reason_distribution_quota,This slot reached its equal distribution quota.
 fluid_reason_bucket_full,The bucket is full.
 fluid_reason_read_only,This cell only gives liquid out.
 fluid_reason_empty,The bucket is empty.
@@ -1092,6 +1097,7 @@ fluid_partition_unreadable,"This cell cannot be read, so its rules cannot be edi
 fluid_partition_not_container,This item holds no liquid to sample.
 fluid_partition_default_name,{0} mix
 fluid_partition_saved,Rules saved.
+fluid_partition_encoding_refused,This edit exceeds the size limit for fluid rules. The previous rules are still saved.
 fluid_partition_save_failed,"The rules did not write to the cell as expected, so this editor stopped saving. Close it and open the cell again to see the rules it holds."
 fluid_partition_no_slot,No rule slot is selected.
 fluid_partition_empty_sample,The sample holds no liquid.

@@ -42,7 +42,7 @@ internal sealed class ItemPartitionBoard : IPartitionBoard, IRuleDetailHost
     private RuleDraft? _detail;
     private ItemAttributeSet? _detailSample;
     private int _detailSlot = -1;
-    private bool _moduleSubscription;
+    private IDisposable? _moduleSubscription;
 
     internal ItemPartitionBoard(PartitionWindow window, ModText text, GameItem cell, ButtonIcons icons, CategoryLog log)
     {
@@ -184,18 +184,13 @@ internal sealed class ItemPartitionBoard : IPartitionBoard, IRuleDetailHost
 
     public void Subscribe()
     {
-        if (_moduleSubscription) return;
-        CellUpgradeInventory.ModulesChanged += OnModulesChanged;
-        _moduleSubscription = true;
+        _moduleSubscription ??= CellChangeEvents.Bus?.Subscribe<CellModulesChanged>(change => OnModulesChanged(change.Cell));
     }
 
     public void Closed()
     {
-        if (_moduleSubscription)
-        {
-            CellUpgradeInventory.ModulesChanged -= OnModulesChanged;
-            _moduleSubscription = false;
-        }
+        _moduleSubscription?.Dispose();
+        _moduleSubscription = null;
         _ruleScreen = null;
         _detail = null;
     }

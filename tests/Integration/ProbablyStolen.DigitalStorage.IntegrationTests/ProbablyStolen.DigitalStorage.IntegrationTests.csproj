@@ -51,7 +51,6 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Mod\Patches\GridPowerTooltipPatch.cs" Link="Patches\GridPowerTooltipPatch.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellPages.View.cs" Link="Storage\CellPages.View.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Content\WorkbenchCellSummary.cs" Link="Content\WorkbenchCellSummary.cs" />
-    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellModuleUsage.cs" Link="Storage\CellModuleUsage.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellPages.Usage.cs" Link="Storage\CellPages.Usage.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellUpgradeInventory.cs" Link="Storage\CellUpgradeInventory.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\GridNetworkTooltipPresenter.cs" Link="Client\GridNetworkTooltipPresenter.cs" />
@@ -98,10 +97,15 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Diagnostics\TransferDiagnostics.cs" Link="Diagnostics\TransferDiagnostics.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Diagnostics\TransferOperation.cs" Link="Diagnostics\TransferOperation.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Diagnostics\StoredRootIdentityMismatch.cs" Link="Diagnostics\StoredRootIdentityMismatch.cs" />
-    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellPartitionEvents.cs" Link="Storage\CellPartitionEvents.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellChangeEvents.cs" Link="Storage\CellChangeEvents.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellPartitionTags.cs" Link="Storage\CellPartitionTags.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellTags.cs" Link="Storage\CellTags.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\FluidCellTags.cs" Link="Storage\FluidCellTags.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\FluidCellTokens.cs" Link="Storage\FluidCellTokens.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\FluidCellRestore.cs" Link="Storage\FluidCellRestore.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\FluidCellSettlement.cs" Link="Storage\FluidCellSettlement.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\FluidCellHandler.cs" Link="Storage\FluidCellHandler.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\FluidBucketPort.cs" Link="Storage\FluidBucketPort.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\DriveHost.cs" Link="Storage\DriveHost.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\PriorityTag.cs" Link="Storage\PriorityTag.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\NativeItemMove.cs" Link="Storage\NativeItemMove.cs" />

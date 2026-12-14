@@ -20,11 +20,8 @@ using ProbablyStolen.DigitalStorage.Platform.Storage;
 namespace ProbablyStolen.DigitalStorage.Platform.Client;
 
 /// <summary>
-/// The rule slot grid of a fluid cell. Each cell shows its slot as a droplet in the slot's color. Every accepted change
-/// is written to the cell at once and read back; after a failed write the editor no longer matches the cell, so it
-/// stops saving until the cell is opened again, and nothing is retried. A cell that fails its check, or whose buckets
-/// cannot be read, opens read-only with a warning, since a slot may only lose its recipe while its bucket is known to
-/// be empty.
+/// The rule slot grid of a fluid cell. Saved rules must read back before the edit becomes the displayed revision.
+/// Encoding refusal keeps the previous rules editable. An invalidated or uncertain editor closes.
 /// </summary>
 internal sealed class FluidPartitionBoard : IPartitionBoard
 {
@@ -36,7 +33,8 @@ internal sealed class FluidPartitionBoard : IPartitionBoard
     private readonly object _unreadable = new();
     private readonly Dictionary<int, ItemPicture> _pictures = new();
     private FluidSlotScreen? _slotScreen;
-    private bool _saveFailed;
+    private string? _savedText;
+    private long _savedVersion;
 
     internal FluidPartitionBoard(PartitionWindow window, ModText text, GameItem cell, CategoryLog log)
     {
@@ -46,6 +44,8 @@ internal sealed class FluidPartitionBoard : IPartitionBoard
         _log = log.Sink(LogVerbosity.Warning, "fluid_partition_window");
         Pictures = new ItemPictureCapture(new PictureSourceChain<GameItem>(_ => null), _log, "fluid_partition");
         Editor = TryOpenEditor(cell, text);
+        _savedText = FluidCellTags.PartitionText(cell);
+        _savedVersion = BasicCellHandler.Instance.Version(cell);
     }
 
     /// <summary>Gets the window the board is shown in.</summary>
@@ -78,7 +78,6 @@ internal sealed class FluidPartitionBoard : IPartitionBoard
 
     public string? IdleNote() =>
         Editor == null ? _text.Get("fluid_partition_unreadable")
-        : _saveFailed ? _text.Get("fluid_partition_save_failed")
         : Editor.Used == 0 ? _text.Get("fluid_partition_empty")
         : null;
 
@@ -114,7 +113,7 @@ internal sealed class FluidPartitionBoard : IPartitionBoard
         return tip;
     }
 
-    public int LandingSlot(int slot) => Editor == null || _saveFailed ? -1 : Editor.LandingSlot(slot);
+    public int LandingSlot(int slot) => Editor?.LandingSlot(slot) ?? -1;
 
     public PartitionChange Move(int from, int to) =>
         Change(editor => editor.Move(from, to) ? PartitionChange.Done() : PartitionChange.None);
@@ -155,7 +154,7 @@ internal sealed class FluidPartitionBoard : IPartitionBoard
 
     public void Configure(int slot)
     {
-        if (Editor?.At(slot) is not { } rule) return;
+        if (!CanEdit() || Editor!.At(slot) is not { } rule) return;
         Editor.Select(rule.SlotId);
         MessageKey = null;
         _slotScreen = new FluidSlotScreen(this);
@@ -166,7 +165,7 @@ internal sealed class FluidPartitionBoard : IPartitionBoard
 
     public void Reopen()
     {
-        if (_slotScreen == null) return;
+        if (_slotScreen == null || !CanEdit()) return;
         _slotScreen = new FluidSlotScreen(this);
         _window.PushScreen(_slotScreen);
     }
@@ -194,17 +193,11 @@ internal sealed class FluidPartitionBoard : IPartitionBoard
     /// </summary>
     internal bool Apply(Func<FluidPartitionEditor, FluidEditorOutcome> edit)
     {
-        if (Editor == null || !_window.SessionActive) return false;
-        if (_saveFailed)
-        {
-            Refuse("fluid_partition_save_failed");
-            return false;
-        }
-
-        var outcome = edit(Editor);
-        var saved = outcome == FluidEditorOutcome.Done && Save();
+        if (!CanEdit()) return false;
+        var outcome = FluidEditorOutcome.NoSlot;
+        var saved = Commit(() => (outcome = edit(Editor!)) == FluidEditorOutcome.Done, out var refusal);
         MessageKey = outcome != FluidEditorOutcome.Done ? OutcomeKey(outcome)
-            : saved ? "fluid_partition_saved" : "fluid_partition_save_failed";
+            : saved ? "fluid_partition_saved" : refusal;
         return saved;
     }
 
@@ -218,10 +211,33 @@ internal sealed class FluidPartitionBoard : IPartitionBoard
     private PartitionChange Change(Func<FluidPartitionEditor, PartitionChange> edit)
     {
         if (Editor == null || !_window.SessionActive) return PartitionChange.Refused("fluid_partition_unreadable");
-        if (_saveFailed) return PartitionChange.Refused("fluid_partition_save_failed");
-        var change = edit(Editor);
-        if (!change.Changed || Save()) return change;
-        return change.Saying("fluid_partition_save_failed");
+        if (!CanEdit()) return PartitionChange.Refused("fluid_partition_save_failed");
+        var change = PartitionChange.None;
+        var saved = Commit(() => (change = edit(Editor)).Changed, out var refusal);
+        return !change.Changed || saved ? change : PartitionChange.Refused(refusal);
+    }
+
+    private bool CanEdit()
+    {
+        if (Editor == null || !_window.SessionActive) return false;
+        if (_savedVersion == BasicCellHandler.Instance.Version(_cell) &&
+            string.Equals(_savedText, FluidCellTags.PartitionText(_cell), StringComparison.Ordinal)) return true;
+        _window.Close();
+        return false;
+    }
+
+    private bool Commit(Func<bool> edit, out string refusal)
+    {
+        var outcome = SaveOutcome.Saved;
+        var saved = Editor!.TryCommitEdit(edit, config => (outcome = Save(config)) == SaveOutcome.Saved);
+        refusal = outcome == SaveOutcome.EncodingRefused ? "fluid_partition_encoding_refused" : "fluid_partition_save_failed";
+        if (outcome is SaveOutcome.Stale or SaveOutcome.Uncertain)
+        {
+            if (outcome == SaveOutcome.Uncertain)
+                CellHealth.Set(_cell, new CellHealthState(CellHealthStatus.Protected, CellUnavailableReason.RecordInvalid));
+            _window.Close();
+        }
+        return saved;
     }
 
     private static PartitionChange Added(FluidEditorOutcome outcome, int position) =>
@@ -233,29 +249,44 @@ internal sealed class FluidPartitionBoard : IPartitionBoard
         return kept > 0 ? change.Saying("fluid_partition_kept", kept) : change;
     }
 
-    private bool Save()
+    private SaveOutcome Save(FluidPartitionConfig config)
     {
-        var config = Editor!.Config;
+        var writeStarted = false;
         try
         {
-            FluidCellTags.WritePartition(_cell, config);
-            var saved = FluidCellTags.TryReadPartition(_cell, config.Capacity, out var read) && read != null &&
-                FluidPartitionCodec.Format(read) == FluidPartitionCodec.Format(config);
-            if (!saved) _log("The fluid rule slots did not read back as written.");
-            else CellPartitionEvents.Raise(_cell);
-            _saveFailed = !saved;
-            return saved;
+            if (_savedVersion != BasicCellHandler.Instance.Version(_cell) ||
+                !string.Equals(_savedText, FluidCellTags.PartitionText(_cell), StringComparison.Ordinal) ||
+                !BasicCellHandler.IsAssembled(_cell, CellFamily.Fluids) || CellHealth.Get(_cell).Status != CellHealthStatus.Available ||
+                CellTypeLimitSource.ReadOrBase(_cell).PartitionRuleLimit != config.Capacity ||
+                FluidCellRestore.Check(_cell) != null || !FluidCellTags.TryReadBindings(_cell, out var bindings) ||
+                bindings!.SlotPages.Any(pair => config.Find(pair.Key) == null)) return SaveOutcome.Stale;
+            if (!FluidPartitionCodec.TryFormat(config, out var text)) return SaveOutcome.EncodingRefused;
+            if (string.Equals(_savedText, text, StringComparison.Ordinal)) return SaveOutcome.Saved;
+
+            writeStarted = true;
+            if (!FluidCellTags.TryWritePartition(_cell, config))
+            {
+                _log("The fluid rule slots did not read back as written.");
+                return SaveOutcome.Uncertain;
+            }
+            _savedText = text;
+            CellChangeEvents.Partition(_cell);
+            _savedVersion = BasicCellHandler.Instance.Version(_cell);
+            return SaveOutcome.Saved;
         }
         catch (Exception error)
         {
             _log($"The fluid rule slots could not be written ({error.GetType().Name}).");
-            _saveFailed = true;
-            return false;
+            return writeStarted ? SaveOutcome.Uncertain : SaveOutcome.Stale;
         }
-        finally
-        {
-            FluidCellTokens.Touch();
-        }
+    }
+
+    private enum SaveOutcome
+    {
+        Saved,
+        EncodingRefused,
+        Stale,
+        Uncertain
     }
 
     private static string OutcomeKey(FluidEditorOutcome outcome) => outcome switch
@@ -269,9 +300,9 @@ internal sealed class FluidPartitionBoard : IPartitionBoard
 
     private static FluidPartitionEditor? TryOpenEditor(GameItem cell, ModText text)
     {
-        if (CellFamily.Fluids.TierOfCell(cell.identifier) is not { } tier || FluidCellRestore.Check(cell) != null ||
+        if (!BasicCellHandler.IsAssembled(cell, CellFamily.Fluids) || FluidCellRestore.Check(cell) != null ||
             CellHealth.Get(cell).Status != CellHealthStatus.Available ||
-            !FluidCellTags.TryReadPartition(cell, FluidCellUsage.Of(tier).RuleSlots, out var config) || config == null ||
+            !FluidCellTags.TryReadPartition(cell, CellTypeLimitSource.ReadOrBase(cell).PartitionRuleLimit, out var config) || config == null ||
             !FluidCellTags.TryReadBindings(cell, out var binding) || binding == null)
             return null;
         var buckets = new Dictionary<int, FluidMixture>();

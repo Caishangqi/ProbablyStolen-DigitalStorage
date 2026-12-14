@@ -74,8 +74,7 @@ internal sealed class CellPartitionTags : ICellPartitionStore
         {
             reportPresentationFailure($"Digital Storage: partition saved but native presentation refresh failed ({error.GetType().Name}).");
         }
-        CellPages.QueueInventoryChange(_cell);
-        CellPartitionEvents.Raise(_cell);
+        CellChangeEvents.Partition(_cell);
     }
 
     private static TagSystem CloneState(TagSystem source)

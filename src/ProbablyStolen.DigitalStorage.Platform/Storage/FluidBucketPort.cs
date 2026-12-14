@@ -16,7 +16,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 /// The internal buckets of one fluid cell. Each bucket is the only item on its own locked bucket page, and the
 /// <see cref="FluidCellTags.BindingsTag"/> tag names the page of each filled slot and of the one spare. A step that
 /// cannot be confirmed reports <see cref="FluidPortOutcome.Uncertain"/>; the caller then protects the cell, and nothing
-/// here tries to repair it.
+/// here rewrites unverified contents.
 /// </summary>
 internal sealed class FluidBucketPort : IFluidBucketPort
 {
@@ -32,9 +32,29 @@ internal sealed class FluidBucketPort : IFluidBucketPort
     }
 
     /// <inheritdoc />
-    public IFluidEndpoint? Open(FluidSlotRef slot) =>
-        FluidCellTags.TryReadBindings(_cell, out var binding) && binding!.PageOf(slot.SlotId) is { } page &&
-        BucketOn(_cell, page) is { } bucket ? new FluidBucketEndpoint(bucket) : null;
+    public bool TryOpen(FluidSlotRef slot, out IFluidEndpoint? endpoint)
+    {
+        endpoint = null;
+        if (!FluidCellTags.TryReadBindings(_cell, out var binding)) return false;
+        if (binding!.PageOf(slot.SlotId) is not { } page) return true;
+        if (BucketOn(_cell, page) is not { } bucket || NativeLiquid.HasUnknownLiquid(bucket)) return false;
+        endpoint = new FluidBucketEndpoint(bucket);
+        return true;
+    }
+
+    /// <inheritdoc />
+    public bool TryOpenSnapshot(out IReadOnlyDictionary<int, IFluidEndpoint> endpoints)
+    {
+        var snapshot = new Dictionary<int, IFluidEndpoint>();
+        endpoints = snapshot;
+        if (!FluidCellTags.TryReadBindings(_cell, out var binding)) return false;
+        foreach (var (slotId, page) in binding!.SlotPages)
+        {
+            if (BucketOn(_cell, page) is not { } bucket || NativeLiquid.HasUnknownLiquid(bucket)) return false;
+            snapshot.Add(slotId, new FluidBucketEndpoint(bucket));
+        }
+        return true;
+    }
 
     /// <inheritdoc />
     public FluidPortOutcome BindSpare(FluidSlotRef slot)
@@ -42,8 +62,11 @@ internal sealed class FluidBucketPort : IFluidBucketPort
         if (!FluidCellTags.TryReadBindings(_cell, out var binding)) return FluidPortOutcome.Uncertain;
         if (binding!.SparePage is not { } spare) return FluidPortOutcome.NoSpare;
         if (binding.PageOf(slot.SlotId) != null) return FluidPortOutcome.Refused;
-        if (BucketOn(_cell, spare) is not { } bucket || !NativeLiquid.Read(bucket).IsEmpty) return FluidPortOutcome.Uncertain;
-        return WriteBindings(binding.BindSpare(slot.SlotId));
+        if (BucketOn(_cell, spare) is not { } bucket || !IsKnownEmpty(bucket)) return FluidPortOutcome.Uncertain;
+        var next = binding.BindSpare(slot.SlotId);
+        if (!next.TryFormat(out _)) return FluidPortOutcome.Refused;
+        if (TryWriteSetupBindings(next)) return FluidPortOutcome.Done;
+        return TryRestoreSetupBindings(binding, next) ? FluidPortOutcome.Refused : FluidPortOutcome.Uncertain;
     }
 
     /// <inheritdoc />
@@ -52,6 +75,10 @@ internal sealed class FluidBucketPort : IFluidBucketPort
         if (!FluidCellTags.TryReadBindings(_cell, out var binding) || !CellTags.TryReadLayout(_cell, out var layout))
             return FluidPortOutcome.Uncertain;
         if (binding!.PageOf(slot.SlotId) != null) return FluidPortOutcome.Refused;
+
+        var pageIndex = layout!.Pages.Count;
+        var next = binding.Bind(slot.SlotId, pageIndex);
+        if (!next.TryFormat(out _)) return FluidPortOutcome.Refused;
 
         GameItem bucket;
         try
@@ -64,27 +91,97 @@ internal sealed class FluidBucketPort : IFluidBucketPort
             return FluidPortOutcome.Refused;
         }
 
-        var size = CellPages.SizeOf(bucket);
-        var pageIndex = layout!.Pages.Count;
-        if (!StripLayout.Fits(size) || !CellPages.TryAppendBucketPage(_cell, PageGeometry.Bucket(size)))
+        GameGridInventory? page = null;
+        PageGeometry? geometry = null;
+        var bindingWriteStarted = false;
+        try
         {
-            bucket.Destroy();
-            return FluidPortOutcome.Refused;
+            var size = CellPages.SizeOf(bucket);
+            if (StripLayout.Fits(size))
+            {
+                geometry = PageGeometry.Bucket(size);
+                if (CellPages.TryAppendBucketPage(_cell, geometry.Value, created => page = created) &&
+                    page != null && IsKnownEmpty(bucket) && Place(bucket, page) && BindingsMatch(binding))
+                {
+                    bindingWriteStarted = true;
+                    if (TryWriteSetupBindings(next)) return FluidPortOutcome.Done;
+                }
+            }
+        }
+        catch (Exception error)
+        {
+            Report("fluid_bucket_setup_failed", "The new bucket could not be set up.", error);
         }
 
-        var page = CellPages.PageAt(_cell, pageIndex);
-        if (page == null || !Place(bucket, page) || !WriteBindingsChecked(binding.Bind(slot.SlotId, pageIndex)))
+        try
         {
-            // The new page is the tail and holds nothing of the player's, so it can go again.
-            if (page != null && bucket.parentInventory == page) page.Expel(bucket);
-            bucket.Destroy();
-            if (CellPages.TryRemoveEmptyTailBucketPage(_cell, pageIndex, page)) return FluidPortOutcome.Refused;
-            Report("fluid_bucket_rollback_failed", "A new bucket page could not be removed again.", null);
+            // Verify the old binding before removing any material. An unverified record keeps its page and bucket.
+            if ((!bindingWriteStarted || TryRestoreSetupBindings(binding, next)) && BindingsMatch(binding) &&
+                !binding.AllPages.Contains(pageIndex) && RemoveNewBucket(bucket, page, layout, geometry, binding) &&
+                CellTags.HasLayout(_cell, layout) && CellPages.IsComplete(_cell)) return FluidPortOutcome.Refused;
+        }
+        catch (Exception error)
+        {
+            Report("fluid_bucket_rollback_failed", "A new bucket page could not be removed again.", error);
             return FluidPortOutcome.Uncertain;
         }
-
-        return FluidPortOutcome.Done;
+        Report("fluid_bucket_rollback_failed", "A new bucket page could not be removed again.", null);
+        return FluidPortOutcome.Uncertain;
     }
+
+    private bool RemoveNewBucket(GameItem bucket, GameGridInventory? page, LayoutDescriptor before,
+        PageGeometry? geometry, FluidBucketBinding binding)
+    {
+        if (!IsKnownEmpty(bucket)) return false;
+        var index = before.Pages.Count;
+        if (CellPages.Tabs(_cell)?.count == index && CellTags.HasLayout(_cell, before) && CellPages.IsComplete(_cell))
+        {
+            if (bucket.parentInventory != null) return false;
+            bucket.Destroy();
+            return true;
+        }
+
+        if (page == null || !geometry.HasValue || !CellPages.CanRemoveNewBucketPage(_cell, before, geometry.Value, page))
+            return false;
+        if (ReferenceEquals(bucket.parentInventory, page) && (page.childItems.Count != 1 ||
+            !ReferenceEquals(page.childItems[0], bucket) || !page.Expel(bucket))) return false;
+        if (bucket.parentInventory != null || page.childItems.Count != 0 || !BindingsMatch(binding)) return false;
+        bucket.Destroy();
+        return CellPages.TryRemoveNewBucketPage(_cell, before, geometry.Value, page);
+    }
+
+    private bool TryWriteSetupBindings(FluidBucketBinding binding)
+    {
+        try
+        {
+            return WriteBindingsChecked(binding);
+        }
+        catch (Exception error)
+        {
+            Report("fluid_bucket_binding_write_failed", "The bucket bindings could not be written.", error);
+            return false;
+        }
+    }
+
+    private bool TryRestoreSetupBindings(FluidBucketBinding before, FluidBucketBinding attempted)
+    {
+        try
+        {
+            if (FluidCellTags.TryReadBindings(_cell, out var current) && !before.Equals(current) && !attempted.Equals(current))
+                return false;
+        }
+        catch (Exception error)
+        {
+            Report("fluid_bucket_binding_read_failed", "The bucket bindings could not be read before rollback.", error);
+        }
+        return TryWriteSetupBindings(before);
+    }
+
+    private bool BindingsMatch(FluidBucketBinding expected) =>
+        FluidCellTags.TryReadBindings(_cell, out var actual) && expected.Equals(actual);
+
+    private static bool IsKnownEmpty(GameItem bucket) =>
+        !NativeLiquid.HasUnknownLiquid(bucket) && NativeLiquid.Read(bucket).IsEmpty;
 
     /// <inheritdoc />
     public FluidPortOutcome EnsureCapacity(FluidSlotRef slot, long capacityMicroliters)
@@ -105,7 +202,7 @@ internal sealed class FluidBucketPort : IFluidBucketPort
         if (!FluidCellTags.TryReadBindings(_cell, out var binding)) return FluidPortOutcome.Uncertain;
         if (binding!.PageOf(slot.SlotId) is not { } page) return FluidPortOutcome.Refused;
         if (BucketOn(_cell, page) is not { } bucket) return FluidPortOutcome.Uncertain;
-        if (!NativeLiquid.Read(bucket).IsEmpty) return FluidPortOutcome.Refused;
+        if (!IsKnownEmpty(bucket)) return FluidPortOutcome.Uncertain;
 
         var next = binding.Release(slot.SlotId, out var freed);
         if (freed == null) return WriteBindings(next);
@@ -165,7 +262,7 @@ internal sealed class FluidBucketPort : IFluidBucketPort
         var buckets = new List<(GameGridInventory Page, GameItem Bucket)>();
         var pages = CellPages.Pages(cell);
         for (var index = 1; index < pages.Count; index++) buckets.Add((pages[index], pages[index].childItems[0]));
-        FluidCellTags.WriteBindings(cell, FluidBucketBinding.None);
+        if (!FluidCellTags.TryWriteBindings(cell, FluidBucketBinding.None)) return false;
         foreach (var (page, bucket) in buckets)
         {
             if (!page.Expel(bucket)) return false;
@@ -202,11 +299,7 @@ internal sealed class FluidBucketPort : IFluidBucketPort
     private FluidPortOutcome WriteBindings(FluidBucketBinding binding) =>
         WriteBindingsChecked(binding) ? FluidPortOutcome.Done : FluidPortOutcome.Uncertain;
 
-    private bool WriteBindingsChecked(FluidBucketBinding binding)
-    {
-        FluidCellTags.WriteBindings(_cell, binding);
-        return FluidCellTags.TryReadBindings(_cell, out var read) && binding.Equals(read);
-    }
+    private bool WriteBindingsChecked(FluidBucketBinding binding) => FluidCellTags.TryWriteBindings(_cell, binding);
 
     private void Report(string eventName, string message, Exception? error) =>
         _diagnostics.Once(_cell, LogVerbosity.Error, eventName, message, () => CellLogFields.For(_cell), error);
