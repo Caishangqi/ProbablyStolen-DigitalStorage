@@ -50,7 +50,7 @@ internal sealed class IoPortTransferFixture : IDisposable
         if (scheduleItemEvents != null)
             _itemEvents = new StoredItemEvents(_events, scheduleItemEvents, error => Assert.Fail(error.ToString()));
         _scanner = new NativeNetworkScanner(new PowerSettings(), storageCellResolver: NativeCellResolver.Get);
-        _storage = new StorageService(_scanner, (_, _) => Powered, _ => { }, _ => true, _cellDiagnostics, storedItems: _itemEvents);
+        _storage = new StorageService(_scanner, (_, _) => Powered, _ => { }, _cellDiagnostics, storedItems: _itemEvents);
 
         Grid = new GameGridInventory();
         var entry = new EmporiumEntry(Grid);

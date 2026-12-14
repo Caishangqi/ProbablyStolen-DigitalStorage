@@ -127,6 +127,7 @@ public static class CellContentsTag
                     Tracked.Remove(cell);
                     continue;
                 }
+                if (CellTags.Classify(cell) != SchemaGate.Current) continue;
                 var version = BasicCellHandler.Instance.Version(cell);
                 if (_current.TryGetValue(cell, out var stamp) && stamp.Version == version) continue;
                 var text = Build(cell);

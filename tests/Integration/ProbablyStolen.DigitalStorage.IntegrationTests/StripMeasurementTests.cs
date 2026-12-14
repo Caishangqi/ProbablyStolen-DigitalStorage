@@ -58,8 +58,6 @@ public sealed class StripMeasurementTests
         report.AppendLine();
         report.AppendLine(TypeLimit());
         report.AppendLine(Churn());
-        report.AppendLine(Legacy());
-        report.AppendLine(DrainTiming(1000));
         TestContext.Out.WriteLine(report.ToString());
         Assert.Pass();
     }
@@ -189,7 +187,7 @@ public sealed class StripMeasurementTests
                 var type = catalog[random.Next(catalog.Count)];
                 var size = new BoundingSize(type.W, type.H);
                 var key = new ItemKey(type.Id);
-                var plan = CellStorePlanner.Plan(view, new StoreCandidate(size, key, 1), PlanScope.Insert);
+                var plan = CellStorePlanner.Plan(view, new StoreCandidate(size, key, 1));
                 if (plan.NewPage is { } geometry) view.AppendPage(geometry);
                 view.RecordStored(plan.Page, plan.Slot, key, 1, size);
                 live.Add((plan.Page, plan.Slot, size, key));
@@ -215,49 +213,6 @@ public sealed class StripMeasurementTests
         return $"5 churn (N=16, 30 types, 1000 roots then 20 rounds of 30% out / 300 in): peak {peak} pages, " +
             $"{removedPages} empty pages removed in total, final {pages.Count} pages for {live.Count} roots " +
             $"(perfect repacking would need {minimum})";
-    }
-
-    private static string Legacy()
-    {
-        // A full old 1k cell: 16 pages of 12x12, each page filled with one mixed size.
-        var random = new Random(7);
-        var roots = new List<RootSnapshot>();
-        var total = Distribution.Sum(entry => entry.Weight);
-        for (var page = 0; page < 16; page++)
-        {
-            var pick = random.Next(total);
-            var size = Distribution.First(candidate => (pick -= candidate.Weight) < 0);
-            var columns = 12 / size.W;
-            var rows = 12 / size.H;
-            for (var slot = 0; slot < columns * rows; slot++)
-                roots.Add(new RootSnapshot(page, slot % columns * size.W, slot / columns * size.H,
-                    new BoundingSize(size.W, size.H), new ItemKey($"old.{size.W}x{size.H}"), 1));
-        }
-
-        var usage = new CellUsage();
-        foreach (var root in roots) usage.Add(root.Key, root.Units, CellUsage.AreaOf(root.Size, root.Units));
-        var view = new CellView(CellRules.For(StorageTier.All[0]), StorageTier.All[0].GetTotalTypes(), CellTypeLimit.BasePartitionRuleLimit,
-            Enumerable.Range(0, 16).Select(page => PageView.Unslotted(page == 0 ? PageGeometry.Anchor : PageGeometry.Legacy,
-                roots.Count(root => root.Page == page))), usage, CellPartition.Unfiltered);
-        var clock = Stopwatch.StartNew();
-        var forecast = RootDrainSimulator.Forecast(view, roots);
-        clock.Stop();
-        var stripCells = forecast.After.Pages.Skip(16).Sum(page => (long)page.Geometry.Width * page.Geometry.Height);
-        return $"7 legacy migration (full 1k, 16×144 cells, {roots.Count} roots, {roots.Select(r => r.Key).Distinct().Count()} types): " +
-            $"accepted={forecast.Accepted}, appended {forecast.AppendedPages} strip pages ({stripCells} cells), " +
-            $"over capacity={forecast.OverCapacity} (used {forecast.After.UsedBytes()}/1024 bytes), forecast {clock.Elapsed.TotalMilliseconds:0.0} ms";
-    }
-
-    private static string DrainTiming(int count)
-    {
-        var roots = Mixed(count, 40, seed: 8);
-        var cell = new SameCell(roots);
-        var view = cell.ReadView();
-        var clock = Stopwatch.StartNew();
-        var result = RootTransfer.Drain(cell, new CellRootSink(view, cell, PlanScope.Relocate), MigrationSource.Instance);
-        clock.Stop();
-        return $"7 drain timing: {result.MovedRoots} roots relocated in {clock.Elapsed.TotalMilliseconds:0.0} ms " +
-            $"(Common rules and in-memory moves only; native ItemMove cost not included), {view.Pages.Count} pages after, legacy pages not yet removed";
     }
 
     private sealed class MemorySource : IRootSource
@@ -296,51 +251,4 @@ public sealed class StripMeasurementTests
     }
 
     /// <summary>A cell whose roots start on 12x12 legacy pages and move to its own strip pages.</summary>
-    private sealed class SameCell : IRootSource, ICellPagesPort
-    {
-        private readonly List<RootSnapshot> _legacy;
-        private readonly List<PageGeometry> _pages = new() { PageGeometry.Anchor };
-        private int _first;
-
-        internal SameCell(IEnumerable<(int W, int H, string Id)> roots)
-        {
-            var list = roots.ToList();
-            var legacyPages = Math.Max(1, (list.Count + 3) / 4);
-            for (var i = 0; i < legacyPages; i++) _pages.Add(PageGeometry.Legacy);
-            // Four roots per legacy page at fixed corners; the measurement only needs a stable order.
-            _legacy = list.Select((root, i) => new RootSnapshot(1 + i / 4, i % 4 * 3, 0,
-                new BoundingSize(root.W, root.H), new ItemKey(root.Id), 1, this)).ToList();
-        }
-
-        internal CellView ReadView()
-        {
-            var usage = new CellUsage();
-            foreach (var root in _legacy) usage.Add(root.Key, root.Units, CellUsage.AreaOf(root.Size, root.Units));
-            return new CellView(new CellRules(StorageTier.All[4], LayoutDescriptor.MaxPages), MeasuredTypeLimit, CellTypeLimit.BasePartitionRuleLimit,
-                _pages.Select((page, index) => PageView.Unslotted(page, _legacy.Count(root => root.Page == index))),
-                usage, CellPartition.Unfiltered);
-        }
-
-        public bool TryPeekFirst(out RootSnapshot root)
-        {
-            root = _first < _legacy.Count ? _legacy[_first] : default;
-            return _first < _legacy.Count;
-        }
-
-        public IEnumerable<RootSnapshot> Snapshot() => _legacy.Skip(_first);
-
-        public bool TryAppendStripPage(PageGeometry page)
-        {
-            _pages.Add(page);
-            return true;
-        }
-
-        public TransferStep MoveInto(RootSnapshot root, int page, int slot)
-        {
-            _first++;
-            return TransferStep.Moved;
-        }
-
-        public IRootSource StoredRoots(ItemKey key) => throw new NotSupportedException();
-    }
 }

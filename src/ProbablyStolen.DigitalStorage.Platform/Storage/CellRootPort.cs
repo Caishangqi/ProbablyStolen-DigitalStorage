@@ -153,11 +153,11 @@ internal sealed class CellRootPort : ICellPagesPort
     }
 
     /// <inheritdoc />
-    public IRootSource StoredRoots(ItemKey key) => new CellRootSource(_cell, _identify, key, unslottedOnly: false, _view);
+    public IRootSource StoredRoots(ItemKey key) => new CellRootSource(_cell, _identify, key, _view);
 }
 
 /// <summary>
-/// Roots of one cell in page, row, column order, optionally of one type or only on anchor and legacy pages. Each
+/// Roots of one type in a cell, in page, row, column order. Each
 /// call reads the live pages, so the order always follows the actual items. With a view, a strip root's type is the
 /// one its slot records, and only a root about to move has its own type read to confirm it; other types are read and
 /// cached for this source's operation only.
@@ -168,19 +168,17 @@ internal sealed class CellRootSource : INativeRootSource, IRootLookup
 
     private readonly GameItem _cell;
     private readonly Func<GameItem, ItemKey?> _identify;
-    private readonly ItemKey? _key;
-    private readonly bool _unslottedOnly;
+    private readonly ItemKey _key;
     private readonly CellView? _view;
     private readonly Dictionary<GameItem, ItemKey?> _types = new();
     private readonly HashSet<GameItem> _confirmed = new();
 
-    internal CellRootSource(GameItem cell, Func<GameItem, ItemKey?> identify, ItemKey? key, bool unslottedOnly,
+    internal CellRootSource(GameItem cell, Func<GameItem, ItemKey?> identify, ItemKey key,
         CellView? view = null)
     {
         _cell = cell;
         _identify = identify;
         _key = key;
-        _unslottedOnly = unslottedOnly;
         _view = view;
     }
 
@@ -264,7 +262,6 @@ internal sealed class CellRootSource : INativeRootSource, IRootLookup
         if (!CellTags.TryReadLayout(_cell, out var layout)) yield break;
         for (var index = 0; index < layout!.Pages.Count; index++)
         {
-            if (_unslottedOnly && layout.Pages[index].Kind == PageKind.Strip) continue;
             if (IsAllowed(index) && CellPages.PageAt(_cell, index) is { } page &&
                 CellPages.IsPageLinked(_cell, index, page)) yield return (index, page);
         }
@@ -274,7 +271,7 @@ internal sealed class CellRootSource : INativeRootSource, IRootLookup
 
 
     private bool Matches(int page, GameItem item) => !CellPages.IsExcludedRoot(_cell, item) &&
-        (_key == null || _key.Equals(TypeOf(page, item)));
+        _key.Equals(TypeOf(page, item));
 
     private ItemKey? TypeOf(int page, GameItem item)
     {

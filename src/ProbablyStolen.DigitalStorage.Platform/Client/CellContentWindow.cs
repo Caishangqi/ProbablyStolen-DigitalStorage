@@ -168,7 +168,7 @@ internal sealed class CellContentWindow : ICellAssemblyPort
 
     internal static StorageContentsState StorageState(GameItem host)
     {
-        if (!CellPages.IsComplete(host) || CellHealth.IsUnavailable(host)) return StorageContentsState.Unavailable;
+        if (!CellHealth.Get(host).IsMountable || !CellPages.IsComplete(host)) return StorageContentsState.Unavailable;
         // A fluid cell keeps empty buckets on its pages; only liquid makes it non-empty.
         if (ReferenceEquals(CellFamily.Of(host.identifier), CellFamily.Fluids))
             return FluidBucketPort.HoldsNoLiquid(host) ? StorageContentsState.Empty : StorageContentsState.NonEmpty;
@@ -235,12 +235,13 @@ internal sealed class CellContentWindow : ICellAssemblyPort
         SyncTitle();
     }
 
-    private bool ShellReady() => _host.identifier != _family.HousingId ||
-        CellPages.IsAtAnchor(_host);
+    private bool ShellReady() => CellHealth.Get(_host).IsMountable &&
+        (_host.identifier != _family.HousingId || CellPages.IsAtAnchor(_host));
 
     private void RetryReset()
     {
-        if (SaveManager.IsDecoding || _host.identifier != _family.HousingId || Slot.childItem != null)
+        if (SaveManager.IsDecoding || _host.identifier != _family.HousingId || Slot.childItem != null ||
+            !CellHealth.Get(_host).IsMountable)
             return;
         if (!CellPages.SwapOf(_host).Pending && ShellReady()) return;
         try

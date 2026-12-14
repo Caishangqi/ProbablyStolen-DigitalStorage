@@ -16,7 +16,7 @@ internal sealed class CellModuleBayProvider : IModuleBayProvider
     }
     public bool IsAvailable(GameItem item, out string? refusalReason)
     {
-        var available = TryGetInventory(item, out _) && !CellHealth.IsUnavailable(item) && CellPages.IsComplete(item);
+        var available = TryGetInventory(item, out _) && CellHealth.Get(item).IsMountable && CellPages.IsComplete(item);
         refusalReason = available ? null : "storage cell health or module bay is unavailable";
         return available;
     }

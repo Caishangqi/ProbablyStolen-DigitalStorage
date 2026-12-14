@@ -23,7 +23,7 @@ internal sealed partial class StorageService
         if (operation == null) throw new ArgumentNullException(nameof(operation));
         _contentsUncertain = false;
         var run = InventoryPolicies.Run;
-        return new ExportSession(this, GetInventory(bus, migratePending: false, operation), operation, run);
+        return new ExportSession(this, Mount(Connect(bus), operation), operation, run);
     }
 
     /// <summary>One export run over a mounted network.</summary>

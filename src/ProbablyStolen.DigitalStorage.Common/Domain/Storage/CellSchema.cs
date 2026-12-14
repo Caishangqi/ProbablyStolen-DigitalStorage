@@ -4,9 +4,7 @@ using System.Collections.Generic;
 namespace ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 
 /// <summary>
-/// Storage format version of a cell (<c>digital_storage.schema</c>). Each mod release migrates only the previous
-/// schema; older cells are locked and the player upgrades through the listed releases, like GitLab's required
-/// upgrade stops.
+/// Item format and shared native page envelope version (<c>digital_storage.schema</c>).
 /// </summary>
 public static class CellSchema
 {
@@ -29,16 +27,16 @@ public static class CellSchema
     };
 
     /// <summary>Classifies a recorded schema against this version's <see cref="Current"/> schema.</summary>
-    public static SchemaGate Classify(int schema) => Classify(schema, Current);
+    public static SchemaGate Classify(int schema) => Classify(schema, Current, hasRegisteredMigration: false);
 
-    /// <summary>Classifies a recorded schema against a given current schema.</summary>
+    /// <summary>Classifies a recorded schema against the supported version and explicit migration availability.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The current schema is not positive.</exception>
-    public static SchemaGate Classify(int schema, int current)
+    public static SchemaGate Classify(int schema, int current, bool hasRegisteredMigration)
     {
         if (current < 1) throw new ArgumentOutOfRangeException(nameof(current), current, "A schema is positive.");
         if (schema < 1) return SchemaGate.Invalid;
         if (schema == current) return SchemaGate.Current;
         if (schema > current) return SchemaGate.TooNew;
-        return schema == current - 1 ? SchemaGate.Migrate : SchemaGate.TooOld;
+        return hasRegisteredMigration ? SchemaGate.Migrate : SchemaGate.TooOld;
     }
 }

@@ -53,7 +53,6 @@ public sealed class StorageChangeSetTests
     {
         Assert.That(new PlayerSource("Ada").PlayerName, Is.EqualTo("Ada"));
         Assert.That(new MachineSource("drive:1").MachineId, Is.EqualTo("drive:1"));
-        Assert.That(MigrationSource.Instance.PlayerName, Is.Null);
         Assert.Throws<ArgumentException>(new Action(() => _ = new PlayerSource("")));
         Assert.That(TransferStep.Rejected(StoreRejection.Capacity).Rejection, Is.EqualTo(StoreRejection.Capacity));
         Assert.That(TransferStep.Moved.IsMoved, Is.True);

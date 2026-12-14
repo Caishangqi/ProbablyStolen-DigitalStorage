@@ -171,7 +171,7 @@ internal static class CellUpgradeInventory
         {
             Tier = tier,
             Medium = family.KeyType,
-            Schema = CellTags.ReadSchema(cell),
+            Schema = family == CellFamily.Fluids ? FluidCellTags.ReadSchema(cell) : CellTags.ReadSchema(cell),
             Health = CellHealth.Get(cell),
             Upgrades = modules,
             ExpansionStage = Stage(cell),

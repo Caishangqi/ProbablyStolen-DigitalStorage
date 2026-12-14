@@ -6,10 +6,10 @@ public enum SchemaGate
     /// <summary>The cell uses the current schema.</summary>
     Current = 0,
 
-    /// <summary>The cell uses the previous schema and is migrated after load.</summary>
+    /// <summary>A migration to the current schema is registered for this older version.</summary>
     Migrate = 1,
 
-    /// <summary>The cell is two or more schemas behind; it is locked until upgraded step by step.</summary>
+    /// <summary>The cell is older and no migration to the current schema is registered.</summary>
     TooOld = 2,
 
     /// <summary>The cell was written by a newer mod; it is unavailable.</summary>

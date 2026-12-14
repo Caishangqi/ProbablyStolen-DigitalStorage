@@ -36,9 +36,8 @@ public sealed class CellStorePlannerTests
         return usage;
     }
 
-    private static StorePlan Plan(CellView cell, BoundingSize size, ItemKey? key = null, long units = 1,
-        PlanScope scope = PlanScope.Insert) =>
-        CellStorePlanner.Plan(cell, new StoreCandidate(size, key ?? Apple, units), scope);
+    private static StorePlan Plan(CellView cell, BoundingSize size, ItemKey? key = null, long units = 1) =>
+        CellStorePlanner.Plan(cell, new StoreCandidate(size, key ?? Apple, units));
 
     [Test]
     public void EmptyCell_AppendsTheFirstStripPage()
@@ -107,10 +106,10 @@ public sealed class CellStorePlannerTests
     }
 
     [Test]
-    public void TooLarge_RejectsItemsOutside12x12InEveryScope()
+    public void TooLarge_RejectsItemsOutside12x12()
     {
         Assert.That(Plan(Cell(), new BoundingSize(13, 1)).Rejection, Is.EqualTo(StoreRejection.TooLarge));
-        Assert.That(Plan(Cell(), new BoundingSize(1, 13), scope: PlanScope.Relocate).Rejection,
+        Assert.That(Plan(Cell(), new BoundingSize(1, 13)).Rejection,
             Is.EqualTo(StoreRejection.TooLarge));
     }
 
@@ -169,32 +168,6 @@ public sealed class CellStorePlannerTests
             units: 5000).Rejection, Is.EqualTo(StoreRejection.DistributionQuota));
         Assert.That(Plan(Cell(new[] { full }, rules: new CellRules(Tier1K, 2)), OneByOne).Rejection,
             Is.EqualTo(StoreRejection.PhysicalLimit));
-    }
-
-    [Test]
-    public void Relocate_IgnoresQuotasPartitionAndTierPageLimit()
-    {
-        var types = Enumerable.Range(0, 5).Select(i => new ItemKey($"item.t{i}")).ToArray();
-        var usage = UsageOf(types.Select(key => (key, 9000L, OneByOne)).ToArray());
-        var invalid = CellPartition.Invalid(PartitionMode.Whitelist, CellPartitionFailure.UnknownMode);
-        var full = Strip(OneByOne, Enumerable.Range(0, 16).ToArray());
-        var cell = Cell(new[] { full }, usage, typeLimit: 1, rules: new CellRules(Tier1K, 2), partition: invalid,
-            state: CellWriteState.ExtractOnly);
-
-        var plan = Plan(cell, OneByOne, types[0], 9000, PlanScope.Relocate);
-
-        Assert.That(plan.IsAccepted, Is.True);
-        Assert.That(plan.Page, Is.EqualTo(2));
-        Assert.That(plan.NewPage, Is.Not.Null);
-    }
-
-    [Test]
-    public void Relocate_StopsAtTheRestorablePageLimit()
-    {
-        var full = Strip(OneByOne, Enumerable.Range(0, 16).ToArray());
-        var cell = Cell(Enumerable.Repeat(full, LayoutDescriptor.MaxPages - 1));
-
-        Assert.That(Plan(cell, OneByOne, scope: PlanScope.Relocate).Rejection, Is.EqualTo(StoreRejection.PhysicalLimit));
     }
 
     [Test]

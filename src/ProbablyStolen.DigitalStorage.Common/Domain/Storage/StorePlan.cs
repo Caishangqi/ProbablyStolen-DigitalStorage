@@ -6,7 +6,7 @@ namespace ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 /// <summary>Why a cell refuses an item root.</summary>
 public enum StoreRejection
 {
-    /// <summary>Migration was refused, so the cell only releases items.</summary>
+    /// <summary>The cell only allows extraction.</summary>
     ReadOnly = 0,
 
     /// <summary>The bounding size exceeds the largest strip slot.</summary>
@@ -35,19 +35,6 @@ public enum StoreRejection
 
     /// <summary>The destination already took every root the caller asked for; nothing failed.</summary>
     RequestFilled = 9
-}
-
-/// <summary>Which rules apply to a plan.</summary>
-public enum PlanScope
-{
-    /// <summary>The root enters the cell from outside; every rule applies.</summary>
-    Insert = 0,
-
-    /// <summary>
-    /// The root already belongs to the cell and only changes position; types, area units and the partition do not
-    /// change, so only the size and physical placement are checked, up to the restorable page limit.
-    /// </summary>
-    Relocate = 1
 }
 
 /// <summary>One item root to plan: its bounding size in stored orientation, type and native units.</summary>

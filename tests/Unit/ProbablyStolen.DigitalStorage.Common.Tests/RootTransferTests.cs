@@ -16,6 +16,8 @@ namespace ProbablyStolen.DigitalStorage.Common.Tests;
 [TestFixture]
 public sealed class RootTransferTests
 {
+    private static readonly PlayerSource Source = new("root-transfer-test");
+
     private static readonly BoundingSize OneByOne = new(1, 1);
     private static readonly ItemKey Apple = new("item.apple");
     private static readonly ItemKey Pear = new("item.pear");
@@ -27,7 +29,7 @@ public sealed class RootTransferTests
             Root(2, 0, 0, Apple, 1), Root(1, 3, 0, Pear, 4), Root(1, 0, 2, Apple, 2), Root(1, 1, 0, Apple, 3));
         var sink = new MemorySink(source);
 
-        var result = RootTransfer.Drain(source, sink, MigrationSource.Instance);
+        var result = RootTransfer.Drain(source, sink, Source);
 
         Assert.That(result.Completed, Is.True);
         Assert.That(result.MovedRoots, Is.EqualTo(4));
@@ -44,7 +46,7 @@ public sealed class RootTransferTests
         var source = new MemorySource();
         var sink = new MemorySink(source);
 
-        Assert.That(RootTransfer.MoveFirst(source, sink, MigrationSource.Instance).Outcome, Is.EqualTo(TransferOutcome.SourceEmpty));
+        Assert.That(RootTransfer.MoveFirst(source, sink, Source).Outcome, Is.EqualTo(TransferOutcome.SourceEmpty));
         Assert.That(sink.Calls, Is.Empty);
     }
 
@@ -54,7 +56,7 @@ public sealed class RootTransferTests
         var source = new MemorySource(Root(1, 0, 0, Apple, 1));
         var sink = new MemorySink(source) { Reject = StoreRejection.Capacity };
 
-        var step = RootTransfer.MoveFirst(source, sink, MigrationSource.Instance);
+        var step = RootTransfer.MoveFirst(source, sink, Source);
 
         Assert.That(step.Rejection, Is.EqualTo(StoreRejection.Capacity));
         Assert.That(sink.Calls, Is.EqualTo(new[] { Actionable.Simulate }));
@@ -67,7 +69,7 @@ public sealed class RootTransferTests
         var source = new MemorySource(Root(1, 0, 0, Apple, 4));
         var sink = new MemorySink(source) { RejectAfterSimulation = true };
 
-        var step = RootTransfer.MoveFirst(source, sink, MigrationSource.Instance);
+        var step = RootTransfer.MoveFirst(source, sink, Source);
 
         Assert.That(step.Outcome, Is.EqualTo(TransferOutcome.Rejected));
         Assert.That(sink.Calls, Is.EqualTo(new[] { Actionable.Simulate, Actionable.Modulate }));
@@ -81,7 +83,7 @@ public sealed class RootTransferTests
         var source = new MemorySource(Root(1, 0, 0, Apple, 4));
         var sink = new MemorySink(source) { PartialOnCall = 1 };
 
-        var step = RootTransfer.MoveFirst(source, sink, MigrationSource.Instance);
+        var step = RootTransfer.MoveFirst(source, sink, Source);
 
         Assert.That(step.Outcome, Is.EqualTo(TransferOutcome.Returned));
         Assert.That(source.Snapshot().Single().Units, Is.EqualTo(4));
@@ -94,7 +96,7 @@ public sealed class RootTransferTests
         var source = new MemorySource(Root(1, 0, 0, Apple, 4));
         var sink = new MemorySink(source) { FailOnCall = 1, Failure = TransferOutcome.Unowned };
 
-        var step = RootTransfer.MoveFirst(source, sink, MigrationSource.Instance);
+        var step = RootTransfer.MoveFirst(source, sink, Source);
 
         Assert.That(step.Outcome, Is.EqualTo(TransferOutcome.Unowned));
         Assert.That(step.IsMoved, Is.False);
@@ -107,9 +109,9 @@ public sealed class RootTransferTests
         var source = new MemorySource(Root(1, 0, 0, Apple, 4));
         var sink = new MemorySink(source) { FailOnCall = 1, Failure = TransferOutcome.Returned };
 
-        Assert.That(RootTransfer.MoveFirst(source, sink, MigrationSource.Instance).Outcome,
+        Assert.That(RootTransfer.MoveFirst(source, sink, Source).Outcome,
             Is.EqualTo(TransferOutcome.Returned));
-        Assert.That(RootTransfer.MoveFirst(source, sink, MigrationSource.Instance).Outcome,
+        Assert.That(RootTransfer.MoveFirst(source, sink, Source).Outcome,
             Is.EqualTo(TransferOutcome.Moved));
 
         Assert.That(source.Snapshot().Sum(root => root.Units) + sink.AcceptedUnits, Is.EqualTo(4));
@@ -123,7 +125,7 @@ public sealed class RootTransferTests
         var source = new MemorySource(Root(1, 0, 0, Apple, 1), Root(1, 1, 0, Apple, 1), Root(1, 2, 0, Apple, 1));
         var sink = new MemorySink(source) { FailOnCall = 2, Failure = failure };
 
-        var result = RootTransfer.Drain(source, sink, MigrationSource.Instance);
+        var result = RootTransfer.Drain(source, sink, Source);
 
         Assert.That(result.LastStep.Outcome, Is.EqualTo(failure));
         Assert.That(result.MovedRoots, Is.EqualTo(1));
@@ -137,13 +139,13 @@ public sealed class RootTransferTests
         var source = new MemorySource(Root(1, 0, 0, Apple, 1), Root(1, 1, 0, Apple, 1), Root(1, 2, 0, Apple, 1));
         var sink = new MemorySink(source);
 
-        var result = RootTransfer.Drain(source, sink, MigrationSource.Instance, 2);
+        var result = RootTransfer.Drain(source, sink, Source, 2);
 
         Assert.That(result.MovedRoots, Is.EqualTo(2));
         Assert.That(result.LastStep.IsMoved, Is.True);
         Assert.That(result.Completed, Is.False);
-        Assert.That(RootTransfer.Drain(source, sink, MigrationSource.Instance).Completed, Is.True);
-        Assert.Throws<ArgumentOutOfRangeException>(new Action(() => RootTransfer.Drain(source, sink, MigrationSource.Instance, 0)));
+        Assert.That(RootTransfer.Drain(source, sink, Source).Completed, Is.True);
+        Assert.Throws<ArgumentOutOfRangeException>(new Action(() => RootTransfer.Drain(source, sink, Source, 0)));
     }
 
     [Test]
@@ -152,7 +154,7 @@ public sealed class RootTransferTests
         var source = new MemorySource(Root(1, 0, 0, Apple, 1));
         var sink = new MemorySink(source) { KeepInSource = true };
 
-        Assert.Throws<InvalidOperationException>(new Action(() => RootTransfer.MoveFirst(source, sink, MigrationSource.Instance)));
+        Assert.Throws<InvalidOperationException>(new Action(() => RootTransfer.MoveFirst(source, sink, Source)));
     }
 
     private static RootSnapshot Root(int page, int x, int y, ItemKey key, long units) => new(page, x, y, OneByOne, key, units);

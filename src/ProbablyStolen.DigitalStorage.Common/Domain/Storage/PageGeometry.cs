@@ -8,7 +8,7 @@ public enum PageKind
     /// <summary>The factory-created first page; always kept empty.</summary>
     Anchor = 0,
 
-    /// <summary>A schema 1 page awaiting migration.</summary>
+    /// <summary>A legacy 12x12 page.</summary>
     Legacy = 1,
 
     /// <summary>A single-row strip whose slots all share one bounding size.</summary>

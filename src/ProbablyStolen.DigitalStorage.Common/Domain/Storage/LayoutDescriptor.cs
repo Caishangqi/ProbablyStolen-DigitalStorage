@@ -11,8 +11,8 @@ namespace ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 /// <c>A;S{w}x{h}x{n}*k;L*k;B{w}x{h}</c>. New entry kinds may be appended; existing kinds never change meaning.
 /// </summary>
 /// <remarks>
-/// <c>A</c> is the factory 12x12 page and must come first, exactly once. <c>L</c> is a schema 1 12x12 page that
-/// only exists while migrating. <c>S{w}x{h}x{n}</c> is a strip page of <c>n</c> slots of <c>wxh</c>.
+/// <c>A</c> is the factory 12x12 page and must come first, exactly once. <c>L</c> preserves a legacy 12x12 page
+/// in its recorded position. <c>S{w}x{h}x{n}</c> is a strip page of <c>n</c> slots of <c>wxh</c>.
 /// <c>B{w}x{h}</c> is the page of one fluid cell bucket of <c>wxh</c>; only fluid cells record it.
 /// <c>*k</c> repeats an entry <c>k >= 2</c> times. The format version lives in <c>digital_storage.schema</c>, so the
 /// text carries no version prefix.
@@ -42,7 +42,7 @@ public sealed class LayoutDescriptor : IEquatable<LayoutDescriptor>
     /// <summary>Builds the descriptor of a new cell: only the empty anchor page.</summary>
     public static LayoutDescriptor AnchorOnly() => new(new[] { PageGeometry.Anchor });
 
-    /// <summary>Builds the migration start descriptor of a schema 1 cell: the anchor followed by legacy pages.</summary>
+    /// <summary>Builds a legacy page layout from the saved page count.</summary>
     /// <param name="pageCount">The schema 1 page count, including the factory page.</param>
     /// <exception cref="ArgumentOutOfRangeException">The count is outside 1 to <see cref="MaxPages"/>.</exception>
     public static LayoutDescriptor Legacy(int pageCount)

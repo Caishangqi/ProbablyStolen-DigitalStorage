@@ -34,9 +34,7 @@ internal sealed partial class BasicCellHandler
         }
         try
         {
-            var state = health.Status == CellHealthStatus.ReadOnly
-                ? CellWriteState.ExtractOnly : CellWriteState.Writable;
-            var view = LoadView(cell, state);
+            var view = LoadView(cell, CellWriteState.Writable);
             if (CellPages.HasExcludedRoots(cell))
                 diagnostics.Once(cell, LogVerbosity.Error, "cell_root_audit_failed", "Some roots were excluded because their ownership or footprint could not be verified.",
                     () => CellLogFields.For(cell, LogField.Of("reason", "root_audit_failed")));

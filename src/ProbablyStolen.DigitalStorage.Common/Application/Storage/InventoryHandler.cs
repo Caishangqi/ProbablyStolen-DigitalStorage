@@ -21,7 +21,7 @@ public sealed class InventoryHandler : IRootStorage
     /// <summary>Creates a handler.</summary>
     /// <param name="inner">The wrapped storage.</param>
     /// <param name="partition">The partition of the wrapped storage.</param>
-    /// <param name="allowInsertion">False for cells whose migration was refused; they only release items.</param>
+    /// <param name="allowInsertion">False for cells that only allow extraction.</param>
     /// <param name="allowExtraction">Whether items may leave.</param>
     public InventoryHandler(IRootStorage inner, CellPartition partition, bool allowInsertion = true, bool allowExtraction = true)
     {

@@ -12,12 +12,12 @@ public sealed class CellSchemaTests
     {
         Assert.That(CellSchema.Current, Is.EqualTo(2));
         Assert.That(CellSchema.Classify(2), Is.EqualTo(SchemaGate.Current));
-        Assert.That(CellSchema.Classify(CellSchema.Untagged), Is.EqualTo(SchemaGate.Migrate));
+        Assert.That(CellSchema.Classify(CellSchema.Untagged), Is.EqualTo(SchemaGate.TooOld));
         Assert.That(CellSchema.Classify(3), Is.EqualTo(SchemaGate.TooNew));
     }
 
     [TestCase(5, 5, SchemaGate.Current)]
-    [TestCase(4, 5, SchemaGate.Migrate)]
+    [TestCase(4, 5, SchemaGate.TooOld)]
     [TestCase(3, 5, SchemaGate.TooOld)]
     [TestCase(1, 5, SchemaGate.TooOld)]
     [TestCase(6, 5, SchemaGate.TooNew)]
@@ -25,32 +25,31 @@ public sealed class CellSchemaTests
     [TestCase(0, 5, SchemaGate.Invalid)]
     [TestCase(-1, 5, SchemaGate.Invalid)]
     [TestCase(int.MinValue, 5, SchemaGate.Invalid)]
-    public void Classify_SortsEverySchemaAgainstC(int schema, int current, SchemaGate expected)
+    public void Classify_SortsSchemasWithNoRegisteredMigration(int schema, int current, SchemaGate expected)
     {
-        Assert.That(CellSchema.Classify(schema, current), Is.EqualTo(expected));
+        Assert.That(CellSchema.Classify(schema, current, hasRegisteredMigration: false), Is.EqualTo(expected));
     }
 
-    [Test]
-    public void Classify_LocksSchema1OnceTheCurrentSchemaIs3()
+    [TestCase(1, SchemaGate.Migrate)]
+    [TestCase(2, SchemaGate.Migrate)]
+    [TestCase(3, SchemaGate.Current)]
+    [TestCase(4, SchemaGate.TooNew)]
+    [TestCase(0, SchemaGate.Invalid)]
+    public void Classify_OnlyOlderKnownVersionsCanUseARegisteredMigration(int schema, SchemaGate expected)
     {
-        Assert.That(CellSchema.Classify(1, 3), Is.EqualTo(SchemaGate.TooOld));
-        Assert.That(CellSchema.Classify(2, 3), Is.EqualTo(SchemaGate.Migrate));
+        Assert.That(CellSchema.Classify(schema, 3, hasRegisteredMigration: true), Is.EqualTo(expected));
     }
 
     [Test]
     public void Classify_RejectsANonPositiveCurrentSchema()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(new Action(() => CellSchema.Classify(1, 0)));
+        Assert.Throws<ArgumentOutOfRangeException>(new Action(() => CellSchema.Classify(1, 0, hasRegisteredMigration: false)));
     }
 
     [Test]
-    public void UpgradePath_NamesAReleaseForEveryOlderSchema()
+    public void UpgradePath_V1PointsToTheHistoricalMigrationRelease()
     {
-        for (var schema = 1; schema < CellSchema.Current; schema++)
-        {
-            Assert.That(CellSchema.UpgradePath.TryGetValue(schema, out var version), Is.True, schema.ToString());
-            Assert.That(version, Is.Not.Empty);
-        }
+        Assert.That(CellSchema.UpgradePath[1], Is.EqualTo("0.4.0"));
 
         Assert.That(CellSchema.UpgradePath.ContainsKey(CellSchema.Current), Is.False);
     }

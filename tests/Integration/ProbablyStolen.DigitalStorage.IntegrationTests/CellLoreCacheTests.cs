@@ -8,9 +8,11 @@ using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines;
 using ProbablyStolen.DigitalStorage.Common.Domain.Recipes;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
+using ProbablyStolen.DigitalStorage.Common.Diagnostics;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
 using ProbablyStolen.DigitalStorage.Platform.Content;
 using ProbablyStolen.DigitalStorage.Platform.Client;
+using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
 
 namespace ProbablyStolen.DigitalStorage.IntegrationTests;
@@ -50,6 +52,133 @@ internal sealed class CellLoreCacheTests
         Assert.That(work.Cache.Read(cell).Select(line => line.ToString()), Does.Contain("cell_storage_fluid_types(1,9)"));
         Assert.That(work.Cache.Read(cell).Select(line => line.ToString()), Does.Contain("cell_storage_fluid_rules(1,9)"));
         Assert.That(row.StorageReads, Is.EqualTo(reads));
+    }
+
+    [TestCase(false, 2, "cell_storage_schema(2,2)", null)]
+    [TestCase(true, 1, "cell_storage_schema(1,1)", null)]
+    [TestCase(true, null, "cell_storage_schema_unknown(1)", "cell_storage_unavailable()")]
+    [TestCase(true, 0, "cell_storage_schema_unknown(1)", "cell_storage_unavailable()")]
+    [TestCase(true, 2, "cell_storage_schema(2,1)", "cell_storage_schema_too_new(1)")]
+    public void SchemaLore_ReadsTheMediumFormat(bool fluid, int? schema, string format, string? reason)
+    {
+        using var work = new CellLoreTestWork();
+        var cell = CellInventoryFixture.Create();
+        if (fluid)
+        {
+            cell.identifier = CellFamily.Fluids.CellId(StorageTier.All[0]);
+            FluidCellTags.WriteNew(cell);
+            if (schema is { } version) cell.ModifyTag(FluidCellTags.SchemaTag, state => state.SetInt(version));
+            else cell.DisableTag(FluidCellTags.SchemaTag);
+        }
+
+        work.Drain();
+
+        var status = work.Cache.ReadStatus(cell);
+        var lore = work.Cache.Read(cell).Select(line => line.ToString()).ToArray();
+        Assert.That(CellTags.ReadSchema(cell), Is.EqualTo(2));
+        Assert.That(status.Schema, Is.EqualTo(schema));
+        Assert.That(lore, Does.Contain(format));
+        if (reason == null)
+        {
+            Assert.That(status.Status, Is.EqualTo(CellStatusSnapshot.ReadStatus.Ready));
+            Assert.That(lore, Does.Contain("cell_storage_bytes(0,1024)"));
+        }
+        else
+        {
+            Assert.That(status.Status, Is.EqualTo(CellStatusSnapshot.ReadStatus.Unavailable));
+            Assert.That(lore, Is.EqualTo(new[] { format, reason }));
+        }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void LegacyRestore_PreservesRootPagesAndLocksTheCell(bool mixed)
+    {
+        var cell = CellInventoryFixture.Create();
+        cell.DisableTag(CellTags.SchemaTag);
+        if (mixed)
+            cell.ModifyTag(CellTags.LayoutTag, state => state.SetString("A;L;S2x2x16;L"));
+        else
+        {
+            cell.DisableTag(CellTags.LayoutTag);
+            cell.ModifyTag(CellTags.PageCountTag, state => state.SetInt(3));
+        }
+        var tagWrites = cell.TagWrites;
+        CellPages.RestorePages(cell);
+        var pages = CellPages.Pages(cell);
+        var lastPage = mixed ? 3 : 2;
+        Assert.That(pages, Has.Count.EqualTo(lastPage + 1));
+        Assert.That(pages[1].inventoryShape.width, Is.EqualTo(12));
+        Assert.That(pages[1].inventoryShape.height, Is.EqualTo(12));
+        if (mixed) Assert.That(pages[2].inventoryShape.width, Is.EqualTo(32));
+        // Model native child reattachment by its recorded page index after the restore hook.
+        var root = new GameItem("legacy-root") { modifiedShape = new GridShape(5, 6), unitCount = 4 };
+        pages[lastPage].Place(root);
+        Assert.That(CellHealth.Get(cell).Status, Is.EqualTo(CellHealthStatus.Locked));
+        Assert.That(CellHealth.Get(cell).IsMountable, Is.False);
+        var categories = new LogCategories();
+        var category = categories.Register("log_cell", null, "cell", LogVerbosity.Warning, true);
+        categories.Freeze();
+        var diagnostics = new CellDiagnostics(new DiagnosticLogger(categories,
+            _ => new LogCategorySettings(false, LogVerbosity.Warning), (_, _) => { }), category);
+        Assert.That(BasicCellHandler.Instance.GetItemInventory(cell, new CellMountContext(diagnostics)), Is.Null);
+        Assert.That(CellPages.RemoveEmptyPages(cell, diagnostics), Is.Null);
+        Assert.That(CellPages.Pages(cell), Is.EqualTo(pages));
+        Assert.That(CellPages.Roots(cell).Single(), Is.SameAs(root));
+        Assert.That(root.parentInventory, Is.SameAs(pages[lastPage]));
+        Assert.That((root.unitCount, root.modifiedShape.minX, root.modifiedShape.minY), Is.EqualTo((4, 5, 6)));
+        Assert.That(cell.TagWrites, Is.EqualTo(tagWrites));
+    }
+
+    [TestCase("A;L;broken", false, CellUnavailableReason.InvalidLayout)]
+    [TestCase("A;L;S2x2x16", false, CellUnavailableReason.RestoreFailed)]
+    [TestCase("A", true, CellUnavailableReason.RestoreFailed)]
+    public void LegacyRestore_UnverifiedPagesWarnAgainstSaving(string layout, bool restoreThrew, CellUnavailableReason reason)
+    {
+        using var work = new CellLoreTestWork();
+        var cell = CellInventoryFixture.Create();
+        cell.DisableTag(CellTags.SchemaTag);
+        cell.ModifyTag(CellTags.LayoutTag, state => state.SetString(layout));
+        if (restoreThrew) CellHealth.RecordRestoreFailure(cell);
+        var tagWrites = cell.TagWrites;
+
+        work.Cache.Enqueue(cell);
+        work.Drain();
+
+        var health = CellHealth.Get(cell);
+        Assert.That((health.Status, health.Reason, health.IsMountable),
+            Is.EqualTo((CellHealthStatus.Unavailable, reason, false)));
+        Assert.That(work.Cache.Read(cell).Select(line => line.Key),
+            Is.EqualTo(new[] { "cell_storage_schema", "cell_storage_restore_failed" }));
+        Assert.That(cell.TagWrites, Is.EqualTo(tagWrites));
+    }
+
+    [TestCase(false, "cell_storage_schema_too_new")]
+    [TestCase(true, "cell_storage_layout_too_new")]
+    public void RestorePages_NewerLayoutSkipsRestoreAndPreservesUpdateNotice(bool fluid, string notice)
+    {
+        using var work = new CellLoreTestWork();
+        var cell = CellInventoryFixture.Create();
+        if (fluid)
+        {
+            cell.identifier = CellFamily.Fluids.CellId(StorageTier.All[0]);
+            FluidCellTags.WriteNew(cell);
+        }
+        cell.ModifyTag(CellTags.SchemaTag, state => state.SetInt(CellSchema.Current + 1));
+        cell.ModifyTag(CellTags.LayoutTag, state => state.SetString("A;L"));
+        var tagWrites = cell.TagWrites;
+
+        CellPages.RestorePages(cell);
+        work.Cache.Enqueue(cell);
+        work.Drain();
+
+        Assert.That(CellPages.Pages(cell), Has.Count.EqualTo(1));
+        var health = CellHealth.Get(cell);
+        Assert.That((health.Status, health.Reason, health.IsMountable),
+            Is.EqualTo((CellHealthStatus.Unavailable, CellUnavailableReason.SchemaTooNew, false)));
+        Assert.That(work.Cache.Read(cell).Select(line => line.Key),
+            Is.EqualTo(new[] { "cell_storage_schema", notice }));
+        Assert.That(cell.TagWrites, Is.EqualTo(tagWrites));
     }
 
     [Test]
@@ -92,12 +221,12 @@ internal sealed class CellLoreCacheTests
         var module = new GameItem(CellUpgradeInventory.EqualDistributionId);
         CellUpgradeInventory.Bay(cell)!.Place(module);
         CellChangeEvents.Modules(cell);
-        CellHealth.Set(cell, new CellHealthState(CellHealthStatus.ReadOnly));
+        CellHealth.Set(cell, new CellHealthState(CellHealthStatus.CompactionBlocked));
         Assert.That(work.Pending, Has.Count.EqualTo(1));
         work.Drain();
 
         Assert.That(work.Cache.Read(cell).Select(line => line.Key), Does.Contain("cell_storage_equal_distribution"));
-        Assert.That(work.Cache.Read(cell).Select(line => line.Key), Does.Contain("cell_storage_migration_refused"));
+        Assert.That(work.Cache.Read(cell).Select(line => line.Key), Does.Contain("cell_storage_compaction_blocked"));
         Assert.That(pages.StorageReads, Is.EqualTo(checks));
     }
 

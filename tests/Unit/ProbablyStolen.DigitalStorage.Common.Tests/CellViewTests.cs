@@ -184,7 +184,7 @@ public sealed class CellViewTests
     }
 
     [Test]
-    public void SlotKeys_FollowStoredRemovedAndRelocatedRoots()
+    public void SlotKeys_FollowStoredAndRemovedRoots()
     {
         var view = Empty(PageView.Strip(PageGeometry.Strip(TwoByTwo, 4), Array.Empty<int>()),
             PageView.Strip(PageGeometry.Strip(TwoByTwo, 4), Array.Empty<int>()));
@@ -194,10 +194,6 @@ public sealed class CellViewTests
         Assert.That(view.KeyAt(1, 0), Is.EqualTo(Apple));
         Assert.That(view.KeyAt(1, 2), Is.EqualTo(Pear));
         Assert.That(view.KeyAt(1, 1), Is.Null);
-
-        view.RecordRelocated(1, 2, 2, 3);
-        Assert.That(view.KeyAt(1, 2), Is.Null);
-        Assert.That(view.KeyAt(2, 3), Is.EqualTo(Pear));
 
         view.RecordRemoved(1, 0, Apple, 1, TwoByTwo);
         Assert.That(view.KeyAt(1, 0), Is.Null);
@@ -225,17 +221,4 @@ public sealed class CellViewTests
         Assert.That(copy.KeyAt(1, 0), Is.EqualTo(Pear));
     }
 
-    [Test]
-    public void RecordRelocated_TakesTheGivenTypeForARootFromAnUnslottedPage()
-    {
-        var view = new CellView(CellRules.For(StorageTier.All[0]), StorageTier.All[0].GetTotalTypes(), CellTypeLimit.BasePartitionRuleLimit,
-            new[] { PageView.Unslotted(PageGeometry.Anchor, 0), PageView.Unslotted(PageGeometry.Legacy, 1),
-                PageView.Strip(PageGeometry.Strip(TwoByTwo, 4), Array.Empty<int>()) }, new CellUsage(),
-            CellPartition.Unfiltered);
-
-        view.RecordRelocated(1, -1, 2, 0, Apple);
-
-        Assert.That(view.KeyAt(2, 0), Is.EqualTo(Apple));
-        Assert.That(view.Pages[1].RootCount, Is.Zero);
-    }
 }

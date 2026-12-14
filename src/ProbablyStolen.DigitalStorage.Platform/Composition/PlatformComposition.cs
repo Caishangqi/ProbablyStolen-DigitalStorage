@@ -54,7 +54,6 @@ public sealed class PlatformComposition : IDisposable
     private readonly NativeItemWindows _nativeWindows;
     private readonly CellHealth _health;
     private readonly CellRecovery _recovery;
-    private readonly LegacyMigration _migration;
     private readonly StorageEventBus _events;
     private readonly StoredItemEvents _storedItems;
     private readonly StoredItemWindows _storedItemWindows;
@@ -100,7 +99,7 @@ public sealed class PlatformComposition : IDisposable
 
     private PlatformComposition(ModLog log, PlatformLogs logs, StartupStatusPresenter statusPresenter, string modId,
         TooltipComposition tooltip, ItemAppearance appearance,
-        StorageContentRegistration content, ItemContentService itemContent, CellHealth health, CellRecovery recovery, LegacyMigration migration, StorageEventBus events,
+        StorageContentRegistration content, ItemContentService itemContent, CellHealth health, CellRecovery recovery, StorageEventBus events,
         DigitalStorageSettings settings, StorageVendors vendors, StorageManualItem manual, DigitalStorageNetwork network, NetworkSprites[] networkSprites,
         NativeCustomerCatalog customers,
         TerminalSearchComposition search, CellWorkbenchItem workbench, NativeItemWindows nativeWindows,
@@ -145,7 +144,6 @@ public sealed class PlatformComposition : IDisposable
         _nativeWindows = nativeWindows;
         _health = health;
         _recovery = recovery;
-        _migration = migration;
         _pinyinLifecycle = new PinyinLifecycleCoordinator(
             locale => _settings.GetSearchConfiguration(locale, _logs.Ui.Sink(LogVerbosity.Error, "search_config_invalid")),
             _search.Update, _search.Service.Configuration.PinyinEnabled);
@@ -236,7 +234,6 @@ public sealed class PlatformComposition : IDisposable
         StorageCells.AddCellHandler(FluidCellHandler.Instance);
         CellHealth.AddRecordAudit(FluidCellRestore.Audit);
         ContainerItemStrategies.Register(FluidContainerItemStrategy.Instance);
-        var migration = new LegacyMigration(cellHealth, cellDiagnostics);
         var recovery = new CellRecovery(new ICellRecoveryStrategy[]
         {
             new ShapeRecoveryStrategy(cellDiagnostics)
@@ -249,14 +246,7 @@ public sealed class PlatformComposition : IDisposable
         var storedItems = new StoredItemEvents(eventBus, Schedule,
             error => logs.Storage.Warning("stored_item_event_failed", $"An intake event could not be delivered ({error.GetType().Name})."));
         var networkPower = new GridNetworkPowerCoordinator(networkScanner, logs.Transfer.Sink(LogVerbosity.Info, "store_rejected"),
-            cell =>
-        {
-            // Migration failures during play need the same warning as failures during loading.
-            var migrated = migration.TryMigrate(cell);
-            if (!migrated)
-                cellDiagnostics.Write(LogVerbosity.Error, "cell_migration_failed", "Storage cell migration failed.");
-            return migrated;
-        }, cellDiagnostics, networkPowerSettings.GetControllerEnergyCapacity,
+            cellDiagnostics, networkPowerSettings.GetControllerEnergyCapacity,
             logs.Network.Sink(LogVerbosity.Error, "energy_ledger_failed"), networkEvents,
             Schedule, inventoryPolicies, storedItems);
         networkPower.Storage.AddEntrySource(networkPower.Storage.FluidEntrySource);
@@ -357,7 +347,7 @@ public sealed class PlatformComposition : IDisposable
             key => StoreUIManager.Instance?.Notify(text.Get(key)),
             (eventName, error) => logs.Content.Error(eventName, $"Manual distribution failed: {error.GetType().Name}."));
         var composition = new PlatformComposition(log, logs, statusPresenter, identity.Id,
-            tooltip, appearance, content, itemContent, cellHealth, recovery, migration, eventBus,
+            tooltip, appearance, content, itemContent, cellHealth, recovery, eventBus,
             networkPowerSettings, new StorageVendors(text, logs.Content, goods, customers, manualDistribution), manual,
             new DigitalStorageNetwork(identity.Id, text, goods, logs.Content,
                 new DigitalLogisticsNetwork(identity.Id, text, goods, logs.Content), manualDistribution), networkSprites,
@@ -467,10 +457,9 @@ public sealed class PlatformComposition : IDisposable
             ModHook.OnNewGameStarted += OnBusNewGameStarted;
             ModHook.OnGameLoadedInit += CloseSessionWindows;
         ModHook.OnGameLoadedNormal += OnGameLoaded;
-            // Order matters: audit the restored pages, backfill item types, then migrate pending cells.
+            // Order matters: audit the restored pages before backfilling item types.
             ModHook.OnGameLoadedLate += _health.Run;
             ModHook.OnGameLoadedLate += _typeBackfill.Run;
-            ModHook.OnGameLoadedLate += _migration.Run;
             ModHook.OnGameLoadedLate += _recovery.Run;
             ModHook.OnGameLoadedLate += PreparseCellContents;
             ModHook.OnGameLoadedLate += _itemContent.FinishLoad;
@@ -571,7 +560,6 @@ public sealed class PlatformComposition : IDisposable
         ModHook.OnGameLoadedLate -= _health.Run;
         _health.Detach();
         ModHook.OnGameLoadedLate -= _typeBackfill.Run;
-        ModHook.OnGameLoadedLate -= _migration.Run;
         ModHook.OnGameLoadedLate -= _recovery.Run;
         ModHook.OnGameLoadedLate -= PreparseCellContents;
         ModHook.OnGameLoadedLate -= _itemContent.FinishLoad;

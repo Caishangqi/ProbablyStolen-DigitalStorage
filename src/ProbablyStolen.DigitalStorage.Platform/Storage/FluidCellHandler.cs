@@ -31,7 +31,7 @@ internal sealed class FluidCellHandler : ICellHandler
         if (context == null) throw new ArgumentNullException(nameof(context));
         if (!IsCell(cell) || SaveManager.IsDecoding || FluidCellTokens.IsSettling(cell) || CellPages.Tabs(cell) == null) return null;
         var health = CellHealth.Get(cell);
-        if (health.Status is not (CellHealthStatus.Available or CellHealthStatus.CompactionBlocked or CellHealthStatus.ReadOnly))
+        if (health.Status is not (CellHealthStatus.Available or CellHealthStatus.CompactionBlocked))
             return null;
         var usage = FluidCellUsage.Of(CellFamily.Fluids.TierOfCell(cell.identifier)!);
         var upgrades = CellUpgradeInventory.Read(cell);
@@ -47,8 +47,8 @@ internal sealed class FluidCellHandler : ICellHandler
             return null;
         }
 
-        var state = health.Status == CellHealthStatus.ReadOnly ? CellWriteState.ExtractOnly : CellWriteState.Writable;
-        return new FluidCellInventory(usage, partition!, new FluidBucketPort(cell, CreateBucket, context.Diagnostics), state, upgrades);
+        return new FluidCellInventory(usage, partition!, new FluidBucketPort(cell, CreateBucket, context.Diagnostics),
+            CellWriteState.Writable, upgrades);
     }
 
     private static GameItem CreateBucket() => DirectoryMaster.GetFactory<GameItem>(FluidBucketItem.ItemId)();

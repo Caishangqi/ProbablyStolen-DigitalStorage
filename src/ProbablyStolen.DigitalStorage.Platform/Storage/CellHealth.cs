@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Common.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
@@ -11,6 +12,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 internal sealed class CellHealth
 {
     private static readonly Dictionary<GameItem, CellHealthState> States = new();
+    private static readonly ConditionalWeakTable<GameItem, object> FailedRestores = new();
     private static readonly List<Func<GameItem, string?>> RecordAudits = new();
     private readonly CellDiagnostics _diagnostics;
 
@@ -32,14 +34,29 @@ internal sealed class CellHealth
         if (!RecordAudits.Contains(audit)) RecordAudits.Add(audit);
     }
 
-    internal static CellHealthState Get(GameItem cell) =>
-        cell != null && States.TryGetValue(cell, out var state) ? state : CellHealthState.Available;
+    internal static CellHealthState Get(GameItem? cell) =>
+        cell == null ? CellHealthState.Available : ResolveSchema(cell) ?? SessionState(cell);
 
-    internal static bool IsUnavailable(GameItem cell) => Get(cell).Status == CellHealthStatus.Unavailable;
+    private static CellHealthState SessionState(GameItem cell) =>
+        States.TryGetValue(cell, out var state) ? state : CellHealthState.Available;
+
+    internal static void RecordRestoreFailure(GameItem cell) => FailedRestores.GetValue(cell, _ => new object());
+
+    private static CellHealthState? ResolveSchema(GameItem cell)
+    {
+        var gate = CellTags.Classify(cell);
+        if (gate == SchemaGate.TooNew || gate == SchemaGate.Invalid)
+            return CellHealthState.AfterLoad(gate, layoutValid: true, pagesComplete: true);
+        if (FailedRestores.TryGetValue(cell, out _))
+            return new CellHealthState(CellHealthStatus.Unavailable, CellUnavailableReason.RestoreFailed);
+        if (gate == SchemaGate.Current) return null;
+        var layoutValid = CellTags.TryReadLayout(cell, out _);
+        return CellHealthState.AfterLoad(gate, layoutValid, layoutValid && CellPages.IsComplete(cell));
+    }
 
     internal static void Set(GameItem cell, CellHealthState state, bool notify = true)
     {
-        var previous = Get(cell);
+        var previous = SessionState(cell);
         if (previous.Status == CellHealthStatus.Unavailable) return;
         if (state.Status == CellHealthStatus.Available) States.Remove(cell);
         else States[cell] = state;
@@ -64,12 +81,16 @@ internal sealed class CellHealth
                     () => CellLogFields.For(item, LogField.Of("reason", recordFailure)));
             Set(item, state);
             if (state.Status is CellHealthStatus.Protected or CellHealthStatus.Unavailable)
+            {
+                var pageFault = state.Reason is CellUnavailableReason.InvalidLayout or CellUnavailableReason.RestoreFailed;
+                var auditFault = state.Status == CellHealthStatus.Protected || pageFault;
                 _diagnostics.Once(item, LogVerbosity.Error,
-                    state.Status == CellHealthStatus.Protected ? "cell_page_audit_failed" : "cell_schema_unavailable",
-                    state.Status == CellHealthStatus.Protected
-                        ? "Some cell roots were excluded because their pages cannot be verified."
+                    auditFault ? "cell_page_audit_failed" : "cell_schema_unavailable",
+                    pageFault ? "The cell's pages could not be verified after decoding. Do not save this session."
+                        : auditFault ? "Some cell roots were excluded because their pages cannot be verified."
                         : "Cell schema is not supported.",
                     () => CellLogFields.For(item, LogField.Of("reason", state.Reason.ToString())));
+            }
         }
 
         if (CellPageRestore.TakeLastFailure() is { } error)
@@ -79,9 +100,7 @@ internal sealed class CellHealth
     private static CellHealthState Assess(GameItem cell, out string? recordFailure)
     {
         recordFailure = null;
-        var gate = CellSchema.Classify(CellTags.ReadSchema(cell));
-        if (gate is SchemaGate.TooNew or SchemaGate.Invalid or SchemaGate.TooOld)
-            return CellHealthState.AfterLoad(gate, layoutValid: true, pagesComplete: true);
+        if (ResolveSchema(cell) is { } restricted) return restricted;
         if (!CellTags.TryReadLayout(cell, out _))
             return new CellHealthState(CellHealthStatus.Protected, CellUnavailableReason.InvalidLayout);
         if (!CellPages.IsComplete(cell))

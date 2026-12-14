@@ -61,8 +61,7 @@ internal sealed class BasicStorageCell
         {
             _appearance.Apply(item, spriteKey, Width, Height);
             var content = new CellContentWindow(item, _family, _recipe, _appearance, _text, _log, _showPages, _contentChanged);
-            // Without the schema tag a new cell reads as schema 1 until the network or a load migrates it, and the
-            // workbench refuses it meanwhile.
+            // Untagged item records read as legacy, so every new housing starts with the current schema.
             CellTags.WriteNew(item);
             if (ReferenceEquals(_family, CellFamily.Fluids)) FluidCellTags.WriteNew(item);
             var initializeSample = assembled && !SaveManager.IsDecoding;

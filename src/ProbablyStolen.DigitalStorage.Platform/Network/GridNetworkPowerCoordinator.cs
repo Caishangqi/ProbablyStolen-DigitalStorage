@@ -34,7 +34,7 @@ internal sealed class GridNetworkPowerCoordinator
     private readonly DrawnPowerOverrides _billed = new();
     private readonly Dictionary<GameItem, long> _converterSupplied = new();
 
-    internal GridNetworkPowerCoordinator(NativeNetworkScanner scanner, Action<string> nativeLog, Func<GameItem, bool> migrate,
+    internal GridNetworkPowerCoordinator(NativeNetworkScanner scanner, Action<string> nativeLog,
         CellDiagnostics diagnostics, Func<long> bufferCapacity, Action<string> energyLog, NativeNetworkEvents events,
         Action<Action> schedule, InventoryPolicies? inventoryPolicies = null, StoredItemEvents? storedItems = null)
     {
@@ -42,7 +42,7 @@ internal sealed class GridNetworkPowerCoordinator
         _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
         _bufferCapacity = bufferCapacity ?? throw new ArgumentNullException(nameof(bufferCapacity));
         _energyLog = energyLog ?? throw new ArgumentNullException(nameof(energyLog));
-        _storage = new StorageService(scanner, IsPowered, nativeLog, migrate, diagnostics, inventoryPolicies, storedItems);
+        _storage = new StorageService(scanner, IsPowered, nativeLog, diagnostics, inventoryPolicies, storedItems);
         _refill = new ControllerCacheRefill(schedule, _bufferCapacity, ReadRefillEnergy, RecordRefill, _events, _energyLog);
     }
 

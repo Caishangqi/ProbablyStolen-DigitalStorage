@@ -36,8 +36,8 @@ internal sealed class ShapeRecoveryStrategy : ICellRecoveryStrategy
 
     private bool TryRecover(GameItem cell)
     {
-        if (CellHealth.IsUnavailable(cell) || CellHealth.Get(cell).Status == CellHealthStatus.Locked) return true;
-        if (CellSchema.Classify(CellTags.ReadSchema(cell)) != SchemaGate.Current) return true;
+        // Bucket pages are owned by the fluid record, so the item shape strategy cannot relocate their roots.
+        if (CellFamily.Of(cell.identifier) != CellFamily.Items || !CellHealth.Get(cell).IsMountable) return true;
         if (!CellTags.TryReadLayout(cell, out var layout))
         {
             return Fail(cell, "reason=layout_unreadable", -1, -1);

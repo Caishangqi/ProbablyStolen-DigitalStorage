@@ -45,7 +45,6 @@ internal sealed partial class StorageService
     private const string NoSpaceKey = "terminal_storage_reject_no_space";
     private static readonly IActionSource Player = new PlayerSource("player");
     private readonly List<ITerminalEntrySource> _entrySources = new();
-    private readonly Func<GameItem, bool> _migrate;
     // Set when a move ended without being accounted for: a failed native move or an exception during an operation.
     private bool _contentsUncertain;
     // Name, picture and search text per type. They follow from the stored state, which the key encodes, and from the
@@ -55,13 +54,12 @@ internal sealed partial class StorageService
     private bool? _restoreApplied;
 
     internal StorageService(NativeNetworkScanner scanner, Func<NativeGridSnapshot, Grid, bool> isPowered,
-        Action<string> nativeLog, Func<GameItem, bool> migrate, CellDiagnostics diagnostics, InventoryPolicies? inventoryPolicies = null,
+        Action<string> nativeLog, CellDiagnostics diagnostics, InventoryPolicies? inventoryPolicies = null,
         StoredItemEvents? storedItems = null)
     {
         _nativeLog = nativeLog;
         _storedItems = storedItems;
         InventoryPolicies = inventoryPolicies ?? new InventoryPolicies();
-        _migrate = migrate ?? throw new ArgumentNullException(nameof(migrate));
         _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
         _isPowered = isPowered ?? throw new ArgumentNullException(nameof(isPowered));
         _diagnostics = diagnostics ?? throw new ArgumentNullException(nameof(diagnostics));
@@ -211,18 +209,11 @@ internal sealed partial class StorageService
         !(item is GameItemElement element && element.IsDestroyed()) && item.parentInventory is GameGridInventory page &&
         page.childItems.Contains(item) && cells.Any(cell => CellPages.Pages(cell).Contains(page));
 
-    /// <summary>
-    /// Mounts every usable cell of the terminal's network. Pending schema 1
-    /// cells, such as cells assembled during this session, are migrated first. Locked and unavailable cells are not
-    /// mounted; cells restricted to extraction are mounted without insertion.
-    /// </summary>
-    internal MountedNetwork GetInventory(GameItem terminal) => GetInventory(terminal, migratePending: true);
+    /// <summary>Mounts usable cells in the terminal's network.</summary>
+    internal MountedNetwork GetInventory(GameItem terminal) => Mount(terminal);
 
-    /// <summary>
-    /// Mounts the network of any network machine for the public API. Unlike terminal reads it never migrates pending
-    /// cells; those are migrated when a game loads or a terminal opens.
-    /// </summary>
-    internal MountedNetwork Mount(GameItem machine) => GetInventory(machine, migratePending: false);
+    /// <summary>Mounts usable cells in a network for the public API.</summary>
+    internal MountedNetwork Mount(GameItem machine) => Mount(Connect(machine), operation: null);
 
     /// <summary>Reads the units of every key in a machine's network, or null when the network is offline.</summary>
     internal KeyCounter? ReadStock(GameItem machine)
@@ -235,11 +226,7 @@ internal sealed partial class StorageService
         return counter;
     }
 
-    // Simulations pass false because checking availability must not trigger a migration that moves items.
-    private MountedNetwork GetInventory(GameItem terminal, bool migratePending, TransferOperation? operation = null) =>
-        Mount(Connect(terminal), migratePending, operation);
-
-    private MountedNetwork Mount(Network network, bool migratePending, TransferOperation? operation)
+    private MountedNetwork Mount(Network network, TransferOperation? operation)
     {
         ReportFallbacks();
         var storage = new NetworkStorage();
@@ -254,7 +241,6 @@ internal sealed partial class StorageService
         var drives = new List<(GameItem? Drive, List<IRootStorage> Inventories, List<IFluidStorage> Fluids)>();
         foreach (var cell in network.Cells)
         {
-            if (migratePending) _migrate(cell);
             var bay = cell.parentInventory;
             bool StillMounted() => ReferenceEquals(cell.parentInventory, bay) && NativeCellResolver.IsInDriveBay(cell) &&
                 NativeNetworkScanner.CanAccessGrid(network.Anchor) &&
@@ -321,7 +307,7 @@ internal sealed partial class StorageService
     /// <summary>
     /// Mounts the drives of a grid the IO Port already captured and reads its input cells the same way, so one
     /// <see cref="Settle(MountedNetwork, IReadOnlyList{ValueTuple{GameItem, BasicCellInventory}})"/> keeps or drops
-    /// every touched cell's contents. Never migrates pending cells.
+    /// every touched cell's contents.
     /// </summary>
     internal MountedNetwork MountCaptured(GameItem machine, NativeGridSnapshot snapshot, Grid grid, IReadOnlyList<GameItem> localCells,
         out IReadOnlyList<(GameItem Cell, BasicCellInventory Inventory)> local)
@@ -329,10 +315,10 @@ internal sealed partial class StorageService
         if (_sourceTransferActive)
         {
             local = Array.Empty<(GameItem, BasicCellInventory)>();
-            return Mount(Connect(machine, snapshot, grid), migratePending: false, operation: null);
+            return Mount(Connect(machine, snapshot, grid), operation: null);
         }
         _contentsUncertain = false;
-        var mounted = Mount(Connect(machine, snapshot, grid), migratePending: false, operation: null);
+        var mounted = Mount(Connect(machine, snapshot, grid), operation: null);
         var read = new List<(GameItem, BasicCellInventory)>(localCells.Count);
         foreach (var cell in localCells)
             if (BasicCellHandler.Instance.GetItemInventory(cell, new CellMountContext(_diagnostics)) is { } inventory)
@@ -391,7 +377,7 @@ internal sealed partial class StorageService
             return TerminalInsertionResult.Create(TerminalInsertionStatus.Offline, 0, RestoreUnavailableKey);
         }
 
-        var mounted = GetInventory(terminal, migratePending: true, operation);
+        var mounted = Mount(Connect(terminal), operation);
         if (!mounted.Network.Online)
         {
             return TerminalInsertionResult.Create(TerminalInsertionStatus.Offline, 0, UnavailableKey);
@@ -418,7 +404,7 @@ internal sealed partial class StorageService
                     var notify = storedOnMount;
                     storedOnMount = false;
                     SettleStore(previous, notify);
-                    mounted = GetInventory(terminal, migratePending: false, operation);
+                    mounted = Mount(Connect(terminal), operation);
                 }
 
                 if (!SameRun(run) || imports == null && sourceRevision != InventoryPolicies.Revision)
@@ -464,7 +450,7 @@ internal sealed partial class StorageService
             firstRejection == null ? "terminal_storage_inserted" : "terminal_storage_inserted_partial");
     }
 
-    /// <summary>Offers a native overflow remainder to the live network without migrating any cells.</summary>
+    /// <summary>Offers a native overflow remainder to the live network.</summary>
     internal OverflowOutcome StoreOverflow(GameItem bus, DetachedOverflowRoot root)
     {
         if (root.Observe() != OverflowOutcome.PendingFallback) return OverflowOutcome.StoppedUnsafe;
@@ -514,7 +500,7 @@ internal sealed partial class StorageService
         }
 
         if (!pending || !checkCapacity) return refusals;
-        var mounted = Mount(network, migratePending: false, operation: null);
+        var mounted = Mount(network, operation: null);
         for (var index = 0; index < items.Count; index++)
         {
             if (refusals[index] != null) continue;

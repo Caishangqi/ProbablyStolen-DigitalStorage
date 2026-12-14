@@ -12,7 +12,7 @@ public enum CellWriteState
     /// <summary>The cell accepts and releases items.</summary>
     Writable = 0,
 
-    /// <summary>Migration was refused; the cell only releases items.</summary>
+    /// <summary>The cell only allows extraction.</summary>
     ExtractOnly = 1
 }
 
@@ -306,31 +306,6 @@ public sealed class CellView
         catch
         {
             Usage.Add(key, units, area);
-            throw;
-        }
-    }
-
-    /// <summary>
-    /// Records a root moving inside this cell from <paramref name="fromPage"/> to slot <paramref name="toSlot"/>
-    /// of <paramref name="toPage"/>; usage does not change.
-    /// </summary>
-    /// <param name="fromPage">The source page.</param>
-    /// <param name="fromSlot">The source slot, or -1 when the source is an anchor or legacy page.</param>
-    /// <param name="toPage">The target strip page.</param>
-    /// <param name="toSlot">The target slot.</param>
-    /// <param name="key">The root's type; when null, the type recorded in the source slot moves with it.</param>
-    public void RecordRelocated(int fromPage, int fromSlot, int toPage, int toSlot, ItemKey? key = null)
-    {
-        var target = PageAt(toPage);
-        var source = PageAt(fromPage);
-        target.Occupy(toSlot, key ?? source.KeyAt(fromSlot));
-        try
-        {
-            source.Release(fromSlot);
-        }
-        catch
-        {
-            target.Release(toSlot);
             throw;
         }
     }

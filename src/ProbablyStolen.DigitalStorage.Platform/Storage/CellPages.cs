@@ -240,8 +240,10 @@ internal static partial class CellPages
     {
         var tabs = Tabs(cell);
         if (tabs == null) return;
+        var schema = CellTags.ReadSchema(cell);
+        if (CellSchema.Classify(schema) == SchemaGate.TooNew) return;
         var layout = CellTags.TryReadLayout(cell, out var read) ? read : null;
-        var missing = CellRecord.RestorePlan(CellTags.ReadSchema(cell), layout, tabs.count)
+        var missing = CellRecord.RestorePlan(schema, layout, tabs.count)
             ?? throw new InvalidOperationException("The recorded cell layout cannot be restored.");
         foreach (var geometry in missing) AddPage(tabs, geometry);
         if (missing.Count == 0) return;
@@ -501,7 +503,6 @@ internal static partial class CellPages
     {
         var swap = SwapOf(cell);
         var status = CellHealth.Get(cell).Status;
-        // Cells restricted to extraction keep their schema 1 layout until a later load migrates them.
         if (swap.Blocked || status != CellHealthStatus.Available) return null;
         try
         {
@@ -524,6 +525,7 @@ internal static partial class CellPages
     internal static void ResetToAnchor(GameItem cell)
     {
         var port = new NativeSwapPort(cell, housing: true);
+        if (!port.CanOperate) return;
         var layout = port.RecordedLayout ?? throw new InvalidOperationException("The housing layout cannot be read.");
         var counts = port.RootCounts();
         if (counts.Any(count => count != 0)) throw new InvalidOperationException("The housing pages are not empty.");
@@ -676,7 +678,7 @@ internal static partial class CellPages
                 ?? throw new InvalidOperationException("The cell pages panel is unavailable.");
         }
 
-        public bool CanOperate => !SaveManager.IsDecoding && CellHealth.Get(_cell).Status != CellHealthStatus.Unavailable &&
+        public bool CanOperate => !SaveManager.IsDecoding && CellHealth.Get(_cell).IsMountable &&
             _cell.unitCount == 1 && (!_housing || CellFamily.OfHousing(_cell.identifier) != null &&
                 !Client.CellContentWindow.IsMounted(_cell) && Client.CellContentWindow.Component(_cell) == null);
 

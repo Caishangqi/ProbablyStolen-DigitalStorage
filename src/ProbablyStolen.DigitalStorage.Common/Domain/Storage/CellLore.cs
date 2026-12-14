@@ -31,7 +31,7 @@ public readonly struct LoreLine
 public sealed class CellStatusSnapshot
 {
     /// <summary>Gets or sets the recorded schema.</summary>
-    public int Schema { get; set; } = CellSchema.Current;
+    public int? Schema { get; set; }
 
     /// <summary>Gets or sets the session state.</summary>
     public CellHealthState Health { get; set; } = CellHealthState.Available;
@@ -87,9 +87,10 @@ public static class CellLore
         if (input == null) throw new ArgumentNullException(nameof(input));
         if (input.Status == CellStatusSnapshot.ReadStatus.Pending) return new[] { new LoreLine("cell_storage_pending") };
         var lines = new List<LoreLine>();
+        var fluid = input.Medium == KeyType.Fluids();
+        var supportedSchema = fluid ? FluidCellSchema.Current : CellSchema.Current;
         if (input.Tier is { } tier && input.Status == CellStatusSnapshot.ReadStatus.Ready)
         {
-            var fluid = input.Medium == KeyType.Fluids();
             var limits = CellTypeLimit.Calculate(tier, input.Upgrades, input.Medium);
             var bytes = fluid ? FluidCellUsage.Of(tier).UsedBytes(input.StoredTypes, input.StoredAmount, limits.StorageTypeLimit)
                 : CellView.UsedBytes(input.StoredTypes, input.StoredAmount, tier.GetTypeBudget(), limits.StorageTypeLimit);
@@ -108,8 +109,10 @@ public static class CellLore
                 lines.Add(new LoreLine("cell_storage_expansion", input.ExpansionStage, ModuleBayExpansion.MaxStage(tier)));
         }
 
-        lines.Add(new LoreLine("cell_storage_schema", input.Schema, CellSchema.Current));
-        if (StatusLine(input) is { } status) lines.Add(status);
+        lines.Add(input.Schema is > 0 and { } schema
+            ? new LoreLine("cell_storage_schema", schema, supportedSchema)
+            : new LoreLine("cell_storage_schema_unknown", supportedSchema));
+        if (StatusLine(input, fluid, supportedSchema) is { } status) lines.Add(status);
         else if (input.Status != CellStatusSnapshot.ReadStatus.Ready)
             lines.Add(new LoreLine("cell_storage_unavailable"));
         return lines;
@@ -118,26 +121,27 @@ public static class CellLore
     private static string PartitionKey(CellPartition partition) =>
         partition.Mode == PartitionMode.Blacklist ? "cell_storage_partition_exclude" : "cell_storage_partition_include";
 
-    private static LoreLine? StatusLine(CellStatusSnapshot input)
+    private static LoreLine? StatusLine(CellStatusSnapshot input, bool fluid, int supportedSchema)
     {
         var health = input.Health;
         switch (health.Status)
         {
-            case CellHealthStatus.ReadOnly:
-                return new LoreLine("cell_storage_migration_refused");
             case CellHealthStatus.Protected:
                 return new LoreLine(input.Medium == KeyType.Fluids() ? "cell_storage_unavailable" : "cell_storage_page_protected");
             case CellHealthStatus.CompactionBlocked:
                 return new LoreLine("cell_storage_compaction_blocked");
             case CellHealthStatus.Locked:
-                return CellSchema.UpgradePath.TryGetValue(input.Schema, out var version)
+                return !fluid && input.Schema is { } schema && CellSchema.UpgradePath.TryGetValue(schema, out var version)
                     ? new LoreLine("cell_storage_locked", version)
                     : new LoreLine("cell_storage_unavailable");
             case CellHealthStatus.Unavailable:
                 return health.Reason switch
                 {
-                    CellUnavailableReason.SchemaTooNew => new LoreLine("cell_storage_schema_too_new", CellSchema.Current),
-                    CellUnavailableReason.MigrationFailed => new LoreLine("cell_storage_migration_failed"),
+                    CellUnavailableReason.SchemaTooNew when input.Schema > supportedSchema =>
+                        new LoreLine("cell_storage_schema_too_new", supportedSchema),
+                    CellUnavailableReason.SchemaTooNew => new LoreLine("cell_storage_layout_too_new"),
+                    CellUnavailableReason.RestoreFailed or CellUnavailableReason.InvalidLayout =>
+                        new LoreLine("cell_storage_restore_failed"),
                     CellUnavailableReason.RollbackFailed => new LoreLine("cell_storage_rollback_failed"),
                     CellUnavailableReason.InvalidTypeLimit => new LoreLine("cell_storage_type_limit_invalid"),
                     _ => new LoreLine("cell_storage_unavailable")

@@ -105,7 +105,7 @@ public sealed class BasicCellInventory : IStorageCell, IRootStorage
         if (mode == Actionable.Simulate) return SimulateInsert(roots, source);
 
         var mark = TransferProfile.Mark();
-        var drain = RootTransfer.Drain(roots, new CellRootSink(_view, _pages, PlanScope.Insert), source);
+        var drain = RootTransfer.Drain(roots, new CellRootSink(_view, _pages), source);
         TransferProfile.Add(TransferPart.CellInsert, mark);
         return new InsertResult(drain.MovedUnits.Changes.Values.Sum(), drain.LastStep, drain.MovedUnits);
     }
@@ -254,7 +254,7 @@ public sealed class BasicCellInventory : IStorageCell, IRootStorage
         if (first.Length == 1)
         {
             var root = first[0];
-            var only = new CellRootSink(_view, NoNativePages.Instance, PlanScope.Insert).Accept(root, Actionable.Simulate, source);
+            var only = new CellRootSink(_view, NoNativePages.Instance).Accept(root, Actionable.Simulate, source);
             if (!only.IsMoved) return new InsertResult(0, only, new StorageChangeSet());
             var single = new StorageChangeSet();
             single.Add(root.Key, root.Units);
@@ -266,10 +266,10 @@ public sealed class BasicCellInventory : IStorageCell, IRootStorage
         long inserted = 0;
         foreach (var root in roots.Snapshot())
         {
-            var step = new CellRootSink(copy, NoNativePages.Instance, PlanScope.Insert).Accept(root, Actionable.Simulate, source);
+            var step = new CellRootSink(copy, NoNativePages.Instance).Accept(root, Actionable.Simulate, source);
             if (!step.IsMoved) return new InsertResult(inserted, step, changes);
 
-            var plan = CellStorePlanner.Plan(copy, root.ToCandidate(), PlanScope.Insert);
+            var plan = CellStorePlanner.Plan(copy, root.ToCandidate());
             if (plan.NewPage is { } geometry) copy.AppendPage(geometry);
             copy.RecordStored(plan.Page, plan.Slot, root.Key, root.Units, root.Size);
             inserted = checked(inserted + root.Units);

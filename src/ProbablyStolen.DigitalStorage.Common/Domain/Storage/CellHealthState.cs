@@ -6,13 +6,10 @@ public enum CellHealthStatus
     /// <summary>The cell stores and releases items.</summary>
     Available = 0,
 
-    /// <summary>Migration was refused; the cell only releases items.</summary>
-    ReadOnly = 1,
-
     /// <summary>Removing empty pages failed and was rolled back; the cell stays usable.</summary>
     CompactionBlocked = 2,
 
-    /// <summary>The schema is too old to migrate; pages are restored and safe to save, but the cell is not used.</summary>
+    /// <summary>The cell uses an older format and is kept out of storage operations.</summary>
     Locked = 3,
 
     /// <summary>The cell cannot be used; see the reason.</summary>
@@ -34,11 +31,8 @@ public enum CellUnavailableReason
     /// <summary>The layout or page count tag cannot be read.</summary>
     InvalidLayout = 2,
 
-    /// <summary>A newer mod wrote the cell, or the schema tag is not a positive number.</summary>
+    /// <summary>A newer mod wrote the cell.</summary>
     SchemaTooNew = 3,
-
-    /// <summary>Migration stopped partway.</summary>
-    MigrationFailed = 4,
 
     /// <summary>Removing empty pages failed and so did its rollback.</summary>
     RollbackFailed = 5,
@@ -47,7 +41,10 @@ public enum CellUnavailableReason
     InvalidTypeLimit = 6,
 
     /// <summary>A check the cell's family adds to the load audit failed, such as a fluid cell's bucket record.</summary>
-    RecordInvalid = 7
+    RecordInvalid = 7,
+
+    /// <summary>The recorded schema is missing or invalid.</summary>
+    InvalidSchema = 8
 }
 
 /// <summary>The session state of one cell.</summary>
@@ -74,20 +71,23 @@ public readonly struct CellHealthState
     public bool RisksItemLoss => false;
 
     /// <summary>Gets whether the cell may be mounted in a network.</summary>
-    public bool IsMountable => Status is CellHealthStatus.Available or CellHealthStatus.ReadOnly or
+    public bool IsMountable => Status is CellHealthStatus.Available or
         CellHealthStatus.CompactionBlocked or CellHealthStatus.Protected;
 
-    /// <summary>Assesses a cell right after a save loaded, before migration runs.</summary>
+    /// <summary>Assesses a cell against its format and native page record.</summary>
     /// <param name="gate">The schema classification.</param>
     /// <param name="layoutValid">Whether the layout could be read.</param>
     /// <param name="pagesComplete">Whether the native pages match the layout.</param>
     public static CellHealthState AfterLoad(SchemaGate gate, bool layoutValid, bool pagesComplete)
     {
-        if (gate is SchemaGate.TooNew or SchemaGate.Invalid)
+        if (gate == SchemaGate.TooNew)
             return new CellHealthState(CellHealthStatus.Unavailable, CellUnavailableReason.SchemaTooNew);
-        if (gate == SchemaGate.TooOld) return new CellHealthState(CellHealthStatus.Locked);
-        if (!layoutValid || !pagesComplete) return new CellHealthState(CellHealthStatus.Protected,
+        if (gate == SchemaGate.Invalid)
+            return new CellHealthState(CellHealthStatus.Unavailable, CellUnavailableReason.InvalidSchema);
+        var locked = gate is SchemaGate.TooOld or SchemaGate.Migrate;
+        if (!layoutValid || !pagesComplete) return new CellHealthState(
+            locked ? CellHealthStatus.Unavailable : CellHealthStatus.Protected,
             !layoutValid ? CellUnavailableReason.InvalidLayout : CellUnavailableReason.RestoreFailed);
-        return Available;
+        return locked ? new CellHealthState(CellHealthStatus.Locked) : Available;
     }
 }

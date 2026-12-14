@@ -1,7 +1,6 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 
@@ -16,14 +15,16 @@ internal static class CellTags
     internal const string LayoutTag = "digital_storage.layout";
     internal const string PageCountTag = "digital_storage.page_count";
 
-    /// <summary>Gets the storage schema; a cell without the tag is schema 1.</summary>
+    /// <summary>Gets the shared native page envelope version. Untagged legacy items used version 1.</summary>
     internal static int ReadSchema(GameItem cell) =>
         CellRecord.Schema(cell.IsTag(SchemaTag), cell.IsTag(SchemaTag) ? cell.GetTagReadonly(SchemaTag).GetInt() : 0);
 
-    internal static void WriteSchema(GameItem cell, int schema)
+    internal static SchemaGate Classify(GameItem cell)
     {
-        cell.ModifyTag(SchemaTag, state => state.Enable().SetInt(schema));
-        CellPages.QueueInventoryChange(cell);
+        var envelope = CellSchema.Classify(ReadSchema(cell));
+        if (envelope != SchemaGate.Current || CellFamily.Of(cell.identifier) != CellFamily.Fluids) return envelope;
+        if (!FluidCellTags.IsFluid(cell)) return SchemaGate.Invalid;
+        return CellSchema.Classify(FluidCellTags.ReadSchema(cell) ?? 0, FluidCellSchema.Current, hasRegisteredMigration: false);
     }
 
     /// <summary>
@@ -45,7 +46,8 @@ internal static class CellTags
     internal static void WriteNew(GameItem cell)
     {
         WriteLayout(cell, LayoutDescriptor.AnchorOnly());
-        WriteSchema(cell, CellSchema.Current);
+        cell.ModifyTag(SchemaTag, state => state.Enable().SetInt(CellSchema.Current));
+        CellPages.QueueInventoryChange(cell);
     }
 
     /// <summary>

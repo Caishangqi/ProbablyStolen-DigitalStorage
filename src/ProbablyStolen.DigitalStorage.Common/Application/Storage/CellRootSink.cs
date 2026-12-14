@@ -19,14 +19,12 @@ public sealed class CellRootSink : IRootSink
 {
     private readonly CellView _view;
     private readonly ICellPagesPort _pages;
-    private readonly PlanScope _scope;
 
-    /// <summary>Creates a sink; <see cref="PlanScope.Relocate"/> means the roots already belong to this cell.</summary>
-    public CellRootSink(CellView view, ICellPagesPort pages, PlanScope scope)
+    /// <summary>Creates a sink for inserting roots.</summary>
+    public CellRootSink(CellView view, ICellPagesPort pages)
     {
         _view = view ?? throw new ArgumentNullException(nameof(view));
         _pages = pages ?? throw new ArgumentNullException(nameof(pages));
-        _scope = scope;
     }
 
     /// <inheritdoc />
@@ -34,12 +32,12 @@ public sealed class CellRootSink : IRootSink
     {
         if (source == null) throw new ArgumentNullException(nameof(source));
         var partitionMark = TransferProfile.Mark();
-        var refused = _scope == PlanScope.Insert ? _view.Partition.Rejection(root.Key) : null;
+        var refused = _view.Partition.Rejection(root.Key);
         TransferProfile.Add(TransferPart.PartitionCheck, partitionMark);
         if (refused is { } reason) return TransferStep.Rejected(reason);
 
         var planMark = TransferProfile.Mark();
-        var plan = CellStorePlanner.Plan(_view, root.ToCandidate(), _scope);
+        var plan = CellStorePlanner.Plan(_view, root.ToCandidate());
         TransferProfile.Add(TransferPart.StorePlan, planMark);
         if (plan.Rejection is { } rejection) return TransferStep.Rejected(rejection);
         if (mode == Actionable.Simulate) return TransferStep.Moved;
@@ -55,10 +53,7 @@ public sealed class CellRootSink : IRootSink
         if (!step.IsMoved) return step;
 
         var recordMark = TransferProfile.Mark();
-        if (_scope == PlanScope.Insert)
-            _view.RecordStored(plan.Page, plan.Slot, root.Key, root.Units, root.Size);
-        else
-            _view.RecordRelocated(root.Page, _view.SlotAt(root.Page, root.X, root.Y), plan.Page, plan.Slot, root.Key);
+        _view.RecordStored(plan.Page, plan.Slot, root.Key, root.Units, root.Size);
         TransferProfile.Add(TransferPart.ViewRecord, recordMark);
         return step;
     }

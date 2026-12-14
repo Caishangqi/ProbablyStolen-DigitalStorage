@@ -9,8 +9,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 /// <c>SaveManager.DecodeNodesInternal</c> creates each item from its factory (the anchor page), restores its
 /// <c>itemState</c> (including the schema and layout tags), calls <c>StorageExpansionHelper.RestoreTabs</c>, and only
 /// then reattaches children by inventory index; the vanilla storage bay expansion relies on the same call.
-/// Pages are rebuilt from the recorded layout, or from
-/// the schema 1 page count, whatever the cell's migration state, so locked cells keep their items when saved.
+/// The recorded layout or legacy page count also restores locked item cells so native decoding can reattach their roots.
 /// The Harmony postfix that calls <see cref="Restore"/> is applied under this mod's Harmony id
 /// (<c>"mod." + manifest ID</c>), which the loader removes when it stops the mod.
 /// </summary>
@@ -38,13 +37,16 @@ public static class CellPageRestore
     /// <summary>Rebuilds the recorded pages of one decoded item; other items are ignored.</summary>
     public static void Restore(GameItem item)
     {
+        var isStorageCell = false;
         try
         {
-            if (item != null && CellPages.Tabs(item) != null) CellPages.RestorePages(item);
+            isStorageCell = item != null && CellPages.Tabs(item) != null;
+            if (item != null && isStorageCell) CellPages.RestorePages(item);
         }
         catch (Exception error)
         {
             // An exception here would abort decoding of the whole save; the load audit reports the cell instead.
+            if (item != null) CellHealth.RecordRestoreFailure(item);
             _lastFailure = error;
         }
 
@@ -56,6 +58,7 @@ public static class CellPageRestore
         }
         catch (Exception error)
         {
+            if (item != null && isStorageCell) CellHealth.RecordRestoreFailure(item);
             _lastFailure ??= error;
         }
     }

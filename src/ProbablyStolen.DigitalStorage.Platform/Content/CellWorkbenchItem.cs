@@ -70,13 +70,15 @@ internal sealed class CellWorkbenchItem
     internal static string? Refusal(GameItem candidate)
     {
         if (CellFamily.OfCell(candidate.identifier) == null) return "workbench_reject_not_cell";
-        var schema = CellSchema.Classify(CellTags.ReadSchema(candidate));
-        // A migratable cell, such as one assembled from an old housing, only needs a powered network once.
-        if (schema == SchemaGate.Migrate) return "workbench_reject_migrate";
-        if (schema != SchemaGate.Current) return "workbench_reject_schema";
-        if (CellHealth.IsUnavailable(candidate) || !CellPages.IsComplete(candidate)) return "workbench_reject_unavailable";
+        var health = CellHealth.Get(candidate);
+        if (health.Status == CellHealthStatus.Locked) return "workbench_reject_schema";
+        if (!CanConfigure(candidate, health)) return "workbench_reject_unavailable";
         return GeneralHelper.IsItemOwned(candidate) ? null : "workbench_reject_not_owned";
     }
+
+    private static bool CanConfigure(GameItem cell, CellHealthState health) =>
+        CellFamily.OfCell(cell.identifier) is { } family && health.IsMountable &&
+        (family != CellFamily.Fluids || health.Status != CellHealthStatus.Protected) && CellPages.IsComplete(cell);
 
     internal GameItem Create()
     {
@@ -112,7 +114,7 @@ internal sealed class CellWorkbenchItem
             var configure = NativeControlFactory.Button(_text.Get("workbench_configure"), () =>
             {
                 if (item.contentWindow is CellWorkbenchPixelWindow window && window.CanUse(item) &&
-                    slot.childItem is { } cell) _openPartition(cell);
+                    slot.childItem is { } cell && CanConfigure(cell, CellHealth.Get(cell))) _openPartition(cell);
             }).SetFillWidth(false);
             var bayView = new WorkbenchModuleMount();
             CellUpgradeInventory.ListenForRefusals(slot, (target, check) =>
@@ -125,10 +127,10 @@ internal sealed class CellWorkbenchItem
                 var cell = slot.childItem;
                 RefreshSummary();
                 // Without the close patches an open editor would outlive its cell's removal from the slot.
-                if (cell == null || !GamePatchStatus.IsActive(GameFeature.PartitionEditorClose)) configure.Disable();
+                var canConfigure = cell != null && CanConfigure(cell, CellHealth.Get(cell));
+                if (!canConfigure || !GamePatchStatus.IsActive(GameFeature.PartitionEditorClose)) configure.Disable();
                 else configure.Enable();
-                if (bayView.handler.gameObject.activeInHierarchy && cell != null &&
-                    CellFamily.OfCell(cell.identifier) != null &&
+                if (bayView.handler.gameObject.activeInHierarchy && canConfigure && cell != null &&
                     CellUpgradeInventory.Bay(cell) is { } bay && CellUpgradeInventory.BayHolder(cell) is { } home)
                     bayView.Show(bay, home);
                 else

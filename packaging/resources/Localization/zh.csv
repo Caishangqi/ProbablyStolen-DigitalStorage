@@ -19,7 +19,7 @@ terminal_drag_reason_too_large,尺寸超出存储元件
 terminal_drag_reason_full,存储元件已满
 terminal_drag_reason_capacity,剩余字节不足
 terminal_drag_reason_quota,该种类的均分容量已用完
-terminal_drag_reason_read_only,元件迁移前只能取出
+terminal_drag_reason_read_only,元件只允许取出
 terminal_drag_reason_partition_unknown,暂无法判断分区匹配
 terminal_drag_reason_partition_invalid,元件分区设置无效
 terminal_storage_whole_stack_only,请拖动整个堆叠。选中的部分物品未存入，仍留在原处。
@@ -294,17 +294,18 @@ cell_storage_types,{0}/{1} 种物品
 cell_storage_partition_include,白名单 · {0}/{1} 条规则
 cell_storage_partition_exclude,黑名单 · {0}/{1} 条规则
 cell_storage_schema,存储格式 v{0}，最新为 v{1}
-cell_storage_migration_refused,待迁移: 需要先取出部分物品
+cell_storage_schema_unknown,存储格式无法读取，支持 v{0}
+cell_storage_restore_failed,存储页面恢复失败。请退出且不要保存，然后从备份载入。
 cell_storage_page_protected,部分页面已保护，仍可取出其他页面中的物品
-cell_storage_migration_failed,迁移失败: 请不要存档，退出后重新载入
 cell_storage_compaction_blocked,空页回收失败，元件仍可使用
 cell_storage_locked,已锁定: 请先安装模组 {0} 载入并保存此存档，再升级
-cell_storage_schema_too_new,需要更新模组: 本模组支持到存储格式 v{0}
+cell_storage_schema_too_new,请退出且不要保存，然后更新模组。本版本支持到存储格式 v{0}。
+cell_storage_layout_too_new,此页面布局需要较新版本的模组。请退出且不要保存，然后更新模组。
 cell_storage_rollback_failed,页面清理失败: 请不要存档，退出后重新载入
 cell_storage_type_limit_invalid,种类上限设置无效，元件已停用
 terminal_storage_reject_capacity,存储元件的剩余字节不足以放入此物品。
 terminal_storage_reject_quota,此物品种类已用完它在存储元件中的均分容量。
-terminal_storage_reject_read_only,此存储元件在迁移完成前只能取出物品。
+terminal_storage_reject_read_only,此存储元件只允许取出物品。
 terminal_storage_reject_partition_unknown,无法判断此物品是否符合分区规则: 规则中有尚未得知的属性。
 terminal_storage_reject_partition_invalid,存储元件的分区设置无效，请在元件工作台中重新应用。
 partition_field_item,物品
@@ -326,7 +327,6 @@ workbench_info_rules,规则
 workbench_info_types,种类
 workbench_info_count,{0} / {1}
 workbench_reject_not_cell,只能放入已组装的存储元件。
-workbench_reject_migrate,此元件还是旧存储格式。先把它放进通电的网络一次，完成升级。
 workbench_reject_schema,此元件需要先用旧版本模组升级。
 workbench_reject_unavailable,此元件当前不可用。
 workbench_reject_not_owned,此元件不归你所有。

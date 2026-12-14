@@ -19,7 +19,7 @@ terminal_drag_reason_too_large,too large for a storage cell
 terminal_drag_reason_full,storage cells are full
 terminal_drag_reason_capacity,not enough free bytes
 terminal_drag_reason_quota,this type's share of the cell is used up
-terminal_drag_reason_read_only,the cell is read-only until migrated
+terminal_drag_reason_read_only,the cell only allows extraction
 terminal_drag_reason_partition_unknown,the partition match is not known yet
 terminal_drag_reason_partition_invalid,a cell partition is invalid
 terminal_storage_whole_stack_only,Drag a whole stack. The selected portion was not stored and stays where it is.
@@ -294,17 +294,18 @@ cell_storage_types,{0}/{1} item types
 cell_storage_partition_include,Whitelist · {0}/{1} rules
 cell_storage_partition_exclude,Blacklist · {0}/{1} rules
 cell_storage_schema,Storage format v{0}; latest v{1}
-cell_storage_migration_refused,Pending migration: take some items out first
+cell_storage_schema_unknown,Storage format unreadable (supports v{0})
+cell_storage_restore_failed,Storage pages could not be restored. Exit without saving and reload from a backup.
 cell_storage_page_protected,Some pages are protected; items on other pages can still be extracted
-cell_storage_migration_failed,Migration failed: do not save; quit and load again
 cell_storage_compaction_blocked,Empty pages could not be removed; the cell still works
 cell_storage_locked,Locked: first load and save this game with mod version {0}, then upgrade
-cell_storage_schema_too_new,Update the mod: this version supports storage format up to v{0}
+cell_storage_schema_too_new,Exit without saving and update the mod. This version supports storage formats up to v{0}.
+cell_storage_layout_too_new,The page layout requires a newer mod version. Exit without saving and update the mod.
 cell_storage_rollback_failed,Page cleanup failed: do not save; quit and load again
 cell_storage_type_limit_invalid,Item type limit settings are invalid; the cell is disabled
 terminal_storage_reject_capacity,The storage cells do not have enough free bytes for this item.
 terminal_storage_reject_quota,This item type has used up its equal share of the storage cell.
-terminal_storage_reject_read_only,This storage cell only allows taking items out until it is migrated.
+terminal_storage_reject_read_only,You can only take items out of this storage cell.
 terminal_storage_reject_partition_unknown,Cannot tell whether this item matches a cell partition: a rule uses an attribute that is not yet known.
 terminal_storage_reject_partition_invalid,A storage cell partition is invalid. Apply it again in a cell workbench.
 partition_field_item,Item
@@ -326,7 +327,6 @@ workbench_info_rules,Rules
 workbench_info_types,Types
 workbench_info_count,{0} / {1}
 workbench_reject_not_cell,Only assembled storage cells fit here.
-workbench_reject_migrate,This cell uses the old storage format. Put it in a powered network once to update it.
 workbench_reject_schema,This cell needs an older mod version first.
 workbench_reject_unavailable,This cell is unavailable.
 workbench_reject_not_owned,You do not own this cell.
