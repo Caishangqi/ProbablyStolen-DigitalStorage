@@ -1,9 +1,11 @@
-1.2.11
+1.3.6
 
-When inventory changes, the terminal rebuilds the affected stacking groups and keeps the rest.
+Digital Storage now stores liquids alongside items in the terminal grid. Use Shown types to filter the view.
 
-- With an Advanced Logistics Module installed, select one item rule on a bus slot page to open Quantity rules directly.
-- Fixed round-robin scheduling for the Export Bus. It now resumes after the last slot and rule that successfully moved items.
-- Storage cell tooltips refresh as their contents change during IO transfers.
-- With info-level logging enabled, slow terminal inventory refreshes report how long each stage took.
-- Add an option to hide terminal controls
+- Unlock Fluid Storage Basics in Wild's Digital Storage tab to get a 1k Fluid Storage Cell, or fit a storage component into a Fluid Cell Housing. Use a liquid sample at the workbench to make a recipe rule, then install the cell in a drive on a powered network.
+- Drag a container of liquid over the terminal grid, scroll to set the amount, and right-click to pour. To fill a container from a bucket, drag the container onto its card and release the left mouse button.
+- Fluid cells support Type Limit and Equal Distribution Modules. Hover over a cell to see filled bucket slots, configured rule slots, and the storage format. The in-game guide has a new section on fluids.
+- Fixed terminal window sizing and the view chooser layout.
+- Added support for DS Stocking 0.8.0 refill scans. Buses now respond to stack changes in Probably Industrial inventories.
+- The public API is now 5.1.
+- Item cells in the old v1 format are now locked. If you still use these cells, back up your save and use mod version 0.4.0 to convert them and save before upgrading.

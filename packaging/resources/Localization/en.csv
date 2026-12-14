@@ -19,7 +19,7 @@ terminal_drag_reason_too_large,too large for a storage cell
 terminal_drag_reason_full,storage cells are full
 terminal_drag_reason_capacity,not enough free bytes
 terminal_drag_reason_quota,this type's share of the cell is used up
-terminal_drag_reason_read_only,the cell only allows extraction
+terminal_drag_reason_read_only,this cell only allows withdrawals
 terminal_drag_reason_partition_unknown,the partition match is not known yet
 terminal_drag_reason_partition_invalid,a cell partition is invalid
 terminal_storage_whole_stack_only,Drag a whole stack. The selected portion was not stored and stays where it is.
@@ -295,7 +295,7 @@ cell_storage_partition_include,Whitelist · {0}/{1} rules
 cell_storage_partition_exclude,Blacklist · {0}/{1} rules
 cell_storage_schema,Storage format v{0}; latest v{1}
 cell_storage_schema_unknown,Storage format unreadable (supports v{0})
-cell_storage_restore_failed,Storage pages could not be restored. Exit without saving and reload from a backup.
+cell_storage_restore_failed,Could not restore the storage pages. Quit without saving and load a backup.
 cell_storage_page_protected,Some pages are protected; items on other pages can still be extracted
 cell_storage_compaction_blocked,Empty pages could not be removed; the cell still works
 cell_storage_locked,Locked: first load and save this game with mod version {0}, then upgrade
@@ -823,7 +823,7 @@ manual_capacity_bytes,Without a type limit module, each distinct type costs two 
 manual_capacity_fit_heading,What fits
 manual_capacity_fit,A deposit can fail because the cell is short on bytes, has reached its type limit or rejects the item under its partition. Your terminal’s display groups do not change any of those checks.
 manual_workbench_fit_heading,Load a cell
-manual_workbench_fit,"Place an item or fluid cell in the Cell Workbench to see its byte usage, stored types, rule slots and installed modules. Unlock Advanced Data Management to get the workbench."
+manual_workbench_fit,"Place an item or fluid cell in the Cell Workbench to check its byte usage, stored types, rule slots and modules. Unlock Advanced Data Management to get a workbench."
 manual_workbench_partition_heading,Configure Partition
 manual_workbench_partition,Click Configure Partition and drop a sample to create a rule. Item cells use an allowlist or blocklist. Fluid cells require a matching recipe for every deposit.
 manual_workbench_modules_heading,Install cell modules
@@ -863,8 +863,8 @@ manual_fluid_storage,Fluid Storage
 manual_fluid_rules,Fluid Rules
 manual_fluid_terminal,Fluid Transfers
 manual_fluid_assembly_heading,Get a fluid cell
-manual_fluid_assembly,"Fit a storage component into a fluid cell housing or unlock Fluid Storage Basics in Wild's Digital Storage tab for a 1k cell. Set a rule at the workbench, then install the cell in a drive on a powered network."
-manual_fluid_capacity,A slot with liquid counts as one type. Both the occupied slot and the liquid volume use bytes. Hover over the cell for usage and limits.
+manual_fluid_assembly,"Fit a storage component into a Fluid Cell Housing or unlock Fluid Storage Basics in Wild's Digital Storage tab to get a 1k cell. Set a rule at the workbench, then put the cell in a drive on a powered network."
+manual_fluid_capacity,Buckets with liquid count toward the type limit. Each occupied slot uses bytes and so does the liquid in it. Hover over the cell to check its usage and limits.
 manual_fluid_modules_heading,Slot upgrades and quotas
 manual_fluid_modules,"In the workbench's Modules panel, use a Type Limit Module for more types and rules. Equal Distribution gives every configured slot a share, even when empty. You can still withdraw liquid above its quota."
 manual_fluid_sample_heading,Make a rule from a sample
@@ -872,11 +872,11 @@ manual_fluid_sample,Open Configure Partition and drag a container with liquid in
 manual_fluid_recipe_heading,Edit the recipe
 manual_fluid_recipe,"Double-click a rule to open it. A pour must contain exactly the ingredients in the recipe and meet every condition. Click + to add an ingredient. The same page lets you name the terminal card and choose its color."
 manual_fluid_rule_changes_heading,Change or delete a rule
-manual_fluid_rule_changes,A rule change applies to future pours. You can still take out the liquid already in the bucket. Empty the bucket before deleting its rule.
+manual_fluid_rule_changes,Rule changes apply to future pours. You can still withdraw liquid that's already in the bucket. Empty the bucket before deleting its rule.
 manual_fluid_visibility_heading,Show fluids
 manual_fluid_visibility,Open Shown types on the terminal's left toolbar and tick Fluids. Each bucket with liquid gets its own card in the grid.
 manual_fluid_pour_heading,Pour into storage
-manual_fluid_pour,"Drag a container of liquid over the grid. Scroll to set the amount, then right-click to pour. Point at a bucket card to pour into that bucket only. Release the left button elsewhere in the grid to store the container as an item."
+manual_fluid_pour,"Drag a container of liquid over the grid. Scroll to choose how much to pour, then right-click. Hover over a bucket card to pour into that bucket only. Release the left mouse button elsewhere in the grid to store the container as an item."
 manual_fluid_fill_heading,Fill a container
 manual_fluid_fill,"Drag a bucket card onto a container you own. Use the scroll wheel while dragging the card to adjust how much to take. You can also drag the container onto the card and release the left button to fill it."
 manual_fluid_drain_heading,Drain buckets
@@ -1034,7 +1034,7 @@ integration_shopassist_contents_desc,Shop Assist checks every item inside agains
 mod_menu_name,Digital Storage
 mod_menu_description,"A digital storage network. Search, store and take items across the network from a terminal."
 item_fluid_cell_housing_name,Fluid Cell Housing
-item_fluid_cell_housing_desc,The housing of a fluid storage cell. Add a storage component to make a fluid storage cell.
+item_fluid_cell_housing_desc,Fit a storage component into this housing to make a fluid storage cell.
 item_fluid_storage_cell_1k_name,1k Fluid Storage Cell
 item_fluid_storage_cell_1k_desc,"A digital cell that stores liquids, one bucket per rule slot."
 item_fluid_storage_cell_4k_name,4k Fluid Storage Cell
@@ -1046,7 +1046,7 @@ item_fluid_storage_cell_64k_desc,"A digital cell that stores liquids, one bucket
 item_fluid_storage_cell_256k_name,256k Fluid Storage Cell
 item_fluid_storage_cell_256k_desc,"A digital cell that stores liquids, one bucket per rule slot."
 item_fluid_bucket_name,Digital Bucket
-item_fluid_bucket_desc,A bucket inside a fluid storage cell. Only a terminal can pour into it or fill from it.
+item_fluid_bucket_desc,A bucket inside a fluid storage cell. Use the terminal to pour into it or fill a container from it.
 key_type_items,Items
 key_type_fluids,Fluids
 key_types_items,Items
@@ -1054,7 +1054,7 @@ key_types_fluids,Fluids
 key_types_items_fluids,Items and fluids
 terminal_button_key_types_tip,Shown types: {0}
 terminal_key_types_title,Shown types
-terminal_key_types_install_fluid_cell,The network has no fluid storage cell yet. Fluids show here once a drive holds one.
+terminal_key_types_install_fluid_cell,Install a fluid storage cell in a network drive to show fluids here.
 fluid_drain_tip,Drain the selected buckets
 fluid_drain_title,Drain buckets
 fluid_drain_nothing,The selected buckets are empty.
@@ -1069,8 +1069,8 @@ fluid_drain_done,Drained {0} buckets.
 fluid_drain_partial,Drained {0} buckets. {1} could not be drained.
 fluid_drop_left,Left-click: {0}
 fluid_drop_right,Right-click: {0}
-fluid_drop_deposit,"Pour {0}. Requested {1}, at most {2}."
-fluid_drop_fill,"Fill {0}. Requested {1}, at most {2}."
+fluid_drop_deposit,"Pour {0}. Selected: {1}. Can pour up to {2}."
+fluid_drop_fill,"Fill {0}. Selected: {1}. Can fill up to {2}."
 fluid_drop_dilution,{0} would go from {1}% to {2}%.
 fluid_drop_group,Pour {0} containers one after another.
 fluid_drop_top_up,Fill {0} from this bucket.
@@ -1081,17 +1081,17 @@ fluid_container_wine,Wine bottles cannot be used.
 fluid_container_dropper,Droppers cannot be used.
 fluid_container_pipette,Pipettes cannot be used.
 fluid_container_gone,The container is no longer there.
-fluid_reason_nothing,No liquid can move.
-fluid_reason_mismatch,No rule slot accepts this mixture.
+fluid_reason_nothing,No liquid to transfer.
+fluid_reason_mismatch,No rule accepts this mixture.
 fluid_reason_capacity,The cell is full.
 fluid_reason_type_limit,No free rule slot is left.
 fluid_reason_distribution_quota,This slot reached its equal distribution quota.
 fluid_reason_bucket_full,The bucket is full.
-fluid_reason_read_only,This cell only gives liquid out.
+fluid_reason_read_only,You can only take liquid out of this cell.
 fluid_reason_empty,The bucket is empty.
 fluid_reason_gone,The bucket no longer exists.
-fluid_reason_refused,The bucket refused the change. No liquid moved.
-fluid_reason_uncertain,The write could not be confirmed. The cell is now protected.
+fluid_reason_refused,The bucket rejected the transfer. No liquid moved.
+fluid_reason_uncertain,Could not verify the transfer. The cell is now protected.
 fluid_reason_target_full,The container is full.
 fluid_reason_replan,The network changed. Try again.
 fluid_reason_unavailable,Fluid storage is unavailable right now.
@@ -1099,8 +1099,8 @@ fluid_reason_restored,The transfer failed. The liquid went back where it was.
 fluid_reason_busy,The previous transfer is still running.
 fluid_result_poured,Poured {0}.
 fluid_result_filled,Filled {0}.
-fluid_result_group,"Poured {0} containers, {2} in total."
-fluid_result_group_partial,"Poured {0} containers, {2} in total. {1} containers were not poured."
+fluid_result_group,"Poured {2} from {0} containers."
+fluid_result_group_partial,"Poured {2} from {0} containers. Skipped {1} containers."
 fluid_tooltip_volume,Volume: {0}
 fluid_tooltip_temperature,Temperature: {0} °C
 fluid_tooltip_contents,Contents
@@ -1116,12 +1116,12 @@ fluid_condition_below,Below
 fluid_partition_title,Fluid rules
 fluid_partition_used,{0}/{1} rule slots
 fluid_partition_empty,No rule slots yet.
-fluid_partition_unreadable,"This cell cannot be read, so its rules cannot be edited."
+fluid_partition_unreadable,Could not read this cell. Its rules are unavailable for editing.
 fluid_partition_not_container,This item holds no liquid to sample.
 fluid_partition_default_name,{0} mix
 fluid_partition_saved,Rules saved.
-fluid_partition_encoding_refused,This edit exceeds the size limit for fluid rules. The previous rules are still saved.
-fluid_partition_save_failed,"The rules did not write to the cell as expected, so this editor stopped saving. Close it and open the cell again to see the rules it holds."
+fluid_partition_encoding_refused,This edit would make the fluid rules too large to save. The cell still has its previous rules.
+fluid_partition_save_failed,Could not verify the saved rules. The editor has stopped saving. Reopen the cell to see which rules it has.
 fluid_partition_no_slot,No rule slot is selected.
 fluid_partition_empty_sample,The sample holds no liquid.
 fluid_partition_full,All rule slots are in use.
@@ -1129,17 +1129,17 @@ fluid_partition_holds_liquid,"This slot's bucket holds liquid, so it cannot be r
 fluid_partition_kept,Kept {0} rule slots whose buckets still hold liquid.
 fluid_partition_invalid,The value is not valid.
 fluid_partition_conditions,Conditions
-fluid_partition_add_condition,Add conditions: pick from every liquid in the game. Each picked liquid joins the recipe with a contains condition.
+fluid_partition_add_condition,Choose from the game's liquids. Each choice adds a Contains condition to the recipe.
 fluid_partition_add_liquids_confirm,Add {0} liquids
 fluid_partition_remove_condition,Remove condition
-fluid_partition_infeasible,"These conditions cannot all hold at once, so this slot accepts no liquid."
+fluid_partition_infeasible,No liquid can meet all these conditions.
 fluid_partition_stored,Stored: {0}
-fluid_partition_locked,"The bucket holds liquid, so drain it before removing this slot. Changing the rule leaves the stored liquid as it is, and only decides what may pour in later."
+fluid_partition_locked,Empty the bucket before deleting this rule slot. Edits apply to future pours. You can still withdraw the liquid already stored.
 fluid_partition_names,Names
 fluid_partition_name,Rule name
 fluid_partition_terminal_name,Name in terminal
 fluid_partition_auto_name,Name by main ingredients
-fluid_partition_auto_name_max,Most ingredients to list
+fluid_partition_auto_name_max,Maximum ingredients in name
 fluid_partition_color,Color
 fluid_partition_color_auto,From liquid
 fluid_partition_color_custom,Custom
@@ -1147,6 +1147,6 @@ fluid_partition_remove,Remove rule slot
 fluid_partition_search,Search liquids
 network_card_fluid,Fluid Operations
 network_fluid_basic_title,Fluid Storage Basics
-network_fluid_basic_desc,Gives you an empty 1k Fluid Storage Cell for storing liquids.
+network_fluid_basic_desc,Get an empty 1k Fluid Storage Cell.
 network_fluid_planned_title,Coming later
-network_fluid_planned_desc,This upgrade is still being made and cannot be bought yet.
+network_fluid_planned_desc,This upgrade isn't available to buy yet.
