@@ -204,9 +204,10 @@ public sealed class BusFilterTests
         foreach (var invalid in new[] { invalidIcon, oversizedIcon })
         {
             var rules = Convert.ToBase64String(Encoding.UTF8.GetBytes(invalid));
-            var row = $"0\t-\t-\tW\t0\t4FA3E0\t-\t-\t{rules}\tdjE=";
-            Assert.That(ImportBusConfigCodec.TryDecode("v3\n" + row, out var imported, out _, out var importDropped), Is.True);
-            Assert.That(ExportBusConfigCodec.TryDecode("e1\nS\tD\n" + row, out var exported, out _, out var exportDropped), Is.True);
+            var row = $"0\t-\t-\tW\t4FA3E0\t-\t-\t{rules}\tdjE=";
+            var previousExportRow = $"0\t-\t-\tW\t0\t4FA3E0\t-\t-\t{rules}\tdjE=";
+            Assert.That(ImportBusConfigCodec.TryDecode("v5\nS\tD\n" + row, out var imported, out _, out var importDropped), Is.True);
+            Assert.That(ExportBusConfigCodec.TryDecode("e1\nS\tD\n" + previousExportRow, out var exported, out _, out var exportDropped), Is.True);
             Assert.That((importDropped, exportDropped), Is.EqualTo((1, 1)));
             Assert.That(imported.Slots.Single().ItemRules, Is.Empty);
             Assert.That(exported.Slots.Single().ItemRules, Is.Empty);

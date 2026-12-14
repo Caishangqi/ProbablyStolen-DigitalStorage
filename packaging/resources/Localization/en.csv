@@ -672,6 +672,8 @@ bus_scheduling_default,Default
 bus_scheduling_default_desc,Start with the first entry and send as much as possible before trying the next.
 bus_scheduling_round_robin,Round Robin
 bus_scheduling_round_robin_desc,Start after the last entry that moved items.
+bus_import_scheduling_default_desc,Visit marked slots in queue order during the day.
+bus_import_scheduling_round_robin_desc,Rotate the starting connection slot between runs.
 bus_scheduling_random,Random
 bus_scheduling_random_desc,Start at a random entry each time.
 bus_info_scheduling,Mode: {0}
@@ -752,7 +754,8 @@ bus_state_out_of_stage,Beyond the current stage
 bus_state_unlinked,Not linked
 bus_status_config_unreadable,Configuration unreadable: the bus is idle and the panel is read-only
 bus_status_rules_dropped,Some saved rules could not be read and were removed. The next change saves the list without them.
-bus_status_reconfigure_legacy,Older Import Bus settings are not used. Configure the slots again to save new settings.
+bus_status_config_recovery_pending,These settings could not be read. The bus will try to save empty settings.
+bus_status_config_recovery_failed,Empty settings could not be saved. Reopen the panel to retry.
 bus_target_tip,Hold and drag onto a grid to link; right click: clear link
 bus_info_state,State: {0}
 bus_info_history,History:

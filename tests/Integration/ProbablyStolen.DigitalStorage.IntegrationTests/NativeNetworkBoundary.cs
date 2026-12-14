@@ -65,7 +65,8 @@ public sealed class TagState
     public bool GetBool() => valueEnabled;
     public bool IsEnabled() => valueEnabled;
     public int GetInt() => valueInt;
-    public string GetString() => valueString;
+    internal Func<string>? ReadString { get; set; }
+    public string GetString() => ReadString?.Invoke() ?? valueString;
     public TagState Clone() => (TagState)MemberwiseClone();
     public TagState SetString(string value) { valueString = value; return this; }
     public TagState Enable() { valueEnabled = true; return this; }
@@ -134,6 +135,7 @@ public class GameItem : GraphNodeStorage
     internal long TestLiquidCapacity = 50_000_000L;
     internal int TagWrites;
     internal Action<string>? BeforeTagWrite { get; set; }
+    internal Action<string>? AfterTagWrite { get; set; }
     internal Func<string, TagState, TagState>? ReadTag { get; set; }
     internal int uniqueId = 0;
     internal int GetUniqueID() => uniqueId;
@@ -166,6 +168,7 @@ public class GameItem : GraphNodeStorage
         TagWrites++;
         BeforeTagWrite?.Invoke(key);
         change(state.GetTag(key));
+        AfterTagWrite?.Invoke(key);
         // As in the game, only validation rebuilds the derived view; an added tag stays invisible until then.
         if (!skipValidate) modifiedState = state.Clone();
     }

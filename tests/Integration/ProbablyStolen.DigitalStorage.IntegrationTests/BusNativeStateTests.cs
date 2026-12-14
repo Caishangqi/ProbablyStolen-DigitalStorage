@@ -14,7 +14,6 @@ public sealed class BusNativeStateTests
         var result = ImportBusTagFormat.Instance.Decode(default);
 
         Assert.That(result.State, Is.EqualTo(BusConfigState.Unconfigured));
-        Assert.That(result.Usable, Is.True);
         Assert.That(result.Config.Count, Is.Zero);
     }
 
@@ -32,87 +31,49 @@ public sealed class BusNativeStateTests
         Assert.That(ImportBusConfigCodec.SameAs(result.Config, config), Is.True);
     }
 
-    [TestCase(1, "v1\n0\titem:42:2\topaque old settings")]
-    [TestCase(2, "v2\ncorrupt body is ignored")]
-    public void Read_MatchingLegacyTags_ExposesEmptyDraftWithoutRewriting(int schema, string data)
+    [TestCase("v4", "v5\nS\tD")]
+    [TestCase("e1\nS\tR", "e2\nS\tR")]
+    public void SupportedPreviousFormat_ReadDoesNotWriteAndCommitUpgrades(string previous, string current)
     {
-        var bus = LegacyBus(schema, data);
-        var cache = new BusConfigCache(ImportBusTagFormat.Instance, IOBusKind.Import);
-        SaveManager.IsDecoding = true;
-        try { Assert.That(cache.Read(bus).State, Is.EqualTo(BusConfigState.LegacyReset)); }
-        finally { SaveManager.IsDecoding = false; }
+        IBusTagFormat format = previous == "v4" ? ImportBusTagFormat.Instance : ExportBusTagFormat.Instance;
+        var bus = new GameItem("bus");
+        bus.state.GetTag(format.DataTag).SetString(previous).Enable();
+        var raw = BusNativeState.ReadTags(bus, format);
+        var read = format.Decode(raw);
 
-        var result = cache.Read(bus, out var raw);
-
-        Assert.That(result.Usable, Is.True);
-        Assert.That(result.Config.Count, Is.Zero);
-        Assert.That(raw.Data, Is.EqualTo(data));
+        Assert.That(read.State, Is.EqualTo(BusConfigState.Readable));
         Assert.That(bus.TagWrites, Is.Zero);
+        Assert.That(BusNativeState.TryWrite(bus, format, raw, read.Config), Is.True);
+        Assert.That(BusNativeState.ReadTags(bus, format).Data, Is.EqualTo(current));
     }
 
     [Test]
-    public void TryWrite_ExplicitEditOnMatchingLegacyTags_WritesOnlyCurrentData()
+    public void TryRecover_StaleSnapshotAndDecoding_DoNotWrite()
     {
-        var bus = LegacyBus(1, "v1");
-        var cache = new BusConfigCache(ImportBusTagFormat.Instance, IOBusKind.Import);
-        cache.Read(bus, out var raw);
-        var config = NewConfig();
+        var bus = LegacyBus(2, "v2");
+        var format = ImportBusTagFormat.Instance;
+        var raw = BusNativeState.ReadTags(bus, format);
+        SaveManager.IsDecoding = true;
+        try { Assert.That(BusNativeState.TryRecover(bus, format, raw), Is.EqualTo(BusTagWrite.Deferred)); }
+        finally { SaveManager.IsDecoding = false; }
+        bus.state.GetTag(format.DataTag).SetString("v4");
 
-        Assert.That(BusNativeState.TryWrite(bus, ImportBusTagFormat.Instance, raw, config), Is.True);
+        Assert.That(BusNativeState.TryRecover(bus, format, raw), Is.EqualTo(BusTagWrite.Superseded));
+        Assert.That(bus.TagWrites, Is.Zero);
+        Assert.That(BusNativeState.ReadTags(bus, format).Data, Is.EqualTo("v4"));
+    }
 
-        var result = cache.Read(bus, out var written);
+    [Test]
+    public void TryRecover_WhenTheWrittenDataDoesNotReadBack_ReportsFailureWithoutOverwritingAgain()
+    {
+        var bus = LegacyBus(2, "v2");
+        var format = ImportBusTagFormat.Instance;
+        var raw = BusNativeState.ReadTags(bus, format);
+        bus.AfterTagWrite = key => bus.state.GetTag(key).SetString("v4");
+
+        Assert.That(BusNativeState.TryRecover(bus, format, raw), Is.EqualTo(BusTagWrite.Failed));
         Assert.That(bus.TagWrites, Is.EqualTo(1));
-        Assert.That(written.Schema, Is.EqualTo(1));
-        Assert.That(result.State, Is.EqualTo(BusConfigState.Readable));
-        Assert.That(ImportBusConfigCodec.SameAs(result.Config, config), Is.True);
-    }
-
-    [Test]
-    public void TryWrite_LegacyBodyChangedSinceOpeningDraft_PreservesNewRawText()
-    {
-        var bus = LegacyBus(2, "v2");
-        var cache = new BusConfigCache(ImportBusTagFormat.Instance, IOBusKind.Import);
-        cache.Read(bus, out var raw);
-        bus.state.GetTag(ImportBusTagFormat.Instance.DataTag).SetString("v2\nchanged elsewhere");
-
-        Assert.That(BusNativeState.TryWrite(bus, ImportBusTagFormat.Instance, raw, NewConfig()), Is.False);
-        Assert.That(BusNativeState.ReadTags(bus, ImportBusTagFormat.Instance).Data, Is.EqualTo("v2\nchanged elsewhere"));
-        Assert.That(bus.TagWrites, Is.Zero);
-    }
-
-    [Test]
-    public void TryWrite_Decoding_PreservesMatchingLegacyTags()
-    {
-        var bus = LegacyBus(2, "v2");
-        var raw = BusNativeState.ReadTags(bus, ImportBusTagFormat.Instance);
-        SaveManager.IsDecoding = true;
-        try { Assert.That(BusNativeState.TryWrite(bus, ImportBusTagFormat.Instance, raw, NewConfig()), Is.False); }
-        finally { SaveManager.IsDecoding = false; }
-        Assert.That(bus.TagWrites, Is.Zero);
-        Assert.That(BusNativeState.ReadTags(bus, ImportBusTagFormat.Instance), Is.EqualTo(raw));
-    }
-
-    [TestCase(2, false, true, "v2", BusConfigFailure.MissingTag)]
-    [TestCase(2, true, false, "v2", BusConfigFailure.MissingTag)]
-    [TestCase(7, true, true, "v2", BusConfigFailure.UnknownSchema)]
-    [TestCase(2, true, true, "v1", BusConfigFailure.UnknownVersion)]
-    [TestCase(1, true, true, "v9", BusConfigFailure.UnknownVersion)]
-    [TestCase(2, true, true, "v3\nbroken", BusConfigFailure.MalformedLine)]
-    public void TryWrite_BlockedRecord_RefusesReplacementAndPreservesTags(int schema, bool schemaEnabled, bool dataEnabled,
-        string data, BusConfigFailure failure)
-    {
-        var bus = LegacyBus(schema, data);
-        bus.state.GetTag(ImportBusTagFormat.Instance.SchemaTag!).valueEnabled = schemaEnabled;
-        bus.state.GetTag(ImportBusTagFormat.Instance.DataTag).valueEnabled = dataEnabled;
-        var raw = BusNativeState.ReadTags(bus, ImportBusTagFormat.Instance);
-        var result = ImportBusTagFormat.Instance.Decode(raw);
-
-        Assert.That(result.State, Is.EqualTo(BusConfigState.Unreadable));
-        Assert.That(result.Failure, Is.EqualTo(failure));
-        Assert.That(result.Usable, Is.False);
-        Assert.That(BusNativeState.TryWrite(bus, ImportBusTagFormat.Instance, raw, NewConfig()), Is.False);
-        Assert.That(bus.TagWrites, Is.Zero);
-        Assert.That(BusNativeState.ReadTags(bus, ImportBusTagFormat.Instance), Is.EqualTo(raw));
+        Assert.That(BusNativeState.ReadTags(bus, format).Data, Is.EqualTo("v4"));
     }
 
     [Test]
@@ -121,7 +82,6 @@ public sealed class BusNativeStateTests
         var result = ExportBusTagFormat.Instance.Decode(BusNativeState.ReadTags(new GameItem("bus"), ExportBusTagFormat.Instance));
 
         Assert.That(result.State, Is.EqualTo(BusConfigState.Unconfigured));
-        Assert.That(result.Usable, Is.True);
     }
 
     [Test]
@@ -164,7 +124,7 @@ public sealed class BusNativeStateTests
         var raw = BusNativeState.ReadTags(bus, ExportBusTagFormat.Instance);
         var result = ExportBusTagFormat.Instance.Decode(raw);
 
-        Assert.That(result.State, Is.EqualTo(BusConfigState.Unreadable));
+        Assert.That(result.State, Is.EqualTo(BusConfigState.RecoveryNeeded));
         Assert.That(result.Failure, Is.EqualTo(failure));
         Assert.That(BusNativeState.TryWrite(bus, ExportBusTagFormat.Instance, raw, NewConfig()), Is.False);
         Assert.That(BusNativeState.ReadTags(bus, ExportBusTagFormat.Instance), Is.EqualTo(raw));

@@ -3,7 +3,7 @@ using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Content;
 
-internal enum BusConfigState { Unconfigured, LegacyReset, Readable, Unreadable }
+internal enum BusConfigState { Unconfigured, Readable, RecoveryNeeded }
 
 internal readonly struct BusReadResult
 {
@@ -22,7 +22,6 @@ internal readonly struct BusReadResult
 
     /// <summary>Gets how many stored rules could not be used and are left out of <see cref="Config"/>.</summary>
     internal int DroppedRules { get; }
-    internal bool Usable => State != BusConfigState.Unreadable;
 }
 
 /// <summary>Raw tag values used to reject a write if the record changed after decoding.</summary>
@@ -75,22 +74,32 @@ internal static class BusNativeState
             string.Equals(format.Encode(decoded.Config), text, StringComparison.Ordinal) ? text : null;
     }
 
-    internal static bool TryWrite(GameItem bus, IBusTagFormat format, BusTags expected, BusConfig config)
+    internal static bool TryWrite(GameItem bus, IBusTagFormat format, BusTags expected, BusConfig config) =>
+        !SaveManager.IsDecoding && format.Decode(expected).State != BusConfigState.RecoveryNeeded &&
+        Write(bus, format, expected, config) == BusTagWrite.Saved;
+
+    internal static BusTagWrite TryRecover(GameItem bus, IBusTagFormat format, BusTags expected) =>
+        SaveManager.IsDecoding ? BusTagWrite.Deferred : format.Decode(expected).State == BusConfigState.RecoveryNeeded
+            ? Write(bus, format, expected, BusConfig.Empty) : BusTagWrite.Superseded;
+
+    private static BusTagWrite Write(GameItem bus, IBusTagFormat format, BusTags expected, BusConfig config)
     {
-        if (format == null) throw new ArgumentNullException(nameof(format));
-        if (SaveManager.IsDecoding || !format.Decode(expected).Usable) return false;
         try
         {
             var text = EncodeVerified(format, config);
-            if (text == null || !ReadTags(bus, format).Equals(expected)) return false;
+            if (text == null) return BusTagWrite.Failed;
+            if (!ReadTags(bus, format).Equals(expected)) return BusTagWrite.Superseded;
             // With validation skipped, native ModifyTag invokes only this setter on the existing tag state.
             bus.ModifyTag(format.DataTag, tag => tag.SetString(text).Enable(), skipValidate: true);
             var actual = ReadTags(bus, format);
-            return actual.DataEnabled && string.Equals(actual.Data, text, StringComparison.Ordinal);
+            return actual.DataEnabled && string.Equals(actual.Data, text, StringComparison.Ordinal)
+                ? BusTagWrite.Saved : BusTagWrite.Failed;
         }
         catch (Exception)
         {
-            return false;
+            return BusTagWrite.Failed;
         }
     }
 }
+
+internal enum BusTagWrite { Saved, Failed, Superseded, Deferred }

@@ -54,8 +54,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
     private UiItemGrid? _icon;
     private UiButton? _targetButton;
     private UiText? _message;
-    private bool _showingConfigNotice;
-    private string? _messageKey;
+    private string? _actionMessage;
     private SampleDropHandler? _drops;
     private bool _sinkHovering;
     private int _generation;
@@ -150,10 +149,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
 
         _message = builder.AddLabel(string.Empty);
         if (_message.Text != null) _message.Text.enableWordWrapping = true;
-        var notice = _owner.ConfigNotice;
-        _showingConfigNotice = _messageKey == null && notice != null;
-        var message = _messageKey ?? notice ?? SlotWarning(slot);
-        if (message != null) _message.SetText(text.Get(message));
+        RefreshConfigNotice();
 
         _drops = builder.CurrentContainer.gameObject.AddComponent<SampleDropHandler>();
         _drops.Initialize(Window.CustomWindow, _owner.InputShield, OnSample, SampleTargetAt,
@@ -440,16 +436,14 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
 
     internal void RefreshConfigNotice()
     {
-        if (!_showingConfigNotice || _owner.ConfigNotice != null) return;
-        _showingConfigNotice = false;
-        if (_message?.Text != null)
-            _message.Text.text = SlotWarning(Slot) is { } warning ? _owner.Text.Get(warning) : string.Empty;
+        if (_message?.Text == null) return;
+        var key = BusSlotMessage.Select(_actionMessage, _owner.ConfigNotice, SlotWarning(Slot));
+        _message.SetText(key == null ? string.Empty : _owner.Text.Get(key));
     }
 
     internal void ShowMessage(string key)
     {
-        _showingConfigNotice = false;
-        _messageKey = key;
+        _actionMessage = key;
         _message?.SetText(_owner.Text.Get(key));
     }
 
@@ -754,7 +748,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
     internal override SubScreen CreateLayoutPage()
     {
         if (_covered) return CreateReturnPage();
-        var candidate = new IOBusSlotScreen(_owner) { _messageKey = _messageKey, _generation = _generation + 1 };
+        var candidate = new IOBusSlotScreen(_owner) { _actionMessage = _actionMessage, _generation = _generation + 1 };
         candidate._selection.Restore(_selection);
         candidate._selection.Retain(slot => RuleDrawnAt(slot) != null);
         return candidate;

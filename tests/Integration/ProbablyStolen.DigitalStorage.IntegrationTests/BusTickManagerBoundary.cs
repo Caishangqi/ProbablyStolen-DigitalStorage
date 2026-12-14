@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Integration;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 
@@ -72,6 +73,9 @@ namespace ProbablyStolen.DigitalStorage.Platform.Content
 {
     internal static class BusModuleFactory
     {
-        internal static int SlotExpansionCount(GameItem bus) => 0;
+        internal const string SlotExpansionId = "digital_storage.module_slot_expansion";
+
+        internal static int SlotExpansionCount(GameItem bus) =>
+            bus.ModuleInventory?.childItems.Count(item => item.identifier == SlotExpansionId) ?? 0;
     }
 }

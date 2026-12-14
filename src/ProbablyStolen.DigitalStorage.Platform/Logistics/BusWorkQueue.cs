@@ -9,7 +9,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Logistics;
 /// </summary>
 internal sealed class BusWorkQueue<TPart> where TPart : class
 {
-    private readonly Queue<TPart> _order = new();
+    private readonly Queue<(TPart Part, List<int> Slots)> _order = new();
     private readonly Dictionary<TPart, List<int>> _slots = new(ReferenceComparer.Instance);
 
     /// <summary>Gets whether no slot is waiting.</summary>
@@ -22,14 +22,11 @@ internal sealed class BusWorkQueue<TPart> where TPart : class
         if (!_slots.TryGetValue(part, out var slots))
         {
             _slots.Add(part, slots = new List<int>());
-            _order.Enqueue(part);
+            _order.Enqueue((part, slots));
         }
 
         if (!slots.Contains(slot)) slots.Add(slot);
     }
-
-    /// <summary>Gets whether a slot of a bus is waiting.</summary>
-    internal bool IsMarked(TPart part, int slot) => _slots.TryGetValue(part, out var slots) && slots.Contains(slot);
 
     /// <summary>Takes every waiting slot of a bus, in the order they were marked.</summary>
     internal IReadOnlyList<int> Take(TPart part) =>
@@ -55,8 +52,9 @@ internal sealed class BusWorkQueue<TPart> where TPart : class
         if (work == null) throw new ArgumentNullException(nameof(work));
         while (_order.Count > 0 && hasTime())
         {
-            var part = _order.Dequeue();
-            if (!_slots.TryGetValue(part, out var slots)) continue;
+            var (part, slots) = _order.Dequeue();
+            // A new mark after Take or Remove belongs to its new position, not this stale entry.
+            if (!_slots.TryGetValue(part, out var current) || !ReferenceEquals(slots, current)) continue;
             _slots.Remove(part);
             foreach (var slot in work(part, slots)) Mark(part, slot);
         }

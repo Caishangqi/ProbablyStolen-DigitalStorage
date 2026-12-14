@@ -672,6 +672,8 @@ bus_scheduling_default,默认
 bus_scheduling_default_desc,从第一项开始，尽量送货，再试下一项。
 bus_scheduling_round_robin,轮询
 bus_scheduling_round_robin_desc,从上次成功送货的下一项开始。
+bus_import_scheduling_default_desc,白天按入队顺序处理已标记的连接槽。
+bus_import_scheduling_round_robin_desc,下次运行从轮换后的连接槽开始。
 bus_scheduling_random,随机
 bus_scheduling_random_desc,每次随机选一项作为起点。
 bus_info_scheduling,模式：{0}
@@ -752,7 +754,8 @@ bus_state_out_of_stage,超出当前阶数
 bus_state_unlinked,未连接
 bus_status_config_unreadable,配置不可读：总线停止工作，面板只读
 bus_status_rules_dropped,部分已保存的规则无法读取，已被清除。下次修改设置时会保存清除后的列表。
-bus_status_reconfigure_legacy,旧版输入总线设置不再使用。请重新配置连接槽以保存新设置。
+bus_status_config_recovery_pending,无法读取设置。总线将尝试保存空配置。
+bus_status_config_recovery_failed,无法保存空配置。重新打开面板可以重试。
 bus_target_tip,按住拖到格区上连接、右键: 清除连接
 bus_info_state,状态: {0}
 bus_info_history,历史:

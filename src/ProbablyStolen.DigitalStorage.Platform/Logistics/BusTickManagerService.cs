@@ -25,6 +25,7 @@ internal sealed class BusTickManagerService : IDisposable
     // after every late cycle callback.
     private const int FirstNightWindow = 1;
     private const int LastNightWindow = 3;
+    internal const int ConfigsPerMaintenancePass = 8;
 
     private readonly BusLayoutDefinition _layout;
     private readonly NativeNetworkScanner _scanner;
@@ -40,6 +41,8 @@ internal sealed class BusTickManagerService : IDisposable
     private readonly Dictionary<GameItem, IOBusPart> _parts = new();
     private readonly BusWorkQueue<IOBusPart> _dirty = new();
     private readonly HashSet<GameItem> _changed = new();
+    private readonly Queue<IOBusPart> _configMaintenance = new();
+    private readonly HashSet<IOBusPart> _pendingConfigs = new();
     private IBusQuantityPolicyProvider? _quantities;
 
     private bool _postLoadPending;
@@ -127,6 +130,7 @@ internal sealed class BusTickManagerService : IDisposable
         part.Forget();
         Links.Remove(bus);
         _changed.Remove(bus);
+        _pendingConfigs.Remove(part);
         // The queued part is skipped when dequeued, as it no longer has dirty slots.
         _dirty.Remove(part);
     }
@@ -165,6 +169,8 @@ internal sealed class BusTickManagerService : IDisposable
         _parts.Clear();
         _dirty.Clear();
         _changed.Clear();
+        _configMaintenance.Clear();
+        _pendingConfigs.Clear();
         _recheckLost = false;
         _recheckSourceTargets = false;
         _postLoadPending = false;
@@ -215,10 +221,10 @@ internal sealed class BusTickManagerService : IDisposable
     internal void MarkAll(GameItem bus)
     {
         if (Find(bus) is not { } part) return;
-        var read = part.ReadConfig();
-        if (read.State != BusConfigState.Readable) return;
-        Links.Set(bus, part.Kind, read.Config);
-        foreach (var slot in read.Config.Slots) MarkDirty(part, slot.Ordinal);
+        if (!part.TryReadWorkConfig(out var config, out _)) return;
+        Links.Set(bus, part.Kind, config);
+        foreach (var slot in config.Slots) MarkDirty(part, slot.Ordinal);
+        part.NoteConfigRegistered();
     }
 
     /// <summary>Runs one slot on a later frame; marking the same slot twice runs it once.</summary>
@@ -236,17 +242,38 @@ internal sealed class BusTickManagerService : IDisposable
     /// <summary>Records that a bus's results or target states changed, for the window to redraw.</summary>
     internal void NotifyChanged(GameItem bus) => _changed.Add(bus);
 
+    internal void QueueConfigMaintenance(IOBusPart part)
+    {
+        if (ReferenceEquals(Find(part.Bus), part) && _pendingConfigs.Add(part)) _configMaintenance.Enqueue(part);
+    }
+
+    internal void ClearConfigWork(IOBusPart part)
+    {
+        Links.Remove(part.Bus);
+        _dirty.Remove(part);
+    }
+
+    private void MaintainConfigs()
+    {
+        // New requests (including CAS retries) wait behind work that was already queued.
+        var count = Math.Min(_configMaintenance.Count, ConfigsPerMaintenancePass);
+        for (var index = 0; index < count && _configMaintenance.Count > 0; index++)
+        {
+            if (_disposed || SaveManager.IsDecoding) return;
+            var part = _configMaintenance.Dequeue();
+            if (_pendingConfigs.Remove(part)) part.MaintainConfig();
+        }
+    }
+
     /// <summary>Runs marked slots until this frame's shared budget is spent; the rest wait for the next frame.</summary>
     internal void OnFrame()
     {
-        if (_running || SaveManager.IsDecoding) return;
+        if (_disposed || _running || SaveManager.IsDecoding) return;
         if (_postLoadPending)
         {
             _postLoadPending = false;
-            foreach (var part in _parts.Values.ToArray())
-                if (!part.IsGone) MarkAll(part.Bus);
+            foreach (var part in _parts.Values) QueueConfigMaintenance(part);
         }
-        if (MapUIManager.Instance != null && MapUIManager.Instance.IsOutside) return;
         if (_recheckSourceTargets)
         {
             _recheckSourceTargets = false;
@@ -264,6 +291,8 @@ internal sealed class BusTickManagerService : IDisposable
         _running = true;
         try
         {
+            MaintainConfigs();
+            if (MapUIManager.Instance != null && MapUIManager.Instance.IsOutside) return;
             Subscriptions.SampleStacks(CanSampleStackTarget, reportChanges: true);
             if (_dirty.IsEmpty) return;
             var started = Stopwatch.GetTimestamp();
@@ -298,6 +327,7 @@ internal sealed class BusTickManagerService : IDisposable
         var didWork = false;
         try
         {
+            MaintainConfigs();
             var parts = _parts.Values.ToArray();
             foreach (var part in parts.Where(part => part.IsGone)) Detach(part.Bus);
             if (MapUIManager.Instance == null || !MapUIManager.Instance.IsOutside)
@@ -418,8 +448,9 @@ internal sealed class BusTickManagerService : IDisposable
     private void OnItemTagsChanged(ItemTagsChanged change)
     {
         // Identity reads and native transfers can call tag hooks while a slot is running. Do not feed them back.
-        if (!_disposed && !_running && !SaveManager.IsDecoding && change.Item.parentInventory is { } inventory)
-            Subscriptions.MarkImports(inventory);
+        if (_disposed || SaveManager.IsDecoding) return;
+        if (Find(change.Item) is { } part) QueueConfigMaintenance(part);
+        if (!_running && change.Item.parentInventory is { } inventory) Subscriptions.MarkImports(inventory);
     }
 
     private void RetryTransfers()

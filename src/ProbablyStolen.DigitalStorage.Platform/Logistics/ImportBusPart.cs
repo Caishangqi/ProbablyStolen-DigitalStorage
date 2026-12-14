@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Platform.Content;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
@@ -16,6 +18,8 @@ internal sealed class ImportBusPart : IOBusPart
     internal const int BatchSize = 64;
 
     private readonly GridImportStrategy _strategy;
+    private BusSchedulingMode _mode;
+    private int _nextSlot;
 
     internal ImportBusPart(GameItem bus, BusTickManagerService service, BusConfigCache configs, GridImportStrategy strategy)
         : base(bus, IOBusDefinition.Import, service, configs) =>
@@ -30,45 +34,82 @@ internal sealed class ImportBusPart : IOBusPart
     /// <inheritdoc />
     internal override BusWorkOutcome DoBusWork(IReadOnlyList<int> slots, Func<bool> hasTime)
     {
+        if (!TryReadWorkConfig(out _, out var tags)) return new BusWorkOutcome(false, Array.Empty<int>());
+        var (count, order) = VisitOrder(slots);
         var again = new List<int>();
-        var didWork = false;
-        for (var index = 0; index < slots.Count; index++)
+        var lastWorked = -1;
+        var lastTried = -1;
+        for (var index = 0; index < order.Count; index++)
         {
             if (!hasTime())
             {
-                for (; index < slots.Count; index++) again.Add(slots[index]);
-                break;
+                for (; index < order.Count; index++) again.Add(order[index]);
+                Advance(count, lastTried);
+                return new BusWorkOutcome(lastWorked >= 0, again);
             }
 
-            var (moved, more) = RunSlot(slots[index], BatchSize);
-            didWork |= moved;
-            if (more) again.Add(slots[index]);
-            if (IsGone) break;
+            var ordinal = order[index];
+            var (moved, more) = RunSlot(ordinal, BatchSize, tags);
+            if (ordinal >= 0 && ordinal < count) lastTried = ordinal;
+            if (moved) lastWorked = ordinal;
+            if (more) again.Add(ordinal);
+            if (IsGone || !RunConfigIsCurrent(tags)) return new BusWorkOutcome(lastWorked >= 0, Array.Empty<int>());
         }
 
-        return new BusWorkOutcome(didWork, again);
+        Advance(count, lastWorked);
+        return new BusWorkOutcome(lastWorked >= 0, again);
     }
 
     /// <inheritdoc />
     internal override bool RunNight(NightPass pass, IReadOnlyCollection<int> dirtySlots)
     {
-        var read = ReadConfig();
-        if (read.State != BusConfigState.Readable) return false;
-        var moved = false;
-        foreach (var slot in read.Config.Slots)
+        if (!TryReadWorkConfig(out var config, out var tags)) return false;
+        var connected = config.Slots.Where(slot => slot.Target.HasValue).Select(slot => slot.Ordinal).ToArray();
+        var (count, order) = VisitOrder(connected);
+        var lastWorked = -1;
+        foreach (var ordinal in order)
         {
             // Each pass stores at least one item or stops, so the loop ends.
             bool more;
             do
             {
-                var result = RunSlot(slot.Ordinal, int.MaxValue);
-                moved |= result.Moved;
+                var result = RunSlot(ordinal, int.MaxValue, tags);
+                if (result.Moved) lastWorked = ordinal;
+                if (IsGone || !RunConfigIsCurrent(tags)) return lastWorked >= 0;
                 more = result.More;
             }
             while (more);
         }
 
-        return moved;
+        Advance(count, lastWorked);
+        return lastWorked >= 0;
+    }
+
+    internal override void OnLayoutChanged()
+    {
+        base.OnLayoutChanged();
+        _nextSlot = 0;
+    }
+
+    protected override void OnConfigRead(BusConfig config)
+    {
+        if (_mode == config.Scheduling) return;
+        _mode = config.Scheduling;
+        _nextSlot = 0;
+    }
+
+    private (int Count, IReadOnlyList<int> Order) VisitOrder(IReadOnlyList<int> slots)
+    {
+        if (_mode != BusSchedulingMode.RoundRobin) return (0, slots);
+        var count = AvailableSlots;
+        var marked = new HashSet<int>(slots);
+        return (count, BusScheduler.RoundRobinOrder(count, _nextSlot).Where(marked.Remove).Concat(slots.Where(marked.Remove)).ToArray());
+    }
+
+    private void Advance(int count, int lastSlot)
+    {
+        if (lastSlot >= 0 && lastSlot < count)
+            _nextSlot = BusScheduler.Advance(_mode, lastSlot, 1, count, didWork: true);
     }
 
     /// <summary>Runs again the slots whose last run left items behind; the network may take them now.</summary>
@@ -86,8 +127,7 @@ internal sealed class ImportBusPart : IOBusPart
         try
         {
             if (ordinal >= AvailableSlots) return OverflowOutcome.PendingFallback;
-            var read = ReadConfig();
-            if (read.State != BusConfigState.Readable || !read.Config.TryGet(ordinal, out var slot) ||
+            if (!TryReadWorkConfig(out var config, out var tags) || !config.TryGet(ordinal, out var slot) ||
                 !ImportBusOverflowRouter.LinksSource(slot, source,
                     key => Service.Resolver.TryResolve(key, Kind, out var target, out _) ? target : null))
                 return OverflowOutcome.PendingFallback;
@@ -95,7 +135,7 @@ internal sealed class ImportBusPart : IOBusPart
             // MayRemove always refuses a detached root. Inventory removal checks belong to the placed-root path.
             if (BusItemExtractionGuard.DetachedRefusal(root.Item) != null || root.Identify() is not { } itemKey ||
                 !Configs.Filter(Bus, slot).Admits(itemKey)) return OverflowOutcome.PendingFallback;
-            if (!IsUnlocked(ordinal) || !ReadConfig().Config.TryGet(ordinal, out var current) || !ReferenceEquals(slot, current))
+            if (!IsUnlocked(ordinal) || !RunConfigIsCurrent(tags))
                 return OverflowOutcome.PendingFallback;
             return _strategy.StoreOverflow(Bus, root);
         }
@@ -107,19 +147,17 @@ internal sealed class ImportBusPart : IOBusPart
     }
 
     // More is true when the batch was full and stored something, so more items may be waiting.
-    private (bool Moved, bool More) RunSlot(int ordinal, int limit)
+    private (bool Moved, bool More) RunSlot(int ordinal, int limit, BusTags tags)
     {
         if (!TryResolveSlot(ordinal, out var slot, out var grid)) return (false, false);
         bool Links()
         {
-            var read = ReadConfig();
-            return IsUnlocked(ordinal) && read.State == BusConfigState.Readable &&
-                read.Config.TryGet(ordinal, out var current) && ReferenceEquals(slot, current) && slot.Target is { } key &&
-                Service.Resolver.TryResolve(key, Kind, out var linked, out _) && ReferenceEquals(grid, linked);
+            return IsUnlocked(ordinal) && RunConfigIsCurrent(tags) && slot.Target is { } key &&
+                Service.Resolver.TryResolve(key, Kind, out var linked, out _) && ReferenceEquals(grid, linked) && RunConfigIsCurrent(tags);
         }
         var (result, more) = _strategy.Run(Bus, grid, slot, Configs.Filter(Bus, slot), QuantityPolicies, Latch,
             limit, Links);
-        Record(ordinal, result);
+        if (RunConfigIsCurrent(tags)) Record(ordinal, result);
         return (result.MovedUnits > 0, more);
     }
 }

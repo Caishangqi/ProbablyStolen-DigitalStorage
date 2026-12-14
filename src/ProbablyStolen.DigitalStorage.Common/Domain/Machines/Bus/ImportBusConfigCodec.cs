@@ -3,17 +3,23 @@ using System.Text;
 
 namespace ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 
-/// <summary>Import settings use v4. Earlier v3 settings still load with their Keep value discarded.</summary>
+/// <summary>Import settings use v5. Earlier v4 settings load in sequential mode.</summary>
 public static class ImportBusConfigCodec
 {
-    private const string Version = "v4";
-    private const string KeepVersion = "v3";
+    internal const string Version = "v5";
+    private const string SequentialVersion = "v4";
 
-    /// <summary>Encodes a configuration in the current <c>v4</c> format.</summary>
+    /// <summary>Encodes a configuration in the current <c>v5</c> format.</summary>
     public static string Encode(BusConfig config)
     {
         if (config == null) throw new ArgumentNullException(nameof(config));
-        var builder = new StringBuilder(Version);
+        var settings = config.Scheduling switch
+        {
+            BusSchedulingMode.Default => "S\tD",
+            BusSchedulingMode.RoundRobin => "S\tR",
+            _ => throw new ArgumentException("Import bus scheduling must be sequential or round-robin.", nameof(config)),
+        };
+        var builder = new StringBuilder(Version).Append('\n').Append(settings);
         foreach (var slot in config.Slots) BusSlotLineCodec.Append(builder, slot);
         return builder.ToString();
     }
@@ -33,15 +39,29 @@ public static class ImportBusConfigCodec
         }
 
         var lines = text.Split('\n');
-        if (lines[0] != Version && lines[0] != KeepVersion)
+        if (lines[0] != Version && lines[0] != SequentialVersion)
         {
             failure = BusConfigFailure.UnknownVersion;
             return false;
         }
 
-        failure = BusSlotLineCodec.DecodeSlots(lines, 1, lines[0] == KeepVersion, out var slots, out droppedRules);
+        var firstSlot = 1;
+        var scheduling = BusSchedulingMode.Default;
+        if (lines[0] == Version)
+        {
+            if (lines.Length < 2 || lines[1] is not ("S\tD" or "S\tR"))
+            {
+                failure = BusConfigFailure.MalformedLine;
+                return false;
+            }
+
+            scheduling = lines[1] == "S\tR" ? BusSchedulingMode.RoundRobin : BusSchedulingMode.Default;
+            firstSlot++;
+        }
+
+        failure = BusSlotLineCodec.DecodeSlots(lines, firstSlot, legacyKeep: false, out var slots, out droppedRules);
         if (failure != BusConfigFailure.None) return false;
-        config = BusConfig.Of(slots);
+        config = BusConfig.Of(slots, scheduling);
         return true;
     }
 

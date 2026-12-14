@@ -56,6 +56,18 @@ public static class BusScheduler
             BusSchedulingMode.Random => random.Next(count),
             _ => throw new ArgumentOutOfRangeException(nameof(mode)),
         };
+        return Ring(count, start);
+    }
+
+    /// <summary>Visits stable slot ordinals in ring order starting at the saved position.</summary>
+    public static IReadOnlyList<int> RoundRobinOrder(int count, int position)
+    {
+        if (count < 0) throw new ArgumentOutOfRangeException(nameof(count));
+        return count == 0 ? Array.Empty<int>() : Ring(count, Wrap(position, count));
+    }
+
+    private static IReadOnlyList<int> Ring(int count, int start)
+    {
         var order = new int[count];
         for (var step = 0; step < count; step++) order[step] = (start + step) % count;
         return order;

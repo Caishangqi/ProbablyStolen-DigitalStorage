@@ -30,7 +30,7 @@ public sealed class ImportBusConfigCodecTests
     }
 
     [Test]
-    public void SavedV4Text_DecodesAndEncodesToTheSameBytes()
+    public void SavedV4Text_DecodesAsSequentialAndPreservesSlotLinesOnUpgrade()
     {
         const string saved = "v4\n3\titem:77:2\t5bqX6Z2i\tB\t12ABEF\t-\t5rC05p6c\tdjE=\tdjE=\n9\t-\t-\tW\t4FA3E0\t-\t-\tdjE=\tdjE=";
 
@@ -38,30 +38,23 @@ public sealed class ImportBusConfigCodecTests
 
         Assert.That(config.Slots.Select(slot => slot.Ordinal), Is.EqualTo(new[] { 3, 9 }));
         Assert.That(config.Scheduling, Is.EqualTo(BusSchedulingMode.Default));
-        Assert.That(ImportBusConfigCodec.Encode(config), Is.EqualTo(saved));
+        Assert.That(ImportBusConfigCodec.Encode(config), Is.EqualTo("v5\nS\tD" + saved.Substring(2)));
     }
 
-    [Test]
-    public void SavedV3Text_DropsTheKeepFieldAndWritesV4()
+    [TestCase(BusSchedulingMode.Default, "D")]
+    [TestCase(BusSchedulingMode.RoundRobin, "R")]
+    public void V5_SettingsRoundTrip(BusSchedulingMode mode, string code)
     {
-        const string saved = "v3\n3\titem:77:2\t5bqX6Z2i\tB\t5\t12ABEF\t-\t5rC05p6c\tdjE=\tdjE=\n9\t-\t-\tW\t0\t4FA3E0\t-\t-\tdjE=\tdjE=";
+        var text = ImportBusConfigCodec.Encode(BusConfig.Empty.With(mode));
 
-        Assert.That(ImportBusConfigCodec.Encode(Decode(saved)), Is.EqualTo(
-            "v4\n3\titem:77:2\t5bqX6Z2i\tB\t12ABEF\t-\t5rC05p6c\tdjE=\tdjE=\n9\t-\t-\tW\t4FA3E0\t-\t-\tdjE=\tdjE="));
-    }
-
-    [TestCase("21", BusConfigFailure.ValueOutOfRange)]
-    [TestCase("x", BusConfigFailure.MalformedLine)]
-    [TestCase("05", BusConfigFailure.MalformedLine)]
-    public void SavedV3Text_StillChecksTheKeepField(string keep, BusConfigFailure expected)
-    {
-        Assert.That(Fail($"v3\n0\t-\t-\tW\t{keep}\t4FA3E0\t-\t-\tdjE=\tdjE="), Is.EqualTo(expected));
+        Assert.That(text, Is.EqualTo($"v5\nS\t{code}"));
+        Assert.That(Decode(text).Scheduling, Is.EqualTo(mode));
     }
 
     [Test]
     public void EmptyConfig_RoundTrips()
     {
-        Assert.That(ImportBusConfigCodec.Encode(BusConfig.Empty), Is.EqualTo("v4"));
+        Assert.That(ImportBusConfigCodec.Encode(BusConfig.Empty), Is.EqualTo("v5\nS\tD"));
         Assert.That(Decode("v4").Count, Is.Zero);
     }
 
@@ -99,6 +92,7 @@ public sealed class ImportBusConfigCodecTests
 
     [TestCase("v1")]
     [TestCase("v2")]
+    [TestCase("v3")]
     public void TryDecode_LegacyHeaderWithCurrentBody_RejectsLegacyFormat(string header)
     {
         var current = ImportBusConfigCodec.Encode(BusConfig.Of(new[] { FullSlot(0) }));
@@ -110,16 +104,16 @@ public sealed class ImportBusConfigCodecTests
     public void DamagedSnapshot_IsOpaqueAcrossUnrelatedEditAndCanBeReplacedOrCleared()
     {
         var original = ImportBusConfigCodec.Encode(BusConfig.Of(new[] { FullSlot(0) })).Split('\n');
-        var decoded = Decode(Replace(original, 1, 5, "broken picture"));
+        var decoded = Decode(Replace(original, 2, 5, "broken picture"));
         Assert.That(decoded.TryGet(0, out var slot), Is.True);
         Assert.That(slot.HasCustomAppearance, Is.True);
         Assert.That(slot.Appearance, Is.Null);
-        Assert.That(ImportBusConfigCodec.Encode(decoded.With(slot.With(clearName: true))).Split('\t')[5], Is.EqualTo("broken picture"));
-        Assert.That(ImportBusConfigCodec.Encode(decoded.With(slot.With(clearAppearance: true))).Split('\t')[5], Is.EqualTo("-"));
+        Assert.That(ImportBusConfigCodec.Encode(decoded.With(slot.With(clearName: true))).Split('\n')[2].Split('\t')[5], Is.EqualTo("broken picture"));
+        Assert.That(ImportBusConfigCodec.Encode(decoded.With(slot.With(clearAppearance: true))).Split('\n')[2].Split('\t')[5], Is.EqualTo("-"));
         var layer = new BusAppearanceLayer(new BusSpriteReference(BusSpriteKind.Atlas, "items", "apple"), 0, 0, 16, 16,
             0, false, false, 1, 1, 1, 1);
         var replacement = BusSlotAppearance.Create(new[] { layer })!;
-        Assert.That(ImportBusConfigCodec.Encode(decoded.With(slot.With(appearance: replacement))).Split('\t')[5], Is.EqualTo(replacement.Field));
+        Assert.That(ImportBusConfigCodec.Encode(decoded.With(slot.With(appearance: replacement))).Split('\n')[2].Split('\t')[5], Is.EqualTo(replacement.Field));
     }
 
     [Test]
@@ -138,7 +132,8 @@ public sealed class ImportBusConfigCodecTests
     [TestCase("", BusConfigFailure.UnknownVersion)]
     [TestCase("v1", BusConfigFailure.UnknownVersion)]
     [TestCase("v2", BusConfigFailure.UnknownVersion)]
-    [TestCase("v3\n", BusConfigFailure.MalformedLine)]
+    [TestCase("v5", BusConfigFailure.MalformedLine)]
+    [TestCase("v5\nS\tX", BusConfigFailure.MalformedLine)]
     [TestCase("v4\n", BusConfigFailure.MalformedLine)]
     public void UnreadableText_FailsAsAWhole(string? text, BusConfigFailure expected)
     {
@@ -161,7 +156,7 @@ public sealed class ImportBusConfigCodecTests
         Assert.That(Fail(Replace(lines, 2, 4, "12ab34")), Is.EqualTo(BusConfigFailure.MalformedLine));
         Assert.That(Fail(Replace(lines, 2, 1, "0")), Is.EqualTo(BusConfigFailure.MalformedLine));
         Assert.That(Fail(good + "\textra"), Is.EqualTo(BusConfigFailure.MalformedLine));
-        Assert.That(Fail(lines[0] + "\n" + lines[1] + "\n" + lines[1]), Is.EqualTo(BusConfigFailure.DuplicateOrdinal));
+        Assert.That(Fail(string.Join("\n", lines[0], lines[1], lines[2], lines[2])), Is.EqualTo(BusConfigFailure.DuplicateOrdinal));
     }
 
     [Test]
@@ -172,10 +167,10 @@ public sealed class ImportBusConfigCodecTests
         var outside = PartitionRuleCodec.Encode(new[] { ItemRule(18) });
         var duplicate = PartitionRuleCodec.Encode(new[] { ItemRule(3), ItemRule(3).With(ruleId: "other") });
 
-        Assert.That(Kept(Replace(line, 1, 7, B64(nineteen))), Is.EqualTo((18, 1)));
-        Assert.That(Kept(Replace(line, 1, 7, B64(outside))), Is.EqualTo((0, 1)));
-        Assert.That(Kept(Replace(line, 1, 7, B64(duplicate))), Is.EqualTo((1, 1)));
-        var global = Decode(Replace(line, 1, 8, B64(PartitionRuleCodec.Encode(new[] { StolenRule(1) })))).Slots.Single();
+        Assert.That(Kept(Replace(line, 2, 7, B64(nineteen))), Is.EqualTo((18, 1)));
+        Assert.That(Kept(Replace(line, 2, 7, B64(outside))), Is.EqualTo((0, 1)));
+        Assert.That(Kept(Replace(line, 2, 7, B64(duplicate))), Is.EqualTo((1, 1)));
+        var global = Decode(Replace(line, 2, 8, B64(PartitionRuleCodec.Encode(new[] { StolenRule(1) })))).Slots.Single();
         Assert.That(global.GlobalRules.Single().Slot, Is.Zero);
 
         static (int Kept, int Dropped) Kept(string text)
@@ -209,12 +204,12 @@ public sealed class ImportBusConfigCodecTests
     public void UnusableRules_AreDroppedAndTheGlobalRulesNumberedAgain()
     {
         var lines = ImportBusConfigCodec.Encode(BusConfig.Of(new[] { FullSlot(0) })).Split('\n');
-        var fields = lines[1].Split('\t');
+        var fields = lines[2].Split('\t');
         var globals = Encoding.UTF8.GetString(Convert.FromBase64String(fields[8])).Split('\n');
         globals[1] = "broken";
         fields[7] = B64("v9");
         fields[8] = B64(string.Join("\n", globals));
-        lines[1] = string.Join("\t", fields);
+        lines[2] = string.Join("\t", fields);
 
         Assert.That(ImportBusConfigCodec.TryDecode(string.Join("\n", lines), out var config, out _, out var dropped), Is.True);
 

@@ -196,9 +196,10 @@ public sealed class BusDraft
     public bool ToggleMode() => Kind == IOBusKind.Import && Edit(slot =>
         slot.With(mode: slot.Mode == PartitionMode.Whitelist ? PartitionMode.Blacklist : PartitionMode.Whitelist));
 
-    /// <summary>Sets the order in which an export bus works through its slots and list entries.</summary>
+    /// <summary>Sets the bus scheduling mode. Only export buses also schedule list entries.</summary>
     public bool SetScheduling(BusSchedulingMode mode) =>
-        Kind == IOBusKind.Export && !IsReadOnly && Enum.IsDefined(typeof(BusSchedulingMode), mode) && Commit(Config.With(mode));
+        !IsReadOnly && Enum.IsDefined(typeof(BusSchedulingMode), mode) &&
+        (Kind == IOBusKind.Export || mode != BusSchedulingMode.Random) && Commit(Config.With(mode));
 
     // Global rules
 

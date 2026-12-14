@@ -47,6 +47,12 @@ internal abstract class IOBusPart
     private readonly Dictionary<int, BusTargetStatus> _targets = new();
     private readonly Dictionary<int, BusTargetLoss> _losses = new();
 
+    private readonly HashSet<(BusTags Snapshot, BusTagWrite Result)> _reportedRecovery = new();
+    private BusTags? _failedRecovery;
+    private BusTags? _activeTags;
+    private bool _configRegistered;
+    private bool _interrupted;
+
     protected IOBusPart(GameItem bus, IOBusDefinition definition, BusTickManagerService service, BusConfigCache configs)
     {
         Bus = bus ?? throw new ArgumentNullException(nameof(bus));
@@ -100,29 +106,108 @@ internal abstract class IOBusPart
     internal BusFilter FilterOf(BusSlotConfig slot) => Configs.Filter(Bus, slot);
 
     /// <summary>Reads the configuration, decoding it only when the tags changed.</summary>
-    internal BusReadResult ReadConfig() => Configs.Read(Bus);
+    internal BusReadResult ReadConfig() => ReadConfig(out _);
 
-    internal BusReadResult ReadConfig(out BusTags tags) => Configs.Read(Bus, out tags);
+    internal BusReadResult ReadConfig(out BusTags tags)
+    {
+        var read = Configs.Read(Bus, out tags);
+        if ((_activeTags is { } active && !active.Equals(tags)) ||
+            (read.State == BusConfigState.RecoveryNeeded && !RecoverySaveFailed(tags)))
+            Service.QueueConfigMaintenance(this);
+        return read;
+    }
+
+    internal bool TryReadWorkConfig(out BusConfig config, out BusTags tags)
+    {
+        var read = ReadConfig(out tags);
+        config = read.Config;
+        _activeTags ??= tags;
+        if (!_activeTags.Value.Equals(tags))
+        {
+            // The caller may have taken dirty slots out of the queue before reading the config.
+            _interrupted = true;
+            Service.QueueConfigMaintenance(this);
+            return false;
+        }
+
+        if (read.State != BusConfigState.Readable || _interrupted) return false;
+        OnConfigRead(config);
+        return true;
+    }
+
+    internal void NoteConfigRegistered() => _configRegistered = true;
+
+    protected virtual void OnConfigRead(BusConfig config)
+    {
+    }
+
+    internal bool RecoverySaveFailed(BusTags tags) => _failedRecovery is { } failed && failed.Equals(tags);
+
+    internal void RetryConfigRecovery()
+    {
+        if (ReadConfig(out var tags).State == BusConfigState.RecoveryNeeded && RecoverySaveFailed(tags))
+        {
+            _failedRecovery = null;
+            Service.QueueConfigMaintenance(this);
+            Service.NotifyChanged(Bus);
+        }
+    }
+
+    internal void MaintainConfig()
+    {
+        if (IsGone)
+        {
+            Service.Detach(Bus);
+            return;
+        }
+
+        var read = Configs.Read(Bus, out var snapshot);
+        var recover = read.State == BusConfigState.RecoveryNeeded && !RecoverySaveFailed(snapshot);
+        if (!recover && !_interrupted && _activeTags is { } active && active.Equals(snapshot) &&
+            (_configRegistered || read.State != BusConfigState.Readable)) return;
+
+        ResetConfigWork(snapshot, resetLayout: read.State == BusConfigState.RecoveryNeeded);
+        if (recover)
+        {
+            var result = BusNativeState.TryRecover(Bus, Configs.Format, snapshot);
+            if (result == BusTagWrite.Failed) _failedRecovery = snapshot;
+            if ((result is BusTagWrite.Saved or BusTagWrite.Failed) && _reportedRecovery.Add((snapshot, result)))
+            {
+                // GetUniqueID can allocate an ID, so only read the existing field here.
+                var instance = Bus.uniqueId == 0 ? "unassigned" : Bus.uniqueId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                var detail = $"{LogName} instance {instance} ({read.Failure}), current format {Configs.Format.Version}.";
+                if (result == BusTagWrite.Saved) Service.Transfers.Warning("bus_config_recovered", "Saved empty settings for " + detail);
+                else Service.Transfers.Error("bus_config_recovery_failed", "Could not write or verify empty settings for " + detail);
+            }
+        }
+
+        // After the CAS, apply any newer valid config. A different bad snapshot queues another pass.
+        Configs.Read(Bus, out var latest);
+        _activeTags = latest;
+        Service.MarkAll(Bus);
+    }
 
     /// <summary>Saves a configuration and runs its slots; refused when the stored tags cannot be read.</summary>
     internal bool Save(BusTags expected, BusConfig config)
     {
         if (!BusNativeState.TryWrite(Bus, Configs.Format, expected, config)) return false;
-        // A slot may now point at another target or hold other rules, so no refill carries over.
-        Latch.Clear();
-        // Slots that lost their link stop watching their old grid now; linked ones are watched again when they run.
-        foreach (var slot in Enumerable.Range(0, Service.Layout.Stages[Service.Layout.MaxStage].SlotCount))
-            if (!config.TryGet(slot, out var stored) || stored.Target == null)
-            {
-                Service.Subscriptions.Release(Bus, slot);
-                _targets.Remove(slot);
-                _losses.Remove(slot);
-            }
+        ReadConfig(out var written);
+        if (_activeTags is not { } active || !active.Equals(written)) ResetConfigWork(written, resetLayout: false);
+        else Latch.Clear();
         Service.MarkAll(Bus);
         return true;
     }
 
     internal bool HasTags(BusTags expected) => BusNativeState.ReadTags(Bus, Configs.Format).Equals(expected);
+
+    protected bool RunConfigIsCurrent(BusTags expected)
+    {
+        if (!_interrupted && HasTags(expected)) return true;
+        // Even if the tags change back before maintenance, the interrupted run dropped its continuation.
+        _interrupted = true;
+        Service.QueueConfigMaintenance(this);
+        return false;
+    }
 
     /// <summary>Gets the target callbacks that make a slot of this bus run again.</summary>
     internal abstract BusWatchEvents WatchEvents { get; }
@@ -144,15 +229,14 @@ internal abstract class IOBusPart
     /// <summary>Marks lost targets that can resolve again.</summary>
     internal void QueueRecoverableLostTargets()
     {
-        if (!IsPlaced) return;
-        var read = ReadConfig();
-        if (read.State != BusConfigState.Readable) return;
+        if (_targets.Count == 0 || !IsPlaced) return;
+        if (!TryReadWorkConfig(out var config, out _)) return;
         var limit = AvailableSlots;
         foreach (var (ordinal, status) in _targets)
         {
             if (status != BusTargetStatus.Lost || ordinal >= limit) continue;
             if (_losses.TryGetValue(ordinal, out var loss) && loss == BusTargetLoss.SessionExpired) continue;
-            if (!read.Config.TryGet(ordinal, out var slot) || slot.Target is not { } key) continue;
+            if (!config.TryGet(ordinal, out var slot) || slot.Target is not { } key) continue;
             if (Service.Resolver.CanResolve(key, Kind)) Service.MarkDirty(this, ordinal);
         }
     }
@@ -163,8 +247,7 @@ internal abstract class IOBusPart
     internal bool CanSampleStackTarget(int ordinal, BusTargetKey key, GameInventory grid)
     {
         if (!IsUnlocked(ordinal)) return false;
-        var read = ReadConfig();
-        return read.State == BusConfigState.Readable && read.Config.TryGet(ordinal, out var slot) && slot.Target == key &&
+        return TryReadWorkConfig(out var config, out _) && config.TryGet(ordinal, out var slot) && slot.Target == key &&
             (Kind != IOBusKind.Export || !FilterOf(slot).IsEmpty) &&
             Service.Resolver.IsStackWatchTarget(key, Kind, grid);
     }
@@ -193,8 +276,7 @@ internal abstract class IOBusPart
         }
         // The shop is not simulated while the player is away; the native hopper skips the same way.
         if (MapUIManager.Instance != null && MapUIManager.Instance.IsOutside) return false;
-        var read = ReadConfig();
-        if (read.State != BusConfigState.Readable || !read.Config.TryGet(ordinal, out var found) || found.Target is not { } key ||
+        if (!TryReadWorkConfig(out var config, out _) || !config.TryGet(ordinal, out var found) || found.Target is not { } key ||
             ordinal >= AvailableSlots)
         {
             Service.Subscriptions.Release(Bus, ordinal);
@@ -229,6 +311,21 @@ internal abstract class IOBusPart
 
     /// <summary>Gets the latest results, for parts that wake slots by what they wait for.</summary>
     protected IEnumerable<KeyValuePair<int, BusRunResult>> LatestResults => _results;
+
+    private void ResetConfigWork(BusTags tags, bool resetLayout)
+    {
+        Release();
+        _results.Clear();
+        _targets.Clear();
+        _losses.Clear();
+        if (resetLayout) OnLayoutChanged();
+        else Latch.Clear();
+        Service.ClearConfigWork(this);
+        Service.NotifyChanged(Bus);
+        _activeTags = tags;
+        _configRegistered = false;
+        _interrupted = false;
+    }
 
     private void SetLoss(int ordinal, BusTargetLoss loss)
     {

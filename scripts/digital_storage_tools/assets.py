@@ -755,6 +755,8 @@ def check_content(project: Path, output: Path) -> None:
         "bus_scheduling_random",
         "bus_scheduling_default_desc",
         "bus_scheduling_round_robin_desc",
+        "bus_import_scheduling_default_desc",
+        "bus_import_scheduling_round_robin_desc",
         "bus_scheduling_random_desc",
         "bus_info_scheduling",
         "bus_slot_export_whitelist",
@@ -853,7 +855,8 @@ def check_content(project: Path, output: Path) -> None:
         "bus_state_unlinked",
         "bus_status_config_unreadable",
         "bus_status_rules_dropped",
-        "bus_status_reconfigure_legacy",
+        "bus_status_config_recovery_pending",
+        "bus_status_config_recovery_failed",
         "bus_target_tip",
     ))
     # Import bus keys (end)

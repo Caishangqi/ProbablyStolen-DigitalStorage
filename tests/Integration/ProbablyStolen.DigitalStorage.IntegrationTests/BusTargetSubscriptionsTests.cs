@@ -34,7 +34,6 @@ public sealed class BusTargetSubscriptionsTests
 
         _subscriptions.Ensure(_grid, bus, 0, ImportEvents, IOBusKind.Import);
 
-        Assert.That(_subscriptions.HookedOn(_grid), Is.EqualTo(ImportEvents));
         Assert.That(_grid.onSlotAddItemEndFunc, Is.Not.Null);
         Assert.That(_grid.onSlotChangeAmountItemFunc, Is.Not.Null);
         Assert.That(_grid.onSlotRemoveItemEndFunc, Is.Null);
@@ -86,11 +85,12 @@ public sealed class BusTargetSubscriptionsTests
         _subscriptions.Ensure(_grid, export, 0, ExportEvents, IOBusKind.Export);
 
         _subscriptions.Release(import, 0);
-        Assert.That(_subscriptions.HookedOn(_grid), Is.EqualTo(ExportEvents));
         Assert.That(_grid.onSlotAddItemEndFunc, Is.Null);
 
+        Assert.That(_grid.onSlotRemoveItemEndFunc, Is.Not.Null);
+        Assert.That(_grid.onSlotChangeAmountItemFunc, Is.Not.Null);
+
         _subscriptions.ReleaseBus(export);
-        Assert.That(_subscriptions.HookedOn(_grid), Is.EqualTo(BusWatchEvents.None));
         Assert.That(_grid.onSlotRemoveItemEndFunc, Is.Null);
         Assert.That(_grid.onSlotChangeAmountItemFunc, Is.Null);
     }

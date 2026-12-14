@@ -45,9 +45,8 @@ internal sealed class ExportBusPart : IOBusPart
         IReadOnlyList<int> slots;
         if (pass == NightPass.Full)
         {
-            var read = ReadConfig();
-            if (read.State != BusConfigState.Readable) return false;
-            slots = read.Config.Slots.Select(slot => slot.Ordinal).ToArray();
+            if (!TryReadWorkConfig(out var config, out _)) return false;
+            slots = config.Slots.Select(slot => slot.Ordinal).ToArray();
         }
         else slots = dirtySlots.ToArray();
 
@@ -78,22 +77,24 @@ internal sealed class ExportBusPart : IOBusPart
 
     private ExportBusRun? Run(IReadOnlyList<int> ordinals, int budget)
     {
-        var read = ReadConfig();
-        if (read.State != BusConfigState.Readable) return null;
+        if (!TryReadWorkConfig(out var config, out var tags)) return null;
         var inputs = new List<ExportSlotInput>();
         var policies = QuantityPolicies;
         var targets = new Dictionary<int, GameInventory>();
         foreach (var ordinal in ordinals.Distinct().OrderBy(ordinal => ordinal))
         {
-            if (!read.Config.TryGet(ordinal, out var config)) continue;
-            var filter = Configs.Filter(Bus, config);
+            if (!config.TryGet(ordinal, out var stored)) continue;
+            var filter = Configs.Filter(Bus, stored);
             if (!TryResolveSlot(ordinal, out var slot, out var grid, watchTarget: !filter.IsEmpty) || filter.IsEmpty) continue;
             inputs.Add(new ExportSlotInput(ordinal, filter, CanonicalAttributeSource.Instance, policies));
             targets[ordinal] = grid;
         }
 
-        if (inputs.Count == 0) return null;
-        var run = _strategy.Run(Bus, inputs, targets, read.Config.Scheduling, _cursor, _random, Latch, budget);
+        bool ConfigIsCurrent() => RunConfigIsCurrent(tags);
+
+        if (!ConfigIsCurrent() || inputs.Count == 0) return null;
+        var run = _strategy.Run(Bus, inputs, targets, config.Scheduling, _cursor, _random, Latch, budget, ConfigIsCurrent);
+        if (!ConfigIsCurrent()) return new ExportBusRun(run.Results, run.DidWork, false);
         foreach (var (ordinal, result) in run.Results) Record(ordinal, result);
         return run;
     }

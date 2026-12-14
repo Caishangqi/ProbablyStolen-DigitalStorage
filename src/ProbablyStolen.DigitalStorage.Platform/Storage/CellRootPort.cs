@@ -352,6 +352,7 @@ internal sealed class InventoryRootSink : IRootSink
     private readonly InventoryPolicies? _inventoryPolicies;
     private readonly long _exportRun;
     private readonly long _exportRevision;
+    private readonly Func<bool>? _exportConfigIsCurrent;
     private readonly InventoryDropTarget? _pointPlacement;
     private readonly bool _useNativeDragSearch;
     private readonly GameItemElement? _containerTarget;
@@ -374,10 +375,11 @@ internal sealed class InventoryRootSink : IRootSink
     /// fewer units than the entire root, because a merge creates no new item.
     /// </param>
     /// <param name="inventoryPolicies">The active inventory sources that can qualify derived export targets.</param>
+    /// <param name="exportConfigIsCurrent">Checks that the bus still authorizes the move before accepting a root.</param>
     internal InventoryRootSink(GameInventory destination, bool wholeRootOnly = false,
         InventoryDropTarget? pointPlacement = null, bool useNativeDragSearch = false,
         GameItemElement? containerTarget = null, IReadOnlyList<GameInventory>? itemInventories = null, TransferOperation? operation = null,
-        long? exportUnitLimit = null, InventoryPolicies? inventoryPolicies = null)
+        long? exportUnitLimit = null, InventoryPolicies? inventoryPolicies = null, Func<bool>? exportConfigIsCurrent = null)
     {
         _destination = destination ?? throw new ArgumentNullException(nameof(destination));
         _wholeRootOnly = wholeRootOnly;
@@ -385,6 +387,7 @@ internal sealed class InventoryRootSink : IRootSink
         _inventoryPolicies = inventoryPolicies;
         _exportRun = inventoryPolicies?.Run ?? 0;
         _exportRevision = inventoryPolicies?.Revision ?? 0;
+        _exportConfigIsCurrent = exportConfigIsCurrent;
         _pointPlacement = pointPlacement;
         _useNativeDragSearch = useNativeDragSearch;
         _containerTarget = containerTarget;
@@ -609,7 +612,7 @@ internal sealed class InventoryRootSink : IRootSink
     {
         if (_exportUnitLimit.HasValue) return ExportRunIsCurrent() && _exportRevision == (_inventoryPolicies?.Revision ?? 0) &&
             BusInventoryEligibility.CanReceiveExport(_destination, _inventoryPolicies) &&
-            ExportRunIsCurrent() && _exportRevision == (_inventoryPolicies?.Revision ?? 0);
+            _exportConfigIsCurrent?.Invoke() != false && ExportRunIsCurrent() && _exportRevision == (_inventoryPolicies?.Revision ?? 0);
         return _containerTarget == null
             ? InventoryDropTarget.IsUsable(_destination, null)
             : InventoryDropTarget.IsItemTargetUsable(_containerTarget, _itemInventories);

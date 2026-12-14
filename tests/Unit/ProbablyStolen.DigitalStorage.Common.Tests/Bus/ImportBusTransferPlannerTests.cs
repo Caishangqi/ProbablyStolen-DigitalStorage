@@ -58,6 +58,22 @@ public sealed class ImportBusTransferPlannerTests
     }
 
     [Test]
+    public void BlacklistedRuinedMachineNeverEntersRefusalOrQuantityPlanning()
+    {
+        const string machine = "ruined_machine_small";
+        var slot = BusSlotConfig.New(0).With(mode: PartitionMode.Blacklist,
+            itemRules: new[] { PartitionRule.ForSample("exclude", 0, new ItemKey(machine)) });
+        var filter = new BusFilter(IOBusKind.Import, slot, CanonicalAttributeSource.Instance);
+        var plan = Plan(new[] { Root("excluded", machine, 45), Root("allowed", "apple", 1) },
+            Limits(new BusQuantityPolicyBuilder { TransferChunk = 1 }), filter,
+            root => root == "excluded" ? throw new AssertionException("excluded root planned") : null);
+
+        Assert.That(Units(plan), Is.EqualTo(new[] { ("allowed", 1) }));
+        Assert.That(plan.RefusedUnits + plan.HeldUnits, Is.Zero);
+        Assert.That(plan.ChunkCut, Is.False);
+    }
+
+    [Test]
     public void FloorZero_MovesEveryEligibleItemInOrder()
     {
         Assert.That(Plan(0, Root("a", "apple", 1), Root("b", "pear", 3), Root("c", "apple", 2)), Is.EqualTo(new[] { "a", "b", "c" }));

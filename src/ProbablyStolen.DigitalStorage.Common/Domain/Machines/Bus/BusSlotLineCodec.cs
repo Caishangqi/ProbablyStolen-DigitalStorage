@@ -12,9 +12,7 @@ public enum BusConfigFailure
 {
     /// <summary>The configuration was read.</summary>
     None,
-    /// <summary>The schema tag names a version this build does not know.</summary>
-    UnknownSchema,
-    /// <summary>Only one of the schema and data tags is present.</summary>
+    /// <summary>The configuration data tag is absent or disabled.</summary>
     MissingTag,
     /// <summary>The data text starts with an unknown format version.</summary>
     UnknownVersion,

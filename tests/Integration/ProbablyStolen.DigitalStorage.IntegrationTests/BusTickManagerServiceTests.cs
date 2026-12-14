@@ -625,13 +625,13 @@ public sealed class BusTickManagerServiceTests
         return item;
     }
 
-    private static BusTickManagerService Create(IoPortTransferFixture fixture, BusTargetResolver targets)
+    private static BusTickManagerService Create(IoPortTransferFixture fixture, BusTargetResolver targets, List<string>? logs = null)
     {
         var categories = new LogCategories();
         var category = categories.Register("log_bus_test", null, "bus test", LogVerbosity.Warning, true);
         categories.Freeze();
         var logger = new DiagnosticLogger(categories,
-            _ => new LogCategorySettings(true, LogVerbosity.Warning), (_, line) => Assert.Fail(line));
+            _ => new LogCategorySettings(true, LogVerbosity.Warning), (_, line) => { if (logs == null) Assert.Fail(line); else logs.Add(line); });
         return new BusTickManagerService(new GridNetworkPowerCoordinator { Storage = fixture.Storage }, fixture.Scanner, targets,
             BuiltinBusLayouts.Create(), new CategoryLog(logger, category), fixture.NetworkEvents, fixture.Events, TimeSpan.FromMinutes(1));
     }
@@ -677,6 +677,546 @@ public sealed class BusTickManagerServiceTests
         buses.OnFrame();
         Assert.That(link.Targets[0], Is.EqualTo(BusTargetStatus.Lost));
         Assert.That(native.Targets[0], Is.EqualTo(BusTargetStatus.Connected));
+    }
+
+    [TestCase(IOBusKind.Import, "v1", "v5\nS\tD")]
+    [TestCase(IOBusKind.Import, "v2", "v5\nS\tD")]
+    [TestCase(IOBusKind.Import, "v3", "v5\nS\tD")]
+    [TestCase(IOBusKind.Import, null, "v5\nS\tD")]
+    [TestCase(IOBusKind.Import, "v5\nS\tX", "v5\nS\tD")]
+    [TestCase(IOBusKind.Export, "e9\nprivate content", "e2\nS\tD")]
+    [TestCase(IOBusKind.Export, "e2\nS\tD\nbroken", "e2\nS\tD")]
+    public void RecoveryClearsRuntimeStateAndWritesOnlyMainTagAfterDecoding(IOBusKind kind, string? invalid, string current)
+    {
+        using var fixture = new IoPortTransferFixture();
+        var targets = CreateTargets();
+        var logs = new List<string>();
+        using var buses = Create(fixture, targets, logs);
+        var grid = new GameGridInventory();
+        var definition = kind == IOBusKind.Import ? IOBusDefinition.Import : IOBusDefinition.Export;
+        IBusTagFormat format = kind == IOBusKind.Import ? ImportBusTagFormat.Instance : ExportBusTagFormat.Instance;
+        var part = Attach(buses, targets, fixture, definition, 50, grid, fixture.AddTerminal(), "apple");
+        var key = BusTargetKey.NamedInventory("target-50");
+        buses.MarkAll(part.Bus);
+        buses.OnFrame();
+        Assert.That(part.Results, Is.Not.Empty);
+        Assert.That(grid.onSlotChangeAmountItemFunc, Is.Not.Null);
+        Assert.That(buses.Links.LinkedTo(key, kind), Is.Not.Empty);
+        var unrelated = part.Bus.state.GetTag("unrelated").SetString("preserved").Enable();
+        if (format.SchemaTag is { } schema) part.Bus.state.GetTag(schema).SetInt(3).Enable();
+        if (invalid == null) part.Bus.state.dict.Remove(format.DataTag);
+        else part.Bus.state.GetTag(format.DataTag).SetString(invalid).Enable();
+        var writes = new List<string>();
+        part.Bus.BeforeTagWrite = writes.Add;
+        var notifications = 0;
+        buses.Changed += bus => { if (ReferenceEquals(bus, part.Bus)) notifications++; };
+        buses.MarkDirty(part, 0);
+        SaveManager.IsDecoding = true;
+        try
+        {
+            var read = part.ReadConfig();
+            Assert.That((read.State, read.Config.Count), Is.EqualTo((BusConfigState.RecoveryNeeded, 0)));
+            buses.OnFrame();
+            buses.OnNightWindow(3);
+            Assert.That(writes, Is.Empty);
+        }
+        finally { SaveManager.IsDecoding = false; }
+
+        buses.OnFrame();
+
+        Assert.That(writes, Is.EqualTo(new[] { format.DataTag }));
+        Assert.That(part.Bus.state.GetTag(format.DataTag).GetString(), Is.EqualTo(current));
+        Assert.That(unrelated.GetString(), Is.EqualTo("preserved"));
+        if (format.SchemaTag is { } legacy) Assert.That(part.Bus.state.GetTag(legacy).GetInt(), Is.EqualTo(3));
+        Assert.That(part.Targets, Is.Empty);
+        Assert.That(part.Results, Is.Empty);
+        Assert.That(grid.onSlotChangeAmountItemFunc, Is.Null);
+        Assert.That(buses.Links.LinkedTo(key, kind), Is.Empty);
+        Assert.That(notifications, Is.EqualTo(1));
+        Assert.That(logs, Has.Exactly(1).Matches<string>(line => line.Contains("WARNING", StringComparison.OrdinalIgnoreCase) &&
+            line.Contains("bus_config_recovered") && line.Contains(current.Substring(0, 2)) && line.Contains("instance 50")));
+        Assert.That(logs.Single(), Does.Not.Contain("private content"));
+
+        part.ReadConfig(out var tags);
+        var slot = BusSlotConfig.New(0).With(target: key, itemRules: new[] { PartitionRule.ForSample("apple", 0, new ItemKey("apple")) });
+        Assert.That(part.Save(tags, BusConfig.Of(new[] { slot })), Is.True);
+        buses.OnFrame();
+        Assert.That(grid.onSlotChangeAmountItemFunc, Is.Not.Null);
+        Assert.That(buses.Links.LinkedTo(key, kind), Is.Not.Empty);
+    }
+
+    [Test]
+    public void RecoveryFailureIsIdleUntilExplicitRetryAndLogsEachOutcomeOnce()
+    {
+        using var fixture = new IoPortTransferFixture();
+        var targets = CreateTargets();
+        var logs = new List<string>();
+        using var buses = Create(fixture, targets, logs);
+        var format = ImportBusTagFormat.Instance;
+        var part = Attach(buses, targets, fixture, IOBusDefinition.Import, 50, new GameGridInventory(), null);
+        part.Bus.state.GetTag(format.DataTag).SetString("private corrupt text");
+        var attempts = 0;
+        part.Bus.BeforeTagWrite = _ => { attempts++; throw new InvalidOperationException("private write exception"); };
+        part.ReadConfig();
+        buses.OnFrame();
+        Assert.That(part.ReadConfig(out var tags).Config.Count, Is.Zero);
+        Assert.That(part.RecoverySaveFailed(tags), Is.True);
+        buses.OnFrame();
+        Assert.That(attempts, Is.EqualTo(1));
+        Assert.That(part.Save(tags, BusConfig.Of(new[] { BusSlotConfig.New(0) })), Is.False);
+        part.RetryConfigRecovery();
+        buses.OnFrame();
+        Assert.That(attempts, Is.EqualTo(2));
+        Assert.That(logs, Has.Count.EqualTo(1));
+        Assert.That(logs[0], Does.Contain("bus_config_recovery_failed").And.Not.Contain("private"));
+
+        part.Bus.BeforeTagWrite = null;
+        part.RetryConfigRecovery();
+        buses.OnFrame();
+        Assert.That(part.ReadConfig().State, Is.EqualTo(BusConfigState.Readable));
+        Assert.That(logs, Has.Count.EqualTo(2));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void RecoveryRechecksTheLatestSnapshotBeforeWriting(bool newerIsValid)
+    {
+        using var fixture = new IoPortTransferFixture();
+        var targets = CreateTargets();
+        var logs = new List<string>();
+        using var buses = Create(fixture, targets, logs);
+        var part = Attach(buses, targets, fixture, IOBusDefinition.Import, 50, new GameGridInventory(), null);
+        var tag = part.Bus.state.GetTag(ImportBusTagFormat.Instance.DataTag);
+        tag.SetString("v9");
+        part.ReadConfig();
+        var latest = newerIsValid ? "v4" : "v5\nS\tX";
+        tag.SetString(latest);
+        var before = part.Bus.TagWrites;
+
+        buses.OnFrame();
+
+        Assert.That(part.Bus.TagWrites - before, Is.EqualTo(newerIsValid ? 0 : 1));
+        Assert.That(tag.GetString(), Is.EqualTo(newerIsValid ? latest : "v5\nS\tD"));
+        Assert.That(logs.Count, Is.EqualTo(newerIsValid ? 0 : 1));
+        if (!newerIsValid) Assert.That(logs[0], Does.Contain(nameof(BusConfigFailure.MalformedLine)));
+    }
+
+    [Test]
+    public void RecoveryCasConflictSchedulesNewValidSlotsWithoutWriting()
+    {
+        using var fixture = new IoPortTransferFixture();
+        var targets = CreateTargets();
+        using var buses = Create(fixture, targets);
+        var source = new GameGridInventory();
+        var part = Attach(buses, targets, fixture, IOBusDefinition.Import, 50, source, fixture.AddTerminal(), "apple");
+        var format = ImportBusTagFormat.Instance;
+        var slot = part.ReadConfig().Config.Slots.Single().With(ordinal: 7);
+        var latest = format.Encode(BusConfig.Of(new[] { slot }));
+        var tag = part.Bus.state.GetTag(format.DataTag).SetString("invalid");
+        part.ReadConfig();
+        var reads = 0;
+        tag.ReadString = () =>
+        {
+            if (++reads == 2) tag.SetString(latest);
+            return tag.valueString;
+        };
+        var writes = part.Bus.TagWrites;
+        var item = new GameItem("apple") { uniqueId = 100 };
+        source.Place(item);
+
+        buses.OnFrame();
+
+        Assert.That(tag.GetString(), Is.EqualTo(latest));
+        Assert.That(part.Bus.TagWrites, Is.EqualTo(writes));
+        Assert.That(fixture.Roots(fixture.DriveCell!), Is.EqualTo(new[] { item }));
+        Assert.That(part.Results.Keys, Is.EqualTo(new[] { 7 }));
+    }
+
+    [Test]
+    public void PostLoadConfigMaintenanceCapsChecksAndWritesWithoutBlockingReadyWork()
+    {
+        using var fixture = new IoPortTransferFixture();
+        var targets = CreateTargets();
+        var logs = new List<string>();
+        using var buses = Create(fixture, targets, logs);
+        var terminal = fixture.AddTerminal();
+        var ready = Attach(buses, targets, fixture, IOBusDefinition.Import, 49, new GameGridInventory(), terminal, "apple");
+        buses.MarkAll(ready.Bus);
+        var format = ImportBusTagFormat.Instance;
+        var writes = new List<int>();
+        var cap = BusTickManagerService.ConfigsPerMaintenancePass;
+        var reads = new int[cap + 1];
+        var pending = Enumerable.Range(0, cap + 1).Select(index =>
+        {
+            var part = Attach(buses, targets, fixture, IOBusDefinition.Import, 50 + index, new GameGridInventory(), null);
+            var tag = part.Bus.state.GetTag(format.DataTag).SetString("invalid");
+            tag.ReadString = () => { reads[index]++; return tag.valueString; };
+            part.Bus.BeforeTagWrite = _ => writes.Add(index);
+            return part;
+        }).ToArray();
+        buses.QueuePostLoad();
+        buses.NotifyTargetsMayRecover();
+
+        buses.OnFrame();
+
+        // The ready bus takes one maintenance check and still runs its dirty slot in the same frame.
+        Assert.That(ready.Results.Keys, Is.EqualTo(new[] { 0 }));
+        Assert.That(writes, Is.EqualTo(Enumerable.Range(0, cap - 1)));
+        Assert.That(reads.Skip(cap - 1), Is.All.Zero);
+        Assert.That(pending.Last().ReadConfig().Config.Count, Is.Zero);
+        Assert.That(pending.Last().Results, Is.Empty);
+
+        buses.OnFrame();
+        buses.OnFrame();
+
+        Assert.That(writes, Is.EqualTo(Enumerable.Range(0, cap + 1)));
+        Assert.That(logs, Has.Count.EqualTo(cap + 1));
+    }
+
+    [TestCase(IOBusKind.Import)]
+    [TestCase(IOBusKind.Export)]
+    public void RestoringTagsBeforeMaintenanceReschedulesWorkRejectedDuringTheChange(IOBusKind kind)
+    {
+        using var fixture = new IoPortTransferFixture();
+        var targets = CreateTargets();
+        using var buses = Create(fixture, targets);
+        using var hooks = NativeItemTagHooks.Attach(fixture.Events, () => SaveManager.IsDecoding);
+        var terminal = fixture.AddTerminal();
+        var grid = new GameGridInventory(4, 4);
+        grid.SlotSearch = item => new SlotMarker(grid, item);
+        var import = kind == IOBusKind.Import;
+        var definition = import ? IOBusDefinition.Import : IOBusDefinition.Export;
+        var part = Attach(buses, targets, fixture, definition, 50, grid, terminal, "apple");
+        var original = part.ReadConfig(out var tags).Config;
+        IBusTagFormat format = import ? ImportBusTagFormat.Instance : ExportBusTagFormat.Instance;
+        buses.MarkAll(part.Bus);
+        for (var index = 0; index < BusTickManagerService.ConfigsPerMaintenancePass; index++)
+            buses.QueueConfigMaintenance(Attach(buses, targets, fixture, definition, 51 + index, new GameGridInventory(), null));
+
+        GameItem apple;
+        if (import)
+        {
+            apple = new GameItem("apple") { uniqueId = 100 };
+            grid.Place(apple);
+        }
+        else apple = Put(terminal, fixture, "apple");
+
+        WriteTags(format.Encode(BusConfig.Empty));
+        buses.OnFrame();
+        Assert.That(part.Results, Is.Empty);
+        Assert.That(grid.childItems.Contains(apple), Is.EqualTo(import));
+
+        WriteTags(tags.Data!);
+        buses.OnFrame();
+        Assert.That(part.Results[0].MovedUnits, Is.EqualTo(1));
+        Assert.That(grid.childItems.Contains(apple), Is.EqualTo(!import));
+        Assert.That(buses.Links.LinkedTo(original.Slots.Single().Target!.Value, kind), Is.Not.Empty);
+
+        void WriteTags(string text)
+        {
+            part.Bus.ModifyTag(format.DataTag, tag => tag.SetString(text).Enable());
+            NativeItemTagHooks.TagWritten(part.Bus);
+        }
+    }
+
+    [Test]
+    public void OverflowProbeBeforePostLoadMaintenanceDoesNotSkipInitialImportScheduling()
+    {
+        using var fixture = new IoPortTransferFixture();
+        var targets = CreateTargets();
+        using var buses = Create(fixture, targets);
+        var terminal = fixture.AddTerminal();
+        var cap = BusTickManagerService.ConfigsPerMaintenancePass;
+        for (var index = 0; index < cap; index++)
+            Attach(buses, targets, fixture, IOBusDefinition.Import, 50 + index, new GameGridInventory(), null);
+        var grid = new GameGridInventory();
+        var part = Attach(buses, targets, fixture, IOBusDefinition.Import, 50 + cap, grid, terminal, "apple");
+        var target = part.ReadConfig().Config.Slots.Single().Target!.Value;
+        var apple = new GameItem("apple") { uniqueId = 100 };
+        grid.Place(apple);
+        buses.QueuePostLoad();
+        buses.OnFrame();
+        Assert.That(buses.Links.LinkedTo(target, IOBusKind.Import), Is.Empty);
+
+        var overflow = new GameItem("apple") { uniqueId = 101 };
+        Assert.That(buses.RouteOverflow(new GameGridInventory(), overflow), Is.EqualTo(OverflowOutcome.PendingFallback));
+        Assert.That(apple.parentInventory, Is.SameAs(grid));
+
+        buses.OnFrame();
+        Assert.That(buses.Links.LinkedTo(target, IOBusKind.Import), Is.Not.Empty);
+        Assert.That(fixture.Roots(fixture.DriveCell!), Is.EqualTo(new[] { apple }));
+    }
+
+    [Test]
+    public void BlacklistedRuinedMachineDoesNotSpendTheImportBatchOrCountAsStuck()
+    {
+        using var fixture = new IoPortTransferFixture();
+        var targets = CreateTargets();
+        using var buses = Create(fixture, targets);
+        var grid = new GameGridInventory();
+        var part = Attach(buses, targets, fixture, IOBusDefinition.Import, 50, grid, fixture.AddTerminal(), "ruined_machine_small");
+        var read = part.ReadConfig(out var tags);
+        Assert.That(part.Save(tags, read.Config.With(read.Config.Slots.Single().With(mode: PartitionMode.Blacklist))), Is.True);
+        var excluded = Enumerable.Range(100, ImportBusPart.BatchSize).Select(id => new GameItem("ruined_machine_small")
+        {
+            uniqueId = id,
+            RemovalProbe = () => throw new AssertionException("excluded removal probe"),
+        }).ToArray();
+        var refused = new GameItem("apple") { uniqueId = 200, RemovalProbe = () => false };
+        var allowed = new GameItem("pear") { uniqueId = 201 };
+        foreach (var item in excluded) grid.Place(item);
+        grid.Place(refused);
+        grid.Place(allowed);
+
+        part.DoBusWork(new[] { 0 }, () => true);
+
+        Assert.That(fixture.Roots(fixture.DriveCell!), Is.EqualTo(new[] { allowed }));
+        Assert.That(grid.childItems, Is.EqualTo(excluded.Append(refused)));
+        Assert.That(part.Results[0].MovedUnits, Is.EqualTo(1));
+        Assert.That(part.Results[0].StuckUnits, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void InputRoundRobinUsesLayoutOrdinalsAfterProgressAndBudgetCuts()
+    {
+        using var fixture = new IoPortTransferFixture();
+        var targets = CreateTargets();
+        using var buses = Create(fixture, targets);
+        var grid = new GameGridInventory();
+        var part = Attach(buses, targets, fixture, IOBusDefinition.Import, 50, grid, fixture.AddTerminal(), "apple");
+        var read = part.ReadConfig(out var tags);
+        var first = read.Config.Slots.Single();
+        var ordinals = new[] { 0, 2, 7, 11 };
+        foreach (var ordinal in ordinals.Skip(1))
+            targets.Registry.Targets.Add(Target(ordinal), new GameGridInventory());
+        var config = BusConfig.Of(ordinals.Select(ordinal => first.With(ordinal: ordinal, target: Target(ordinal))), BusSchedulingMode.RoundRobin);
+        Assert.That(part.Save(tags, config), Is.True);
+        var visited = new List<BusTargetKey>();
+        targets.Registry.Resolving = key => { if (!visited.Contains(key)) visited.Add(key); };
+
+        // A zero-attempt cut leaves the cursor unmoved and returns all marked slots in visit order.
+        Assert.That(part.DoBusWork(new[] { 11, 7 }, () => false).Again, Is.EqualTo(new[] { 7, 11 }));
+        var checks = 0;
+        var cut = part.DoBusWork(new[] { 11, 7, 2 }, () => checks++ == 0);
+        Assert.That(visited, Is.EqualTo(new[] { Target(2) }));
+        Assert.That(cut.DidWork, Is.False);
+        Assert.That(cut.Again, Is.EqualTo(new[] { 7, 11 }));
+
+        // The sparse dirty set changes. A full zero-progress visit leaves the cursor after 2.
+        Visit(new[] { 11, 0, 7 }, 7, 11, 0);
+        grid.Place(new GameItem("apple") { uniqueId = 100 });
+        Visit(new[] { 7, 0 }, 7, 0);
+        Visit(new[] { 7, 0, 2 }, 2, 7, 0);
+        part.OnLayoutChanged();
+        Visit(new[] { 7, 0, 2 }, 0, 2, 7);
+        part.ReadConfig(out tags);
+        Assert.That(part.Save(tags, config.With(BusSchedulingMode.Default)), Is.True);
+        Visit(new[] { 7, 0, 2 }, 7, 0, 2);
+        part.ReadConfig(out tags);
+        Assert.That(part.Save(tags, config), Is.True);
+        Visit(new[] { 7, 0, 2 }, 0, 2, 7);
+
+        BusTargetKey Target(int ordinal) => BusTargetKey.NamedInventory(ordinal == 0 ? "target-50" : $"slot-{ordinal}");
+        void Visit(int[] dirty, params int[] expected)
+        {
+            visited.Clear();
+            part.DoBusWork(dirty, () => true);
+            Assert.That(visited, Is.EqualTo(expected.Select(Target)));
+        }
+    }
+
+    [Test]
+    public void InputRoundRobinBudgetCutAfterDowngradedSlotKeepsEligibleProgress()
+    {
+        using var fixture = new IoPortTransferFixture();
+        var targets = CreateTargets();
+        using var buses = Create(fixture, targets);
+        var grid = new GameGridInventory();
+        var part = Attach(buses, targets, fixture, IOBusDefinition.Import, 50, grid, fixture.AddTerminal(), "apple");
+        var first = part.ReadConfig(out var tags).Config.Slots.Single();
+        var retained = new GameGridInventory();
+        var ordinals = new[] { 0, 7, 11, 16, 17 };
+        foreach (var ordinal in ordinals.Skip(1))
+            targets.Registry.Targets.Add(Target(ordinal), ordinal == 16 ? retained : new GameGridInventory());
+        var modules = new GameGridInventory();
+        var expansion = new GameItem(BusModuleFactory.SlotExpansionId);
+        modules.Place(expansion);
+        part.Bus.ModuleInventory = modules;
+        var config = BusConfig.Of(ordinals.Select(ordinal => first.With(ordinal: ordinal, target: Target(ordinal))), BusSchedulingMode.RoundRobin);
+        Assert.That(part.Save(tags, config), Is.True);
+        part.DoBusWork(new[] { 16 }, () => true);
+        Assert.That(retained.onSlotChangeAmountItemFunc, Is.Not.Null);
+
+        modules.Expel(expansion);
+        part.OnLayoutChanged();
+        var visited = new List<BusTargetKey>();
+        targets.Registry.Resolving = key => visited.Add(key);
+        var checks = 0;
+        var cut = part.DoBusWork(new[] { 16, 17, 7 }, () => checks++ < 2);
+        Assert.That(cut.Again, Is.EqualTo(new[] { 17 }));
+        Assert.That(visited, Is.EqualTo(new[] { Target(7) }));
+        Assert.That(retained.onSlotChangeAmountItemFunc, Is.Null);
+        Assert.That(part.ReadConfig().Config.Slots.Select(slot => slot.Ordinal), Is.EqualTo(ordinals));
+
+        visited.Clear();
+        part.DoBusWork(new[] { 7, 17, 0, 11 }, () => true);
+        Assert.That(visited, Is.EqualTo(new[] { Target(11), Target(0), Target(7) }));
+
+        BusTargetKey Target(int ordinal) => ordinal == 0 ? first.Target!.Value : BusTargetKey.NamedInventory($"slot-{ordinal}");
+    }
+
+    [Test]
+    public void InputNightRoundRobinStartsAfterLastSuccessfulConnectionAndKeepsTheLastWindow()
+    {
+        using var fixture = new IoPortTransferFixture();
+        var targets = CreateTargets();
+        using var buses = Create(fixture, targets);
+        var first = new GameGridInventory();
+        var second = new GameGridInventory();
+        var part = Attach(buses, targets, fixture, IOBusDefinition.Import, 50, first, fixture.AddTerminal(), "apple");
+        var read = part.ReadConfig(out var tags);
+        var slot = read.Config.Slots.Single();
+        var other = BusTargetKey.NamedInventory("second");
+        targets.Registry.Targets.Add(other, second);
+        Assert.That(part.Save(tags, BusConfig.Of(new[] { slot, slot.With(ordinal: 3, target: other) }, BusSchedulingMode.RoundRobin)), Is.True);
+        var firstItem = new GameItem("apple") { uniqueId = 101 };
+        first.Place(firstItem);
+        buses.OnNightWindow(1);
+        Assert.That(firstItem.parentInventory, Is.SameAs(first));
+        buses.OnNightWindow(3);
+        Assert.That(fixture.Roots(fixture.DriveCell!), Does.Contain(firstItem));
+
+        var visited = new List<BusTargetKey>();
+        targets.Registry.Resolving = key => { if (!visited.Contains(key)) visited.Add(key); };
+        buses.OnNightWindow(3);
+        Assert.That(visited, Is.EqualTo(new[] { other, slot.Target!.Value }));
+    }
+
+    [TestCase(IOBusKind.Import)]
+    [TestCase(IOBusKind.Export)]
+    public void ValidConfigDuringMoveStopsOldSlotsAndSchedulesCurrentOnes(IOBusKind kind)
+    {
+        using var fixture = new IoPortTransferFixture();
+        var targets = CreateTargets();
+        using var buses = Create(fixture, targets);
+        using var hooks = NativeItemTagHooks.Attach(fixture.Events, () => SaveManager.IsDecoding);
+        var oldGrid = new GameGridInventory(4, 4);
+        var newGrid = new GameGridInventory(4, 4);
+        newGrid.SlotSearch = item => new SlotMarker(newGrid, item);
+        var newKey = BusTargetKey.NamedInventory("new-target");
+        targets.Registry.Targets.Add(newKey, newGrid);
+        var terminal = fixture.AddTerminal();
+        var import = kind == IOBusKind.Import;
+        var part = Attach(buses, targets, fixture, import ? IOBusDefinition.Import : IOBusDefinition.Export, 50, oldGrid, terminal, "apple");
+        var oldSlot = part.ReadConfig().Config.Slots.Single();
+        var newSlot = oldSlot.With(ordinal: 7, target: newKey,
+            itemRules: new[] { PartitionRule.ForSample("pear", 0, new ItemKey("pear")) });
+        IBusTagFormat format = import ? ImportBusTagFormat.Instance : ExportBusTagFormat.Instance;
+        var replacement = format.Encode(BusConfig.Of(new[] { newSlot }));
+        var oldAttempts = 0;
+        void Replace()
+        {
+            oldAttempts++;
+            part.Bus.ModifyTag(format.DataTag, tag => tag.SetString(replacement).Enable());
+            NativeItemTagHooks.TagWritten(part.Bus);
+            NativeItemTagHooks.TagWritten(part.Bus);
+        }
+
+        GameItem first;
+        GameItem second;
+        GameItem pear;
+        if (import)
+        {
+            first = new GameItem("apple") { uniqueId = 100 };
+            second = new GameItem("apple") { uniqueId = 101, modifiedShape = new GridShape(1, 0) };
+            oldGrid.Place(first);
+            oldGrid.Place(second);
+            pear = new GameItem("pear") { uniqueId = 102 };
+            newGrid.Place(pear);
+            oldGrid.AfterExpel = _ => Replace();
+        }
+        else
+        {
+            first = Put(terminal, fixture, "apple");
+            second = Put(terminal, fixture, "apple");
+            pear = Put(terminal, fixture, "pear");
+            oldGrid.SlotSearch = item => { Replace(); return new SlotMarker(oldGrid, item); };
+        }
+
+        var writes = part.Bus.TagWrites;
+        buses.MarkAll(part.Bus);
+        buses.OnFrame();
+        Assert.That(oldAttempts, Is.EqualTo(1));
+        Assert.That(OldItems(), Does.Contain(first).And.Contain(second));
+        Assert.That(newGrid.childItems.Contains(pear), Is.EqualTo(import));
+        var notifications = 0;
+        buses.Changed += item => { if (ReferenceEquals(part.Bus, item)) notifications++; };
+
+        buses.OnFrame();
+
+        Assert.That(notifications, Is.EqualTo(1));
+        Assert.That(oldGrid.onSlotChangeAmountItemFunc, Is.Null);
+        Assert.That(newGrid.onSlotChangeAmountItemFunc, Is.Not.Null);
+        Assert.That(buses.Links.LinkedTo(oldSlot.Target!.Value, kind), Is.Empty);
+        Assert.That(buses.Links.LinkedTo(newKey, kind), Is.Not.Empty);
+        Assert.That(part.Results.Keys, Is.EqualTo(new[] { 7 }));
+        Assert.That(part.Results[7].MovedUnits, Is.EqualTo(1));
+        Assert.That(newGrid.childItems.Contains(pear), Is.EqualTo(!import));
+        Assert.That(OldItems(), Does.Contain(first).And.Contain(second));
+        Assert.That(part.Bus.TagWrites, Is.EqualTo(writes + 1));
+
+        // Unrelated tag saves do not clear the current result or schedule another run.
+        part.Bus.ModifyTag("unrelated", tag => tag.Enable());
+        NativeItemTagHooks.TagWritten(part.Bus);
+        buses.OnFrame();
+        Assert.That(notifications, Is.EqualTo(1));
+        Assert.That(part.Results[7].MovedUnits, Is.EqualTo(1));
+        Assert.That(oldAttempts, Is.EqualTo(1));
+
+        IEnumerable<GameItem> OldItems() => import ? oldGrid.childItems : fixture.Roots(fixture.DriveCell!);
+    }
+
+    [TestCase(IOBusKind.Import)]
+    [TestCase(IOBusKind.Export)]
+    public void BadConfigDuringMovePreservesOwnershipAndStopsLaterCandidates(IOBusKind kind)
+    {
+        using var fixture = new IoPortTransferFixture();
+        var targets = CreateTargets();
+        var logs = new List<string>();
+        using var buses = Create(fixture, targets, logs);
+        var grid = new GameGridInventory(4, 4);
+        var terminal = fixture.AddTerminal();
+        var import = kind == IOBusKind.Import;
+        var part = Attach(buses, targets, fixture, import ? IOBusDefinition.Import : IOBusDefinition.Export, 50, grid, terminal, "apple");
+        var tag = import ? ImportBusTagFormat.Instance.DataTag : ExportBusTagFormat.Instance.DataTag;
+        void Corrupt() => part.Bus.state.GetTag(tag).SetString("invalid");
+        GameItem first;
+        GameItem second;
+        if (import)
+        {
+            first = new GameItem("apple") { uniqueId = 100 };
+            second = new GameItem("apple") { uniqueId = 101, modifiedShape = new GridShape(1, 0) };
+            grid.Place(first);
+            grid.Place(second);
+            grid.AfterExpel = _ => Corrupt();
+        }
+        else
+        {
+            first = Put(terminal, fixture, "apple");
+            second = Put(terminal, fixture, "apple");
+            grid.SlotSearch = item => { Corrupt(); return new SlotMarker(grid, item); };
+        }
+
+        buses.MarkAll(part.Bus);
+        buses.OnFrame();
+
+        Assert.That(import ? grid.childItems.AsEnumerable() : fixture.Roots(fixture.DriveCell!), Is.EquivalentTo(new[] { first, second }));
+        Assert.That(import ? fixture.Roots(fixture.DriveCell!) : grid.childItems.AsEnumerable(), Is.Empty);
+        Assert.That(part.ReadConfig().State, Is.EqualTo(BusConfigState.RecoveryNeeded));
+        buses.OnFrame();
+        Assert.That(part.ReadConfig().State, Is.EqualTo(BusConfigState.Readable));
+        Assert.That(part.Targets, Is.Empty);
+        Assert.That(part.Results, Is.Empty);
     }
 
     private sealed class ProtectedGrid : GameGridInventory { }

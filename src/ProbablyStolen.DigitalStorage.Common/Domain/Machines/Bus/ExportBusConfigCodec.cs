@@ -8,7 +8,7 @@ namespace ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 /// <summary>Export settings use e2. Earlier e1 settings still load with their Keep value discarded.</summary>
 public static class ExportBusConfigCodec
 {
-    private const string Version = "e2";
+    internal const string Version = "e2";
     private const string KeepVersion = "e1";
     private const string SettingsPrefix = "S\t";
 

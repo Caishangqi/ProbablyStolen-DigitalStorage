@@ -98,9 +98,6 @@ internal sealed class BusTargetSubscriptions
         _stackRevision++;
     }
 
-    /// <summary>Gets the callbacks currently hooked on a grid, for checking that releasing leaves none behind.</summary>
-    internal BusWatchEvents HookedOn(GameInventory grid) => _grids.TryGetValue(grid, out var watch) ? watch.Hooked : BusWatchEvents.None;
-
     internal void MarkImports(GameInventory grid)
     {
         if (_scope.Running || !_grids.TryGetValue(grid, out var watch)) return;

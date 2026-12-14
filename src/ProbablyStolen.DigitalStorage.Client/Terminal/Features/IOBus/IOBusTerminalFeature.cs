@@ -43,8 +43,7 @@ public interface IIOBusTerminalPlatform
 /// <summary>
 /// A bus window's registry: the overview with the module button on the left and slot actions on the right, the
 /// configuration page with its global rule button on the left and rule actions on the right, and the rule page. An
-/// import bus adds a list mode button to the configuration page; an export bus, which only has whitelists, adds a
-/// scheduling button to the overview instead. Every page returns through the back button on the left dock.
+/// import bus adds a list mode button to the configuration page. Both buses have a scheduling button on the overview. Every page returns through the back button on the left dock.
 /// </summary>
 public static class IOBusTerminalFeature
 {
@@ -63,7 +62,7 @@ public static class IOBusTerminalFeature
     /// <summary>The add-global-rule button id on the configuration page.</summary>
     public const string AddGlobalActionId = "import_bus.add_global";
 
-    /// <summary>The scheduling button id on an export bus overview.</summary>
+    /// <summary>The scheduling button id on a bus overview.</summary>
     public const string SchedulingActionId = "io_bus.scheduling";
 
     /// <summary>The id prefix of the overview's slot buttons.</summary>
@@ -95,11 +94,10 @@ public static class IOBusTerminalFeature
         ModulesFeature.Register(registry, platform.OpenModules);
         SlotDockActions.Register(registry, OverviewActionPrefix, UiActionScope.View(TerminalName), platform.Overview, offersClearLink: true);
 
-        if (kind == IOBusKind.Export)
-            registry.AddAction(new UiDockAction(SchedulingActionId, 1, UiActionPlacement.Rail(TerminalRailSide.Left),
-                UiActionScope.View(TerminalName), context => platform.ReadScheduling(context).HasValue,
-                context => SchedulingAppearance(platform.ReadScheduling(context) ?? BusSchedulingMode.Default),
-                platform.CycleScheduling));
+        registry.AddAction(new UiDockAction(SchedulingActionId, 1, UiActionPlacement.Rail(TerminalRailSide.Left),
+            UiActionScope.View(TerminalName), context => platform.ReadScheduling(context).HasValue,
+            context => SchedulingAppearance(platform.ReadScheduling(context) ?? BusSchedulingMode.Default, kind),
+            platform.CycleScheduling));
 
         var slotPage = UiActionScope.Screen(SlotScreenId);
         if (kind == IOBusKind.Import)
@@ -121,15 +119,15 @@ public static class IOBusTerminalFeature
     }
 
     /// <summary>Gets the next scheduling mode in the button's cycle.</summary>
-    public static BusSchedulingMode NextScheduling(BusSchedulingMode mode) => mode switch
+    public static BusSchedulingMode NextScheduling(BusSchedulingMode mode, IOBusKind kind = IOBusKind.Export) => mode switch
     {
         BusSchedulingMode.Default => BusSchedulingMode.RoundRobin,
-        BusSchedulingMode.RoundRobin => BusSchedulingMode.Random,
+        BusSchedulingMode.RoundRobin when kind == IOBusKind.Export => BusSchedulingMode.Random,
         _ => BusSchedulingMode.Default,
     };
 
     /// <summary>Uses the mode's icon and tooltip on the scheduling button.</summary>
-    public static UiActionAppearance SchedulingAppearance(BusSchedulingMode mode)
+    public static UiActionAppearance SchedulingAppearance(BusSchedulingMode mode, IOBusKind kind = IOBusKind.Export)
     {
         var (icon, name) = mode switch
         {
@@ -137,6 +135,8 @@ public static class IOBusTerminalFeature
             BusSchedulingMode.Random => ("button_bus_schedule_random", "bus_scheduling_random"),
             _ => ("button_bus_schedule_sequential", "bus_scheduling_default"),
         };
-        return new UiActionAppearance(icon, "bus_scheduling_button", detailKeys: new[] { name, name + "_desc" });
+        var description = kind == IOBusKind.Import ? "bus_import_scheduling" +
+            (mode == BusSchedulingMode.RoundRobin ? "_round_robin_desc" : "_default_desc") : name + "_desc";
+        return new UiActionAppearance(icon, "bus_scheduling_button", detailKeys: new[] { name, description });
     }
 }

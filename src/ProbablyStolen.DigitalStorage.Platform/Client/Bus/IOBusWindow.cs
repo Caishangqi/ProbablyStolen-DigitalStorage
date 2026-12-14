@@ -22,7 +22,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Client.Bus;
 
 /// <summary>
 /// The import bus window, which replaces the machine's native window like the terminal's does. It holds the editing
-/// draft and saves every change at once through the bus part, which refuses to overwrite unreadable tags.
+/// draft and saves every change through the bus part.
 /// </summary>
 internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
 {
@@ -95,8 +95,8 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
 
     internal string? ConfigNotice => _draftState switch
     {
-        BusConfigState.LegacyReset => "bus_status_reconfigure_legacy",
-        BusConfigState.Unreadable => "bus_status_config_unreadable",
+        BusConfigState.RecoveryNeeded => Part.RecoverySaveFailed(_draftTags)
+            ? "bus_status_config_recovery_failed" : "bus_status_config_recovery_pending",
         BusConfigState.Readable when _draftDroppedRules > 0 => "bus_status_rules_dropped",
         _ => null
     };
@@ -178,12 +178,10 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
     {
         var read = Track(Part.ReadConfig(out _draftTags));
         BusDraft? draft = null;
-        draft = new BusDraft(Kind, read.Config, !read.Usable, CurrentSlots, () => Guid.NewGuid().ToString("N"),
+        draft = new BusDraft(Kind, read.Config, false, CurrentSlots, () => Guid.NewGuid().ToString("N"),
             (config, copies) => ReferenceEquals(_draft, draft) && Save(config, copies));
         draft.Changed += RefreshAfterSave;
-        if (!read.Usable)
-            _log.Warning("import_bus_config_unreadable", $"Import bus configuration is unreadable ({read.Failure}); the panel is read-only.");
-        else if (read.DroppedRules > 0)
+        if (read.DroppedRules > 0)
             _log.Warning("bus_rules_dropped", $"{read.DroppedRules} stored bus rules could not be used and were left out.");
         return draft;
     }
@@ -203,7 +201,11 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
         _subscribed = true;
         // Target states are only updated when a slot runs; running them now corrects links that changed meanwhile, such
         // as a target grid the game replaced.
-        if (_bus != null) _service.MarkAll(_bus);
+        if (_bus != null)
+        {
+            _service.MarkAll(_bus);
+            Part.RetryConfigRecovery();
+        }
     }
 
     protected override void OnHostClosed(bool actualClose)
@@ -232,20 +234,13 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
         if (saved)
         {
             var written = Track(part.ReadConfig(out _draftTags));
-            if (copies.Count == 0 && written.Usable) _ruleExtension?.RulesSaved(_bus, written.Config);
+            if (copies.Count == 0 && written.State == BusConfigState.Readable) _ruleExtension?.RulesSaved(_bus, written.Config);
             return true;
         }
 
         _log.Warning("import_bus_save_failed", "Bus configuration was not saved.");
         var read = Track(part.ReadConfig(out _draftTags));
-        if (_draft.IsReadOnly == read.Usable)
-        {
-            var ordinal = _draft.EditingOrdinal;
-            _draft.Changed -= RefreshAfterSave;
-            _draft = CreateDraft();
-            if (ordinal >= 0) _draft.Open(ordinal);
-        }
-        else _draft.Rebase(read.Config);
+        _draft.Rebase(read.Config);
         Overview?.Refresh();
         Overview?.ShowMessage("bus_save_failed");
         SlotScreen?.ShowMessage("bus_save_failed");
@@ -262,8 +257,24 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
     private void OnBusChanged(GameItem bus)
     {
         if (!ReferenceEquals(bus, _bus)) return;
+        var tagsChanged = false;
+        if (_draft != null)
+        {
+            var read = Track(Part.ReadConfig(out var tags));
+            tagsChanged = !_draftTags.Equals(tags);
+            if (tagsChanged)
+            {
+                _draftTags = tags;
+                _draft.Rebase(read.Config);
+            }
+        }
         Overview?.Refresh();
-        SlotScreen?.RefreshTargetHint();
+        if (tagsChanged) SlotScreen?.Redraw();
+        else
+        {
+            SlotScreen?.RefreshConfigNotice();
+            SlotScreen?.RefreshTargetHint();
+        }
     }
 
     // IIOBusTerminalPlatform
@@ -281,11 +292,11 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
     }
 
     BusSchedulingMode? IIOBusTerminalPlatform.ReadScheduling(TerminalContext context) =>
-        Kind == IOBusKind.Export && _draft is { IsReadOnly: false } draft ? draft.Config.Scheduling : null;
+        _draft is { IsReadOnly: false } draft ? draft.Config.Scheduling : null;
 
     void IIOBusTerminalPlatform.CycleScheduling(TerminalContext context)
     {
-        if (_draft != null && _draft.SetScheduling(IOBusTerminalFeature.NextScheduling(_draft.Config.Scheduling)))
+        if (_draft != null && _draft.SetScheduling(IOBusTerminalFeature.NextScheduling(_draft.Config.Scheduling, Kind)))
             Overview?.Refresh();
     }
 

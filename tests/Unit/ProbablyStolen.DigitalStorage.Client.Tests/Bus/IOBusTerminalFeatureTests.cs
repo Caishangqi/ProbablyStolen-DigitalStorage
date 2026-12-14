@@ -52,7 +52,7 @@ public sealed class IOBusTerminalFeatureTests
         Assert.That(Rail(docks, Context(IOBusTerminalFeature.TerminalName), TerminalRailSide.Right).Entries.Select(button => button.Id),
             Is.EqualTo(expected));
         Assert.That(Rail(docks, Context(IOBusTerminalFeature.TerminalName), TerminalRailSide.Left).Entries.Select(button => button.Id),
-            Is.EqualTo(new[] { ModulesFeature.ActionId }));
+            Is.EqualTo(new[] { ModulesFeature.ActionId, IOBusTerminalFeature.SchedulingActionId }));
     }
 
     [Test]
@@ -95,10 +95,22 @@ public sealed class IOBusTerminalFeatureTests
     }
 
     [Test]
+    public void ImportBus_OverviewSchedulingCyclesBetweenDefaultAndRoundRobin()
+    {
+        var (_, docks, platform) = Create();
+        var overview = Context(IOBusTerminalFeature.TerminalName);
+
+        docks.Press(TerminalRailSide.Left, overview, IOBusTerminalFeature.SchedulingActionId, false);
+        Assert.That(platform.Scheduling, Is.EqualTo(BusSchedulingMode.RoundRobin));
+        docks.Press(TerminalRailSide.Left, overview, IOBusTerminalFeature.SchedulingActionId, false);
+        Assert.That(platform.Scheduling, Is.EqualTo(BusSchedulingMode.Default));
+    }
+
+    [Test]
     public void ExportBus_HasSchedulingOnTheOverviewAndNoModeButton()
     {
         _log.Clear();
-        var platform = new FakePlatform();
+        var platform = new FakePlatform { Kind = IOBusKind.Export };
         var registry = IOBusTerminalFeature.CreateRegistry(new MemoryConfig(), _log.Add, platform, IOBusKind.Export, _ => { });
         var docks = new UiDockModel(registry, new UniversalTerminalHandler(registry, new MemoryStore(), _log.Add), _log.Add);
         var overview = Context(IOBusTerminalFeature.TerminalName);
@@ -234,9 +246,10 @@ public sealed class IOBusTerminalFeatureTests
         public PartitionMode? ReadMode(TerminalContext context) => Editable ? Mode : null;
         public void ToggleMode(TerminalContext context) =>
             Mode = Mode == PartitionMode.Whitelist ? PartitionMode.Blacklist : PartitionMode.Whitelist;
+        public IOBusKind Kind { get; init; } = IOBusKind.Import;
         public BusSchedulingMode Scheduling { get; private set; }
         public BusSchedulingMode? ReadScheduling(TerminalContext context) => Editable ? Scheduling : null;
-        public void CycleScheduling(TerminalContext context) => Scheduling = IOBusTerminalFeature.NextScheduling(Scheduling);
+        public void CycleScheduling(TerminalContext context) => Scheduling = IOBusTerminalFeature.NextScheduling(Scheduling, Kind);
         public void AddGlobalRule(TerminalContext context)
         {
         }
