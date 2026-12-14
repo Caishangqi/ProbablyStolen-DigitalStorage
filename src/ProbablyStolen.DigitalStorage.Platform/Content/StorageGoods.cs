@@ -54,6 +54,7 @@ internal sealed class StorageGoods
         if (offer == null) throw new ArgumentNullException(nameof(offer));
         return offer.Good switch
         {
+            StorageGood.Terminal => DirectoryMaster.Item(TerminalItem.ItemId),
             StorageGood.Housing => DirectoryMaster.Item(MaterialItem.ItemId),
             StorageGood.Component => DirectoryMaster.Item(offer.Tier!.ComponentId),
             StorageGood.EqualDistributionModule => DirectoryMaster.Item(CellUpgradeInventory.EqualDistributionId),

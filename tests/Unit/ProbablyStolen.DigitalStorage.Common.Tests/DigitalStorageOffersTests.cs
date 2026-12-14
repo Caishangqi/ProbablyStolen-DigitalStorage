@@ -27,7 +27,7 @@ public sealed class DigitalStorageOffersTests
         {
             Assert.That(Names(DigitalStorageOffers.ScientistStock(day, advanced: false)), Is.EqualTo(new[]
             {
-                "Housing", "Housing", "Component 1k", "Component 1k", "Component 4k", "TypeLimit Common"
+                "Terminal", "Housing", "Housing", "Component 1k", "Component 1k", "Component 4k", "TypeLimit Common"
             }));
         }
     }

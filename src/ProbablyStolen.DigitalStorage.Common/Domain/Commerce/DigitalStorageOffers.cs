@@ -39,7 +39,10 @@ public enum StorageGood
     CategoryTerminalModule,
 
     /// <summary>The advanced logistics module that adds quantity limits to a bus's item rules.</summary>
-    AdvancedLogisticsModule
+    AdvancedLogisticsModule,
+
+    /// <summary>A digital storage terminal.</summary>
+    Terminal
 }
 
 /// <summary>One good offered for sale.</summary>
@@ -63,6 +66,9 @@ public sealed class StorageOffer
 
     /// <summary>Gets a housing offer.</summary>
     public static StorageOffer Housing { get; } = new(StorageGood.Housing, null, ModuleQuality.Common);
+
+    /// <summary>Gets a digital storage terminal offer.</summary>
+    public static StorageOffer Terminal { get; } = new(StorageGood.Terminal, null, ModuleQuality.Common);
 
     /// <summary>Gets an equal distribution module offer.</summary>
     public static StorageOffer EqualDistribution { get; } = new(StorageGood.EqualDistributionModule, null, ModuleQuality.Common);
@@ -128,6 +134,7 @@ public static class DigitalStorageOffers
     {
         var offers = new List<StorageOffer>
         {
+            StorageOffer.Terminal,
             StorageOffer.Housing, StorageOffer.Housing,
             StorageOffer.Component(Tier("1k")), StorageOffer.Component(Tier("1k")),
             StorageOffer.Component(Tier("4k")),
