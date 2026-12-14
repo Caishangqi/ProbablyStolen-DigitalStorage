@@ -31,10 +31,9 @@ internal sealed class RuleText
         var value = field.Kind switch
         {
             PartitionFieldKind.Bool => _text.Get(condition.Operator == PartitionOperator.Is ? "partition_op_yes" : "partition_op_no"),
-            PartitionFieldKind.Number => condition.Target?.Number.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
             PartitionFieldKind.Enum => EnumText(field, condition.Target?.Text ?? string.Empty),
             PartitionFieldKind.TypeSet => condition.Target == null ? string.Empty : TypeNames(condition.Target),
-            _ => condition.Target?.Text ?? string.Empty
+            _ => condition.Target?.ToString() ?? string.Empty
         };
         return _text.Get("partition_condition_label", FieldName(field), value);
     }
@@ -49,6 +48,7 @@ internal sealed class RuleText
         {
             PartitionFieldKind.Bool => _text.Get(value.Flag ? "partition_op_yes" : "partition_op_no"),
             PartitionFieldKind.Number => value.Number.ToString(CultureInfo.InvariantCulture),
+            PartitionFieldKind.Tag => PartitionTagValue.SampleTarget(value)?.ToString() ?? string.Empty,
             PartitionFieldKind.TypeSet => string.Join(", ", value.Texts.Select(TypeName)),
             PartitionFieldKind.Enum => EnumText(field, value.Text ?? string.Empty),
             _ => value.Text ?? string.Empty

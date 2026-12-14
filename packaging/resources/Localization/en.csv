@@ -431,6 +431,9 @@ partition_issue_noconditions,Add at least one condition.
 partition_issue_unknownfield,A condition uses an unknown attribute.
 partition_issue_unsupportedoperator,A condition uses an unsupported comparison.
 partition_issue_missingvalue,Fill in every value.
+partition_input_number_required,Enter a whole number.
+partition_input_number_invalid,Enter a whole number from -9223372036854775808 to 9223372036854775807.
+partition_input_range_reversed,The lower bound must be at most the upper bound.
 partition_issue_invalidvalue,A value is not valid.
 partition_issue_duplicateruleid,Duplicate rule.
 partition_issue_invalidslot,Invalid rule position.

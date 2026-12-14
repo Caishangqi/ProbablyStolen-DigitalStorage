@@ -1,3 +1,4 @@
+using System;
 using UnityEngine.EventSystems;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client;
@@ -6,13 +7,27 @@ internal sealed class DigitalStorageTooltipTrigger : CustomUITooltipTrigger, IPo
 {
     private NativeTooltipService? _buttonService;
     private CustomUIManager? _nativeFallback;
+    private bool _tracksInputHover;
+    private bool _inputHovered;
 
     internal bool IsButton => _buttonService != null;
 
     internal void UseButtonTooltip(NativeTooltipService service) => _buttonService = service;
 
+    internal Action<string> TrackInputHint()
+    {
+        _tracksInputHover = true;
+        return SetInputHint;
+    }
+
     void IPointerEnterHandler.OnPointerEnter(PointerEventData eventData)
     {
+        if (_tracksInputHover)
+        {
+            _inputHovered = true;
+            ShowInputHint();
+            return;
+        }
         if (_buttonService != null)
         {
             HideNativeFallback();
@@ -24,7 +39,8 @@ internal sealed class DigitalStorageTooltipTrigger : CustomUITooltipTrigger, IPo
 
     void IPointerExitHandler.OnPointerExit(PointerEventData eventData)
     {
-        if (_buttonService == null)
+        _inputHovered = false;
+        if (_buttonService == null && !_tracksInputHover)
             base.OnPointerExit(eventData);
         else
             HideButtonTooltip();
@@ -32,10 +48,31 @@ internal sealed class DigitalStorageTooltipTrigger : CustomUITooltipTrigger, IPo
 
     private void OnDisable()
     {
-        if (_buttonService == null)
+        _inputHovered = false;
+        if (_buttonService == null && !_tracksInputHover)
             CustomUIManager.Instance?.HideTooltip(this);
         else
             HideButtonTooltip();
+    }
+
+    private void SetInputHint(string text)
+    {
+        if (this == null || tooltipText == text) return;
+        tooltipText = text;
+        if (_inputHovered && isActiveAndEnabled) ShowInputHint();
+    }
+
+    private void ShowInputHint()
+    {
+        if (string.IsNullOrEmpty(tooltipText))
+        {
+            HideButtonTooltip();
+            return;
+        }
+        HideNativeFallback();
+        if (_buttonService?.TryShowButtonTooltip(this) == true) return;
+        _nativeFallback = CustomUIManager.Instance;
+        _nativeFallback?.ShowTooltip(tooltipText, this);
     }
 
     private void HideButtonTooltip()

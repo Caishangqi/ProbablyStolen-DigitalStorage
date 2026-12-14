@@ -59,7 +59,7 @@ public sealed class CanonicalAttributeSource : IItemAttributeSource
             : 0L);
 
         foreach (var (tagKey, tag) in summary.Tags)
-            if (!string.IsNullOrEmpty(tagKey)) values[PartitionFieldRegistry.TagField(tagKey)] = AttributeValue.Of(PartitionTagValue.Of(tag));
+            if (!string.IsNullOrEmpty(tagKey)) values[PartitionFieldRegistry.TagField(tagKey)] = PartitionTagValue.Project(tagKey, tag);
 
         var active = summary.Features.Where(feature => !feature.Disabled).ToList();
         foreach (var feature in active.Where(feature => feature.Exposed))

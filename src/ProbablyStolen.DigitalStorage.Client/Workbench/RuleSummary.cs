@@ -25,9 +25,11 @@ public static class RuleSummary
         {
             var field = PartitionFieldRegistry.Find(condition.FieldId);
             if (field == null) return text("partition_summary_unknown", new object[] { condition.FieldId });
-            var name = field.Id.StartsWith(PartitionFieldRegistry.FeaturePrefix, StringComparison.Ordinal)
-                ? text(field.NameKey, new object[] { field.Id.Substring(PartitionFieldRegistry.FeaturePrefix.Length) })
-                : text(field.NameKey, Array.Empty<object>());
+            var name = field.Kind == PartitionFieldKind.Tag
+                ? text(field.NameKey, new object[] { field.Id.Substring(PartitionFieldRegistry.TagPrefix.Length) })
+                : field.Id.StartsWith(PartitionFieldRegistry.FeaturePrefix, StringComparison.Ordinal)
+                    ? text(field.NameKey, new object[] { field.Id.Substring(PartitionFieldRegistry.FeaturePrefix.Length) })
+                    : text(field.NameKey, Array.Empty<object>());
             var target = condition.Target == null ? string.Empty : valueText(field, condition.Target);
             var upper = condition.Upper == null ? string.Empty : valueText(field, condition.Upper);
             var key = field.Kind == PartitionFieldKind.Bool

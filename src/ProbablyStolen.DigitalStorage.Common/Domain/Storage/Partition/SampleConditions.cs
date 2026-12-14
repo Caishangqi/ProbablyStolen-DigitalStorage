@@ -73,7 +73,11 @@ public static class SampleConditions
     private static void Add(List<SampleCondition> result, ItemAttributeSet read, string fieldId, bool suggested)
     {
         var value = read.Get(fieldId);
-        if (!value.IsKnown || string.IsNullOrEmpty(value.Text)) return;
-        result.Add(new SampleCondition(new PartitionCondition(fieldId, PartitionOperator.Is, PartitionValue.Of(value.Text!)), suggested));
+        var target = PartitionFieldRegistry.IsTag(fieldId)
+            ? PartitionTagValue.SampleTarget(value)
+            : value.IsKnown && !string.IsNullOrEmpty(value.Text) ? PartitionValue.Of(value.Text!) : null;
+        if (target == null) return;
+        var op = target.Kind == PartitionValueKind.Number ? PartitionOperator.Eq : PartitionOperator.Is;
+        result.Add(new SampleCondition(new PartitionCondition(fieldId, op, target), suggested));
     }
 }

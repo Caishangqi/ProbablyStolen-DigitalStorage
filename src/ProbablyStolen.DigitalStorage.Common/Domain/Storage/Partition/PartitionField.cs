@@ -23,8 +23,8 @@ public enum PartitionFieldKind
     /// <summary>A whole number with comparison and range operators.</summary>
     Number = 4,
 
-    /// <summary>A text value read from the item, such as its sprite or a tag, compared with is / is not.</summary>
-    Text = 5
+    /// <summary>A root tag with separate text equality and numeric comparison.</summary>
+    Tag = 5
 }
 
 /// <summary>A partition condition operator.</summary>
@@ -99,6 +99,10 @@ public sealed class PartitionField
     /// <summary>Gets whether conditions on this field carry a target value.</summary>
     public bool HasTarget => Kind != PartitionFieldKind.Bool;
 
+    /// <summary>Gets whether a supported operator compares numbers.</summary>
+    public bool ComparesNumbers(PartitionOperator op) => Kind == PartitionFieldKind.Number ||
+        (Kind == PartitionFieldKind.Tag && op is not (PartitionOperator.Is or PartitionOperator.IsNot));
+
     /// <summary>Gets whether an operator applies to this field.</summary>
     public bool Supports(PartitionOperator op) => Operators.Contains(op);
 }
@@ -141,6 +145,8 @@ public static class PartitionFieldRegistry
         PartitionOperator.Lt, PartitionOperator.Le, PartitionOperator.Range
     };
 
+    private static readonly PartitionOperator[] TagOps = EqualityOps.Concat(NumberOps).ToArray();
+
     private static readonly Registry<PartitionField> Fixed = CreateFixed();
     private static readonly IReadOnlyList<PartitionField> Ordered = Array.AsReadOnly(new[]
     {
@@ -175,7 +181,7 @@ public static class PartitionFieldRegistry
         if (string.IsNullOrEmpty(id)) return null;
         if (Identifier.TryParse("digital_storage:" + id, out var key) && Fixed.TryGetValue(key, out var field)) return field;
         if (IsFeature(id!)) return new PartitionField(id!, PartitionFieldKind.Bool, "partition_field_feature", null, EqualityOps);
-        return IsTag(id!) ? new PartitionField(id!, PartitionFieldKind.Text, "partition_field_tag", null, EqualityOps) : null;
+        return IsTag(id!) ? new PartitionField(id!, PartitionFieldKind.Tag, "partition_field_tag", null, TagOps) : null;
     }
 
     /// <summary>Gets the field identifier of an item feature.</summary>

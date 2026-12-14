@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
@@ -62,11 +61,6 @@ internal sealed class RuleDetailPanel
     private const float ControlHeight = RuleCardWidgets.ControlHeight;
     // The rule page header keeps the original slot size; only the overview grid follows the slot size setting.
     private const float RulePicturePixels = UiMetricsSnapshot.BaseSlotPixels;
-    private const float FieldWidth = 156f;
-    private const float OperatorWidth = 76f;
-    private const float ValueWidth = 140f;
-    private const float NumberWidth = 120f;
-    private const float RangeWidth = 56f;
     private const float RangeSeparatorWidth = 10f;
     private const float UnitWidth = 32f;
     private const int VisibleCards = 4;
@@ -265,100 +259,52 @@ internal sealed class RuleDetailPanel
     private void BuildCard(UiComposition builder, RuleDraft rule, int index, float width)
     {
         var row = rule.Rows[index];
-        var drawnOperator = row.Operator;
-        bool IsCurrent() => !_host.IsRendering && ReferenceEquals(_host.Detail, rule) &&
-            index < rule.Rows.Count && ReferenceEquals(rule.Rows[index], row) && row.Operator == drawnOperator;
         BeginCard(builder, Gap, width);
-        var range = row.Field.Kind == PartitionFieldKind.Number && row.Operator == PartitionOperator.Range;
-        var hasUnit = row.Field.Kind == PartitionFieldKind.Number && row.Field.UnitKey != null;
-        var (valueWidth, valueControls) = row.Field.Kind switch
-        {
-            PartitionFieldKind.Number when range => (2 * RangeWidth + RangeSeparatorWidth, 3),
-            PartitionFieldKind.Number => (NumberWidth, 1),
-            PartitionFieldKind.Bool => (0f, 0),
-            _ => (ValueWidth, 1)
-        };
-        var available = width - 2 * CardPadding - OperatorWidth - ControlHeight - valueWidth -
-            (hasUnit ? UnitWidth + Gap : 0f) - (3 + valueControls) * Gap;
+        var card = builder.CurrentContainer;
+        var drewRange = row.Operator == PartitionOperator.Range;
+        bool IsCurrent() => card.gameObject.activeInHierarchy && _host.IsActive && !_host.IsRendering &&
+            ReferenceEquals(_host.Detail, rule) && index < rule.Rows.Count && ReferenceEquals(rule.Rows[index], row) &&
+            drewRange == (row.Operator == PartitionOperator.Range);
+        var count = row.Field.HasTarget ? 3 : 2;
+        var columnWidth = (width - 2 * CardPadding - ControlHeight - count * Gap) / count;
         var fieldName = TooltipLiteralText.ForRichText(_text.FieldName(row.Field));
         UiButton? field = null;
-        field = PopupDropdown.AddField(builder, fieldName, Mathf.Min(FieldWidth, available), () => { if (IsCurrent()) OpenFieldPicker(field!, index); });
+        field = PopupDropdown.AddField(builder, fieldName, columnWidth, () => { if (IsCurrent()) OpenFieldPicker(field!, index); });
         TerminalTooltipPresenter.SetButtonText(field, fieldName);
 
-        var operators = row.Field.Operators;
-        var operatorLabels = operators.Select(op => new DropdownOption(_text.Get(row.Field.Kind == PartitionFieldKind.Bool
-            ? (op == PartitionOperator.Is ? "partition_op_yes" : "partition_op_no")
-            : "partition_op_" + op.ToString().ToLowerInvariant()))).ToList();
-        var currentOperator = Math.Max(0, IndexOf(operators, row.Operator));
         UiButton? op = null;
-        if (operatorLabels.Count > 0)
-            op = PopupDropdown.AddField(builder, operatorLabels[currentOperator].Label, OperatorWidth, () =>
-            Toggle(op!, operatorLabels, currentOperator, choice =>
+        op = PopupDropdown.AddField(builder, OperatorLabel(row, row.Operator), columnWidth, () =>
+        {
+            if (!IsCurrent()) return;
+            var operators = row.OperatorChoices();
+            var options = operators.Select(choice => new DropdownOption(OperatorLabel(row, choice))).ToList();
+            Toggle(op!, options, IndexOf(operators, row.Operator), choice =>
             {
-                if (!IsCurrent()) return;
+                if (!IsCurrent() || row.Operator == operators[choice]) return;
                 rule.SetOperator(index, operators[choice]);
                 _host.Save();
                 _host.Refresh();
-            }));
+            });
+        });
+        UpdateOperator(op, row);
 
         switch (row.Field.Kind)
         {
             case PartitionFieldKind.Enum:
                 var values = row.Field.EnumValues!;
                 AddChoice(builder, rule, index, values.Select(value => _text.EnumText(row.Field, value)).ToList(), values,
-                    row.Target?.Text, IsCurrent);
+                    row.Target?.Text, columnWidth, IsCurrent);
                 break;
             case PartitionFieldKind.TypeSet:
-                AddTypeChoice(builder, rule, index, row.Target, IsCurrent);
+                AddTypeChoice(builder, rule, index, row.Target, columnWidth, IsCurrent);
                 break;
             case PartitionFieldKind.Number:
-                UiInput? lower = null;
-                lower = builder.AddInput(_text.Get("partition_value_placeholder"), NumberText(row.Target), value =>
-                {
-                    if (!IsCurrent()) return;
-                    rule.SetTarget(index, ParseNumber(value));
-                    CommitValue(lower, NumberText(rule.Rows[index].Target));
-                });
-                SetSize(lower, range ? RangeWidth : NumberWidth, ControlHeight);
-                InputEllipsis.Attach(lower);
-                if (range)
-                {
-                    var separator = builder.AddLabel("–");
-                    SetSize(separator, RangeSeparatorWidth, ControlHeight);
-                    if (separator.Text != null) separator.Text.alignment = TextAlignmentOptions.Center;
-                    UiInput? upper = null;
-                    upper = builder.AddInput(_text.Get("partition_upper_placeholder"), NumberText(row.Upper), value =>
-                    {
-                        if (!IsCurrent()) return;
-                        rule.SetUpper(index, ParseNumber(value));
-                        CommitValue(upper, NumberText(rule.Rows[index].Upper));
-                    });
-                    SetSize(upper, RangeWidth, ControlHeight);
-                    InputEllipsis.Attach(upper);
-                }
-                if (row.Field.UnitKey != null)
-                {
-                    var unitLabel = builder.AddLabel(_text.Get(row.Field.UnitKey));
-                    SetSize(unitLabel, UnitWidth, ControlHeight);
-                    Ellipsis(unitLabel);
-                    EllipsisHint.Attach(unitLabel, _text.Get(row.Field.UnitKey));
-                }
-                break;
+            case PartitionFieldKind.Tag:
             case PartitionFieldKind.ItemId:
-            case PartitionFieldKind.Text:
-                UiInput? id = null;
-                id = builder.AddInput(_text.Get("partition_value_placeholder"), row.Target?.Text ?? string.Empty, value =>
-                {
-                    if (!IsCurrent()) return;
-                    rule.SetTarget(index, string.IsNullOrWhiteSpace(value) ? null : PartitionValue.Of(value.Trim()));
-                    CommitValue(id, rule.Rows[index].Target?.Text ?? string.Empty);
-                });
-                SetSize(id, ValueWidth, ControlHeight);
-                InputEllipsis.Attach(id);
+                AddValueInputs(builder, rule, index, op, columnWidth, IsCurrent);
                 break;
         }
 
-        builder.AddFlexibleSpace();
         var delete = UiIconButton.AddIcon(builder, _icons, "button_delete", false, () =>
         {
             if (!IsCurrent()) return;
@@ -370,16 +316,135 @@ internal sealed class RuleDetailPanel
         builder.End();
     }
 
+    private void AddValueInputs(UiComposition builder, RuleDraft rule, int index, UiButton op, float width, Func<bool> isCurrent)
+    {
+        var row = rule.Rows[index];
+        var range = row.Operator == PartitionOperator.Range;
+        var unitKey = row.Field.UnitKey;
+        FixWidth(builder.BeginRow(Gap, TextAnchor.MiddleLeft).gameObject, width);
+        var inputWidth = width - (unitKey == null ? 0f : UnitWidth + Gap);
+        if (range) inputWidth = (inputWidth - RangeSeparatorWidth - 2 * Gap) / 2;
+        NumericInputHint? lower = null;
+        NumericInputHint? upper = null;
+
+        void ValidateInputs(string lowerText, string? upperText)
+        {
+            lower?.Show(row.NumericInputError(lowerText, upperText));
+            upper?.Show(row.NumericInputError(lowerText, upperText, upper: true));
+        }
+
+        void Commit(string value, bool upperBound)
+        {
+            if (!isCurrent()) return;
+            var input = upperBound ? upper : lower;
+            if (input == null) return;
+            var changed = false;
+            if (value != input.CommittedText)
+            {
+                changed = rule.EditInput(index, value, upperBound);
+                input.SyncText(row.InputText(upperBound));
+            }
+            ValidateInputs(row.InputText(), range ? row.InputText(upper: true) : null);
+            if (changed) UpdateOperator(op, row);
+            // The host's stored comparison changes only after a successful save, so every end edit can retry.
+            _host.Save();
+            if (_host.Detail == null) _host.Rerender();
+            else if (changed) _diagnosticsRequestedFrame = Time.frameCount;
+        }
+
+        lower = AddInput("partition_value_placeholder", row.InputText(), value => Commit(value, false),
+            value => { if (isCurrent()) ValidateInputs(value, upper?.Text); });
+        if (range)
+        {
+            var separator = builder.AddLabel("–");
+            SetSize(separator, RangeSeparatorWidth, ControlHeight);
+            if (separator.Text != null) separator.Text.alignment = TextAlignmentOptions.Center;
+            upper = AddInput("partition_upper_placeholder", row.InputText(upper: true), value => Commit(value, true),
+                value => { if (isCurrent()) ValidateInputs(lower.Text, value); });
+        }
+        if (unitKey != null)
+        {
+            var unit = _text.Get(unitKey);
+            var unitLabel = builder.AddLabel(unit);
+            SetSize(unitLabel, UnitWidth, ControlHeight);
+            Ellipsis(unitLabel);
+            EllipsisHint.Attach(unitLabel, unit);
+        }
+        ValidateInputs(lower.Text, upper?.Text);
+        builder.End();
+
+        NumericInputHint AddInput(string placeholder, string initial, Action<string> commit, Action<string> typing)
+        {
+            var input = builder.AddInput(_text.Get(placeholder), initial, commit, typing);
+            SetSize(input, inputWidth, ControlHeight);
+            InputEllipsis.Attach(input);
+            var setHint = row.Field.Kind is PartitionFieldKind.Number or PartitionFieldKind.Tag
+                ? TerminalTooltipPresenter.BindInputHint(input)
+                : null;
+            return new NumericInputHint(input, _text, setHint);
+        }
+    }
+
+    private string OperatorLabel(ConditionRow row, PartitionOperator op) => _text.Get(row.Field.Kind == PartitionFieldKind.Bool
+        ? (op == PartitionOperator.Is ? "partition_op_yes" : "partition_op_no")
+        : "partition_op_" + op.ToString().ToLowerInvariant());
+
+    private void UpdateOperator(UiButton button, ConditionRow row)
+    {
+        var label = OperatorLabel(row, row.Operator);
+        if (button.Text != null) button.Text.text = label;
+        TerminalTooltipPresenter.SetButtonText(button, label);
+    }
+
+    private sealed class NumericInputHint
+    {
+        private readonly UiInput _input;
+        private readonly RuleText _text;
+        private readonly Graphic? _background;
+        private readonly Color _normal;
+        private readonly Action<string>? _setHint;
+        private string? _error;
+
+        internal NumericInputHint(UiInput input, RuleText text, Action<string>? setHint)
+        {
+            _input = input;
+            _text = text;
+            _setHint = setHint;
+            _background = input.Input.targetGraphic ?? input.Root.GetComponentInChildren<Image>(true);
+            _normal = _background != null ? _background.color : Color.white;
+            CommittedText = Text;
+        }
+
+        internal string Text => _input.Input.text;
+
+        // TMP can strip characters (e.g. NUL) on assignment. Compare against the control's actual text on blur.
+        internal string CommittedText { get; private set; }
+
+        internal void SyncText(string value)
+        {
+            _input.Input.SetTextWithoutNotify(value);
+            CommittedText = Text;
+        }
+
+        internal void Show(string? error)
+        {
+            if (_error == error) return;
+            _error = error;
+            if (_background != null) _background.color = error == null ? _normal : MachineryStyle.PROGRESS_FILL_DANGER;
+            _setHint?.Invoke(error == null ? string.Empty : _text.Get(error));
+        }
+    }
+
     /// <summary>A value chosen from a list; the first entry asks the player to choose and clears the value.</summary>
     private void AddChoice(UiComposition builder, RuleDraft rule, int index, IReadOnlyList<string> labels,
-        IReadOnlyList<string> values, string? current, Func<bool> isCurrent)
+        IReadOnlyList<string> values, string? current, float width, Func<bool> isCurrent)
     {
         var options = new List<DropdownOption> { new(_text.Get("partition_choose")) };
         options.AddRange(labels.Select((label, i) => new DropdownOption(TooltipLiteralText.ForRichText(label),
             searchLabel: label + " " + values[i])));
         var selected = current == null ? 0 : Math.Max(0, IndexOf(values, current) + 1);
         UiButton? field = null;
-        field = PopupDropdown.AddField(builder, options[selected].Label, ValueWidth, () =>
+        field = PopupDropdown.AddField(builder, options[selected].Label, width, () =>
             Toggle(field!, options, selected, choice =>
             {
                 if (!isCurrent()) return;
@@ -394,13 +459,13 @@ internal sealed class RuleDetailPanel
     /// The types of a type condition, ticked in a list: the condition holds for an item of any ticked type. Confirming
     /// with nothing ticked clears the value.
     /// </summary>
-    private void AddTypeChoice(UiComposition builder, RuleDraft rule, int index, PartitionValue? current, Func<bool> isCurrent)
+    private void AddTypeChoice(UiComposition builder, RuleDraft rule, int index, PartitionValue? current, float width, Func<bool> isCurrent)
     {
         var chosen = current?.Texts ?? Array.Empty<string>();
         var types = RuleText.TypeChoices(chosen, _sample);
         var label = TooltipLiteralText.ForRichText(current == null ? _text.Get("partition_choose") : _text.TypeNames(current));
         UiButton? field = null;
-        field = PopupDropdown.AddField(builder, label, ValueWidth, () =>
+        field = PopupDropdown.AddField(builder, label, width, () =>
         {
             var dropdown = _host.Dropdown;
             if (dropdown == null || !_host.IsActive || !isCurrent()) return;
@@ -498,15 +563,6 @@ internal sealed class RuleDetailPanel
         else dropdown.Open(field, options, selected, choose, settings: settings);
     }
 
-    private void CommitValue(UiInput? input, string stored)
-    {
-        if (_host.IsRendering) return;
-        input?.Input?.SetTextWithoutNotify(stored);
-        _host.Save();
-        if (_host.Detail == null) _host.Rerender();
-        else _diagnosticsRequestedFrame = Time.frameCount;
-    }
-
     private void Tick()
     {
         var dropdown = _host.Dropdown;
@@ -518,7 +574,7 @@ internal sealed class RuleDetailPanel
         var previous = _diagnostics;
         if (host == null || previous == null || _host.IsRendering || !_host.IsActive ||
             _host.Detail is not { } detail || _host.Window is not { } window ||
-            UiPointerPress.Attach(window.root).Blocks(window.ContentRoot)) return;
+            UiPointerPress.HasFocusedInput(window.ContentRoot) || UiPointerPress.Attach(window.root).Blocks(window.ContentRoot)) return;
 
         var size = DiagnosticsSize(previous);
         RectTransform? next = null;
@@ -639,14 +695,6 @@ internal sealed class RuleDetailPanel
         rect.offsetMin = new Vector2(4f, 4f);
         rect.offsetMax = new Vector2(-4f, -4f);
     }
-
-    private static string NumberText(PartitionValue? value) =>
-        value == null ? string.Empty : value.Number.ToString(CultureInfo.InvariantCulture);
-
-    private static PartitionValue? ParseNumber(string? text) =>
-        long.TryParse(text?.Trim(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var number)
-            ? PartitionValue.Of(number)
-            : null;
 
     private static int IndexOf<T>(IReadOnlyList<T> list, T value)
     {

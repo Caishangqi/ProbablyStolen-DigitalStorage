@@ -5,36 +5,6 @@ using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 
 namespace ProbablyStolen.DigitalStorage.Client.Workbench;
 
-/// <summary>One editable condition row. Unlike a stored condition it may still lack values.</summary>
-public sealed class ConditionRow
-{
-    internal ConditionRow(PartitionField field, PartitionOperator op, PartitionValue? target, PartitionValue? upper)
-    {
-        Field = field;
-        Operator = op;
-        Target = target;
-        Upper = upper;
-    }
-
-    /// <summary>Gets the field.</summary>
-    public PartitionField Field { get; internal set; }
-
-    /// <summary>Gets the operator.</summary>
-    public PartitionOperator Operator { get; internal set; }
-
-    /// <summary>Gets the target or lower bound, or null when not entered yet.</summary>
-    public PartitionValue? Target { get; internal set; }
-
-    /// <summary>Gets the upper bound of a range, or null when not entered yet.</summary>
-    public PartitionValue? Upper { get; internal set; }
-
-    /// <summary>Gets the stored condition this row stands for.</summary>
-    public PartitionCondition ToCondition() => new(Field.Id, Operator, Target, Upper);
-
-    /// <summary>Gets why the row cannot be saved, or null.</summary>
-    public PartitionIssue? Validate() => ToCondition().Validate();
-}
-
 /// <summary>
 /// Editable condition rows for one rule. <see cref="Complete"/> returns a copy for the overview draft.
 /// </summary>
@@ -63,7 +33,7 @@ public sealed class RuleDraft
         _original = source._original;
         _sample = source._sample;
         Name = source.Name;
-        _rows = source._rows.Select(row => new ConditionRow(row.Field, row.Operator, row.Target, row.Upper)).ToList();
+        _rows = source._rows.Select(row => row.Copy()).ToList();
     }
 
     /// <summary>Copies the draft, including unfinished rows, for a candidate editor.</summary>
@@ -110,29 +80,20 @@ public sealed class RuleDraft
     /// <summary>Switches a row to another field, resetting its operator and value so no hidden old condition remains.</summary>
     public void ChangeField(int index, string fieldId)
     {
-        Row(index);
-        _rows[index] = NewRow(fieldId);
+        if (Row(index).Field.Id != fieldId) _rows[index] = NewRow(fieldId);
     }
 
     /// <summary>Sets a row's operator; entering or leaving a range adds or drops the upper bound.</summary>
-    public void SetOperator(int index, PartitionOperator op)
-    {
-        var row = Row(index);
-        if (!row.Field.Supports(op)) throw new ArgumentException($"{row.Field.Id} does not support {op}.", nameof(op));
-        row.Operator = op;
-        if (op != PartitionOperator.Range) row.Upper = null;
-    }
+    public void SetOperator(int index, PartitionOperator op) => Row(index).SetOperator(op);
 
     /// <summary>Sets a row's target or lower bound; null clears it.</summary>
-    public void SetTarget(int index, PartitionValue? value) => Row(index).Target = value;
+    public void SetTarget(int index, PartitionValue? value) => Row(index).SetValue(value, upper: false);
 
     /// <summary>Sets a range's upper bound; null clears it.</summary>
-    public void SetUpper(int index, PartitionValue? value)
-    {
-        var row = Row(index);
-        if (row.Operator != PartitionOperator.Range) throw new InvalidOperationException("Only a range has an upper bound.");
-        row.Upper = value;
-    }
+    public void SetUpper(int index, PartitionValue? value) => Row(index).SetValue(value, upper: true);
+
+    /// <summary>Commits an edited input; a Tag equality follows the entered value's type.</summary>
+    public bool EditInput(int index, string text, bool upper = false) => Row(index).EditInput(text, upper);
 
     /// <summary>Removes a row.</summary>
     public void Remove(int index)
@@ -186,11 +147,13 @@ public sealed class RuleDraft
             target = field.Kind switch
             {
                 PartitionFieldKind.Number => PartitionValue.Of(sample.Number),
+                PartitionFieldKind.Tag => PartitionTagValue.SampleTarget(sample),
                 PartitionFieldKind.TypeSet => sample.Texts.Count == 1 ? PartitionValue.Of(sample.Texts.First()) : null,
                 _ => string.IsNullOrEmpty(sample.Text) ? null : PartitionValue.Of(sample.Text!)
             };
         }
 
+        if (field.Kind == PartitionFieldKind.Tag && target?.Kind == PartitionValueKind.Number) op = PartitionOperator.Eq;
         return new ConditionRow(field, op, target, null);
     }
 }

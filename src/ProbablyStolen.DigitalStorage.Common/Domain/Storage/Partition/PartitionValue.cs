@@ -48,6 +48,19 @@ public sealed class PartitionValue : IEquatable<PartitionValue>
         string.IsNullOrEmpty(text) ? throw new ArgumentException("A text value is not empty.", nameof(text))
             : new PartitionValue(PartitionValueKind.Text, text, 0);
 
+    /// <summary>Reads a trimmed, optionally signed ASCII decimal Int64.</summary>
+    public static bool TryParseNumber(string? text, out long number)
+    {
+        number = 0;
+        var value = text.AsSpan().Trim();
+        if (value.IsEmpty) return false;
+        var digits = value[0] is '+' or '-' ? value.Slice(1) : value;
+        if (digits.IsEmpty) return false;
+        foreach (var digit in digits)
+            if (digit is < '0' or > '9') return false;
+        return long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out number);
+    }
+
     /// <summary>Creates a number value.</summary>
     public static PartitionValue Of(long number) => new(PartitionValueKind.Number, null, number);
 
@@ -92,12 +105,13 @@ public sealed class AttributeValue
 {
     private static readonly IReadOnlyCollection<string> NoTexts = Array.Empty<string>();
 
-    private AttributeValue(bool isKnown, string? text, bool flag, long number, IReadOnlyCollection<string>? texts)
+    private AttributeValue(bool isKnown, string? text, bool flag, long number, IReadOnlyCollection<string>? texts, long? tagNumber = null)
     {
         IsKnown = isKnown;
         Text = text;
         Flag = flag;
         Number = number;
+        TagNumber = tagNumber;
         Texts = texts ?? NoTexts;
     }
 
@@ -109,6 +123,11 @@ public sealed class AttributeValue
 
     /// <summary>Gets a known text value.</summary>
     public string? Text { get; }
+
+    /// <summary>Gets the numeric projection of a known, enabled tag when it has one.</summary>
+    public long? TagNumber { get; }
+
+    internal static AttributeValue OfTag(string text, long? number) => new(true, text, false, 0, null, number);
 
     /// <summary>Gets a known boolean value.</summary>
     public bool Flag { get; }

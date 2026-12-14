@@ -18,6 +18,13 @@ internal static class TerminalTooltipPresenter
         _service = service;
     }
 
+    internal static Action<string> BindInputHint(UiInput input)
+    {
+        var target = input.Input.gameObject;
+        var trigger = _service?.BindInputHint(target) ?? target.AddComponent<DigitalStorageTooltipTrigger>();
+        return trigger.TrackInputHint();
+    }
+
     internal static void SetButtonText(UiButton? element, string text)
     {
         if (element?.Root == null) return;
@@ -40,7 +47,11 @@ internal static class TerminalTooltipPresenter
         var trigger = element.Root.GetComponent<CustomUITooltipTrigger>();
         if (string.IsNullOrEmpty(text))
         {
-            if (trigger != null) CustomUIManager.Instance?.HideTooltip(trigger);
+            if (trigger != null)
+            {
+                CustomUIManager.Instance?.HideTooltip(trigger);
+                trigger.tooltipText = string.Empty;
+            }
             foreach (var owned in element.Root.GetComponents<DigitalStorageTooltipTrigger>())
                 UnityEngine.Object.Destroy(owned);
             return;

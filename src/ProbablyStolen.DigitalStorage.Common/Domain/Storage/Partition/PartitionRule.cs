@@ -91,7 +91,7 @@ public sealed class PartitionCondition : IEquatable<PartitionCondition>
         if (field.HasTarget != (Target != null) || needsUpper != (Upper != null)) return PartitionIssue.MissingValue;
         if (!field.HasTarget) return null;
 
-        var expected = field.Kind == PartitionFieldKind.Number ? PartitionValueKind.Number : PartitionValueKind.Text;
+        var expected = field.ComparesNumbers(Operator) ? PartitionValueKind.Number : PartitionValueKind.Text;
         // Only a type condition may name several types; it matches an item having any of them.
         var targetFits = Target!.Kind == expected ||
             (field.Kind == PartitionFieldKind.TypeSet && Target.Kind == PartitionValueKind.TextSet);
@@ -105,6 +105,12 @@ public sealed class PartitionCondition : IEquatable<PartitionCondition>
     {
         if (value == null) throw new ArgumentNullException(nameof(value));
         if (!value.IsKnown) return PartitionMatch.Unknown;
+        var number = value.Number;
+        if (PartitionFieldRegistry.IsTag(FieldId) && Target?.Kind == PartitionValueKind.Number)
+        {
+            if (value.TagNumber is not { } tagNumber) return PartitionMatch.NoMatch;
+            number = tagNumber;
+        }
         bool result = Operator switch
         {
             PartitionOperator.Is when Target == null => value.Flag,
@@ -113,13 +119,13 @@ public sealed class PartitionCondition : IEquatable<PartitionCondition>
             PartitionOperator.IsNot => !string.Equals(value.Text, Target!.Text, StringComparison.Ordinal),
             PartitionOperator.Contains => Target!.Texts.Any(value.Texts.Contains),
             PartitionOperator.NotContains => !Target!.Texts.Any(value.Texts.Contains),
-            PartitionOperator.Eq => value.Number == Target!.Number,
-            PartitionOperator.Ne => value.Number != Target!.Number,
-            PartitionOperator.Gt => value.Number > Target!.Number,
-            PartitionOperator.Ge => value.Number >= Target!.Number,
-            PartitionOperator.Lt => value.Number < Target!.Number,
-            PartitionOperator.Le => value.Number <= Target!.Number,
-            PartitionOperator.Range => value.Number >= Target!.Number && value.Number <= Upper!.Number,
+            PartitionOperator.Eq => number == Target!.Number,
+            PartitionOperator.Ne => number != Target!.Number,
+            PartitionOperator.Gt => number > Target!.Number,
+            PartitionOperator.Ge => number >= Target!.Number,
+            PartitionOperator.Lt => number < Target!.Number,
+            PartitionOperator.Le => number <= Target!.Number,
+            PartitionOperator.Range => number >= Target!.Number && number <= Upper!.Number,
             _ => throw new InvalidOperationException($"Unknown operator {Operator}.")
         };
         return result ? PartitionMatch.Match : PartitionMatch.NoMatch;

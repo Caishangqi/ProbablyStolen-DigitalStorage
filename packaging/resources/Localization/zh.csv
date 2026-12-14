@@ -431,6 +431,9 @@ partition_issue_noconditions,至少添加一个条件。
 partition_issue_unknownfield,有条件使用了未知属性。
 partition_issue_unsupportedoperator,有条件使用了不支持的比较方式。
 partition_issue_missingvalue,请填写所有值。
+partition_input_number_required,请输入整数。
+partition_input_number_invalid,请输入 -9223372036854775808 到 9223372036854775807 之间的整数。
+partition_input_range_reversed,下限不能大于上限。
 partition_issue_invalidvalue,有值无效。
 partition_issue_duplicateruleid,规则重复。
 partition_issue_invalidslot,规则位置无效。

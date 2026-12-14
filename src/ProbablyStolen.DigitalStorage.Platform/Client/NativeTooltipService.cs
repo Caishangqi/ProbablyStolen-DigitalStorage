@@ -67,7 +67,15 @@ internal sealed class NativeTooltipService : IDisposable
     {
         EnsureAccess();
         if (target == null) throw new ArgumentNullException(nameof(target));
-        return BindTooltip(target, text, button: false);
+        if (!string.IsNullOrEmpty(text)) return BindTooltip(target, text, button: false);
+        ClearTooltip(target);
+        return EmptyBinding.Instance;
+    }
+
+    internal DigitalStorageTooltipTrigger BindInputHint(GameObject target)
+    {
+        EnsureAccess();
+        return BindTooltip(target, string.Empty, button: true).Trigger;
     }
 
     internal void SetButtonTooltip(UiControl element, string text)
@@ -98,10 +106,9 @@ internal sealed class NativeTooltipService : IDisposable
 
     internal void HideButtonTooltip(DigitalStorageTooltipTrigger trigger) => _buttonTooltip?.Hide(trigger);
 
-    private IDisposable BindTooltip(GameObject target, string text, bool button)
+    private Binding BindTooltip(GameObject target, string text, bool button)
     {
         ClearTooltip(target);
-        if (string.IsNullOrEmpty(text)) return EmptyBinding.Instance;
         var trigger = target.AddComponent<DigitalStorageTooltipTrigger>();
         trigger.tooltipText = text;
         if (button) trigger.UseButtonTooltip(this);

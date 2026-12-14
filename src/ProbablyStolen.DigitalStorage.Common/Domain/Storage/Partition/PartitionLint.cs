@@ -86,6 +86,8 @@ public static class PartitionLint
             var contradicts = field.Kind switch
             {
                 PartitionFieldKind.Number => EmptyInterval(conditions),
+                PartitionFieldKind.Tag => ContradictoryEquality(conditions) ||
+                    EmptyInterval(conditions.Where(c => field.ComparesNumbers(c.Operator))),
                 PartitionFieldKind.Bool => conditions.Select(c => c.Operator).Distinct().Count() > 1,
                 // Needing one of some types while refusing every one of them leaves nothing.
                 PartitionFieldKind.TypeSet => conditions.Any(c => c.Operator == PartitionOperator.Contains &&
@@ -105,7 +107,7 @@ public static class PartitionLint
         return required.Count == 1 && conditions.Any(c => c.Operator == PartitionOperator.IsNot && Equals(c.Target, required[0]));
     }
 
-    private static bool EmptyInterval(IReadOnlyList<PartitionCondition> conditions)
+    private static bool EmptyInterval(IEnumerable<PartitionCondition> conditions)
     {
         long low = long.MinValue, high = long.MaxValue;
         var excluded = new HashSet<long>();
