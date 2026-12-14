@@ -55,6 +55,7 @@ internal sealed class StorageGoods
         return offer.Good switch
         {
             StorageGood.Terminal => DirectoryMaster.Item(TerminalItem.ItemId),
+            StorageGood.FluidHousing => DirectoryMaster.Item(FluidCellHousing.ItemId),
             StorageGood.Housing => DirectoryMaster.Item(MaterialItem.ItemId),
             StorageGood.Component => DirectoryMaster.Item(offer.Tier!.ComponentId),
             StorageGood.EqualDistributionModule => DirectoryMaster.Item(CellUpgradeInventory.EqualDistributionId),

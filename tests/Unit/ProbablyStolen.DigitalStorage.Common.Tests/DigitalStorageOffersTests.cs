@@ -25,7 +25,7 @@ public sealed class DigitalStorageOffersTests
     {
         foreach (var day in new[] { 5, 12, 19, 26 })
         {
-            Assert.That(Names(DigitalStorageOffers.ScientistStock(day, advanced: false)), Is.EqualTo(new[]
+            Assert.That(Names(DigitalStorageOffers.ScientistStock(day, advanced: false, fluidBasic: false)), Is.EqualTo(new[]
             {
                 "Terminal", "Housing", "Housing", "Component 1k", "Component 1k", "Component 4k", "TypeLimit Common"
             }));
@@ -38,8 +38,23 @@ public sealed class DigitalStorageOffersTests
     [TestCase(26, new[] { "Component 64k", "TypeLimit Rare" })]
     public void ScientistStock_AfterAdvancedUpgrade_AddsTheWeeklyRotation(int day, string[] rotation)
     {
-        var basic = Names(DigitalStorageOffers.ScientistStock(day, advanced: false));
-        Assert.That(Names(DigitalStorageOffers.ScientistStock(day, advanced: true)), Is.EqualTo(basic.Concat(rotation)));
+        var basic = Names(DigitalStorageOffers.ScientistStock(day, advanced: false, fluidBasic: false));
+        Assert.That(Names(DigitalStorageOffers.ScientistStock(day, advanced: true, fluidBasic: false)), Is.EqualTo(basic.Concat(rotation)));
+    }
+
+    [TestCase(5, false)]
+    [TestCase(5, true)]
+    [TestCase(12, true)]
+    [TestCase(19, true)]
+    public void ScientistStock_FluidUpgradeUnlocked_AddsOneHousingAfterTerminal(int day, bool advanced)
+    {
+        var expected = DigitalStorageOffers.ScientistStock(day, advanced, fluidBasic: false)
+            .Select(offer => offer.Good).ToList();
+        expected.Insert(1, StorageGood.FluidHousing);
+
+        var stock = DigitalStorageOffers.ScientistStock(day, advanced, fluidBasic: true);
+
+        Assert.That(stock.Select(offer => offer.Good), Is.EqualTo(expected));
     }
 
     [Test]
@@ -47,7 +62,7 @@ public sealed class DigitalStorageOffersTests
     {
         for (var day = 0; day <= 27; day++)
         {
-            var components = DigitalStorageOffers.ScientistStock(day, advanced: true)
+            var components = DigitalStorageOffers.ScientistStock(day, advanced: true, fluidBasic: false)
                 .Where(offer => offer.Good == StorageGood.Component);
             Assert.That(components.All(offer => offer.Tier!.Multiplier <= 64), Is.True, $"day {day}");
         }

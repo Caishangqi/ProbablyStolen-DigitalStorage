@@ -42,7 +42,10 @@ public enum StorageGood
     AdvancedLogisticsModule,
 
     /// <summary>A digital storage terminal.</summary>
-    Terminal
+    Terminal,
+
+    /// <summary>An empty fluid cell housing.</summary>
+    FluidHousing
 }
 
 /// <summary>One good offered for sale.</summary>
@@ -66,6 +69,9 @@ public sealed class StorageOffer
 
     /// <summary>Gets a housing offer.</summary>
     public static StorageOffer Housing { get; } = new(StorageGood.Housing, null, ModuleQuality.Common);
+
+    /// <summary>Gets a fluid cell housing offer.</summary>
+    public static StorageOffer FluidHousing { get; } = new(StorageGood.FluidHousing, null, ModuleQuality.Common);
 
     /// <summary>Gets a digital storage terminal offer.</summary>
     public static StorageOffer Terminal { get; } = new(StorageGood.Terminal, null, ModuleQuality.Common);
@@ -130,7 +136,8 @@ public static class DigitalStorageOffers
     /// <summary>Gets the data scientist's stock for a visit on <paramref name="dayCounter"/>.</summary>
     /// <param name="dayCounter">The store's day counter; selects the advanced rotation.</param>
     /// <param name="advanced">Whether the second digital storage upgrade is unlocked.</param>
-    public static IReadOnlyList<StorageOffer> ScientistStock(int dayCounter, bool advanced)
+    /// <param name="fluidBasic">Whether Fluid Storage Basics is unlocked.</param>
+    public static IReadOnlyList<StorageOffer> ScientistStock(int dayCounter, bool advanced, bool fluidBasic)
     {
         var offers = new List<StorageOffer>
         {
@@ -140,6 +147,7 @@ public static class DigitalStorageOffers
             StorageOffer.Component(Tier("4k")),
             StorageOffer.TypeLimit(ModuleQuality.Common)
         };
+        if (fluidBasic) offers.Insert(1, StorageOffer.FluidHousing);
         if (!advanced) return offers;
         switch (Week(dayCounter) % 3)
         {

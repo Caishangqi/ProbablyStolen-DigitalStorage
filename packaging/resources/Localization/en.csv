@@ -1153,6 +1153,6 @@ fluid_partition_remove,Remove rule slot
 fluid_partition_search,Search liquids
 network_card_fluid,Fluid Operations
 network_fluid_basic_title,Fluid Storage Basics
-network_fluid_basic_desc,Get an empty 1k Fluid Storage Cell.
+network_fluid_basic_desc,"Get an empty 1k Fluid Storage Cell. Afterward, the Data Scientist tries to stock one Fluid Cell Housing on every visit."
 network_fluid_planned_title,Coming later
 network_fluid_planned_desc,This upgrade isn't available to buy yet.

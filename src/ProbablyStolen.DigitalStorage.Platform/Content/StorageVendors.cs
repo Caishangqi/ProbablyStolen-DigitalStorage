@@ -159,7 +159,7 @@ internal sealed class StorageVendors : IDisposable
         try
         {
             var offers = DigitalStorageOffers.ScientistStock(StoreStation.GetDayCounter(),
-                DigitalStorageNetwork.IsAdvancedUnlocked()).ToList();
+                DigitalStorageNetwork.IsAdvancedUnlocked(), DigitalStorageNetwork.IsFluidBasicUnlocked()).ToList();
             if (DigitalStorageNetwork.IsExpertUnlocked())
                 offers.AddRange(DigitalStorageOffers.ExpertStock());
             if (DigitalLogisticsNetwork.IsStarterUnlocked())

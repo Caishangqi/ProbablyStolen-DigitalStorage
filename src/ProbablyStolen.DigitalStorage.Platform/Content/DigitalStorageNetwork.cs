@@ -55,6 +55,8 @@ internal sealed class DigitalStorageNetwork : IDisposable
 
     internal static bool IsExpertUnlocked() => ModHelper.IsNetworkUpgradeUnlocked(ExpertId);
 
+    internal static bool IsFluidBasicUnlocked() => ModHelper.IsNetworkUpgradeUnlocked(FluidBasicId);
+
     /// <summary>
     /// Registers the upgrades for every run. <c>NetworkUpgrade.RegisterModUpgrade</c> reads <c>PlayerStore.Instance</c>,
     /// whose getter constructs the store, and that constructor throws while mods load in the main menu. Registration
