@@ -610,6 +610,37 @@ public sealed class BusTickManagerServiceTests
         Assert.That(export.Results[0].Wait, Is.EqualTo(BusWait.Items));
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void OnFrame_ReportsExportTimingOnlyAtVerboseLevel(bool verbose)
+    {
+        using var fixture = new IoPortTransferFixture();
+        var targets = CreateTargets();
+        var logs = new List<string>();
+        using var buses = Create(fixture, targets, logs, verbose ? LogVerbosity.Verbose : LogVerbosity.Info);
+        var terminal = fixture.AddTerminal();
+        var target = SmallItemTarget();
+        var export = Attach(buses, targets, fixture, IOBusDefinition.Export, 20, target, terminal, "apple");
+        var apple = Put(terminal, fixture, "apple");
+        buses.MarkAll(export.Bus);
+        buses.OnFrame();
+
+        Assert.That(target.childItems, Is.EqualTo(new[] { apple }));
+        if (verbose)
+        {
+            var batch = logs.Single(line => line.Contains("bus_export_perf"));
+            Assert.That(batch, Does.Contain("moved_roots=1 moved_units=1"));
+            Assert.That(batch, Does.Contain("mount_ms=").And.Contain("stock_ms=").And.Contain("move_ms="));
+            var frame = logs.Single(line => line.Contains("bus_frame_perf"));
+            Assert.That(frame, Does.Contain("batches=1 slots=1").And.Contain("drain_budget_ms="));
+        }
+        else
+        {
+            Assert.That(logs, Has.None.Contains("bus_export_perf"));
+            Assert.That(logs, Has.None.Contains("bus_frame_perf"));
+        }
+    }
+
     private static GameGridInventory SmallItemTarget()
     {
         var target = new GameGridInventory();
@@ -625,13 +656,14 @@ public sealed class BusTickManagerServiceTests
         return item;
     }
 
-    private static BusTickManagerService Create(IoPortTransferFixture fixture, BusTargetResolver targets, List<string>? logs = null)
+    private static BusTickManagerService Create(IoPortTransferFixture fixture, BusTargetResolver targets,
+        List<string>? logs = null, LogVerbosity level = LogVerbosity.Warning)
     {
         var categories = new LogCategories();
         var category = categories.Register("log_bus_test", null, "bus test", LogVerbosity.Warning, true);
         categories.Freeze();
         var logger = new DiagnosticLogger(categories,
-            _ => new LogCategorySettings(true, LogVerbosity.Warning), (_, line) => { if (logs == null) Assert.Fail(line); else logs.Add(line); });
+            _ => new LogCategorySettings(true, level), (_, line) => { if (logs == null) Assert.Fail(line); else logs.Add(line); });
         return new BusTickManagerService(new GridNetworkPowerCoordinator { Storage = fixture.Storage }, fixture.Scanner, targets,
             BuiltinBusLayouts.Create(), new CategoryLog(logger, category), fixture.NetworkEvents, fixture.Events, TimeSpan.FromMinutes(1));
     }

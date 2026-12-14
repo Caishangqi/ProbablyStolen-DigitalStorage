@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
+using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
+using ProbablyStolen.DigitalStorage.Common.Diagnostics;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Events;
@@ -39,22 +42,57 @@ internal sealed class GridExportStrategy
         BusSchedulingMode mode, BusScheduleCursor cursor, Random random, RestockLatch latch, int budget, Func<bool> configIsCurrent)
     {
         var context = new BusTransferContext(budget);
+        var profile = _transfers.IsEnabled(LogVerbosity.Verbose);
+        var started = profile ? Stopwatch.GetTimestamp() : 0;
+        var operation = new TransferOperation(++_operations, "export_bus", budget);
+        long mountTicks = 0, stockTicks = 0, workTicks = 0, moveTicks = 0, movedUnits = 0;
+        var movedRoots = 0;
+        var outcome = "failed";
+        var phase = "mount";
         try
         {
             using var running = _scope.Enter(IOBusKind.Export);
             ExportBusRun run;
-            using (var session = _power.BeginExport(bus, new TransferOperation(++_operations, "export_bus", budget)))
+            using (var session = _power.BeginExport(bus, operation))
             {
-                if (!session.Online) return Offline(slots);
+                if (profile) mountTicks = Stopwatch.GetTimestamp() - started;
+                if (!session.Online)
+                {
+                    outcome = "offline";
+                    return Offline(slots);
+                }
+
+                phase = "stock";
                 var stock = new ExportStock(session.ReadStock());
+                var workStarted = profile ? Stopwatch.GetTimestamp() : 0;
+                if (profile) stockTicks = workStarted - started - mountTicks;
+                phase = "work";
                 var targetsView = new ExternalStorageFacade(_power.Storage.InventoryPolicies, _transfers);
                 run = ExportBusWork.Run(slots, mode, cursor, random, context, stock, latch,
-                    (ordinal, itemId) => targetsView.UnitsOf(targets[ordinal], itemId),
-                    (ordinal, key, pieces, units) => session.Export(key, targets[ordinal], pieces, units, configIsCurrent));
+                    (ordinal, itemId) => targetsView.UnitsOf(targets[ordinal], itemId), Export);
+                if (profile) workTicks = Stopwatch.GetTimestamp() - workStarted;
+                phase = "finish";
+
+                ExportStep Export(int ordinal, ItemKey key, int pieces, long units)
+                {
+                    if (!profile) return session.Export(key, targets[ordinal], pieces, units, configIsCurrent);
+                    var moveStarted = Stopwatch.GetTimestamp();
+                    try
+                    {
+                        var step = session.Export(key, targets[ordinal], pieces, units, configIsCurrent);
+                        movedRoots += step.Pieces;
+                        movedUnits += step.Units;
+                        return step;
+                    }
+                    finally
+                    {
+                        moveTicks += Stopwatch.GetTimestamp() - moveStarted;
+                    }
+                }
             }
 
             if (run.DidWork) RetryTransfers();
-            _transfers.Verbose("bus_run", $"Export bus sent {run.Results.Values.Sum(result => result.MovedUnits)} units.");
+            if (profile) outcome = run.Results.Values.Any(result => result.Wait == BusWait.Fault) ? "failed" : "complete";
             return run;
         }
         catch (Exception error)
@@ -65,6 +103,18 @@ internal sealed class GridExportStrategy
             RetryTransfers();
             return new ExportBusRun(slots.ToDictionary(slot => slot.Ordinal,
                 _ => new BusRunResult(0, 0, ExportBusWork.FailedReason, BusWait.Fault)), context.HasDoneWork, false);
+        }
+        finally
+        {
+            if (profile)
+            {
+                var elapsedTicks = Stopwatch.GetTimestamp() - started;
+                double Milliseconds(long ticks) => ticks * (1000d / Stopwatch.Frequency);
+                var result = $"op={operation.Id} outcome={outcome} phase={phase} slots={slots.Count} root_budget={budget} moved_roots={movedRoots} moved_units={movedUnits}";
+                var setup = FormattableString.Invariant($"total_ms={Milliseconds(elapsedTicks):F3} mount_ms={Milliseconds(mountTicks):F3} stock_ms={Milliseconds(stockTicks):F3}");
+                var work = FormattableString.Invariant($"work_ms={Milliseconds(workTicks):F3} move_ms={Milliseconds(moveTicks):F3}");
+                _transfers.Verbose("bus_export_perf", $"{result} {setup} {work}");
+            }
         }
     }
 

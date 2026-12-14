@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Common.Application.Events;
+using ProbablyStolen.DigitalStorage.Common.Diagnostics;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus.Quantity;
 using ProbablyStolen.DigitalStorage.Common.Domain.Network;
@@ -269,6 +270,11 @@ internal sealed class BusTickManagerService : IDisposable
     internal void OnFrame()
     {
         if (_disposed || _running || SaveManager.IsDecoding) return;
+        var profile = Transfers.IsEnabled(LogVerbosity.Verbose);
+        var frameStarted = profile ? Stopwatch.GetTimestamp() : 0;
+        var batches = 0;
+        var slotsVisited = 0;
+        long drainTicks = 0;
         if (_postLoadPending)
         {
             _postLoadPending = false;
@@ -300,15 +306,33 @@ internal sealed class BusTickManagerService : IDisposable
             _dirty.Drain(HasTime, (part, slots) =>
             {
                 if (!ReferenceEquals(Find(part.Bus), part)) return Array.Empty<int>();
+                if (profile)
+                {
+                    batches++;
+                    slotsVisited += slots.Count;
+                }
                 var outcome = part.DoBusWork(slots, HasTime);
                 didWork |= outcome.DidWork;
                 if (outcome.DidWork && part.Kind == IOBusKind.Export) WakeOtherKind(part);
                 return outcome.Again;
             });
+            if (profile) drainTicks = Stopwatch.GetTimestamp() - started;
         }
         finally
         {
+            var finishStarted = profile ? Stopwatch.GetTimestamp() : 0;
             FinishWork(didWork);
+            if (profile)
+            {
+                var elapsedTicks = Stopwatch.GetTimestamp() - frameStarted;
+                if (batches > 0 || elapsedTicks >= _budgetTicks)
+                {
+                    double Milliseconds(long ticks) => ticks * (1000d / Stopwatch.Frequency);
+                    var work = $"batches={batches} slots={slotsVisited} did_work={didWork} pending={!_dirty.IsEmpty}";
+                    var timing = FormattableString.Invariant($"total_ms={Milliseconds(elapsedTicks):F3} drain_ms={Milliseconds(drainTicks):F3} finish_ms={Milliseconds(elapsedTicks - (finishStarted - frameStarted)):F3} drain_budget_ms={Milliseconds(_budgetTicks):F3}");
+                    Transfers.Verbose("bus_frame_perf", $"{work} {timing}");
+                }
+            }
         }
     }
 
