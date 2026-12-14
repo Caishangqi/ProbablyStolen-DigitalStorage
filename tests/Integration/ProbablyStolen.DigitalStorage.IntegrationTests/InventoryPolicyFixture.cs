@@ -1,8 +1,12 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Api;
 using ProbablyStolen.DigitalStorage.Api.Content;
 using ProbablyStolen.DigitalStorage.Api.Integration;
 using ProbablyStolen.DigitalStorage.Api.Registries;
+using ProbablyStolen.DigitalStorage.Platform.Content;
 using ProbablyStolen.DigitalStorage.Platform.Integration;
 
 namespace ProbablyStolen.DigitalStorage.IntegrationTests;
@@ -13,41 +17,38 @@ internal sealed class InventoryPolicyFixture : IContentRegistrationBatch
 
     private InventoryPolicyFixture(RegistryManager manager) => Registries = new RegistryRegistration(manager);
 
-    internal static void Freeze(InventoryPolicies policies, Action<IContentRegistrationBatch> register)
+    internal static void Freeze(InventoryPolicies policies, Action<IContentRegistrationBatch> register,
+        string owner = "test", string? pluginUid = null)
     {
-        using var manager = new RegistryManager();
-        var batch = new InventoryPolicyFixture(manager);
-        manager.NewRegistry += e =>
-        {
-            e.Create(RegistryBuilder<InventoryScope>.Create(DigitalStorageRegistries.InventoryScope.EntryId));
-            e.Create(RegistryBuilder<InventoryTargetPolicy>.Create(DigitalStorageRegistries.InventoryTargetPolicy.EntryId));
-            e.Create(RegistryBuilder<InventoryTransferPolicy>.Create(DigitalStorageRegistries.InventoryTransferPolicy.EntryId));
-            e.Create(RegistryBuilder<InventoryLedger>.Create(DigitalStorageRegistries.InventoryLedger.EntryId));
-        };
-        register(batch);
-        manager.CreateRegistries();
-        manager.RegisterEntries();
-        manager.Freeze();
-        // The in-memory registries live as long as this test's runtime catalog.
-        var scopes = Copy(DigitalStorageRegistries.InventoryScope);
-        policies.Freeze(scopes.Entries, Copy(DigitalStorageRegistries.InventoryTargetPolicy),
-            Copy(DigitalStorageRegistries.InventoryTransferPolicy), Copy(DigitalStorageRegistries.InventoryLedger));
+        using var staged = new RegistryManager();
+        var declarations = InventoryContentRegistries.Declarations().ToArray();
+        var entries = Stage(staged, register);
+        if (pluginUid != null)
+            Assert.That(InventoryContentRegistries.HasValidScopes(owner, new[] { (PluginUid: (string?)pluginUid, Entries: entries) }), Is.True);
 
-        Registry<T> Copy<T>(ResourceKey<Registry<T>> key)
-        {
-            var snapshot = new Registry<T>(key.EntryId);
-            foreach (var (id, entry) in manager.Get<T>(key.EntryId).Entries) snapshot.Register(id, entry);
-            snapshot.Freeze();
-            return snapshot;
-        }
+        // These frozen registries live as long as this test's runtime catalog.
+        var published = new RegistryManager();
+        published.PublishStaged(declarations, entries);
+        InventoryContentRegistries.Freeze(published, policies, published.Get<InventoryScope>(DigitalStorageRegistries.InventoryScope.EntryId).Entries);
+    }
+
+    internal static IReadOnlyList<RegisterEvent.PendingEntry> Stage(RegistryManager manager,
+        Action<IContentRegistrationBatch> register)
+    {
+        var batch = new InventoryPolicyFixture(manager);
+        register(batch);
+        batch.Registries.Close();
+        manager.StageDeclarations();
+        return manager.StageEntries(InventoryContentRegistries.Declarations().ToDictionary(entry => entry.Id, entry => entry.ValueType));
     }
 
     internal static void Register(IContentRegistrationBatch batch, string path, InventoryScope scope,
         Func<IInventoryTargetPolicy>? target = null, Func<IInventoryTransferPolicy>? transfer = null,
-        Func<IInventoryLedger>? ledger = null, string modId = "test")
+        Func<IInventoryLedger>? ledger = null, string modId = "test", bool watchStacks = false)
     {
         DeferredRegister<InventoryScope>.Create(batch.Registries, DigitalStorageRegistries.InventoryScope, modId)
             .Register(path, () => scope);
+        if (watchStacks) RegisterStackWatch(batch, modId, path);
         if (target != null)
             DeferredRegister<InventoryTargetPolicy>.Create(batch.Registries, DigitalStorageRegistries.InventoryTargetPolicy, modId)
                 .Register(path, () => new InventoryTargetPolicy(target));
@@ -58,4 +59,7 @@ internal sealed class InventoryPolicyFixture : IContentRegistrationBatch
             DeferredRegister<InventoryLedger>.Create(batch.Registries, DigitalStorageRegistries.InventoryLedger, modId)
                 .Register(path, () => new InventoryLedger(ledger));
     }
+    internal static void RegisterStackWatch(IContentRegistrationBatch batch, string modId, string path) =>
+        DeferredRegister<InventoryStackWatch>.Create(batch.Registries, DigitalStorageRegistries.InventoryStackWatch, modId)
+            .Register(path, () => new InventoryStackWatch());
 }

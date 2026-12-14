@@ -97,9 +97,13 @@ internal sealed class BusTargetResolver
     }
 
     /// <summary>Finds the grid of a key, or reports why it no longer resolves.</summary>
-    internal bool TryResolve(BusTargetKey key, IOBusKind kind, out GameInventory? grid, out BusTargetLoss loss)
+    internal bool TryResolve(BusTargetKey key, IOBusKind kind, out GameInventory? grid, out BusTargetLoss loss) =>
+        TryResolve(key, kind, out grid, out loss, out _);
+
+    internal bool TryResolve(BusTargetKey key, IOBusKind kind, out GameInventory? grid, out BusTargetLoss loss, out bool watchesStacks)
     {
         grid = null;
+        watchesStacks = false;
         GameInventory? candidate;
         switch (key.Kind)
         {
@@ -151,11 +155,14 @@ internal sealed class BusTargetResolver
                 return false;
         }
 
-        if (!BusInventoryEligibility.TryValidate(candidate, kind, _sources, out _, out loss)) return false;
+        if (!BusInventoryEligibility.TryValidate(candidate, kind, _sources, out _, out loss, out watchesStacks)) return false;
         grid = candidate;
         loss = BusTargetLoss.None;
         return true;
     }
+
+    internal bool IsStackWatchTarget(BusTargetKey key, IOBusKind kind, GameInventory grid) =>
+        TryResolve(key, kind, out var resolved, out _, out var watchesStacks) && watchesStacks && ReferenceEquals(grid, resolved);
 
     /// <summary>Describes where a grid is, from the outermost container or window down to the target grid.</summary>
     internal string Path(GameInventory grid)

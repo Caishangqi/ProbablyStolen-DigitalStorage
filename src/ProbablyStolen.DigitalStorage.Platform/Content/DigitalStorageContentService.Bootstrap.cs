@@ -27,7 +27,7 @@ internal sealed partial class DigitalStorageContentService
             RunOwners(batches, batch => batch.Entries.AddRange(batch.Manager.StageEntries(types)));
             // Trusted declarations still protect their targets if validation rejects the owner's capabilities.
             _inventoryProtection = Live(batches).SelectMany(batch => batch.Entries
-                .Where(entry => entry.RegistryId == DigitalStorageRegistries.InventoryScope.EntryId && InventoryEntryOwned(entry, batch))
+                .Where(entry => entry.RegistryId == DigitalStorageRegistries.InventoryScope.EntryId && InventoryContentRegistries.IsOwned(entry, batch.Owner, batch.PluginUid))
                 .Select(entry => new KeyValuePair<Identifier, InventoryScope>(entry.EntryId, (InventoryScope)entry.Value))).ToArray();
             ValidateCandidates(batches);
             var accepted = Live(batches).ToArray();
@@ -121,10 +121,7 @@ internal sealed partial class DigitalStorageContentService
         yield return Declaration(DigitalStorageRegistries.StoredCycleFlowRule);
         yield return Declaration(DigitalStorageRegistries.UiTerminalActionGroup);
         yield return Declaration(DigitalStorageRegistries.UiTerminalAction);
-        yield return Declaration(DigitalStorageRegistries.InventoryScope);
-        yield return Declaration(DigitalStorageRegistries.InventoryTargetPolicy);
-        yield return Declaration(DigitalStorageRegistries.InventoryTransferPolicy);
-        yield return Declaration(DigitalStorageRegistries.InventoryLedger);
+        foreach (var declaration in InventoryContentRegistries.Declarations()) yield return declaration;
     }
 
     private Dictionary<Identifier, Type> RegistryTypes(IEnumerable<Batch> batches) => BuiltinDeclarations()
@@ -158,10 +155,8 @@ internal sealed partial class DigitalStorageContentService
                     !types.TryGetValue(entry.RegistryId, out var type) || type != entry.ValueType
                     || !keys.Add((entry.RegistryId, entry.EntryId)) || used.Contains((entry.RegistryId, entry.EntryId))
                     || !EntryIdentityMatches(entry, group.Key));
-                var invalidInventory = group.Any(batch => batch.Entries.Any(entry => IsInventoryRegistry(entry.RegistryId) &&
-                    (!InventoryEntryOwned(entry, batch) || entry.RegistryId != DigitalStorageRegistries.InventoryScope.EntryId &&
-                        !group.Any(other => other.PluginUid == batch.PluginUid && other.Entries.Any(scope =>
-                            scope.RegistryId == DigitalStorageRegistries.InventoryScope.EntryId && scope.EntryId == entry.EntryId)))));
+                var inventoryBatches = group.Select(batch => (batch.PluginUid, (IReadOnlyList<RegisterEvent.PendingEntry>)batch.Entries));
+                var invalidInventory = !InventoryContentRegistries.HasValidScopes(group.Key, inventoryBatches);
                 var terminalIds = entries.Where(entry => entry.RegistryId == DigitalStorageRegistries.UiTerminalActionGroup.EntryId
                     || entry.RegistryId == DigitalStorageRegistries.UiTerminalAction.EntryId).Select(entry => entry.EntryId);
                 var invalidTerminalId = UiActionRegistrationValidator.InvalidId(terminalIds, group.Key);
@@ -204,13 +199,6 @@ internal sealed partial class DigitalStorageContentService
             }
         } while (previous != _invalidOwners.Count);
     }
-
-    private static bool IsInventoryRegistry(Identifier id) => id == DigitalStorageRegistries.InventoryScope.EntryId ||
-        id == DigitalStorageRegistries.InventoryTargetPolicy.EntryId || id == DigitalStorageRegistries.InventoryTransferPolicy.EntryId ||
-        id == DigitalStorageRegistries.InventoryLedger.EntryId;
-
-    private static bool InventoryEntryOwned(RegisterEvent.PendingEntry entry, Batch batch) => batch.PluginUid != null &&
-        entry.EntryId.Namespace == batch.Owner && (entry.Value is not InventoryScope scope || scope.PluginUid == batch.PluginUid);
 
     /// <summary>
     /// Definitions and providers carry their own id, which must be their entry id. A customer becomes a game-wide

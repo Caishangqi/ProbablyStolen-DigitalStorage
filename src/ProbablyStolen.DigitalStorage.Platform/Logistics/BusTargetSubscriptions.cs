@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
+using ProbablyStolen.DigitalStorage.Platform.Storage;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Logistics;
 
@@ -14,7 +15,9 @@ internal sealed class BusTargetSubscriptions
 {
     private readonly Action<GameItem, int> _markDirty;
     private readonly BusTransferScope _scope;
-    private readonly Dictionary<GameInventory, Watch> _grids = new();
+    private readonly Dictionary<GameInventory, Watch> _grids = new(ReferenceEquality<GameInventory>.Instance);
+    private readonly HashSet<Watch> _stackWatches = new();
+    private long _stackRevision;
     private readonly Dictionary<(GameItem Bus, int Slot), GameInventory> _slots = new();
 
     internal BusTargetSubscriptions(Action<GameItem, int> markDirty, BusTransferScope scope)
@@ -24,7 +27,8 @@ internal sealed class BusTargetSubscriptions
     }
 
     /// <summary>Watches a grid for one bus slot, moving the slot's watch when it now links elsewhere.</summary>
-    internal void Ensure(GameInventory grid, GameItem bus, int slot, BusWatchEvents events, IOBusKind kind)
+    internal void Ensure(GameInventory grid, GameItem bus, int slot, BusWatchEvents events, IOBusKind kind,
+        BusTargetKey? stackTarget = null)
     {
         if (grid == null) throw new ArgumentNullException(nameof(grid));
         if (bus == null) throw new ArgumentNullException(nameof(bus));
@@ -33,7 +37,7 @@ internal sealed class BusTargetSubscriptions
         if (_slots.TryGetValue(owner, out var current))
         {
             if (ReferenceEquals(current, grid) && _grids.TryGetValue(grid, out var same) &&
-                same.Owners.TryGetValue(owner, out var watched) && watched == (events, kind)) return;
+                same.Owners.TryGetValue(owner, out var watched) && watched == (events, kind, stackTarget)) return;
             Release(bus, slot);
         }
 
@@ -43,7 +47,13 @@ internal sealed class BusTargetSubscriptions
             _grids.Add(grid, watch);
         }
 
-        watch.Owners[owner] = (events, kind);
+        if (stackTarget.HasValue || _stackWatches.Contains(watch)) _stackRevision++;
+        watch.Owners[owner] = (events, kind, stackTarget);
+        if (stackTarget.HasValue)
+        {
+            watch.NeedsStackBaseline = true;
+            _stackWatches.Add(watch);
+        }
         watch.Hook();
         _slots[owner] = grid;
     }
@@ -55,7 +65,15 @@ internal sealed class BusTargetSubscriptions
         if (!_slots.TryGetValue(owner, out var grid)) return;
         _slots.Remove(owner);
         if (!_grids.TryGetValue(grid, out var watch)) return;
+        var watchedStacks = _stackWatches.Contains(watch);
+        if (watchedStacks) _stackRevision++;
         watch.Owners.Remove(owner);
+        watch.Baseline?.Owners.Remove(owner);
+        if (watchedStacks && !watch.Owners.Values.Any(subscription => subscription.StackTarget.HasValue))
+        {
+            _stackWatches.Remove(watch);
+            watch.Baseline = null;
+        }
         watch.Hook();
         if (watch.Owners.Count == 0) _grids.Remove(grid);
     }
@@ -76,6 +94,8 @@ internal sealed class BusTargetSubscriptions
         }
         _grids.Clear();
         _slots.Clear();
+        _stackWatches.Clear();
+        _stackRevision++;
     }
 
     /// <summary>Gets the callbacks currently hooked on a grid, for checking that releasing leaves none behind.</summary>
@@ -88,12 +108,101 @@ internal sealed class BusTargetSubscriptions
             if (subscription.Kind == IOBusKind.Import) _markDirty(owner.Bus, owner.Slot);
     }
 
+    internal void ResetStackBaselines()
+    {
+        _stackRevision++;
+        foreach (var watch in _stackWatches)
+        {
+            watch.Baseline?.Clear();
+            watch.NeedsStackBaseline = true;
+        }
+    }
+
+    internal void SampleStacks(Func<GameItem, int, BusTargetKey, GameInventory, bool> eligible, bool reportChanges,
+        bool initializeOnly = false, bool wakeExports = true)
+    {
+        if (_scope.Running || SaveManager.IsDecoding) return;
+        var revision = _stackRevision;
+        foreach (var watch in _stackWatches)
+        {
+            if (initializeOnly && !watch.NeedsStackBaseline) continue;
+            var baseline = watch.Baseline ??= new StackBaseline();
+
+            // Check all links first so a grid with no surviving managed link is never read.
+            foreach (var (owner, subscription) in watch.Owners)
+            {
+                var active = subscription.StackTarget is { } key && eligible(owner.Bus, owner.Slot, key, watch.Grid);
+                if (revision != _stackRevision)
+                {
+                    baseline.NextOwners.Clear();
+                    return;
+                }
+                if (active) baseline.NextOwners.Add(owner);
+            }
+            watch.NeedsStackBaseline = false;
+            if (baseline.NextOwners.Count == 0)
+            {
+                baseline.Clear();
+                continue;
+            }
+
+            var (increased, decreased) = baseline.Capture(watch.Grid, reportChanges);
+            if (increased || decreased)
+                foreach (var owner in baseline.NextOwners)
+                    if (baseline.Owners.Contains(owner) && (watch.Owners[owner].Kind == IOBusKind.Import ? increased : decreased && wakeExports))
+                        _markDirty(owner.Bus, owner.Slot);
+            baseline.Advance();
+        }
+    }
+
     private void Notify(Watch watch, BusWatchEvents happened)
     {
-        foreach (var ((bus, slot), (events, kind)) in watch.Owners.ToArray())
+        foreach (var ((bus, slot), (events, _, _)) in watch.Owners.ToArray())
         {
             if ((events & happened) == 0 || _scope.Running) continue;
             _markDirty(bus, slot);
+        }
+    }
+
+    private sealed class StackBaseline
+    {
+        private Dictionary<GameItem, int> _previous = new(ReferenceEquality<GameItem>.Instance);
+        private Dictionary<GameItem, int> _next = new(ReferenceEquality<GameItem>.Instance);
+
+        internal HashSet<(GameItem Bus, int Slot)> Owners { get; private set; } = new();
+        internal HashSet<(GameItem Bus, int Slot)> NextOwners { get; private set; } = new();
+
+        internal (bool Increased, bool Decreased) Capture(GameInventory grid, bool reportChanges)
+        {
+            var increased = false;
+            var decreased = false;
+            foreach (var item in grid.childItems)
+            {
+                if (item == null || !ReferenceEquals(item.parentInventory, grid)) continue;
+                var units = item.unitCount;
+                if (units <= 0) continue;
+                _next[item] = units;
+                if (!reportChanges || !_previous.TryGetValue(item, out var previous)) continue;
+                increased |= units > previous;
+                decreased |= units < previous;
+            }
+            return (increased, decreased);
+        }
+
+        internal void Advance()
+        {
+            (_previous, _next) = (_next, _previous);
+            (Owners, NextOwners) = (NextOwners, Owners);
+            _next.Clear();
+            NextOwners.Clear();
+        }
+
+        internal void Clear()
+        {
+            _previous.Clear();
+            _next.Clear();
+            Owners.Clear();
+            NextOwners.Clear();
         }
     }
 
@@ -113,7 +222,10 @@ internal sealed class BusTargetSubscriptions
 
         internal GameInventory Grid { get; }
 
-        internal Dictionary<(GameItem Bus, int Slot), (BusWatchEvents Events, IOBusKind Kind)> Owners { get; } = new();
+        internal Dictionary<(GameItem Bus, int Slot), (BusWatchEvents Events, IOBusKind Kind, BusTargetKey? StackTarget)> Owners { get; } = new();
+
+        internal StackBaseline? Baseline { get; set; }
+        internal bool NeedsStackBaseline { get; set; }
 
         internal BusWatchEvents Hooked { get; private set; }
 

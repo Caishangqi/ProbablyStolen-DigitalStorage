@@ -13,17 +13,19 @@ namespace ProbablyStolen.DigitalStorage.Platform.Logistics
         internal LiveInventoryRegistry(Func<int> frame) { }
 
         internal Dictionary<BusTargetKey, GameInventory> Targets { get; } = new();
+        internal Dictionary<int, GameItem> ShopOwners { get; } = new();
         internal Action<BusTargetKey>? Resolving { get; set; }
         internal void Invalidate() { }
         internal void ResetSession()
         {
             Targets.Clear();
+            ShopOwners.Clear();
             _owners.Clear();
         }
 
         internal void RegisterDecodedTree(GameItem? root)
         {
-            if (root != null) _owners.Add(root.GetUniqueID(), root);
+            if (root != null) _owners[root.GetUniqueID()] = root;
         }
 
         internal void RegisterInventory(GameInventory? grid) { }
@@ -32,7 +34,8 @@ namespace ProbablyStolen.DigitalStorage.Platform.Logistics
         internal bool TryResolveSession(string? token, long id, out GameInventory? grid, out BusTargetLoss loss) =>
             throw new InvalidOperationException("unexpected session key");
 
-        internal bool TryFindItem(int id, out GameItem? owner) => _owners.TryGetValue(id, out owner);
+        internal bool TryFindItem(int id, out GameItem? owner) =>
+            ShopOwners.TryGetValue(id, out owner) || _owners.TryGetValue(id, out owner);
 
         internal bool TryResolveNamed(string? identifier, out GameInventory? grid, out BusTargetLoss loss)
         {

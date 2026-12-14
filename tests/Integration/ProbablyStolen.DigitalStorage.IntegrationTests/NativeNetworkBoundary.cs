@@ -253,8 +253,15 @@ public class GameInventory : PixelElement
     internal GraphNodeStorage? parent;
     private readonly InventoryRoots _childItems = new();
     internal bool RejectChildItemsReads { get; set; }
-    internal InventoryRoots childItems => RejectChildItemsReads
-        ? throw new InvalidOperationException("unexpected parent inventory enumeration") : _childItems;
+    internal int ChildItemsReads { get; private set; }
+    internal InventoryRoots childItems
+    {
+        get
+        {
+            ChildItemsReads++;
+            return RejectChildItemsReads ? throw new InvalidOperationException("unexpected parent inventory enumeration") : _childItems;
+        }
+    }
     public override List<GraphNodeStorage> children => new(childItems);
 #nullable disable annotations
     internal GameItem GetParentItem() => Owner ?? (parent switch

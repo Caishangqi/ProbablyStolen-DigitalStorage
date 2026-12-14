@@ -18,7 +18,8 @@ public sealed class ProbablyIndustrialPlugin : IntegrationPlugin, IIntegrationVe
     private const string ModId = "taotie.probably_industrial";
     private const string ScopePath = "stock";
     private Func<IndustrialInventoryRules>? _bindRules;
-    private const string StaticBaselineVersion = "0.1.174";
+    internal const string RobotUnloaderId = ModId + ".robot_unloader";
+    internal const string StaticBaselineVersion = "0.1.219";
 
     /// <inheritdoc />
     public override string PluginUid => "digital_storage:probably_industrial";
@@ -49,8 +50,10 @@ public sealed class ProbablyIndustrialPlugin : IntegrationPlugin, IIntegrationVe
         DeferredRegister<InventoryScope>.Create(batch.Registries, DigitalStorageRegistries.InventoryScope, ModId)
             .Register(ScopePath, () => new InventoryScope(PluginUid, owningItemIds: new[]
             {
-                ModId + ".chain_furnace", ModId + ".robot_unloader"
+                ModId + ".chain_furnace", RobotUnloaderId
             }, requiresLedger: true));
+        DeferredRegister<InventoryStackWatch>.Create(batch.Registries, DigitalStorageRegistries.InventoryStackWatch, ModId)
+            .Register(ScopePath, () => new InventoryStackWatch());
         DeferredRegister<InventoryTargetPolicy>.Create(batch.Registries, DigitalStorageRegistries.InventoryTargetPolicy, ModId)
             .Register(ScopePath, () => new InventoryTargetPolicy(CreateRules));
         DeferredRegister<InventoryTransferPolicy>.Create(batch.Registries, DigitalStorageRegistries.InventoryTransferPolicy, ModId)
@@ -73,6 +76,8 @@ public sealed class ProbablyIndustrialPlugin : IntegrationPlugin, IIntegrationVe
         {
             var stockGrid = AccessTools.TypeByName("ProbablyIndustrial.RobotUnloader+StockGrid");
             var manualStock = AccessTools.TypeByName("ProbablyIndustrial.ChainFurnace+ManualStock");
+            var feedGrid = AccessTools.TypeByName("ProbablyIndustrial.ChainFurnace+FeedGrid");
+            var input = Bind<Func<GameInventory, bool>>(AccessTools.Method("ProbablyIndustrial.FurnaceStacks:IsInput"), typeof(bool), typeof(GameInventory));
             var region = Bind<Func<GameInventory, bool>>(AccessTools.Method("ProbablyIndustrial.FurnaceStacks:IsRegion"), typeof(bool), typeof(GameInventory));
             var pickup = Bind<Func<GameInventory, bool>>(AccessTools.Method("ProbablyIndustrial.FurnaceStacks:IsPickup"), typeof(bool), typeof(GameInventory));
             var create = Bind<Func<GameItem, GameItem>>(AccessTools.Method("ProbablyIndustrial.FurnaceStacks:CreateUnit"), typeof(GameItem), typeof(GameItem));
@@ -90,6 +95,7 @@ public sealed class ProbablyIndustrialPlugin : IntegrationPlugin, IIntegrationVe
             var portOwners = AccessTools.Field("ProbablyIndustrial.ChainFurnace:portOwners");
             if (stockGrid?.BaseType != typeof(GameGridInventory) || !stockGrid.IsSealed ||
                 manualStock?.BaseType != typeof(GameGridInventory) || !manualStock.IsSealed ||
+                feedGrid?.BaseType != typeof(GameGridInventory) || !feedGrid.IsSealed || input == null ||
                 region == null || pickup == null || create == null || held == null || protectedItem == null ||
                 offer == null || expel == null || !Exact(reserve, true, typeof(bool), typeof(GameItem)) ||
                 !Exact(withdraw, false, typeof(void), typeof(GameItem)) || !Exact(canWithdraw, false, typeof(bool), typeof(GameItem)) ||
@@ -103,7 +109,6 @@ public sealed class ProbablyIndustrialPlugin : IntegrationPlugin, IIntegrationVe
                 return;
             }
 
-            var (feedGrid, input) = ProbeFeedGrid(registration.Log);
             _bindRules = () => new IndustrialInventoryRules(stockGrid, manualStock, region, pickup, create, held,
                 protectedItem, offer, expel, (ConditionalWeakTable<GameInventory, GameGridInventory[]>)portOwners.GetValue(null)!, feedGrid, input);
             registration.Patch(reserve, postfix: AccessTools.DeclaredMethod(typeof(IndustrialInventoryRules), nameof(IndustrialInventoryRules.Reserved)));
@@ -114,29 +119,6 @@ public sealed class ProbablyIndustrialPlugin : IntegrationPlugin, IIntegrationVe
             registration.Log.Warning("industrial_stock_probe_failed", $"Probably Industrial stock member probing failed ({error.GetType().Name}).");
             ((IPatchBindingRegistration)registration).FailBinding("industrial_stock_signature_mismatch");
         }
-    }
-
-    private static (Type? Grid, Func<GameInventory, bool>? IsInput) ProbeFeedGrid(IIntegrationLog log)
-    {
-        try
-        {
-            var grid = AccessTools.TypeByName("ProbablyIndustrial.ChainFurnace+FeedGrid");
-            if (grid == null) return default;
-            if (grid.IsSealed && grid.BaseType == typeof(GameGridInventory))
-            {
-                var input = Bind<Func<GameInventory, bool>>(
-                    AccessTools.Method("ProbablyIndustrial.FurnaceStacks:IsInput"), typeof(bool), typeof(GameInventory));
-                if (input != null) return (grid, input);
-            }
-        }
-        catch (Exception error)
-        {
-            log.Warning("industrial_feed_grid_unavailable", $"Probably Industrial furnace feed grid probing failed ({error.GetType().Name}).");
-            return default;
-        }
-
-        log.Warning("industrial_feed_grid_unavailable", "Probably Industrial furnace feed grid members do not match the expected signatures.");
-        return default;
     }
 
     private static bool IsField(FieldInfo? field, Type type, MethodInfo? owner) =>

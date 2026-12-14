@@ -20,13 +20,14 @@ public sealed class InventoryPoliciesTests
             InventoryPolicyFixture.Register(batch, "type", new InventoryScope("first", inventoryTypeNames: new[]
             {
                 typeof(GameGridInventory).FullName!
-            }), () => target);
+            }), () => target, watchStacks: true);
             InventoryPolicyFixture.Register(batch, "owner", new InventoryScope("second", owningItemIds: new[] { "machine" }), () => target);
         });
         policies.Activate("first", () => true);
         Assert.That(policies.Classify(inventory, InventoryUse.BusExport).Decision, Is.EqualTo(InventoryTargetDecision.Denied));
         policies.Activate("second", () => true);
         Assert.That(policies.Classify(inventory, InventoryUse.BusExport).Decision, Is.EqualTo(InventoryTargetDecision.Denied));
+        Assert.That(policies.Classify(inventory, InventoryUse.BusExport).WatchesStacks, Is.False);
         Assert.That(calls, Is.Zero);
     }
 

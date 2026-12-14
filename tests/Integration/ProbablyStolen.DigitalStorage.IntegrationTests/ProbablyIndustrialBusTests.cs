@@ -22,44 +22,71 @@ public sealed class ProbablyIndustrialBusTests
     [TestCase(IOBusKind.Export)]
     public void FurnaceFeedGrid_LinksAndResolvesTheSameOrdinalAfterOwnerIsRecreated(IOBusKind kind)
     {
-        var plugin = new ProbablyIndustrialPlugin();
-        var registration = new IntegrationRegistration("0.1.174", new Runtime(), plugin.PluginUid);
-        plugin.Register(registration);
-        Assert.That(registration.Failure, Is.Null);
-        var sources = new InventoryPolicies();
-        InventoryPolicyFixture.Freeze(sources, plugin.RegisterContent);
-        sources.Activate(plugin.PluginUid, () => true);
+        var (plugin, sources) = ActivatePlugin();
         var resolver = new BusTargetResolver(new ModText(), () => 0, sources);
         var machine = new FurnaceItem(42);
-        var legacyFeed = new GameGridInventory { Owner = machine };
         var feed = new ChainFurnace.FeedGrid { Owner = machine };
         var manualStock = new ChainFurnace.ManualStock { Owner = machine };
         var unregisteredFeed = new ChainFurnace.FeedGrid { Owner = machine };
-        var unloaderStock = new RobotUnloader.StockGrid { Owner = machine };
-        machine.children.AddRange(new GameInventory[] { legacyFeed, feed, manualStock, unregisteredFeed, unloaderStock });
+        machine.children.AddRange(new GameInventory[] { feed, manualStock, unregisteredFeed });
         FurnaceStacks.RegisterInput(feed);
         FurnaceStacks.RegisterStock(manualStock);
-        FurnaceStacks.RegisterStock(unloaderStock);
 
         Assert.That(resolver.TryCreateKey(feed, kind, out var key, out _), Is.True);
-        Assert.That(key, Is.EqualTo(BusTargetKey.Item(42, 1)));
+        Assert.That(key, Is.EqualTo(BusTargetKey.Item(42, 0)));
+        resolver.RegisterDecodedTree(machine);
+        Assert.That(resolver.IsStackWatchTarget(key, kind, feed), Is.True);
         Assert.That(resolver.TryCreateKey(unregisteredFeed, kind, out _, out var refusal), Is.False);
         Assert.That(refusal, Is.EqualTo("bus_refuse_inventory_unavailable"));
-        Assert.That(resolver.TryCreateKey(legacyFeed, kind, out _, out _), Is.True);
         Assert.That(resolver.TryCreateKey(manualStock, kind, out _, out _), Is.EqualTo(kind == IOBusKind.Import));
-        Assert.That(resolver.TryCreateKey(unloaderStock, kind, out _, out _), Is.EqualTo(kind == IOBusKind.Import));
 
         var restored = new FurnaceItem(42);
         var restoredFeed = new ChainFurnace.FeedGrid { Owner = restored };
-        restored.children.Add(new GameGridInventory { Owner = restored });
         restored.children.Add(restoredFeed);
         FurnaceStacks.RegisterInput(restoredFeed);
         resolver.RegisterDecodedTree(restored);
         Assert.That(resolver.TryResolve(key, kind, out var grid, out _), Is.True);
         Assert.That(grid, Is.SameAs(restoredFeed));
+        Assert.That(resolver.IsStackWatchTarget(key, kind, feed), Is.False);
+        Assert.That(resolver.IsStackWatchTarget(key, kind, restoredFeed), Is.True);
 
         sources.Withdraw(plugin.PluginUid);
         Assert.That(resolver.TryResolve(key, kind, out _, out var loss), Is.False);
+        Assert.That(loss, Is.EqualTo(BusTargetLoss.TargetInaccessible));
+    }
+
+    [Test]
+    public void RobotRepairMetal_OnlyExportsToItsRegisteredPanelInventory()
+    {
+        var (plugin, sources) = ActivatePlugin();
+        var resolver = new BusTargetResolver(new ModText(), () => 0, sources);
+        var unloader = new FurnaceItem(52, "taotie.probably_industrial.robot_unloader");
+        var repair = new GameGridInventory { Owner = unloader };
+        var otherInput = new GameGridInventory { Owner = unloader };
+        var stock = new RobotUnloader.StockGrid { Owner = unloader };
+        var panel = new MachineryPanel { content = new MachineryIntake { content = repair } };
+        unloader.contentWindow = new PixelWindow { childElement = new MachineryPanelRow { RepairMetal = panel } };
+        unloader.children.AddRange(new GameInventory[] { otherInput, repair, stock });
+        resolver.RegisterDecodedTree(unloader);
+
+        Assert.That(resolver.TryCreateKey(repair, IOBusKind.Export, out _, out _), Is.False);
+        FurnaceStacks.RegisterInput(repair);
+        FurnaceStacks.RegisterInput(otherInput);
+        FurnaceStacks.RegisterStock(stock);
+
+        Assert.That(resolver.TryCreateKey(repair, IOBusKind.Export, out var key, out _), Is.True);
+        Assert.That(resolver.TryResolve(key, IOBusKind.Export, out var target, out _), Is.True);
+        Assert.That(target, Is.SameAs(repair));
+        Assert.That(BusInventoryEligibility.CanReceiveExport(repair, sources), Is.True);
+        repair.InsertLocked = true;
+        Assert.That(BusInventoryEligibility.CanReceiveExport(repair, sources), Is.False);
+        Assert.That(resolver.TryCreateKey(repair, IOBusKind.Import, out _, out _), Is.False);
+        Assert.That(sources.Classify(repair, InventoryUse.TerminalStore).Decision, Is.EqualTo(InventoryTargetDecision.Denied));
+        Assert.That(resolver.TryCreateKey(otherInput, IOBusKind.Export, out _, out _), Is.False);
+        Assert.That(resolver.TryCreateKey(stock, IOBusKind.Import, out _, out _), Is.True);
+        Assert.That(resolver.TryCreateKey(stock, IOBusKind.Export, out _, out _), Is.False);
+        sources.Withdraw(plugin.PluginUid);
+        Assert.That(resolver.TryResolve(key, IOBusKind.Export, out _, out var loss), Is.False);
         Assert.That(loss, Is.EqualTo(BusTargetLoss.TargetInaccessible));
     }
 
@@ -119,9 +146,21 @@ public sealed class ProbablyIndustrialBusTests
         Assert.That(rules.TryReadOffer(offer, out _), Is.False);
     }
 
-    private sealed class FurnaceItem : GameItem
+    internal static (ProbablyIndustrialPlugin Plugin, InventoryPolicies Policies) ActivatePlugin(InventoryPolicies? policies = null)
     {
-        internal FurnaceItem(int id) : base("taotie.probably_industrial.chain_furnace") => uniqueId = id;
+        var plugin = new ProbablyIndustrialPlugin();
+        var registration = new IntegrationRegistration("0.1.219", new Runtime(), plugin.PluginUid);
+        plugin.Register(registration);
+        Assert.That(registration.Failure, Is.Null);
+        policies ??= new InventoryPolicies();
+        InventoryPolicyFixture.Freeze(policies, plugin.RegisterContent, plugin.RequiredModId, plugin.PluginUid);
+        policies.Activate(plugin.PluginUid, () => true);
+        return (plugin, policies);
+    }
+
+    internal sealed class FurnaceItem : GameItem
+    {
+        internal FurnaceItem(int id, string itemId = "taotie.probably_industrial.chain_furnace") : base(itemId) => uniqueId = id;
         public override List<GraphNodeStorage> children { get; } = new();
     }
 

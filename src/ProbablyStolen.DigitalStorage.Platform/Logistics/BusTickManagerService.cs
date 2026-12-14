@@ -65,7 +65,7 @@ internal sealed class BusTickManagerService : IDisposable
         _exportStrategy = new GridExportStrategy(power, resolver, events, transfers, Scope);
         _budgetTicks = (long)((frameBudget ?? TimeSpan.FromMilliseconds(1)).TotalSeconds * Stopwatch.Frequency);
         Subscriptions = new BusTargetSubscriptions(MarkDirty, Scope);
-        _storage = new StorageEvents(power.Storage, OnNetworkChanged, OnStored, () => _recheckSourceTargets = true);
+        _storage = new StorageEvents(power.Storage, OnNetworkChanged, OnStored, OnInventoryPoliciesChanged);
 
         _networkEvents = events.Subscribe(_ => RetryTransfers());
         _transferRetry = events.SubscribeTransferRetry(RetryTransfers);
@@ -174,7 +174,11 @@ internal sealed class BusTickManagerService : IDisposable
     internal void QueuePostLoad() => _postLoadPending = true;
 
     /// <summary>Rotates the anonymous-slot session token when starting a new game.</summary>
-    internal void ResetSession() => Resolver.ResetSession();
+    internal void ResetSession()
+    {
+        Subscriptions.ResetStackBaselines();
+        Resolver.ResetSession();
+    }
 
     /// <summary>Coalesces an event-driven recheck of recoverable lost targets onto the next frame.</summary>
     internal void NotifyTargetsMayRecover()
@@ -235,7 +239,7 @@ internal sealed class BusTickManagerService : IDisposable
     /// <summary>Runs marked slots until this frame's shared budget is spent; the rest wait for the next frame.</summary>
     internal void OnFrame()
     {
-        if (SaveManager.IsDecoding) return;
+        if (_running || SaveManager.IsDecoding) return;
         if (_postLoadPending)
         {
             _postLoadPending = false;
@@ -256,24 +260,26 @@ internal sealed class BusTickManagerService : IDisposable
             QueueRecoverableLostTargets();
         }
 
-        if (_dirty.IsEmpty) return;
-        var started = Stopwatch.GetTimestamp();
-        bool HasTime() => Stopwatch.GetTimestamp() - started < _budgetTicks;
+        var didWork = false;
         _running = true;
         try
         {
+            Subscriptions.SampleStacks(CanSampleStackTarget, reportChanges: true);
+            if (_dirty.IsEmpty) return;
+            var started = Stopwatch.GetTimestamp();
+            bool HasTime() => Stopwatch.GetTimestamp() - started < _budgetTicks;
             _dirty.Drain(HasTime, (part, slots) =>
             {
                 if (!ReferenceEquals(Find(part.Bus), part)) return Array.Empty<int>();
                 var outcome = part.DoBusWork(slots, HasTime);
+                didWork |= outcome.DidWork;
                 if (outcome.DidWork && part.Kind == IOBusKind.Export) WakeOtherKind(part);
                 return outcome.Again;
             });
         }
         finally
         {
-            _running = false;
-            Flush();
+            FinishWork(didWork);
         }
     }
 
@@ -285,38 +291,40 @@ internal sealed class BusTickManagerService : IDisposable
     /// </summary>
     internal void OnNightWindow(int window)
     {
-        if (SaveManager.IsDecoding || window is not (FirstNightWindow or LastNightWindow)) return;
+        if (_running || SaveManager.IsDecoding || window is not (FirstNightWindow or LastNightWindow)) return;
         _recheckLost = false;
         Resolver.Invalidate();
         _running = true;
+        var didWork = false;
         try
         {
             var parts = _parts.Values.ToArray();
             foreach (var part in parts.Where(part => part.IsGone)) Detach(part.Bus);
+            if (MapUIManager.Instance == null || !MapUIManager.Instance.IsOutside)
+                Subscriptions.SampleStacks(CanSampleStackTarget, reportChanges: true, wakeExports: window != FirstNightWindow);
             var live = parts.Where(part => !part.IsGone).ToArray();
             var exports = live.Where(part => part.Kind == IOBusKind.Export).OrderBy(part => part.Bus.GetUniqueID()).ToArray();
             if (window == FirstNightWindow)
             {
-                foreach (var part in exports) part.RunNight(NightPass.Full, Array.Empty<int>());
+                foreach (var part in exports) didWork |= part.RunNight(NightPass.Full, Array.Empty<int>());
                 return;
             }
 
             foreach (var part in live.Where(part => part.Kind == IOBusKind.Import))
             {
-                part.RunNight(NightPass.Full, Array.Empty<int>());
+                didWork |= part.RunNight(NightPass.Full, Array.Empty<int>());
                 _dirty.Remove(part);
             }
 
             foreach (var part in exports)
             {
                 var dirty = _dirty.Take(part);
-                if (dirty.Count > 0) part.RunNight(NightPass.DirtyOnly, dirty);
+                if (dirty.Count > 0) didWork |= part.RunNight(NightPass.DirtyOnly, dirty);
             }
         }
         finally
         {
-            _running = false;
-            Flush();
+            FinishWork(didWork);
         }
     }
 
@@ -365,6 +373,29 @@ internal sealed class BusTickManagerService : IDisposable
             Transfers.Error("bus_overflow_unsafe", "Import bus overflow changed the remainder or its ownership. Native fallback was stopped.");
         if (root.Error is { } error)
             Transfers.Warning("bus_overflow_failed", $"Import bus overflow ended with {outcome} ({error.GetType().Name}).");
+    }
+
+    private bool CanSampleStackTarget(GameItem bus, int ordinal, BusTargetKey key, GameInventory grid) =>
+        Find(bus)?.CanSampleStackTarget(ordinal, key, grid) == true;
+
+    private void FinishWork(bool didWork)
+    {
+        try
+        {
+            if (!_disposed && !SaveManager.IsDecoding && (MapUIManager.Instance == null || !MapUIManager.Instance.IsOutside))
+                Subscriptions.SampleStacks(CanSampleStackTarget, reportChanges: false, initializeOnly: !didWork);
+        }
+        finally
+        {
+            _running = false;
+            Flush();
+        }
+    }
+
+    private void OnInventoryPoliciesChanged()
+    {
+        Subscriptions.ResetStackBaselines();
+        _recheckSourceTargets = true;
     }
 
     private void OnModulesChanged(GameInventory inventory)

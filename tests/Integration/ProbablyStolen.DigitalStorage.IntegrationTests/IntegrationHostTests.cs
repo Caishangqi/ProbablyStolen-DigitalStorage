@@ -72,7 +72,7 @@ public sealed class IntegrationHostTests
                 {
                     factoryCalls++;
                     return new InventoryTarget(target, InventoryUse.BusExport);
-                })
+                }, watchStacks: true)
         };
         using var host = new IntegrationHost(new[] { plugin }, _environment, _patcher, _settings, new FakeRuntime(), _log.Add,
             registerContent: (_, uid, register) =>
@@ -86,10 +86,12 @@ public sealed class IntegrationHostTests
         InventoryPolicies.Match Classify() => policies.Classify(target, InventoryUse.BusExport);
         Assert.That(factoryCalls, Is.Zero);
         Assert.That(Classify().Decision, Is.EqualTo(InventoryTargetDecision.Denied));
+        Assert.That(Classify().WatchesStacks, Is.False);
 
         host.OnGameLoaded();
         var first = Classify();
         Assert.That(first.Decision, Is.EqualTo(InventoryTargetDecision.Managed));
+        Assert.That(first.WatchesStacks, Is.True);
         Assert.That(factoryCalls, Is.EqualTo(1));
         host.OnGameLoaded();
         Assert.That(policies.IsCurrent(first), Is.False);
@@ -97,12 +99,15 @@ public sealed class IntegrationHostTests
         _settings.Values[Uid] = false;
         host.OnSettingsApplied();
         Assert.That(Classify().Decision, Is.EqualTo(InventoryTargetDecision.Denied));
+        Assert.That(Classify().WatchesStacks, Is.False);
         _settings.Values[Uid] = true;
         host.OnSettingsApplied();
         Assert.That(Classify().Decision, Is.EqualTo(InventoryTargetDecision.Managed));
+        Assert.That(Classify().WatchesStacks, Is.True);
         Assert.That(factoryCalls, Is.EqualTo(3));
         _environment.Running.Clear();
         Assert.That(Classify().Decision, Is.EqualTo(InventoryTargetDecision.Denied));
+        Assert.That(Classify().WatchesStacks, Is.False);
         host.OnDependenciesChanged();
         Assert.That(host.StateOf(Uid), Is.EqualTo(IntegrationState.NotRunning));
         host.OnGameUnloaded();

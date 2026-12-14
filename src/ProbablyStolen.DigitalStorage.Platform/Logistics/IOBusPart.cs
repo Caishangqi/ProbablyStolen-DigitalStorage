@@ -160,6 +160,15 @@ internal abstract class IOBusPart
     /// <summary>Stops watching every target of the bus.</summary>
     internal void Release() => Service.Subscriptions.ReleaseBus(Bus);
 
+    internal bool CanSampleStackTarget(int ordinal, BusTargetKey key, GameInventory grid)
+    {
+        if (!IsUnlocked(ordinal)) return false;
+        var read = ReadConfig();
+        return read.State == BusConfigState.Readable && read.Config.TryGet(ordinal, out var slot) && slot.Target == key &&
+            (Kind != IOBusKind.Export || !FilterOf(slot).IsEmpty) &&
+            Service.Resolver.IsStackWatchTarget(key, Kind, grid);
+    }
+
     /// <summary>Drops the decoded configuration kept for the bus.</summary>
     internal void Forget() => Configs.Forget(Bus);
 
@@ -192,7 +201,7 @@ internal abstract class IOBusPart
             return false;
         }
 
-        if (!Service.Resolver.TryResolve(key, Kind, out var resolved, out var loss) || resolved == null)
+        if (!Service.Resolver.TryResolve(key, Kind, out var resolved, out var loss, out var watchesStacks) || resolved == null)
         {
             Service.Subscriptions.Release(Bus, ordinal);
             SetLoss(ordinal, loss);
@@ -203,7 +212,7 @@ internal abstract class IOBusPart
 
         SetLoss(ordinal, BusTargetLoss.None);
         SetTarget(ordinal, BusTargetStatus.Connected);
-        if (watchTarget) Service.Subscriptions.Ensure(resolved, Bus, ordinal, WatchEvents, Kind);
+        if (watchTarget) Service.Subscriptions.Ensure(resolved, Bus, ordinal, WatchEvents, Kind, watchesStacks ? key : null);
         else Service.Subscriptions.Release(Bus, ordinal);
         slot = found;
         grid = resolved;

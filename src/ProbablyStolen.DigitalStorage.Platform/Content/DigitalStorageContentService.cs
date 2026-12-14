@@ -121,10 +121,7 @@ internal sealed partial class DigitalStorageContentService : IDigitalStorageCont
             policies.Freeze(_inventoryProtection);
             return;
         }
-        policies.Freeze(_inventoryProtection,
-            _manager.Get<InventoryTargetPolicy>(DigitalStorageRegistries.InventoryTargetPolicy.EntryId),
-            _manager.Get<InventoryTransferPolicy>(DigitalStorageRegistries.InventoryTransferPolicy.EntryId),
-            _manager.Get<InventoryLedger>(DigitalStorageRegistries.InventoryLedger.EntryId));
+        InventoryContentRegistries.Freeze(_manager, policies, _inventoryProtection);
     }
 
     internal bool IsUnavailable => _unavailable;
@@ -172,7 +169,7 @@ internal sealed partial class DigitalStorageContentService : IDigitalStorageCont
         || id == Identifier.Parse(BindingRegistryId) || id == Identifier.Parse(ProviderRegistryId)
         || id == Identifier.Parse(CustomerRegistryId) || id == Identifier.Parse(VolatileFeatureRegistryId)
         || id == DigitalStorageRegistries.UiTerminalActionGroup.EntryId || id == DigitalStorageRegistries.UiTerminalAction.EntryId
-        || IsInventoryRegistry(id);
+        || InventoryContentRegistries.Contains(id);
     private void InvalidateOwner(string owner)
     {
         if (owner == "digital_storage")

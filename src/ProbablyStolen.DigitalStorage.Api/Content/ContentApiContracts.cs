@@ -91,7 +91,7 @@ public static class DigitalStorageContentKeys
     /// <summary>Gets the mod-loader service key.</summary>
     public const string ContentServiceKey = "content.v2";
     /// <summary>Gets the content API minor version.</summary>
-    public const int ContentApiMinor = 1;
+    public const int ContentApiMinor = 2;
 }
 
 /// <summary>Allows a dependent mod to contribute C# content during its enable lifecycle.</summary>

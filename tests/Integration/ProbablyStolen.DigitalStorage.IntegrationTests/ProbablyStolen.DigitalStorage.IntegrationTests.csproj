@@ -20,6 +20,7 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Content\VolatileItemFeature.cs" Link="Api\VolatileItemFeature.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Content\StoredItemCycle.cs" Link="Api\StoredItemCycle.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StorageService.InventoryPolicies.cs" Link="Storage\StorageService.InventoryPolicies.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Content\InventoryContentRegistries.cs" Link="Content\InventoryContentRegistries.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Integration\InventoryPolicies.cs" Link="Integration\InventoryPolicies.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Integration\InventoryCapabilities.cs" Link="Api\InventoryCapabilities.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\ButtonIconImage.cs" Link="Client\ButtonIconImage.cs" />
