@@ -6,8 +6,8 @@ namespace ProbablyStolen.DigitalStorage.Api;
 public static class ApiVersion
 {
     /// <summary>Gets the major version; it changes when a public member is removed or changes meaning.</summary>
-    public const int Major = 5;
+    public const int Major = 6;
 
     /// <summary>Gets the minor version; it changes when public members are added.</summary>
-    public const int Minor = 1;
+    public const int Minor = 0;
 }

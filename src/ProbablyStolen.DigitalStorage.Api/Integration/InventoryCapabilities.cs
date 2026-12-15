@@ -38,11 +38,6 @@ public sealed class InventoryScope
     }
 }
 
-/// <summary>Opts a same-key inventory scope into observing silent stack changes on active managed bus targets.</summary>
-public sealed class InventoryStackWatch
-{
-}
-
 /// <summary>Identifies the operation requesting access.</summary>
 public enum InventoryUse
 {

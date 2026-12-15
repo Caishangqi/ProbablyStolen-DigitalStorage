@@ -21,12 +21,8 @@ internal static class BusInventoryEligibility
     /// Validates whether <paramref name="grid"/> may be linked or resolved as a bus target.
     /// </summary>
     internal static bool TryValidate(GameInventory? grid, IOBusKind kind, InventoryPolicies? sources,
-        out string? refusalKey, out BusTargetLoss loss) => TryValidate(grid, kind, sources, out refusalKey, out loss, out _);
-
-    internal static bool TryValidate(GameInventory? grid, IOBusKind kind, InventoryPolicies? sources,
-        out string? refusalKey, out BusTargetLoss loss, out bool watchesStacks)
+        out string? refusalKey, out BusTargetLoss loss)
     {
-        watchesStacks = false;
         if (!LiveInventoryRegistry.IsAlive(grid))
             return Fail("bus_refuse_not_grid", BusTargetLoss.NotGrid, out refusalKey, out loss);
 
@@ -84,7 +80,6 @@ internal static class BusInventoryEligibility
         if (match?.Decision == InventoryTargetDecision.Denied)
             return Fail("bus_refuse_inventory_unavailable", BusTargetLoss.TargetInaccessible, out refusalKey, out loss);
 
-        watchesStacks = match?.WatchesStacks == true;
         refusalKey = null;
         loss = BusTargetLoss.None;
         return true;

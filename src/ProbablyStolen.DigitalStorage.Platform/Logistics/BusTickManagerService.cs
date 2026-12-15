@@ -183,7 +183,6 @@ internal sealed class BusTickManagerService : IDisposable
     /// <summary>Rotates the anonymous-slot session token when starting a new game.</summary>
     internal void ResetSession()
     {
-        Subscriptions.ResetStackBaselines();
         Resolver.ResetSession();
     }
 
@@ -235,9 +234,9 @@ internal sealed class BusTickManagerService : IDisposable
         _dirty.Mark(part, slot);
     }
 
-    private void MarkDirty(GameItem bus, int slot)
+    private void MarkDirty(GameItem bus, int slot, GameInventory? countSource)
     {
-        if (Find(bus) is { } part) MarkDirty(part, slot);
+        if (Find(bus) is { } part) _dirty.Mark(part, slot, countSource);
     }
 
     /// <summary>Records that a bus's results or target states changed, for the window to redraw.</summary>
@@ -299,11 +298,10 @@ internal sealed class BusTickManagerService : IDisposable
         {
             MaintainConfigs();
             if (MapUIManager.Instance != null && MapUIManager.Instance.IsOutside) return;
-            Subscriptions.SampleStacks(CanSampleStackTarget, reportChanges: true);
             if (_dirty.IsEmpty) return;
             var started = Stopwatch.GetTimestamp();
             bool HasTime() => Stopwatch.GetTimestamp() - started < _budgetTicks;
-            _dirty.Drain(HasTime, (part, slots) =>
+            _dirty.Drain(HasTime, (part, slots, countSources) =>
             {
                 if (!ReferenceEquals(Find(part.Bus), part)) return Array.Empty<int>();
                 if (profile)
@@ -311,7 +309,7 @@ internal sealed class BusTickManagerService : IDisposable
                     batches++;
                     slotsVisited += slots.Count;
                 }
-                var outcome = part.DoBusWork(slots, HasTime);
+                var outcome = part.DoBusWork(slots, HasTime, countSources);
                 didWork |= outcome.DidWork;
                 if (outcome.DidWork && part.Kind == IOBusKind.Export) WakeOtherKind(part);
                 return outcome.Again;
@@ -321,7 +319,7 @@ internal sealed class BusTickManagerService : IDisposable
         finally
         {
             var finishStarted = profile ? Stopwatch.GetTimestamp() : 0;
-            FinishWork(didWork);
+            FinishWork();
             if (profile)
             {
                 var elapsedTicks = Stopwatch.GetTimestamp() - frameStarted;
@@ -348,39 +346,41 @@ internal sealed class BusTickManagerService : IDisposable
         _recheckLost = false;
         Resolver.Invalidate();
         _running = true;
-        var didWork = false;
         try
         {
+            // Only a completed full pass may retire count wakes that existed at window entry.
+            var countWakeCutoff = _dirty.CountWakeVersion;
             MaintainConfigs();
             var parts = _parts.Values.ToArray();
             foreach (var part in parts.Where(part => part.IsGone)) Detach(part.Bus);
-            if (MapUIManager.Instance == null || !MapUIManager.Instance.IsOutside)
-                Subscriptions.SampleStacks(CanSampleStackTarget, reportChanges: true, wakeExports: window != FirstNightWindow);
             var live = parts.Where(part => !part.IsGone).ToArray();
             var exports = live.Where(part => part.Kind == IOBusKind.Export).OrderBy(part => part.Bus.GetUniqueID()).ToArray();
             if (window == FirstNightWindow)
             {
-                foreach (var part in exports) didWork |= part.RunNight(NightPass.Full, Array.Empty<int>());
+                foreach (var part in exports) part.RunNight(NightPass.Full, Array.Empty<int>(), countWakeCutoff: countWakeCutoff);
                 return;
             }
 
             foreach (var part in live.Where(part => part.Kind == IOBusKind.Import))
             {
-                didWork |= part.RunNight(NightPass.Full, Array.Empty<int>());
+                part.RunNight(NightPass.Full, Array.Empty<int>());
                 _dirty.Remove(part);
             }
 
             foreach (var part in exports)
             {
-                var dirty = _dirty.Take(part);
-                if (dirty.Count > 0) didWork |= part.RunNight(NightPass.DirtyOnly, dirty);
+                var dirty = _dirty.Take(part, out var countSources);
+                if (dirty.Count > 0) part.RunNight(NightPass.DirtyOnly, dirty, countSources);
             }
         }
         finally
         {
-            FinishWork(didWork);
+            FinishWork();
         }
     }
+
+    internal void ConsumeNightCountWakes(IOBusPart part, IEnumerable<int> coveredSlots, long throughVersion) =>
+        _dirty.RemoveCountWakes(part, coveredSlots, throughVersion);
 
     internal OverflowOutcome RouteOverflow(GameInventory? source, GameItem? item)
     {
@@ -429,26 +429,14 @@ internal sealed class BusTickManagerService : IDisposable
             Transfers.Warning("bus_overflow_failed", $"Import bus overflow ended with {outcome} ({error.GetType().Name}).");
     }
 
-    private bool CanSampleStackTarget(GameItem bus, int ordinal, BusTargetKey key, GameInventory grid) =>
-        Find(bus)?.CanSampleStackTarget(ordinal, key, grid) == true;
-
-    private void FinishWork(bool didWork)
+    private void FinishWork()
     {
-        try
-        {
-            if (!_disposed && !SaveManager.IsDecoding && (MapUIManager.Instance == null || !MapUIManager.Instance.IsOutside))
-                Subscriptions.SampleStacks(CanSampleStackTarget, reportChanges: false, initializeOnly: !didWork);
-        }
-        finally
-        {
-            _running = false;
-            Flush();
-        }
+        _running = false;
+        Flush();
     }
 
     private void OnInventoryPoliciesChanged()
     {
-        Subscriptions.ResetStackBaselines();
         _recheckSourceTargets = true;
     }
 

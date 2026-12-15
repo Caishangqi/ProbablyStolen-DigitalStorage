@@ -38,6 +38,7 @@ internal static class GamePatchGroups
         ControllerChargePatch.Group(),
         ImportBusOverflowPatch.Group(),
         BusTargetDiscoveryPatch.Group(),
+        BusUnitCountPatch.Group(),
         CellContentsSavePatch.Group(),
         LocaleSelectionPatch.Group(),
         ModConfigWindowPatch.Group(),

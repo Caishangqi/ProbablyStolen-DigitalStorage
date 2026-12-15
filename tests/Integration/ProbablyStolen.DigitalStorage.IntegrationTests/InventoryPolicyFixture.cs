@@ -44,11 +44,10 @@ internal sealed class InventoryPolicyFixture : IContentRegistrationBatch
 
     internal static void Register(IContentRegistrationBatch batch, string path, InventoryScope scope,
         Func<IInventoryTargetPolicy>? target = null, Func<IInventoryTransferPolicy>? transfer = null,
-        Func<IInventoryLedger>? ledger = null, string modId = "test", bool watchStacks = false)
+        Func<IInventoryLedger>? ledger = null, string modId = "test")
     {
         DeferredRegister<InventoryScope>.Create(batch.Registries, DigitalStorageRegistries.InventoryScope, modId)
             .Register(path, () => scope);
-        if (watchStacks) RegisterStackWatch(batch, modId, path);
         if (target != null)
             DeferredRegister<InventoryTargetPolicy>.Create(batch.Registries, DigitalStorageRegistries.InventoryTargetPolicy, modId)
                 .Register(path, () => new InventoryTargetPolicy(target));
@@ -59,7 +58,4 @@ internal sealed class InventoryPolicyFixture : IContentRegistrationBatch
             DeferredRegister<InventoryLedger>.Create(batch.Registries, DigitalStorageRegistries.InventoryLedger, modId)
                 .Register(path, () => new InventoryLedger(ledger));
     }
-    internal static void RegisterStackWatch(IContentRegistrationBatch batch, string modId, string path) =>
-        DeferredRegister<InventoryStackWatch>.Create(batch.Registries, DigitalStorageRegistries.InventoryStackWatch, modId)
-            .Register(path, () => new InventoryStackWatch());
 }

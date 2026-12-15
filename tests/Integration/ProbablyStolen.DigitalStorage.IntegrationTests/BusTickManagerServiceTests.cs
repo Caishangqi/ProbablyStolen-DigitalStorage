@@ -321,6 +321,7 @@ public sealed class BusTickManagerServiceTests
         ProbablyIndustrialBusTests.ActivatePlugin(sources);
         var targets = new BusTargetResolver(new ModText(), () => 0, sources);
         using var buses = Create(fixture, targets);
+        using var hooks = IOBusHooks.Attach(buses);
         var terminal = fixture.AddTerminal();
         var machine = new ProbablyIndustrialBusTests.FurnaceItem(42, "taotie.probably_industrial.robot_unloader");
         var repairGrid = new GameGridInventory { Owner = machine };
@@ -333,7 +334,18 @@ public sealed class BusTickManagerServiceTests
         ProbablyIndustrial.FurnaceStacks.RegisterInput(repairGrid);
         var stack = new GameItem("metal_ingot") { unitCount = 5 };
         repairGrid.Place(stack);
-        repairGrid.SlotSearch = item => stack.unitCount < 5 ? new SlotMarker(repairGrid, item, stack) : null;
+        var mergeCalls = 0;
+        repairGrid.SlotSearch = item => stack.unitCount < 5
+            ? new SlotMarker(repairGrid, item, stack) { SetUnitCount = MergeIntoRepairStack }
+            : null;
+        void MergeIntoRepairStack(GameItem root, int units)
+        {
+            mergeCalls++;
+            Assert.That(buses.Scope.IsActive(IOBusKind.Export), Is.True);
+            Assert.That(IOBusHooks.BeforeSetUnitCount(root).Target, Is.Null);
+            SetUnitCount(root, units);
+            buses.OnFrame();
+        }
         Assert.That(targets.TryCreateKey(repairGrid, IOBusKind.Export, out var repairKey, out _), Is.True);
         var export = Attach(buses, fixture, IOBusDefinition.Export, 20, repairKey, terminal, "metal_ingot");
         var deniedImport = Attach(buses, fixture, IOBusDefinition.Import, 21, repairKey, terminal, "metal_ingot");
@@ -354,9 +366,10 @@ public sealed class BusTickManagerServiceTests
         Assert.That(export.Results[0].Wait, Is.EqualTo(BusWait.Room));
         var attemptsBeforeConsumption = otherAttempts;
 
-        stack.unitCount = 4;
+        SetUnitCount(stack, 4);
         if (amountCallback) repairGrid.onSlotChangeAmountItemFunc?.Invoke(stack, repairGrid, null);
         Assert.That(stack.unitCount, Is.EqualTo(4));
+        Assert.That(mergeCalls, Is.Zero);
         if (overnight)
         {
             buses.OnNightWindow(2);
@@ -366,7 +379,9 @@ public sealed class BusTickManagerServiceTests
         else buses.OnFrame();
 
         Assert.That(stack.unitCount, Is.EqualTo(5));
+        Assert.That(mergeCalls, Is.EqualTo(1));
         Assert.That(stack.parentInventory, Is.SameAs(repairGrid));
+        Assert.That(fixture.Roots(fixture.DriveCell!), Has.Length.EqualTo(1));
         Assert.That(deniedImport.Results, Is.Empty);
         Assert.That(otherAttempts, Is.EqualTo(attemptsBeforeConsumption));
         if (!overnight)
@@ -374,206 +389,206 @@ public sealed class BusTickManagerServiceTests
             Assert.That(export.Results[0].MovedUnits, Is.EqualTo(1));
             buses.OnFrame();
             Assert.That(export.Results[0].MovedUnits, Is.EqualTo(1));
+            Assert.That(mergeCalls, Is.EqualTo(1));
         }
     }
 
     [Test]
-    public void StackWatch_OnlyCapturesLinkedManagedInventoryAndQueuesEachDirectionIndependently()
+    public void SetUnitCount_QueuesOnlyTheMatchingDirectionAndDoesNoWorkWhenIdle()
     {
         using var fixture = new IoPortTransferFixture();
-        var sources = fixture.Storage.InventoryPolicies;
-        var targets = new BusTargetResolver(new ModText(), () => 0, sources);
+        var targets = CreateTargets();
         using var buses = Create(fixture, targets);
+        using var hooks = IOBusHooks.Attach(buses);
         var terminal = fixture.AddTerminal();
-        var watched = new ProtectedGrid();
-        var unbound = new ProtectedGrid();
-        var ordinary = new GameGridInventory();
-        var first = new GameItem("ore") { unitCount = 4 };
-        var second = new GameItem("ore") { unitCount = 4 };
-        watched.Place(first);
-        watched.Place(second);
-        var policy = new WatchedTarget();
-        InventoryPolicyFixture.Freeze(sources, batch => InventoryPolicyFixture.Register(batch, "stock", new InventoryScope("stock",
-            inventoryTypeNames: new[] { typeof(ProtectedGrid).FullName! }), () => policy, () => policy, watchStacks: true), pluginUid: "stock");
-        sources.Activate("stock", () => true);
-        Attach(buses, targets, fixture, IOBusDefinition.Import, 50, watched, terminal, "unused");
-        Attach(buses, targets, fixture, IOBusDefinition.Import, 51, watched, terminal, "unused");
-        Attach(buses, targets, fixture, IOBusDefinition.Export, 52, watched, terminal, "apple");
-        Attach(buses, targets, fixture, IOBusDefinition.Import, 53, ordinary, terminal, "ore");
+        var target = new GameGridInventory();
+        var stack = new GameItem("ore") { unitCount = 5, Owned = false };
+        var importAttempts = 0;
+        stack.RemovalProbe = () => { importAttempts++; return false; };
+        target.Place(stack);
         Put(terminal, fixture, "apple");
+        var import = Attach(buses, targets, fixture, IOBusDefinition.Import, 50, target, terminal, "ore");
+        var export = Attach(buses, targets, fixture, IOBusDefinition.Export, 51, target, terminal, "apple");
         var exportAttempts = 0;
-        watched.SlotSearch = _ => { exportAttempts++; return null; };
+        target.SlotSearch = _ => { exportAttempts++; return null; };
+        var nativeAmountCallbacks = 0;
+        target.onSlotChangeAmountItemFunc += (_, _, _) => nativeAmountCallbacks++;
+        buses.MarkAll(import.Bus);
+        buses.MarkAll(export.Bus);
         buses.OnFrame();
-        ordinary.RejectChildItemsReads = unbound.RejectChildItemsReads = true;
+        Assert.That(import.Results[0].HasStuck, Is.True);
 
-        void RunFrame(int imports, bool exports)
-        {
-            var reads = watched.ChildItemsReads;
-            var attempts = exportAttempts;
-            var transferChecks = policy.TransferChecks;
-            buses.OnFrame();
-            Assert.That(policy.TransferChecks - transferChecks, Is.EqualTo(imports));
-            Assert.That(exportAttempts > attempts, Is.EqualTo(exports));
-            if (imports == 0 && !exports) Assert.That(watched.ChildItemsReads - reads, Is.EqualTo(1));
-        }
+        var exportAttemptsBefore = exportAttempts;
+        var importAttemptsBefore = importAttempts;
+        var readsBefore = target.ChildItemsReads;
+        target.RejectChildItemsReads = true;
+        for (var frame = 0; frame < 3; frame++) buses.OnFrame();
+        target.RejectChildItemsReads = false;
+        Assert.That(target.ChildItemsReads, Is.EqualTo(readsBefore));
+        Assert.That(exportAttempts, Is.EqualTo(exportAttemptsBefore));
 
-        RunFrame(0, false);
-        first.unitCount++;
-        RunFrame(4, false);
-        first.unitCount--;
-        RunFrame(0, true);
-        first.unitCount++;
-        second.unitCount--;
-        RunFrame(4, true);
-        RunFrame(0, false);
+        stack.Owned = true;
+        SetUnitCount(stack, 4);
+        Assert.That(exportAttempts, Is.EqualTo(exportAttemptsBefore));
+        buses.OnFrame();
+        Assert.That(exportAttempts, Is.GreaterThan(exportAttemptsBefore));
+        Assert.That(importAttempts, Is.EqualTo(importAttemptsBefore));
+        Assert.That(stack.parentInventory, Is.SameAs(target));
 
-        var apple = new GameItem("apple") { unitCount = 2 };
-        watched.Place(apple);
-        watched.SlotSearch = item =>
-        {
-            exportAttempts++;
-            return new SlotMarker(watched, item, apple);
-        };
-        RunFrame(0, false);
-        second.unitCount--;
-        RunFrame(0, true);
-        Assert.That(apple.unitCount, Is.EqualTo(3));
-        RunFrame(0, false);
-
-        first.unitCount = 0;
-        var replacement = new GameItem("ore") { unitCount = 9 };
-        watched.Place(replacement);
-        second.parentInventory = ordinary;
-        second.unitCount++;
-        RunFrame(0, false);
+        exportAttemptsBefore = exportAttempts;
+        SetUnitCount(stack, 5);
+        Assert.That(importAttempts, Is.EqualTo(importAttemptsBefore));
+        buses.OnFrame();
+        Assert.That(exportAttempts, Is.EqualTo(exportAttemptsBefore));
+        Assert.That(importAttempts, Is.GreaterThan(importAttemptsBefore));
+        Assert.That(stack.parentInventory, Is.SameAs(target));
+        Assert.That(nativeAmountCallbacks, Is.Zero);
     }
 
-    [Test]
-    public void StackWatch_UsesTheCurrentShopOwnerAndRequiresBusPlacement()
+    [TestCase(false, false)]
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    public void SetUnitCount_SupersededGridDoesNotWakeTheReplacement(bool night, bool independentWake)
     {
         using var fixture = new IoPortTransferFixture();
-        var policies = fixture.Storage.InventoryPolicies;
-        var targets = new BusTargetResolver(new ModText(), () => 0, policies);
+        var targets = CreateTargets();
         using var buses = Create(fixture, targets);
+        using var hooks = IOBusHooks.Attach(buses);
         var terminal = fixture.AddTerminal();
-        var policy = new WatchedTarget();
-        InventoryPolicyFixture.Freeze(policies, batch => InventoryPolicyFixture.Register(batch, "stock", new InventoryScope("stock",
-            inventoryTypeNames: new[] { typeof(ProtectedGrid).FullName! }), () => policy, watchStacks: true), pluginUid: "stock");
-        policies.Activate("stock", () => true);
-
-        var decoded = new ProbablyIndustrialBusTests.FurnaceItem(42);
-        var oldGrid = new ProtectedGrid { Owner = decoded, SlotSearch = _ => null };
-        decoded.children.Add(oldGrid);
+        var previous = new GameGridInventory { SlotSearch = _ => null };
+        var replacement = SmallItemTarget();
         var stack = new GameItem("apple") { unitCount = 5 };
-        oldGrid.Place(stack);
-        targets.RegisterDecodedTree(decoded);
-        var key = BusTargetKey.Item(42, 0);
-        var export = Attach(buses, fixture, IOBusDefinition.Export, 50, key, terminal, "apple");
-        Put(terminal, fixture, "apple");
+        previous.Place(stack);
+        var export = Attach(buses, targets, fixture, IOBusDefinition.Export, 50, previous, terminal, "apple");
+        var key = export.ReadConfig().Config.Slots.Single().Target!.Value;
+        var apple = Put(terminal, fixture, "apple");
+        buses.MarkAll(export.Bus);
         buses.OnFrame();
         Assert.That(export.Results[0].Wait, Is.EqualTo(BusWait.Room));
+        if (night) buses.OnNightWindow(1);
 
-        stack.unitCount--;
-        Assert.That(fixture.Grid.childItems.Remove(export.Bus), Is.True);
-        oldGrid.RejectChildItemsReads = true;
-        buses.OnFrame();
-        fixture.Grid.childItems.Add(export.Bus);
-        oldGrid.RejectChildItemsReads = false;
-        buses.OnFrame();
+        targets.Registry.Targets[key] = replacement;
+        SetUnitCount(stack, 4);
+        if (independentWake) buses.MarkAll(export.Bus);
+        Assert.That(replacement.childItems, Is.Empty);
+        if (night) buses.OnNightWindow(3);
+        else buses.OnFrame();
 
-        var placed = new ProbablyIndustrialBusTests.FurnaceItem(42);
-        var shopAttempts = 0;
-        var shopGrid = new ProtectedGrid { Owner = placed, SlotSearch = _ => { shopAttempts++; return null; } };
-        placed.children.Add(shopGrid);
-        targets.Registry.ShopOwners.Add(42, placed);
-        Assert.That(targets.TryResolve(key, IOBusKind.Export, out var resolved, out _), Is.True);
-        Assert.That(resolved, Is.SameAs(shopGrid));
-
-        stack.unitCount--;
-        oldGrid.RejectChildItemsReads = true;
-        buses.OnFrame();
-        Assert.That(shopAttempts, Is.Zero);
+        Assert.That(replacement.childItems, Is.EqualTo(independentWake ? new[] { apple } : Array.Empty<GameItem>()));
+        Assert.That(stack.parentInventory, Is.SameAs(previous));
+        if (!independentWake)
+        {
+            Assert.That(fixture.Roots(fixture.DriveCell!), Does.Contain(apple));
+            var replacementStack = new GameItem("apple") { unitCount = 5 };
+            replacement.Place(replacementStack);
+            SetUnitCount(replacementStack, 4);
+            if (night) buses.OnNightWindow(3);
+            else buses.OnFrame();
+            Assert.That(replacement.childItems, Does.Contain(apple));
+        }
     }
 
-    [Test]
-    public void StackWatch_RebasesOnPolicyRevisionAndRebindAndSkipsDecoding()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void FirstNightWindow_CoversEarlierCountDecreaseButPreservesAnIndependentWake(bool independentWake)
     {
         using var fixture = new IoPortTransferFixture();
-        var sources = fixture.Storage.InventoryPolicies;
-        var targets = new BusTargetResolver(new ModText(), () => 0, sources);
+        var targets = CreateTargets();
         using var buses = Create(fixture, targets);
+        using var hooks = IOBusHooks.Attach(buses);
         var terminal = fixture.AddTerminal();
-        var original = new ProtectedGrid();
+        var target = new GameGridInventory();
         var stack = new GameItem("apple") { unitCount = 5 };
-        original.Place(stack);
-        original.SlotSearch = _ => null;
-        var policy = new WatchedTarget();
-        InventoryPolicyFixture.Freeze(sources, batch => InventoryPolicyFixture.Register(batch, "stock", new InventoryScope("stock",
-            inventoryTypeNames: new[] { typeof(ProtectedGrid).FullName! }), () => policy, watchStacks: true), pluginUid: "stock");
-        sources.Activate("stock", () => true);
-        var export = Attach(buses, targets, fixture, IOBusDefinition.Export, 50, original, terminal, "apple");
+        target.Place(stack);
+        target.SlotSearch = item => stack.unitCount < 5 ? new SlotMarker(target, item, stack) : null;
+        var part = Attach(buses, targets, fixture, IOBusDefinition.Export, 50, target, terminal, "apple");
         Put(terminal, fixture, "apple");
+        Put(terminal, fixture, "apple");
+        buses.MarkAll(part.Bus);
         buses.OnFrame();
+        Assert.That(part.Results[0].Wait, Is.EqualTo(BusWait.Room));
 
-        stack.unitCount--;
-        var attempts = 0;
-        original.SlotSearch = _ => { attempts++; return null; };
+        SetUnitCount(stack, 4);
+        if (independentWake) buses.MarkAll(part.Bus);
+        Assert.That(stack.unitCount, Is.EqualTo(4));
         buses.OnNightWindow(1);
-        Assert.That(attempts, Is.GreaterThan(0));
-        attempts = 0;
-        buses.OnNightWindow(3);
-        Assert.That(attempts, Is.Zero);
+        Assert.That(stack.unitCount, Is.EqualTo(5));
+        Assert.That(fixture.Roots(fixture.DriveCell!), Has.Length.EqualTo(1));
+        var visits = 0;
+        targets.Registry.Resolving = _ => visits++;
 
-        stack.unitCount--;
-        sources.Withdraw("stock");
-        sources.Activate("stock", () => true);
         buses.OnNightWindow(3);
-        Assert.That(attempts, Is.Zero);
 
-        var key = export.ReadConfig().Config.Slots.Single().Target!.Value;
-        var replacement = new ProtectedGrid();
-        var replacementStack = new GameItem("apple") { unitCount = 3 };
-        replacement.Place(replacementStack);
-        replacement.SlotSearch = _ => { attempts++; return null; };
-        targets.Registry.Targets[key] = replacement;
-        original.RejectChildItemsReads = true;
-        replacement.RejectChildItemsReads = true;
-        buses.OnNightWindow(3);
-        Assert.That(attempts, Is.Zero);
-        replacement.RejectChildItemsReads = false;
-        buses.OnNightWindow(1);
-        var afterRebind = attempts;
-
-        replacementStack.unitCount--;
-        replacement.RejectChildItemsReads = true;
-        SaveManager.IsDecoding = true;
-        try
-        {
-            buses.OnFrame();
-            buses.OnNightWindow(3);
-        }
-        finally { SaveManager.IsDecoding = false; }
-        replacement.RejectChildItemsReads = false;
-        buses.OnNightWindow(3);
-        Assert.That(attempts, Is.GreaterThan(afterRebind));
-
-        buses.Clear();
-        replacement.RejectChildItemsReads = true;
-        buses.OnFrame();
-        Assert.That(replacement.onSlotChangeAmountItemFunc, Is.Null);
+        Assert.That(visits, Is.EqualTo(independentWake ? 1 : 0));
     }
 
-    private sealed class WatchedTarget : IInventoryTargetPolicy, IInventoryTransferPolicy
+    [TestCase(false)]
+    [TestCase(true)]
+    public void FirstNightWindow_KeepsNewCountWakeOrLeavesUnvisitedBusQueued(bool interrupted)
     {
-        internal int TransferChecks { get; private set; }
-        public InventoryTargetDecision Classify(GameInventory inventory, InventoryUse use) => InventoryTargetDecision.Managed;
-        public InventoryTransferMode GetTransfer(GameItem root, bool automated)
+        using var fixture = new IoPortTransferFixture();
+        var targets = CreateTargets();
+        using var buses = Create(fixture, targets);
+        using var hooks = IOBusHooks.Attach(buses);
+        var terminal = fixture.AddTerminal();
+        var first = Attach(buses, targets, fixture, IOBusDefinition.Export, 50, new GameGridInventory(), terminal, "pear");
+        var secondGrid = new GameGridInventory { SlotSearch = _ => null };
+        var stack = new GameItem("apple") { unitCount = 5 };
+        secondGrid.Place(stack);
+        var second = Attach(buses, targets, fixture, IOBusDefinition.Export, 51, secondGrid, terminal, "apple");
+        Put(terminal, fixture, "apple");
+        buses.MarkAll(second.Bus);
+        buses.OnFrame();
+        SetUnitCount(stack, 4);
+        var firstKey = first.ReadConfig().Config.Slots.Single().Target!.Value;
+        var secondKey = second.ReadConfig().Config.Slots.Single().Target!.Value;
+        targets.Registry.Resolving = key =>
         {
-            TransferChecks++;
-            return InventoryTransferMode.Refused;
-        }
-        public IDisposable? Reserve(GameItem root) => throw new InvalidOperationException();
-        public GameItem? CreateUnit(GameItem root) => throw new InvalidOperationException();
+            if (!key.Equals(firstKey)) return;
+            if (interrupted) throw new InvalidOperationException();
+            SetUnitCount(stack, 3);
+        };
+
+        if (interrupted) Assert.Throws<InvalidOperationException>((Action)(() => buses.OnNightWindow(1)));
+        else buses.OnNightWindow(1);
+        Assert.That(stack.unitCount, Is.EqualTo(interrupted ? 4 : 3));
+        var visited = new List<BusTargetKey>();
+        targets.Registry.Resolving = visited.Add;
+        buses.OnNightWindow(3);
+
+        Assert.That(visited, Is.EqualTo(new[] { secondKey }));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void SetUnitCount_LeavesNativeMutationAloneWhenTheInventoryReadFails(bool failAfter)
+    {
+        using var fixture = new IoPortTransferFixture();
+        var logs = new List<string>();
+        using var buses = Create(fixture, CreateTargets(), logs);
+        using var hooks = IOBusHooks.Attach(buses);
+        var grid = new GameGridInventory();
+        var stack = new GameItem("ore") { unitCount = 5 };
+        grid.Place(stack);
+        buses.Subscriptions.Ensure(grid, new GameItem("export"), 0, BusWatchEvents.RemoveEnd, IOBusKind.Export);
+
+        grid.RejectChildItemsReads = !failAfter;
+        var before = IOBusHooks.BeforeSetUnitCount(stack);
+        grid.RejectChildItemsReads = true;
+        stack.unitCount = 4;
+        IOBusHooks.AfterSetUnitCount(stack, before);
+
+        Assert.That(stack.unitCount, Is.EqualTo(4));
+        Assert.That(logs.Single(), Does.Contain("bus_unit_count_signal_failed")
+            .And.Contain(failAfter ? "after SetUnitCount" : "before SetUnitCount"));
+    }
+
+    private static void SetUnitCount(GameItem item, int units)
+    {
+        var before = IOBusHooks.BeforeSetUnitCount(item);
+        item.unitCount = units;
+        IOBusHooks.AfterSetUnitCount(item, before);
     }
 
     [Test]

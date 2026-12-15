@@ -12,7 +12,6 @@ internal sealed class InventoryPolicies
     private IReadOnlyRegistry<InventoryTargetPolicy>? _targets;
     private IReadOnlyRegistry<InventoryTransferPolicy>? _transfers;
     private IReadOnlyRegistry<InventoryLedger>? _ledgers;
-    private IReadOnlyRegistry<InventoryStackWatch>? _stackWatches;
     private readonly Dictionary<Identifier, Activation> _active = new();
     private Action<string, string, string?>? _fault;
 
@@ -24,11 +23,11 @@ internal sealed class InventoryPolicies
 
     internal void Freeze(IReadOnlyList<KeyValuePair<Identifier, InventoryScope>> scopes,
         IReadOnlyRegistry<InventoryTargetPolicy>? targets = null, IReadOnlyRegistry<InventoryTransferPolicy>? transfers = null,
-        IReadOnlyRegistry<InventoryLedger>? ledgers = null, IReadOnlyRegistry<InventoryStackWatch>? stackWatches = null)
+        IReadOnlyRegistry<InventoryLedger>? ledgers = null)
     {
         _scopes = scopes;
         _active.Clear();
-        (_targets, _transfers, _ledgers, _stackWatches) = (targets, transfers, ledgers, stackWatches);
+        (_targets, _transfers, _ledgers) = (targets, transfers, ledgers);
         NotifyChanged();
     }
 
@@ -54,7 +53,7 @@ internal sealed class InventoryPolicies
                 ledgerDefinition.Create() ?? throw new InvalidOperationException("Inventory ledger factory returned null.") : null;
             var policy = target.Create() ?? throw new InvalidOperationException("Inventory target factory returned null.");
             if (run != Run || revision != Revision || !available()) return;
-            pending.Add(key, new Activation(pluginId, policy, transfer, ledger, available, _stackWatches?.TryGetValue(key, out _) == true));
+            pending.Add(key, new Activation(pluginId, policy, transfer, ledger, available));
         }
         if (pending.Count == 0) return;
         foreach (var entry in pending) _active.Add(entry.Key, entry.Value);
@@ -143,14 +142,13 @@ internal sealed class InventoryPolicies
     internal sealed class Activation
     {
         internal Activation(string pluginId, IInventoryTargetPolicy target, IInventoryTransferPolicy? transfer,
-            IInventoryLedger? ledger, Func<bool> available, bool watchesStacks) =>
-            (PluginId, Target, Transfer, Ledger, Available, WatchesStacks) = (pluginId, target, transfer, ledger, available, watchesStacks);
+            IInventoryLedger? ledger, Func<bool> available) =>
+            (PluginId, Target, Transfer, Ledger, Available) = (pluginId, target, transfer, ledger, available);
         internal string PluginId { get; }
         internal IInventoryTargetPolicy Target { get; }
         internal IInventoryTransferPolicy? Transfer { get; }
         internal IInventoryLedger? Ledger { get; }
         internal Func<bool> Available { get; }
-        internal bool WatchesStacks { get; }
     }
 
     internal readonly struct Match
@@ -167,7 +165,6 @@ internal sealed class InventoryPolicies
         internal long Run { get; }
         internal long Revision { get; }
         internal InventoryTransferMode Transfer => Decision == InventoryTargetDecision.Native ? InventoryTransferMode.Whole : _transfer;
-        internal bool WatchesStacks => Decision == InventoryTargetDecision.Managed && Registration?.WatchesStacks == true;
         internal bool Claimed => Decision != InventoryTargetDecision.Native;
         internal Match WithDecision(InventoryTargetDecision decision) => new(Registration, decision, _transfer, Run, Revision);
         internal Match WithTransfer(InventoryTransferMode transfer) => new(Registration, Decision, transfer, Run, Revision);

@@ -35,7 +35,6 @@ public sealed class ProbablyIndustrialBusTests
         Assert.That(resolver.TryCreateKey(feed, kind, out var key, out _), Is.True);
         Assert.That(key, Is.EqualTo(BusTargetKey.Item(42, 0)));
         resolver.RegisterDecodedTree(machine);
-        Assert.That(resolver.IsStackWatchTarget(key, kind, feed), Is.True);
         Assert.That(resolver.TryCreateKey(unregisteredFeed, kind, out _, out var refusal), Is.False);
         Assert.That(refusal, Is.EqualTo("bus_refuse_inventory_unavailable"));
         Assert.That(resolver.TryCreateKey(manualStock, kind, out _, out _), Is.EqualTo(kind == IOBusKind.Import));
@@ -47,8 +46,6 @@ public sealed class ProbablyIndustrialBusTests
         resolver.RegisterDecodedTree(restored);
         Assert.That(resolver.TryResolve(key, kind, out var grid, out _), Is.True);
         Assert.That(grid, Is.SameAs(restoredFeed));
-        Assert.That(resolver.IsStackWatchTarget(key, kind, feed), Is.False);
-        Assert.That(resolver.IsStackWatchTarget(key, kind, restoredFeed), Is.True);
 
         sources.Withdraw(plugin.PluginUid);
         Assert.That(resolver.TryResolve(key, kind, out _, out var loss), Is.False);

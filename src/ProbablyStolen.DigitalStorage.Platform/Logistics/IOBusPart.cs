@@ -213,10 +213,12 @@ internal abstract class IOBusPart
     internal abstract BusWatchEvents WatchEvents { get; }
 
     /// <summary>Runs the given dirty slots while <paramref name="hasTime"/> allows.</summary>
-    internal abstract BusWorkOutcome DoBusWork(IReadOnlyList<int> slots, Func<bool> hasTime);
+    internal abstract BusWorkOutcome DoBusWork(IReadOnlyList<int> slots, Func<bool> hasTime,
+        IReadOnlyDictionary<int, BusCountWake>? countSources = null);
 
     /// <summary>Runs the bus inside a native night window and reports whether any units moved.</summary>
-    internal abstract bool RunNight(NightPass pass, IReadOnlyCollection<int> dirtySlots);
+    internal abstract bool RunNight(NightPass pass, IReadOnlyCollection<int> dirtySlots,
+        IReadOnlyDictionary<int, BusCountWake>? countSources = null, long? countWakeCutoff = null);
 
     /// <summary>Called after the network's contents changed outside this bus's own moves.</summary>
     internal virtual void OnNetworkChanged()
@@ -244,14 +246,6 @@ internal abstract class IOBusPart
     /// <summary>Stops watching every target of the bus.</summary>
     internal void Release() => Service.Subscriptions.ReleaseBus(Bus);
 
-    internal bool CanSampleStackTarget(int ordinal, BusTargetKey key, GameInventory grid)
-    {
-        if (!IsUnlocked(ordinal)) return false;
-        return TryReadWorkConfig(out var config, out _) && config.TryGet(ordinal, out var slot) && slot.Target == key &&
-            (Kind != IOBusKind.Export || !FilterOf(slot).IsEmpty) &&
-            Service.Resolver.IsStackWatchTarget(key, Kind, grid);
-    }
-
     /// <summary>Drops the decoded configuration kept for the bus.</summary>
     internal void Forget() => Configs.Forget(Bus);
 
@@ -259,7 +253,8 @@ internal abstract class IOBusPart
     /// Reads a slot and resolves its target, recording the target state. Returns false if the bus or slot cannot run now.
     /// A slot that cannot transfer items does not subscribe to its target.
     /// </summary>
-    protected bool TryResolveSlot(int ordinal, out BusSlotConfig slot, out GameInventory grid, bool watchTarget = true)
+    protected bool TryResolveSlot(int ordinal, out BusSlotConfig slot, out GameInventory grid,
+        bool watchTarget = true, GameInventory? countSource = null)
     {
         slot = null!;
         grid = null!;
@@ -283,7 +278,7 @@ internal abstract class IOBusPart
             return false;
         }
 
-        if (!Service.Resolver.TryResolve(key, Kind, out var resolved, out var loss, out var watchesStacks) || resolved == null)
+        if (!Service.Resolver.TryResolve(key, Kind, out var resolved, out var loss) || resolved == null)
         {
             Service.Subscriptions.Release(Bus, ordinal);
             SetLoss(ordinal, loss);
@@ -294,8 +289,10 @@ internal abstract class IOBusPart
 
         SetLoss(ordinal, BusTargetLoss.None);
         SetTarget(ordinal, BusTargetStatus.Connected);
-        if (watchTarget) Service.Subscriptions.Ensure(resolved, Bus, ordinal, WatchEvents, Kind, watchesStacks ? key : null);
+        if (watchTarget) Service.Subscriptions.Ensure(resolved, Bus, ordinal, WatchEvents, Kind);
         else Service.Subscriptions.Release(Bus, ordinal);
+        if (countSource != null && !ReferenceEquals(resolved, countSource)) return false;
+
         slot = found;
         grid = resolved;
         return true;

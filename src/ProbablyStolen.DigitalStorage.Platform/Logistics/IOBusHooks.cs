@@ -29,6 +29,37 @@ public static class IOBusHooks
     /// <summary>Called after native or third-party code constructs a grid or slot inventory.</summary>
     public static void OnInventoryCreated(GameInventory grid) => _service?.OnInventoryCreated(grid);
 
+    /// <summary>Captures an in-place count change only for a live root in a watched inventory.</summary>
+    public static UnitCountChange BeforeSetUnitCount(GameItem item)
+    {
+        if (_service is not { } service) return default;
+        try { return service.Subscriptions.CaptureUnitCount(item); }
+        catch (Exception error)
+        {
+            service.Transfers.Warning("bus_unit_count_signal_failed", $"Could not read the stack before SetUnitCount ({error.GetType().Name}).");
+            return default;
+        }
+    }
+
+    /// <summary>Queues bus slots affected by an in-place change to the same root.</summary>
+    public static void AfterSetUnitCount(GameItem item, UnitCountChange before)
+    {
+        if (before.Target == null || _service is not { } service) return;
+        try { service.Subscriptions.NotifyUnitCountChanged(item, before); }
+        catch (Exception error)
+        {
+            service.Transfers.Warning("bus_unit_count_signal_failed", $"Could not check the stack after SetUnitCount ({error.GetType().Name}).");
+        }
+    }
+
+    /// <summary>State carried between the two halves of one native stack change.</summary>
+    public readonly struct UnitCountChange
+    {
+        internal UnitCountChange(BusTargetSubscriptions.Watch target, int units) => (Target, Units) = (target, units);
+        internal BusTargetSubscriptions.Watch? Target { get; }
+        internal int Units { get; }
+    }
+
     private sealed class Registration : IDisposable
     {
         private BusTickManagerService? _owned;

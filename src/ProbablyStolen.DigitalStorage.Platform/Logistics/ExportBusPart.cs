@@ -33,14 +33,16 @@ internal sealed class ExportBusPart : IOBusPart
     internal override BusWatchEvents WatchEvents => BusWatchEvents.RemoveEnd | BusWatchEvents.ChangeAmount;
 
     /// <inheritdoc />
-    internal override BusWorkOutcome DoBusWork(IReadOnlyList<int> slots, Func<bool> hasTime)
+    internal override BusWorkOutcome DoBusWork(IReadOnlyList<int> slots, Func<bool> hasTime,
+        IReadOnlyDictionary<int, BusCountWake>? countSources = null)
     {
-        var run = Run(slots, BatchSize);
+        var run = Run(slots, BatchSize, countSources);
         return new BusWorkOutcome(run?.DidWork == true, run?.HasMore == true ? slots : Array.Empty<int>());
     }
 
     /// <inheritdoc />
-    internal override bool RunNight(NightPass pass, IReadOnlyCollection<int> dirtySlots)
+    internal override bool RunNight(NightPass pass, IReadOnlyCollection<int> dirtySlots,
+        IReadOnlyDictionary<int, BusCountWake>? countSources = null, long? countWakeCutoff = null)
     {
         IReadOnlyList<int> slots;
         if (pass == NightPass.Full)
@@ -52,7 +54,16 @@ internal sealed class ExportBusPart : IOBusPart
 
         // Each run sends at least one root or reports no work, so the loop ends.
         var moved = false;
-        while (Run(slots, BatchSize) is { DidWork: true }) moved = true;
+        while (Run(slots, BatchSize, countSources) is { } run)
+        {
+            if (!run.DidWork)
+            {
+                if (pass == NightPass.Full && countWakeCutoff is { } cutoff)
+                    Service.ConsumeNightCountWakes(this, run.Results.Where(entry => entry.Value.Wait != BusWait.Fault).Select(entry => entry.Key), cutoff);
+                break;
+            }
+            moved = true;
+        }
         return moved;
     }
 
@@ -75,7 +86,7 @@ internal sealed class ExportBusPart : IOBusPart
         _cursor.Reset();
     }
 
-    private ExportBusRun? Run(IReadOnlyList<int> ordinals, int budget)
+    private ExportBusRun? Run(IReadOnlyList<int> ordinals, int budget, IReadOnlyDictionary<int, BusCountWake>? countSources)
     {
         if (!TryReadWorkConfig(out var config, out var tags)) return null;
         var inputs = new List<ExportSlotInput>();
@@ -85,7 +96,8 @@ internal sealed class ExportBusPart : IOBusPart
         {
             if (!config.TryGet(ordinal, out var stored)) continue;
             var filter = Configs.Filter(Bus, stored);
-            if (!TryResolveSlot(ordinal, out var slot, out var grid, watchTarget: !filter.IsEmpty) || filter.IsEmpty) continue;
+            if (!TryResolveSlot(ordinal, out var slot, out var grid, watchTarget: !filter.IsEmpty,
+                    countSource: countSources?.GetValueOrDefault(ordinal).Grid) || filter.IsEmpty) continue;
             inputs.Add(new ExportSlotInput(ordinal, filter, CanonicalAttributeSource.Instance, policies));
             targets[ordinal] = grid;
         }

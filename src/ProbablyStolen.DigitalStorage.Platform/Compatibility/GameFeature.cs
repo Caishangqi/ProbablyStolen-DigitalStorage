@@ -109,5 +109,8 @@ public enum GameFeature
     CellTooltipValuation,
 
     /// <summary>Prevents native box selection from starting inside marked UI panels.</summary>
-    NativeMarqueeStart
+    NativeMarqueeStart,
+
+    /// <summary>Queues bus slots after silent in-place unit count changes in linked inventories.</summary>
+    BusUnitCountChanges
 }

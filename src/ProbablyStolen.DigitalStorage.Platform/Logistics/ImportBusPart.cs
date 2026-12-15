@@ -32,7 +32,8 @@ internal sealed class ImportBusPart : IOBusPart
     internal override BusWatchEvents WatchEvents => BusWatchEvents.Add | BusWatchEvents.ChangeAmount;
 
     /// <inheritdoc />
-    internal override BusWorkOutcome DoBusWork(IReadOnlyList<int> slots, Func<bool> hasTime)
+    internal override BusWorkOutcome DoBusWork(IReadOnlyList<int> slots, Func<bool> hasTime,
+        IReadOnlyDictionary<int, BusCountWake>? countSources = null)
     {
         if (!TryReadWorkConfig(out _, out var tags)) return new BusWorkOutcome(false, Array.Empty<int>());
         var (count, order) = VisitOrder(slots);
@@ -49,7 +50,7 @@ internal sealed class ImportBusPart : IOBusPart
             }
 
             var ordinal = order[index];
-            var (moved, more) = RunSlot(ordinal, BatchSize, tags);
+            var (moved, more) = RunSlot(ordinal, BatchSize, tags, countSources?.GetValueOrDefault(ordinal).Grid);
             if (ordinal >= 0 && ordinal < count) lastTried = ordinal;
             if (moved) lastWorked = ordinal;
             if (more) again.Add(ordinal);
@@ -61,7 +62,8 @@ internal sealed class ImportBusPart : IOBusPart
     }
 
     /// <inheritdoc />
-    internal override bool RunNight(NightPass pass, IReadOnlyCollection<int> dirtySlots)
+    internal override bool RunNight(NightPass pass, IReadOnlyCollection<int> dirtySlots,
+        IReadOnlyDictionary<int, BusCountWake>? countSources = null, long? countWakeCutoff = null)
     {
         if (!TryReadWorkConfig(out var config, out var tags)) return false;
         var connected = config.Slots.Where(slot => slot.Target.HasValue).Select(slot => slot.Ordinal).ToArray();
@@ -147,9 +149,9 @@ internal sealed class ImportBusPart : IOBusPart
     }
 
     // More is true when the batch was full and stored something, so more items may be waiting.
-    private (bool Moved, bool More) RunSlot(int ordinal, int limit, BusTags tags)
+    private (bool Moved, bool More) RunSlot(int ordinal, int limit, BusTags tags, GameInventory? countSource = null)
     {
-        if (!TryResolveSlot(ordinal, out var slot, out var grid)) return (false, false);
+        if (!TryResolveSlot(ordinal, out var slot, out var grid, countSource: countSource)) return (false, false);
         bool Links()
         {
             return IsUnlocked(ordinal) && RunConfigIsCurrent(tags) && slot.Target is { } key &&

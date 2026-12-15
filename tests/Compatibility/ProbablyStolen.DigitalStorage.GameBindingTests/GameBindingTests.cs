@@ -118,6 +118,30 @@ internal sealed class GameBindingTests
     }
 
     [Test]
+    public void BusUnitCountChanges_UsesTheSilentSetUnitCountMethodAndKeepsTheStoredSetterSeparate()
+    {
+        var groups = GamePatchGroups.Create();
+        var group = groups.Single(candidate => candidate.Feature == GameFeature.BusUnitCountChanges);
+        var storedAmounts = groups.Single(candidate => candidate.Feature == GameFeature.StoredAmountChanges);
+        var method = typeof(GameItem).GetMethod(nameof(GameItem.SetUnitCount), BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public,
+            binder: null, new[] { typeof(int) }, modifiers: null)!;
+        var setter = AccessTools.PropertySetter(typeof(GameItem), nameof(GameItem.unitCount));
+        var validate = AccessTools.DeclaredMethod(typeof(GameItem), nameof(GameItem.Validate), Type.EmptyTypes);
+        var applier = new LookupOnly();
+        var results = GamePatchInstaller.Install(new[] { group, storedAmounts }, applier);
+
+        Assert.That(group.Tier, Is.EqualTo(GamePatchTier.Enhancement));
+        Assert.That(method.ReturnType, Is.EqualTo(typeof(GameItem)));
+        Assert.That(results.Select(result => result.State), Is.All.EqualTo(GamePatchState.Applied));
+        Assert.That(applier.Prefixes, Does.Contain((method, nameof(BusUnitCountPatch.Prefix))).And.Contain((setter, "UnitCountBefore")));
+        Assert.That(applier.Postfixes, Does.Contain((method, nameof(BusUnitCountPatch.Postfix))).And.Contain((setter, "UnitCountAfter")));
+        Assert.That(applier.Unbound, Is.Empty);
+        var original = PatchProcessor.GetOriginalInstructions(method);
+        Assert.That(original.Where(instruction => instruction.operand is MethodInfo).Select(instruction => instruction.operand),
+            Is.EqualTo(new[] { setter, validate }));
+    }
+
+    [Test]
     public void ConverterSupply_BetaExposesReactorBalanceAndInvalidatesItOnDebit()
     {
         var supply = typeof(CurrentConverterHelper).GetMethod(nameof(CurrentConverterHelper.Supply),
@@ -237,9 +261,12 @@ internal sealed class GameBindingTests
         internal List<string> Unbound { get; } = new();
         internal List<(MethodBase Target, string Prefix)> Prefixes { get; } = new();
 
+        internal List<(MethodBase Target, string Postfix)> Postfixes { get; } = new();
+
         public void Apply(MethodBase target, GamePatch patch)
         {
             if (patch.Prefix is { } prefix) Prefixes.Add((target, prefix.Name));
+            if (patch.Postfix is { } postfix) Postfixes.Add((target, postfix.Name));
             foreach (var method in new[] { patch.Prefix, patch.Postfix, patch.Finalizer })
             {
                 if (method == null) continue;

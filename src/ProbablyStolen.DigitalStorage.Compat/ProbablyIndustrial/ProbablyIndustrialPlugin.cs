@@ -52,8 +52,6 @@ public sealed class ProbablyIndustrialPlugin : IntegrationPlugin, IIntegrationVe
             {
                 ModId + ".chain_furnace", RobotUnloaderId
             }, requiresLedger: true));
-        DeferredRegister<InventoryStackWatch>.Create(batch.Registries, DigitalStorageRegistries.InventoryStackWatch, ModId)
-            .Register(ScopePath, () => new InventoryStackWatch());
         DeferredRegister<InventoryTargetPolicy>.Create(batch.Registries, DigitalStorageRegistries.InventoryTargetPolicy, ModId)
             .Register(ScopePath, () => new InventoryTargetPolicy(CreateRules));
         DeferredRegister<InventoryTransferPolicy>.Create(batch.Registries, DigitalStorageRegistries.InventoryTransferPolicy, ModId)

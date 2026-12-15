@@ -57,10 +57,6 @@ public static class DigitalStorageRegistries
     public static readonly ResourceKey<Registry<InventoryScope>> InventoryScope =
         ResourceKey.CreateRegistryKey<InventoryScope>(Identifier.Parse("digital_storage:inventory_scope"));
 
-    /// <summary>Gets the stack watch registry; each marker requires a same-key scope from the same plugin.</summary>
-    public static readonly ResourceKey<Registry<InventoryStackWatch>> InventoryStackWatch =
-        ResourceKey.CreateRegistryKey<InventoryStackWatch>(Identifier.Parse("digital_storage:inventory_stack_watch"));
-
     /// <summary>Gets the inventory target policy registry.</summary>
     public static readonly ResourceKey<Registry<InventoryTargetPolicy>> InventoryTargetPolicy =
         ResourceKey.CreateRegistryKey<InventoryTargetPolicy>(Identifier.Parse("digital_storage:inventory_target_policy"));

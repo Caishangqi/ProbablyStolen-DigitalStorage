@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Platform.Logistics;
@@ -22,7 +23,7 @@ public sealed class BusTargetSubscriptionsTests
     {
         _marked.Clear();
         _scope = new BusTransferScope();
-        _subscriptions = new BusTargetSubscriptions((bus, slot) => _marked.Add((bus, slot)), _scope);
+        _subscriptions = new BusTargetSubscriptions((bus, slot, _) => _marked.Add((bus, slot)), _scope);
         _grid = new GameGridInventory(4, 4);
         _item = new GameItem("apple");
     }
@@ -143,5 +144,72 @@ public sealed class BusTargetSubscriptionsTests
 
         _grid.onSlotRemoveItemEndFunc!(_item, _grid, null);
         Assert.That(_marked, Is.EqualTo(new[] { (export, 0) }), "Outside any bus move every watcher is woken.");
+    }
+
+    [TestCase("unchanged")]
+    [TestCase("detached")]
+    [TestCase("reparented")]
+    [TestCase("stale-parent")]
+    [TestCase("depleted")]
+    [TestCase("resubscribed")]
+    [TestCase("own-transfer")]
+    [TestCase("decoding")]
+    public void SetUnitCount_IgnoresChangesOutsideTheSameLiveSubscription(string scenario)
+    {
+        var bus = new GameItem("export");
+        _subscriptions.Ensure(_grid, bus, 0, ExportEvents, IOBusKind.Export);
+        _grid.Place(_item);
+        _item.unitCount = 5;
+        var before = _subscriptions.CaptureUnitCount(_item);
+        var other = new GameGridInventory();
+        _subscriptions.Ensure(other, new GameItem("other-export"), 0, ExportEvents, IOBusKind.Export);
+
+        if (scenario == "detached" || scenario == "reparented") _grid.Expel(_item);
+        if (scenario == "reparented") other.Place(_item);
+        if (scenario == "stale-parent") _grid.childItems.Remove(_item);
+        if (scenario == "resubscribed")
+        {
+            _subscriptions.Release(bus, 0);
+            _subscriptions.Ensure(_grid, bus, 0, ExportEvents, IOBusKind.Export);
+        }
+
+        _marked.Clear();
+        using var transfer = scenario == "own-transfer" ? _scope.Enter(IOBusKind.Import) : null;
+        SaveManager.IsDecoding = scenario == "decoding";
+        try
+        {
+            if (scenario is "own-transfer" or "decoding")
+            {
+                var readsBefore = _grid.ChildItemsReads;
+                Assert.That(_subscriptions.CaptureUnitCount(_item).Target, Is.Null);
+                Assert.That(_grid.ChildItemsReads, Is.EqualTo(readsBefore));
+            }
+            _item.unitCount = scenario == "depleted" ? 0 : scenario == "unchanged" ? 5 : 4;
+            _subscriptions.NotifyUnitCountChanged(_item, before);
+        }
+        finally { SaveManager.IsDecoding = false; }
+
+        Assert.That(_marked, Is.Empty);
+    }
+
+    [Test]
+    public void SetUnitCount_IgnoresCallsOffTheBusThread()
+    {
+        _subscriptions.Ensure(_grid, new GameItem("export"), 0, ExportEvents, IOBusKind.Export);
+        _grid.Place(_item);
+        _item.unitCount = 5;
+        var before = _subscriptions.CaptureUnitCount(_item);
+        var readsBefore = _grid.ChildItemsReads;
+        var offThread = Task.Run(() =>
+        {
+            var state = _subscriptions.CaptureUnitCount(_item);
+            _item.unitCount = 4;
+            _subscriptions.NotifyUnitCountChanged(_item, before);
+            return state;
+        }).GetAwaiter().GetResult();
+
+        Assert.That(offThread.Target, Is.Null);
+        Assert.That(_marked, Is.Empty);
+        Assert.That(_grid.ChildItemsReads, Is.EqualTo(readsBefore));
     }
 }

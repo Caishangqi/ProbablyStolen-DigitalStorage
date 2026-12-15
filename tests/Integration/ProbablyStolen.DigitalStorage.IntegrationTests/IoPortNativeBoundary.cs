@@ -236,6 +236,7 @@ internal sealed class SlotMarker
     internal readonly GameItem? item;
     internal readonly int numTransfer;
     internal readonly GridShape itemGridShape;
+    internal Action<GameItem, int>? SetUnitCount { get; set; }
 
     internal int TryAcceptOnce(int requested)
     {
@@ -243,7 +244,8 @@ internal sealed class SlotMarker
         var accepted = Math.Min(requested, Math.Min(numTransfer, item.unitCount));
         if (targetItem != null)
         {
-            targetItem.unitCount += accepted;
+            if (SetUnitCount is { } setUnits) setUnits(targetItem, targetItem.unitCount + accepted);
+            else targetItem.unitCount += accepted;
             item.unitCount -= accepted;
         }
         else if (accepted == item.unitCount)
