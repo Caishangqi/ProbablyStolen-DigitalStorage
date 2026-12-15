@@ -157,8 +157,10 @@ internal sealed class NativeMachinePageHost : IDisposable
 
     internal static void Hidden(PixelWindow window)
     {
-        if (window is not MachinePixelWindow machine || machine.ChangingPresentation || machine.IsVisible() ||
+        if (window is not MachinePixelWindow machine || machine.ChangingPresentation ||
             !Active.TryGetValue(machine, out var host)) return;
+        // Scene unload can destroy the handler before the managed window is retired.
+        if (machine.handler != null && machine.IsVisible()) return;
         host._navigation.Hidden(host.Dispose, host._close);
     }
 

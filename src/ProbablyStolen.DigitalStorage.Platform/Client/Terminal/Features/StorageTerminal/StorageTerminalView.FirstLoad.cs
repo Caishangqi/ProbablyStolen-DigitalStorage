@@ -6,6 +6,7 @@ using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
+using ProbablyStolen.DigitalStorage.Common.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Background;
 using ProbablyStolen.DigitalStorage.Platform.Client.Rendering;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
@@ -187,8 +188,19 @@ internal sealed partial class StorageTerminalView
         if (load.State == TerminalLoadState.Failed)
         {
             _loadFailed = true;
-            _services.WriteWarning($"terminal_first_load failed={load.Error?.GetType().Name ?? "obsolete_limit"}");
+            var error = load.Error;
+            var context = $"last_stage={load.Progress.Stage} failed={error?.GetType().Name ?? "obsolete_limit"}";
+            _services.WriteWarning($"terminal_first_load {context}");
             _loadOverlay?.Failed();
+            if (error != null && _services.Log.IsEnabled(LogVerbosity.Verbose))
+            {
+                try { _services.Log.Verbose("terminal_first_load_exception", $"{context}{Environment.NewLine}{error}"); }
+                catch (Exception diagnosticError) when (diagnosticError is not OutOfMemoryException &&
+                    diagnosticError is not StackOverflowException && diagnosticError is not AccessViolationException)
+                {
+                    _services.WriteWarning($"terminal_first_load exception_format_failed={diagnosticError.GetType().Name}");
+                }
+            }
         }
     }
 

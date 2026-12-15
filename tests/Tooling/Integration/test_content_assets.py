@@ -419,6 +419,17 @@ class ContentContractTests(unittest.TestCase):
         self.assertIn("if (disabling) window.DisableModUi()", windows)
         self.assertNotIn("GraphHandler.windowGraphNodeRoots", windows)
 
+    def test_native_window_teardown_can_retire_a_page_without_a_live_handler(self):
+        client = REPOSITORY / "src" / self.platform.name / "Client"
+        windows = (client / "NativeItemWindows.cs").read_text(encoding="utf-8")
+        self.assertRegex(windows, r"if \(window\.handler != null && window\.IsVisible\(\)\) window\.Hide\(\);\s*"
+                                 r"else NativeMachinePageHost\.Hidden\(window\);")
+        pages = (client / "NativeMachinePageHost.cs").read_text(encoding="utf-8")
+        hidden = pages.split("internal static void Hidden(PixelWindow window)", 1)[1].split("\n    }", 1)[0]
+        self.assertRegex(hidden, r"if \(machine\.handler != null && machine\.IsVisible\(\)\) return;\s*"
+                                 r"host\._navigation\.Hidden\(host\.Dispose, host\._close\);")
+        self.assertEqual(hidden.count("IsVisible()"), 1)
+
     def test_native_content_callbacks_use_the_tested_production_coordinators(self):
         original = REPOSITORY / "src" / self.platform.name
         cell = (original / "Client/CellContentWindow.cs").read_text(encoding="utf-8")
