@@ -118,6 +118,9 @@ io_status_settings_unavailable,Settings unavailable
 io_progress,{0}% complete
 network_power_io_port_name,IO Port power draw
 network_power_io_port_desc,Game power units used by each connected IO Port each night. Transfer fees are charged separately. Default: 0.
+config_section_bus,Buses
+export_bus_day_batch_size_name,Daytime export bus batch size
+export_bus_day_batch_size_desc,Maximum items each export bus can move in one daytime batch. A whole stack counts as one item.
 config_section_io_port,IO Port
 io_port_rate_name,IO Port transfer rate
 io_port_rate_desc,How many items each IO Port can move per game second. A whole stack counts as one item. Default: 64.

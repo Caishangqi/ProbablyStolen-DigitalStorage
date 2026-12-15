@@ -39,6 +39,7 @@ internal sealed class BusTickManagerService : IDisposable
     private readonly IDisposable _transferRetry;
     private readonly IDisposable _itemTagsChanged;
     private readonly long _budgetTicks;
+    private readonly Func<int>? _readExportBusDayBatchSize;
     private readonly Dictionary<GameItem, IOBusPart> _parts = new();
     private readonly BusWorkQueue<IOBusPart> _dirty = new();
     private readonly HashSet<GameItem> _changed = new();
@@ -53,7 +54,8 @@ internal sealed class BusTickManagerService : IDisposable
     private bool _disposed;
 
     internal BusTickManagerService(GridNetworkPowerCoordinator power, NativeNetworkScanner scanner, BusTargetResolver resolver,
-        BusLayoutRegistry layouts, CategoryLog transfers, NativeNetworkEvents events, StorageEventBus eventBus, TimeSpan? frameBudget = null)
+        BusLayoutRegistry layouts, CategoryLog transfers, NativeNetworkEvents events, StorageEventBus eventBus,
+        TimeSpan? frameBudget = null, Func<int>? readExportBusDayBatchSize = null)
     {
         if (power == null) throw new ArgumentNullException(nameof(power));
         if (events == null) throw new ArgumentNullException(nameof(events));
@@ -67,6 +69,7 @@ internal sealed class BusTickManagerService : IDisposable
         Scope = new BusTransferScope();
         _importStrategy = new GridImportStrategy(power, resolver, events, transfers, Scope);
         _exportStrategy = new GridExportStrategy(power, resolver, events, transfers, Scope);
+        _readExportBusDayBatchSize = readExportBusDayBatchSize;
         _budgetTicks = (long)((frameBudget ?? TimeSpan.FromMilliseconds(1)).TotalSeconds * Stopwatch.Frequency);
         Subscriptions = new BusTargetSubscriptions(MarkDirty, Scope);
         _storage = new StorageEvents(power.Storage, OnNetworkChanged, OnStored, OnInventoryPoliciesChanged);
@@ -96,6 +99,9 @@ internal sealed class BusTickManagerService : IDisposable
     internal BusTransferScope Scope { get; }
 
     internal CategoryLog Transfers { get; }
+
+    internal int GetExportBusDayBatchSize() => Math.Clamp(_readExportBusDayBatchSize?.Invoke() ?? ExportBusPart.DefaultDayBatchSize,
+        ExportBusPart.MinimumDayBatchSize, ExportBusPart.MaximumDayBatchSize);
 
     /// <summary>Starts tracking a bus created by its factory, including buses restored from a save.</summary>
     internal void Attach(GameItem bus, IOBusDefinition definition)

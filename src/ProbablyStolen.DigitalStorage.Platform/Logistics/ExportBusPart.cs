@@ -15,8 +15,10 @@ namespace ProbablyStolen.DigitalStorage.Platform.Logistics;
 /// </summary>
 internal sealed class ExportBusPart : IOBusPart
 {
-    /// <summary>The most root items one daytime run sends, matching the native hopper batch.</summary>
-    internal const int BatchSize = 64;
+    internal const int DefaultDayBatchSize = 8;
+    internal const int MinimumDayBatchSize = 1;
+    internal const int MaximumDayBatchSize = 64;
+    private const int NightBatchSize = 64;
 
     private readonly GridExportStrategy _strategy;
     private readonly BusScheduleCursor _cursor = new();
@@ -36,7 +38,7 @@ internal sealed class ExportBusPart : IOBusPart
     internal override BusWorkOutcome DoBusWork(IReadOnlyList<int> slots, Func<bool> hasTime,
         IReadOnlyDictionary<int, BusCountWake>? countSources = null)
     {
-        var run = Run(slots, BatchSize, countSources);
+        var run = Run(slots, Service.GetExportBusDayBatchSize(), countSources);
         return new BusWorkOutcome(run?.DidWork == true, run?.HasMore == true ? slots : Array.Empty<int>());
     }
 
@@ -54,7 +56,7 @@ internal sealed class ExportBusPart : IOBusPart
 
         // Each run sends at least one root or reports no work, so the loop ends.
         var moved = false;
-        while (Run(slots, BatchSize, countSources) is { } run)
+        while (Run(slots, NightBatchSize, countSources) is { } run)
         {
             if (!run.DidWork)
             {

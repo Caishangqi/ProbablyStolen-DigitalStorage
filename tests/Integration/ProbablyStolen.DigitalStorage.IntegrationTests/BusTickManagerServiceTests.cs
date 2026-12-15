@@ -625,6 +625,75 @@ public sealed class BusTickManagerServiceTests
         Assert.That(export.Results[0].Wait, Is.EqualTo(BusWait.Items));
     }
 
+    [Test]
+    public void DoBusWork_DefaultDayBatchMovesEightWholeStacks()
+    {
+        using var fixture = new IoPortTransferFixture();
+        var targets = CreateTargets();
+        using var buses = Create(fixture, targets);
+        var terminal = fixture.AddTerminal();
+        var target = new GameGridInventory();
+        target.SlotSearch = item => new SlotMarker(target, item, capacity: item.unitCount);
+        var export = Attach(buses, targets, fixture, IOBusDefinition.Export, 20, target, terminal, "apple");
+        for (var index = 0; index < 9; index++) Put(terminal, fixture, "apple", units: 3);
+
+        var outcome = export.DoBusWork(new[] { 0 }, () => true);
+
+        Assert.That(outcome.Again, Is.EqualTo(new[] { 0 }));
+        Assert.That(target.childItems, Has.Count.EqualTo(8));
+        Assert.That(target.childItems.Sum(item => item.unitCount), Is.EqualTo(24));
+        Assert.That(fixture.Roots(fixture.DriveCell!), Has.Length.EqualTo(1));
+    }
+
+    [TestCase(4, 4)]
+    [TestCase(0, 1)]
+    [TestCase(64, 64)]
+    [TestCase(65, 64)]
+    public void DoBusWork_ReadsCurrentDayBatchSizeOnNextBatch(int selected, int expected)
+    {
+        using var fixture = new IoPortTransferFixture();
+        var targets = CreateTargets();
+        var batchSize = 2;
+        using var buses = Create(fixture, targets, readExportBusDayBatchSize: () => batchSize);
+        var terminal = fixture.AddTerminal();
+        var target = SmallItemTarget();
+        var export = Attach(buses, targets, fixture, IOBusDefinition.Export, 20, target, terminal, "apple");
+        for (var index = 0; index < 67; index++) Put(terminal, fixture, "apple");
+
+        var first = export.DoBusWork(new[] { 0 }, () => true);
+        Assert.That(target.childItems, Has.Count.EqualTo(2));
+        Assert.That(first.Again, Is.EqualTo(new[] { 0 }));
+
+        batchSize = selected;
+        export.DoBusWork(first.Again, () => true);
+
+        Assert.That(target.childItems, Has.Count.EqualTo(2 + expected));
+        Assert.That(fixture.Roots(fixture.DriveCell!), Has.Length.EqualTo(65 - expected));
+    }
+
+    [TestCase(1)]
+    [TestCase(3)]
+    public void OnNightWindow_ExportKeepsItsOwnSixtyFourRootBatch(int window)
+    {
+        using var fixture = new IoPortTransferFixture();
+        var targets = CreateTargets();
+        var logs = new List<string>();
+        using var buses = Create(fixture, targets, logs, LogVerbosity.Verbose,
+            readExportBusDayBatchSize: () => throw new AssertionException("Night read the daytime setting."));
+        var terminal = fixture.AddTerminal();
+        var target = SmallItemTarget();
+        var export = Attach(buses, targets, fixture, IOBusDefinition.Export, 20, target, terminal, "apple");
+        for (var index = 0; index < 65; index++) Put(terminal, fixture, "apple");
+        buses.MarkAll(export.Bus);
+
+        buses.OnNightWindow(window);
+
+        var firstBatch = logs.First(line => line.Contains("bus_export_perf"));
+        Assert.That(firstBatch, Does.Contain("root_budget=64 moved_roots=64"));
+        Assert.That(target.childItems, Has.Count.EqualTo(65));
+        Assert.That(fixture.Roots(fixture.DriveCell!), Is.Empty);
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void OnFrame_ReportsExportTimingOnlyAtVerboseLevel(bool verbose)
@@ -663,16 +732,16 @@ public sealed class BusTickManagerServiceTests
         return target;
     }
 
-    private static GameItem Put(GameItem terminal, IoPortTransferFixture fixture, string id, int width = 1)
+    private static GameItem Put(GameItem terminal, IoPortTransferFixture fixture, string id, int width = 1, int units = 1)
     {
-        var item = new GameItem(id) { modifiedShape = new GridShape(0, 0, globalWidth: width) };
+        var item = new GameItem(id) { modifiedShape = new GridShape(0, 0, globalWidth: width), unitCount = units };
         new GameGridInventory().Place(item);
         Assert.That(fixture.Store(terminal, item).Status, Is.EqualTo(TerminalInsertionStatus.Success));
         return item;
     }
 
     private static BusTickManagerService Create(IoPortTransferFixture fixture, BusTargetResolver targets,
-        List<string>? logs = null, LogVerbosity level = LogVerbosity.Warning)
+        List<string>? logs = null, LogVerbosity level = LogVerbosity.Warning, Func<int>? readExportBusDayBatchSize = null)
     {
         var categories = new LogCategories();
         var category = categories.Register("log_bus_test", null, "bus test", LogVerbosity.Warning, true);
@@ -680,7 +749,8 @@ public sealed class BusTickManagerServiceTests
         var logger = new DiagnosticLogger(categories,
             _ => new LogCategorySettings(true, level), (_, line) => { if (logs == null) Assert.Fail(line); else logs.Add(line); });
         return new BusTickManagerService(new GridNetworkPowerCoordinator { Storage = fixture.Storage }, fixture.Scanner, targets,
-            BuiltinBusLayouts.Create(), new CategoryLog(logger, category), fixture.NetworkEvents, fixture.Events, TimeSpan.FromMinutes(1));
+            BuiltinBusLayouts.Create(), new CategoryLog(logger, category), fixture.NetworkEvents, fixture.Events,
+            TimeSpan.FromMinutes(1), readExportBusDayBatchSize);
     }
 
     private static BusTargetResolver CreateTargets() => new(new ModText(), () => 0);

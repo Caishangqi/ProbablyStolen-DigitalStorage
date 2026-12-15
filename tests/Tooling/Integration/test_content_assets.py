@@ -455,13 +455,13 @@ class ContentContractTests(unittest.TestCase):
         config = (original / "Composition/DigitalStorageSettings.cs").read_text(encoding="utf-8")
         self.assertIn("ModHelper.GetConfig(modId)", config)
         for key, default in (("controller_power_usage", "3"), ("drive_power_usage", "2"), ("terminal_power_usage", "1")):
-            self.assertIn(f'"{key}", {default}', config)
+            definition = re.search(rf'config\.Define\("{key}", {default}, power,\s*[^;]+\);', config)
+            self.assertIsNotNone(definition)
+            self.assertNotRegex(definition.group(), r"\b(?:min|max):")
         for key in ("network_power_controller_name", "network_power_controller_desc",
                     "network_power_drive_name", "network_power_drive_desc",
                     "network_power_terminal_name", "network_power_terminal_desc"):
             self.assertIn(f'text.Get("{key}")', config)
-        # Numbers are typed into text boxes: no slider range, every read is clamped instead.
-        self.assertNotIn("min:", config)
         self.assertIn("internal const int MaximumPowerUsage = 1000", config)
         self.assertIn("}, 0, MaximumPowerUsage);", config)
         window = (original / "Client/MachineContentWindow.cs").read_text(encoding="utf-8")

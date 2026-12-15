@@ -20,15 +20,15 @@ using ProbablyStolen.DigitalStorage.Common.Ports;
 using ProbablyStolen.DigitalStorage.Platform.Client;
 using ProbablyStolen.DigitalStorage.Platform.Integration;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
+using ProbablyStolen.DigitalStorage.Platform.Logistics;
 using ProbablyStolen.DigitalStorage.Platform.Network;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Composition;
 
 /// <summary>
-/// The mod settings page. The native <c>ModConfigWindow</c> draws an int entry with a min and max as a slider and one
-/// without as a text box, so numbers are defined without a range to let players type them,
-/// and every read clamps the stored value. Each section becomes a header in the order entries are defined.
+/// The mod settings page. A native int entry with a range uses a slider. Other int entries use text boxes and clamp
+/// the stored value on read. Each section becomes a header in the order entries are defined.
 /// </summary>
 internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminalViewSettings, IIntegrationSettings,
     IConfigManager, IIoPortTuning
@@ -66,6 +66,7 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
     private readonly ConfigEntry<int> _controllerEnergyCapacity;
     private readonly ConfigEntry<int> _ioPortRootsPerSecond;
     private readonly ConfigEntry<int> _ioPortRootsPerFee;
+    private readonly ConfigEntry<int> _exportBusDayBatchSize;
     private readonly ConfigEntry<bool> _itemIdentityLog;
     private readonly ConfigEntry<bool> _terminalTestView;
     private readonly ConfigEntry<bool> _showCellPages;
@@ -119,6 +120,7 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
         // loaded, so these start as keys and RefreshSectionNames replaces them once the text is available.
         const string power = "config_section_power";
         const string ioPort = "config_section_io_port";
+        const string bus = "config_section_bus";
         const string debug = "config_section_debug";
         const string search = "config_section_terminal_search";
         const string view = "config_section_terminal_view";
@@ -140,6 +142,9 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
             () => text.Get("io_port_rate_name"), tooltip: () => text.Get("io_port_rate_desc"));
         _ioPortRootsPerFee = config.Define("io_port_roots_per_power", IoPortTransferService.DefaultRootsPerFee, ioPort,
             () => text.Get("io_port_fee_name"), tooltip: () => text.Get("io_port_fee_desc"));
+        _exportBusDayBatchSize = config.Define("export_bus_day_batch_size", ExportBusPart.DefaultDayBatchSize, bus,
+            () => text.Get("export_bus_day_batch_size_name"), min: ExportBusPart.MinimumDayBatchSize,
+            max: ExportBusPart.MaximumDayBatchSize, tooltip: () => text.Get("export_bus_day_batch_size_desc"));
         _showCellPages = config.Define("debug_show_cell_pages", false, debug,
             () => text.Get("debug_show_cell_pages_name"), tooltip: () => text.Get("debug_show_cell_pages_desc"));
         foreach (var category in _logCategories.Entries)
@@ -206,6 +211,7 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
             (_controllerPowerUsage, power), (_drivePowerUsage, power), (_terminalPowerUsage, power), (_ioPortPowerUsage, power), (_importBusPowerUsage, power), (_exportBusPowerUsage, power),
             (_controllerEnergyCapacity, power),
             (_ioPortRootsPerSecond, ioPort), (_ioPortRootsPerFee, ioPort),
+            (_exportBusDayBatchSize, bus),
             (_showCellPages, debug), (_itemIdentityLog, debug), (_terminalTestView, debug),
             (_pinyinKeyboard, search), (_pinyinMode, search), (_zh2z, search), (_sh2s, search), (_ch2c, search),
             (_ang2an, search), (_ing2in, search), (_eng2en, search), (_u2v, search),
@@ -587,6 +593,8 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
 
     /// <inheritdoc />
     public int RootsPerFee => Clamp(_ioPortRootsPerFee.Value, 1, MaximumIoPortRootsPerFee);
+
+    internal int GetExportBusDayBatchSize() => _exportBusDayBatchSize.Value;
 
     private static int Clamp(int value, int minimum, int maximum) => Math.Max(minimum, Math.Min(maximum, value));
 }

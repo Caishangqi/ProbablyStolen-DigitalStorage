@@ -322,7 +322,7 @@ public sealed class PlatformComposition : IDisposable
             networkEvents.Post(NetworkChangeReason.ContentsChanged);
         };
         var buses = new BusTickManagerService(networkPower, networkScanner, busTargets, BuiltinBusLayouts.Create(),
-            logs.Transfer, networkEvents, eventBus);
+            logs.Transfer, networkEvents, eventBus, readExportBusDayBatchSize: networkPowerSettings.GetExportBusDayBatchSize);
         var quantityRules = new AdvancedLogisticsConfigStore(buses.MarkAll);
         buses.RegisterQuantityPolicies(new AdvancedLogisticsPolicyProvider(quantityRules));
         var advancedLogistics = new AdvancedLogisticsPlatform(quantityRules,

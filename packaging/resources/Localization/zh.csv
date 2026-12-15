@@ -118,6 +118,9 @@ io_status_settings_unavailable,设置不可用
 io_progress,已完成 {0}%
 network_power_io_port_name,IO 端口耗电
 network_power_io_port_desc,每晚结算时，每台接入网络的 IO 端口消耗的游戏功率单位，不含转移费。默认: 0。
+config_section_bus,总线
+export_bus_day_batch_size_name,白天输出总线批量
+export_bus_day_batch_size_desc,每台输出总线白天每批最多搬运的物品件数，一整堆算一件。
 config_section_io_port,IO 端口
 io_port_rate_name,IO 端口转移速率
 io_port_rate_desc,每台 IO 端口每游戏秒最多转移的物品件数，一整堆算一件。默认: 64。
