@@ -1,11 +1,7 @@
-1.3.13
+1.3.15
 
-Import Buses now support round-robin scheduling, and item rules can compare numeric tag values.
+Import and Export Buses now use inventory events to detect stack count changes in connected inventories.
 
-- Round Robin changes which Import Bus connection slot goes first. The default mode still processes queued slots in order during the day.
-- If a bus can't read its saved configuration, it tries to save a blank one. Reopen the panel to try again if saving fails.
-- Partitions, Import and Export Buses, and custom terminal categories can compare integer tag values or match a range. Existing text rules still match the original text.
-- The Data Scientist now tries to stock a terminal on every visit. After you unlock Fluid Storage Basics, the Data Scientist also tries to stock one Fluid Cell Housing per visit.
-- Dragging an item over a gap in the partition rule grid no longer highlights the first slot. Stacking rule pages can now fit narrower windows.
-- Fluid slots now show quantities in volume units, and the droplet icon has been updated.
-- Verbose transfer logs now show how long bus processing takes per frame and how long export transfers take.
+- Fixed native machine windows failing to clean up during scene unload.
+- If the terminal's initial inventory load fails, the log records the last stage it reached. Verbose logging includes exception details.
+- Public API 6.0 removes the InventoryStackWatch type and registry.
