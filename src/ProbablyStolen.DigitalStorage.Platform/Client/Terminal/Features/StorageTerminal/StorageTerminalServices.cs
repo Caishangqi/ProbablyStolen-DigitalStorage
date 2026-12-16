@@ -7,6 +7,7 @@ using ProbablyStolen.DigitalStorage.Client.Terminal.Search;
 using ProbablyStolen.DigitalStorage.Client.Ui;
 using ProbablyStolen.DigitalStorage.Common.Application.Events;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Fluids;
+using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Keys;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Integration;
@@ -34,9 +35,10 @@ internal sealed class StorageTerminalServices
         CategoryLog log, Func<bool> identityLogEnabled, CategoryLog identityLog,
         Func<Action<NetworkChanged>, IDisposable> subscribeNetwork, TerminalSearchService search, TransferDiagnostics transfers,
         IntegrationDecorationCatalog decorations, string modId, Func<DragAmountBadgeStyle> readDragBadgeStyle, InventoryPolicies inventoryPolicies,
-        Func<GameItem?, FluidActionPort>? fluids = null)
+        Func<GameItem?, FluidActionPort>? fluids = null, IReadOnlyList<TerminalKeyHandlerFactory>? keyHandlers = null)
     {
         Fluids = fluids;
+        KeyHandlers = keyHandlers ?? Array.Empty<TerminalKeyHandlerFactory>();
         InventoryPolicies = inventoryPolicies ?? throw new ArgumentNullException(nameof(inventoryPolicies));
         ReadDragBadgeStyle = readDragBadgeStyle ?? throw new ArgumentNullException(nameof(readDragBadgeStyle));
         ModId = modId;
@@ -63,6 +65,10 @@ internal sealed class StorageTerminalServices
 
     /// <summary>Opens the fluid actions for one player container, or for none to drain; null where fluids are off.</summary>
     internal Func<GameItem?, FluidActionPort>? Fluids { get; }
+
+    /// <summary>Creates the handlers of the key types other than items, one set for each storage view.</summary>
+    internal IReadOnlyList<TerminalKeyHandlerFactory> KeyHandlers { get; }
+
     internal string ModId { get; }
     internal TransferDiagnostics Transfers { get; }
     internal ModText Text { get; }

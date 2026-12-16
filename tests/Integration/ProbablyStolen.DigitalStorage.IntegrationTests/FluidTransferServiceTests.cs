@@ -123,6 +123,52 @@ public sealed class FluidTransferServiceTests
     }
 
     [Test]
+    public void Deposit_SamePriority_PrefersAnEmptySlotInALaterCellOverMixing()
+    {
+        var mixing = new MemoryFluidBucketPort();
+        mixing.Fill(0, Mix((Alcohol, Litre)));
+        var empty = new MemoryFluidBucketPort();
+        var container = new MemoryContainer(Mix((Water, Litre)));
+
+        var result = _service.Execute(Deposit(), Scene(container, Mount(1, mixing, AnyRule(0)), Mount(2, empty, AnyRule(0))));
+
+        Assert.That((result.Outcome, result.Target), Is.EqualTo((FluidTransferOutcome.Moved, new FluidBucketTarget(2, new FluidSlotRef(0)))));
+        Assert.That(mixing.ContentsOf(0), Is.EqualTo(Mix((Alcohol, Litre))));
+        Assert.That(empty.ContentsOf(0).SameAmounts(Mix((Water, Litre))), Is.True);
+    }
+
+    [Test]
+    public void Deposit_HigherPriorityStillWinsOverAnUnmixedSlotOfALowerPriority()
+    {
+        var mixing = new MemoryFluidBucketPort();
+        mixing.Fill(0, Mix((Alcohol, Litre)));
+        var empty = new MemoryFluidBucketPort();
+        var container = new MemoryContainer(Mix((Water, Litre)));
+
+        var result = _service.Execute(Deposit(),
+            Scene(container, Mount(1, 5, mixing, AnyRule(0)), Mount(2, 0, empty, AnyRule(0))));
+
+        Assert.That(result.Target, Is.EqualTo(new FluidBucketTarget(1, new FluidSlotRef(0))));
+        Assert.That(mixing.ContentsOf(0).SameAmounts(Mix((Alcohol, Litre), (Water, Litre))), Is.True);
+        Assert.That(empty.IsBound(0), Is.False);
+    }
+
+    [Test]
+    public void Deposit_NoUnmixedSlotLeft_MixesInTheFirstCell()
+    {
+        var first = new MemoryFluidBucketPort();
+        first.Fill(0, Mix((Alcohol, Litre)));
+        var second = new MemoryFluidBucketPort();
+        second.Fill(0, Mix((Alcohol, Litre)));
+        var container = new MemoryContainer(Mix((Water, Litre)));
+
+        var result = _service.Execute(Deposit(), Scene(container, Mount(1, first, AnyRule(0)), Mount(2, second, AnyRule(0))));
+
+        Assert.That(result.Target, Is.EqualTo(new FluidBucketTarget(1, new FluidSlotRef(0))));
+        Assert.That(second.ContentsOf(0), Is.EqualTo(Mix((Alcohol, Litre))));
+    }
+
+    [Test]
     public void Execute_StateChangedSincePreview_AsksForNewPreview()
     {
         var port = new MemoryFluidBucketPort();
@@ -293,6 +339,72 @@ public sealed class FluidTransferServiceTests
         Assert.That(_guard.Protected, Is.EqualTo(new[] { 7 }));
         Assert.That(_ledger.TryBegin(request.RequestId), Is.False);
         Assert.That(container.Contents, Is.EqualTo(FluidMixture.Empty));
+    }
+
+    [Test]
+    public void Fill_FilterReceiverReportsConsumedSourceAndShowsFilteredContents()
+    {
+        var port = new MemoryFluidBucketPort();
+        port.Fill(0, Mix((Water, Litre), (Alcohol, Litre)));
+        var container = new FilteringContainer(Mix((Water, Litre)), 5 * Litre);
+        var scene = Scene(container, Mount(1, port, AnyRule(0)));
+        var request = Fill(1, 0);
+
+        var preview = _service.Preview(request, scene);
+        var result = _service.Execute(new FluidTransferRequest(request.RequestId, FluidTransferKind.Fill,
+            request.Target, request.RequestedAmount, preview.Stamp), scene);
+
+        Assert.That((preview.Amount, preview.After.Get(Water), preview.After.Get(Alcohol)),
+            Is.EqualTo((2 * Litre, 2 * Litre, 0L)));
+        Assert.That((result.Outcome, result.Amount, container.Contents.Get(Water), container.Contents.Get(Alcohol)),
+            Is.EqualTo((FluidTransferOutcome.Moved, 2 * Litre, 2 * Litre, 0L)));
+        Assert.That((container.AppliedEffects, port.ContentsOf(0).Total), Is.EqualTo((1, 0L)));
+    }
+
+    [Test]
+    public void Fill_FilterEffectFailsAfterExtraction_ProtectsCellAndDoesNotReplay()
+    {
+        var port = new MemoryFluidBucketPort();
+        port.Fill(0, Mix((Water, Litre), (Alcohol, Litre)));
+        var container = new FilteringContainer(FluidMixture.Empty, 5 * Litre) { FailApply = true };
+
+        var result = _service.Execute(Fill(1, 0), Scene(container, Mount(1, port, AnyRule(0))));
+
+        Assert.That((result.Outcome, result.Amount, result.CellChanged),
+            Is.EqualTo((FluidTransferOutcome.Uncertain, 2 * Litre, true)));
+        Assert.That(_guard.Protected, Is.EqualTo(new[] { 1 }));
+        Assert.That((port.ContentsOf(0).Total, container.Contents.Get(Water), container.Contents.Get(Alcohol)),
+            Is.EqualTo((0L, Litre, 0L)));
+    }
+
+    [Test]
+    public void Deposit_FilterEquippedSourceTransfersItsContentsWithoutFiltering()
+    {
+        var port = new MemoryFluidBucketPort();
+        var container = new FilteringContainer(Mix((Water, Litre), (Alcohol, Litre)), 5 * Litre);
+
+        var result = _service.Execute(Deposit(), Scene(container, Mount(1, port, AnyRule(0))));
+
+        Assert.That((result.Outcome, result.Amount, port.ContentsOf(0).Get(Water), port.ContentsOf(0).Get(Alcohol)),
+            Is.EqualTo((FluidTransferOutcome.Moved, 2 * Litre, Litre, Litre)));
+        Assert.That(container.AppliedEffects, Is.Zero);
+    }
+
+    [Test]
+    public void Fill_FilterStateChangedAfterPreview_RequestsReplan()
+    {
+        var port = new MemoryFluidBucketPort();
+        port.Fill(0, Mix((Water, Litre), (Alcohol, Litre)));
+        var container = new FilteringContainer(FluidMixture.Empty, 5 * Litre);
+        var scene = Scene(container, Mount(1, port, AnyRule(0)));
+        var preview = _service.Preview(Fill(1, 0), scene);
+        container.FilterState++;
+
+        var result = _service.Execute(new FluidTransferRequest(_nextId++, FluidTransferKind.Fill,
+            preview.Target, long.MaxValue, preview.Stamp), scene);
+
+        Assert.That(result.Outcome, Is.EqualTo(FluidTransferOutcome.Replan));
+        Assert.That((port.ContentsOf(0).Total, container.Contents.Total), Is.EqualTo((2 * Litre, 0L)));
     }
 
     [Test]
@@ -517,6 +629,11 @@ public sealed class FluidTransferServiceTests
             FluidPartitionConfig.Of(Usage.RuleSlots, slots.Select((slot, index) => (index, slot)), slots.Max(slot => slot.SlotId) + 1), port,
             CellWriteState.Writable), 0);
 
+    private static FluidCellMount Mount(int token, int priority, MemoryFluidBucketPort port, params FluidRuleSlot[] slots) =>
+        new(token, Mount(token, port, slots).Storage, priority);
+
+    private static FluidRuleSlot AnyRule(int id) => new(id, Array.Empty<FluidCondition>(), "any");
+
     private static FluidRuleSlot WaterRule(int id) => FluidRuleSlot.FromSample(id, Mix((Water, 1)), "water");
 
     private static FluidRuleSlot AlcoholRule(int id) => FluidRuleSlot.FromSample(id, Mix((Alcohol, 1)), "alcohol");
@@ -534,6 +651,44 @@ public sealed class FluidTransferServiceTests
         internal List<int> Protected { get; } = new();
 
         public void Protect(int cellToken) => Protected.Add(cellToken);
+    }
+
+    private sealed class FilteringContainer : IFluidEndpoint, IFluidReceiveEndpoint
+    {
+        private readonly long _capacity;
+
+        internal FilteringContainer(FluidMixture contents, long capacity)
+        {
+            Contents = contents;
+            _capacity = capacity;
+        }
+
+        internal FluidMixture Contents { get; private set; }
+        internal int FilterState { get; set; }
+        internal int AppliedEffects { get; private set; }
+        internal bool FailApply { get; set; }
+
+        public FluidMixture Read() => Contents;
+        public long GetCapacity() => _capacity;
+
+        public FluidWriteOutcome Write(FluidMixture next)
+        {
+            if (next.Total > _capacity) return FluidWriteOutcome.Refused;
+            Contents = next;
+            return FluidWriteOutcome.Written;
+        }
+
+        public FluidReceivePreview PreviewReceive(FluidMixture incoming) =>
+            new(Mix(incoming.TemperatureC, incoming.Labels,
+                (Water, incoming.Get(Water))), FilterState.ToString());
+
+        public bool ApplyReceive(FluidMixture incoming, FluidReceivePreview preview)
+        {
+            if (preview.StateToken != FilterState.ToString() || FailApply) return false;
+            FilterState++;
+            AppliedEffects++;
+            return true;
+        }
     }
 
     private sealed class MemoryContainer : IFluidEndpoint

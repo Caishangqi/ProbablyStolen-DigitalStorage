@@ -105,6 +105,10 @@ public sealed class FluidMixture : IEquatable<FluidMixture>
         return Of(left, TemperatureC, Labels);
     }
 
+    /// <summary>Gets whether both hold the same liquids, whatever their amounts.</summary>
+    public bool SameLiquids(FluidMixture? other) => other != null && _components.Count == other._components.Count &&
+        _components.Keys.All(other._components.ContainsKey);
+
     /// <summary>Gets whether both hold the same liquids in the same amounts, ignoring temperature and labels.</summary>
     public bool SameAmounts(FluidMixture? other) => other != null && Total == other.Total &&
         _components.Count == other._components.Count &&

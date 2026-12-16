@@ -41,6 +41,14 @@ public sealed class FluidCellAuditTests
             new[] { Anchor, Bucket(volume: 1_000), Bucket() }), Is.Null);
     }
 
+    [Test]
+    public void ASlotWithSeveralBucketsChecksOut()
+    {
+        var binding = FluidBucketBinding.None.Bind(0, 1).Bind(0, 2);
+        Assert.That(FluidCellAudit.Check(FluidCellSchema.Current, Partition(1), binding,
+            new[] { Anchor, Bucket(volume: 1_000), Bucket(volume: 1_000) }), Is.Null);
+    }
+
     [TestCase(null)]
     [TestCase(0)]
     [TestCase(2)]

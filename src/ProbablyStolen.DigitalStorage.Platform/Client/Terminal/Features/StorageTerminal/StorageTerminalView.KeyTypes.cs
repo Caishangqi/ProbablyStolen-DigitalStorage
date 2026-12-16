@@ -28,5 +28,4 @@ internal sealed partial class StorageTerminalView
         ApplyMenuView(preserveView: false);
     }
 
-    private void StrokeCard(int index) => _grid.ShowSlotStroke(_cardStroke, index);
 }

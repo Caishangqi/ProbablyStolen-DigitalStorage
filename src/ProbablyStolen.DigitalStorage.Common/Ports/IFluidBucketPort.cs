@@ -19,24 +19,27 @@ public enum FluidPortOutcome
     Uncertain = 3
 }
 
-/// <summary>The internal buckets of one fluid cell; Platform keeps them on locked pages of the cell.</summary>
+/// <summary>
+/// The internal buckets of one fluid cell; Platform keeps them on locked pages of the cell. A slot's buckets are kept in
+/// order: new buckets join at the end and only the last one is released.
+/// </summary>
 public interface IFluidBucketPort
 {
-    /// <summary>Opens a slot against current bindings. A verified unbound slot returns true with no endpoint.</summary>
-    bool TryOpen(FluidSlotRef slot, out IFluidEndpoint? endpoint);
+    /// <summary>Opens a slot's buckets against current bindings. A verified unbound slot returns true with none.</summary>
+    bool TryOpen(FluidSlotRef slot, out IReadOnlyList<IFluidEndpoint> buckets);
 
     /// <summary>Takes one binding snapshot for a synchronous read pass. Its endpoints must not be used for writes.</summary>
-    bool TryOpenSnapshot(out IReadOnlyDictionary<int, IFluidEndpoint> endpoints);
+    bool TryOpenSnapshot(out IReadOnlyDictionary<int, IReadOnlyList<IFluidEndpoint>> buckets);
 
-    /// <summary>Binds the cell's empty spare bucket to a slot.</summary>
+    /// <summary>Adds the cell's empty spare bucket as the slot's last bucket.</summary>
     FluidPortOutcome BindSpare(FluidSlotRef slot);
 
-    /// <summary>Creates a new empty bucket page and binds it to a slot.</summary>
+    /// <summary>Creates a new empty bucket page and adds it as the slot's last bucket.</summary>
     FluidPortOutcome AllocateBucket(FluidSlotRef slot);
 
-    /// <summary>Grows the slot's bucket to at least the given capacity; on failure the old bucket stays.</summary>
-    FluidPortOutcome EnsureCapacity(FluidSlotRef slot, long capacityMicroliters);
+    /// <summary>Grows one of the slot's buckets to at least the given capacity; on failure the old bucket stays.</summary>
+    FluidPortOutcome EnsureCapacity(FluidSlotRef slot, int bucket, long capacityMicroliters);
 
-    /// <summary>Unbinds a bucket that read back empty, keeping it as the spare or removing its page.</summary>
+    /// <summary>Unbinds the slot's last bucket once it reads back empty, keeping it as the spare or removing its page.</summary>
     FluidPortOutcome ReleaseBucket(FluidSlotRef slot);
 }

@@ -93,12 +93,12 @@ internal sealed class FluidPartitionBoard : IPartitionBoard
         return picture;
     }
 
-    // An empty bucket shows its recipe's color, so a new slot already looks like the liquid it takes.
+    // An empty bucket shows the color of the liquids its conditions name, so a new slot already looks like what it takes.
     private int ColorOf(FluidRuleSlot rule)
     {
         var stored = Editor!.StoredIn(rule.SlotId);
         var shown = stored.IsEmpty
-            ? FluidMixture.Of(rule.BaseRecipe.Select(key => new KeyValuePair<FluidKey, long>(key, 1)))
+            ? FluidMixture.Of(rule.ListedLiquids.Select(key => new KeyValuePair<FluidKey, long>(key, 1)))
             : stored;
         return FluidColor.Resolve(rule, NativeLiquid.ColorParts(shown));
     }
@@ -106,8 +106,10 @@ internal sealed class FluidPartitionBoard : IPartitionBoard
     public RichTextBuilder TipAt(int slot)
     {
         var rule = Editor?.At(slot) ?? throw new ArgumentException("No rule slot at this cell.", nameof(slot));
-        var tip = new RichTextBuilder(40).Title(rule.PartitionName)
-            .Detail(string.Join(", ", rule.BaseRecipe.Select(NativeLiquid.DisplayName)));
+        var tip = new RichTextBuilder(40).Title(rule.PartitionName);
+        if (rule.IsPartitioned)
+            foreach (var condition in rule.Conditions) tip.Detail(FluidConditionText.Describe(_text, condition));
+        else tip.Detail(_text.Get("fluid_partition_any"));
         if (Editor.HoldsLiquid(rule.SlotId))
             tip.Status(_text.Get("fluid_partition_stored", FluidDropHint.Format(Editor.StoredIn(rule.SlotId).Total)));
         return tip;
@@ -205,8 +207,9 @@ internal sealed class FluidPartitionBoard : IPartitionBoard
     internal void Refuse(string key) => MessageKey = key;
 
     /// <summary>Reads a dragged container as a sample; null when it holds no readable liquid.</summary>
-    internal static FluidMixture? ReadSample(GameItem item) =>
-        NativeLiquid.HasUnknownLiquid(item) ? null : ContainerItemStrategies.GetContainedStack(item);
+    internal static FluidMixture? ReadSample(GameItem item) => NativeLiquid.HasUnknownLiquid(item)
+        ? null
+        : ContainerItemStrategies.Find<FluidMixture, FluidContainerContext>(KeyType.Fluids())?.GetContainedStack(item);
 
     private PartitionChange Change(Func<FluidPartitionEditor, PartitionChange> edit)
     {
@@ -308,9 +311,14 @@ internal sealed class FluidPartitionBoard : IPartitionBoard
         var buckets = new Dictionary<int, FluidMixture>();
         foreach (var slot in config.Slots)
         {
-            if (binding.PageOf(slot.SlotId) is not { } page) continue;
-            if (FluidBucketPort.BucketOn(cell, page) is not { } bucket || NativeLiquid.HasUnknownLiquid(bucket)) return null;
-            buckets[slot.SlotId] = NativeLiquid.Read(bucket);
+            var held = new List<FluidMixture>();
+            foreach (var page in binding.PagesOf(slot.SlotId))
+            {
+                if (FluidBucketPort.BucketOn(cell, page) is not { } bucket || NativeLiquid.HasUnknownLiquid(bucket)) return null;
+                held.Add(NativeLiquid.Read(bucket));
+            }
+
+            if (held.Count > 0) buckets[slot.SlotId] = FluidBucketSplit.Combine(held);
         }
 
         return new FluidPartitionEditor(config,

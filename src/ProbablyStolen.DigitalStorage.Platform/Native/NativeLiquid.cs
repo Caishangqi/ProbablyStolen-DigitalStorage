@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Threading;
 using HarmonyLib;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
+using ProbablyStolen.DigitalStorage.Common.Ports;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Native;
 
@@ -46,6 +49,8 @@ internal static class NativeLiquid
     private const string PipetteId = "pipette";
     // Liquid builds each part tag as this prefix and the upper-case liquid id.
     private const string PartPrefix = "CURRENT_PART_";
+    private static readonly ConditionalWeakTable<GameItem, FilterIdentity> FilterIdentities = new();
+    private static long _nextFilterIdentity;
 
     /// <summary>Gets the members fluid storage calls, with checks the patch installer runs before offering it.</summary>
     internal static IEnumerable<(string Member, Func<bool> Present)> RequiredMembers { get; } = new (string, Func<bool>)[]
@@ -58,6 +63,16 @@ internal static class NativeLiquid
         ("WaterFeatureHelper.GetWaterFeature", () => AccessTools.Method(typeof(WaterFeatureHelper), "GetWaterFeature") != null),
         ("WaterFeatureHelper.OnLiquidChanged", () => AccessTools.Method(typeof(WaterFeatureHelper), "OnLiquidChanged") != null),
         ("WaterHelper.CanUseWaterContainer", () => AccessTools.Method(typeof(WaterHelper), "CanUseWaterContainer") != null),
+        ("WaterHelper.GetFilterItem", () => AccessTools.Method(typeof(WaterHelper), "GetFilterItem", new[] { typeof(GameItem) }) != null),
+        ("WaterHelper.HandleFilter", () => AccessTools.Method(typeof(WaterHelper), "HandleFilter",
+            new[] { typeof(string), typeof(int), typeof(GameItem), typeof(GameItem) }) != null),
+        ("DurabilityHelper.GetRealDurability", () => AccessTools.Method(typeof(DurabilityHelper), "GetRealDurability", new[] { typeof(GameItem) }) != null),
+        ("DurabilityHelper.GetFakeDurability", () => AccessTools.Method(typeof(DurabilityHelper), "GetFakeDurability", new[] { typeof(GameItem) }) != null),
+        ("DurabilityHelper.GetMaxDurability", () => AccessTools.Method(typeof(DurabilityHelper), "GetMaxDurability", new[] { typeof(GameItem) }) != null),
+        ("DurabilityHelper.GetDefDurability", () => AccessTools.Method(typeof(DurabilityHelper), "GetDefDurability", new[] { typeof(GameItem) }) != null),
+        ("DurabilityHelper.SetDurability", () => AccessTools.Method(typeof(DurabilityHelper), "SetDurability",
+            new[] { typeof(GameItem), typeof(int), typeof(int), typeof(int), typeof(int) }) != null),
+        ("GameItem.CloneLinked", () => AccessTools.Method(typeof(GameItem), "CloneLinked") != null),
         ("WaterHelper.UpdateWaterBottleSound", () => AccessTools.Method(typeof(WaterHelper), "UpdateWaterBottleSound") != null),
         ("SpriteHelper.UpdateWaterContainerSprite", () => AccessTools.Method(typeof(SpriteHelper), "UpdateWaterContainerSprite") != null),
         ("AudioHelper.PourWater", () => AccessTools.Method(typeof(AudioHelper), "PourWater") != null),
@@ -126,15 +141,93 @@ internal static class NativeLiquid
     internal static long Capacity(GameItem item) =>
         (item ?? throw new ArgumentNullException(nameof(item))).GetTagReadonly(CapacityTag).GetInt();
 
+    internal static FluidReceivePreview PreviewFilter(GameItem container, FluidMixture incoming)
+    {
+        if (container == null) throw new ArgumentNullException(nameof(container));
+        if (incoming == null) throw new ArgumentNullException(nameof(incoming));
+        var filter = WaterHelper.GetFilterItem(container);
+        if (filter == null) return new FluidReceivePreview(incoming, string.Empty);
+        // The filter only sees liquids the game defines; any other part would vanish from the result unnoticed.
+        foreach (var key in incoming.Keys)
+            if (!Liquid.LiquidDict.ContainsKey(key.LiquidId))
+                throw new InvalidOperationException("The incoming liquid is not one the game defines.");
+
+        // HandleFilter only reads this item's tags and changes durability; CloneLinked provides an isolated tag state.
+#pragma warning disable CS0618
+        var clone = filter.CloneLinked();
+#pragma warning restore CS0618
+        var beforeReal = DurabilityHelper.GetRealDurability(filter);
+        var beforeFake = DurabilityHelper.GetFakeDurability(filter);
+        var parts = new List<KeyValuePair<FluidKey, long>>();
+        foreach (var liquid in Liquid.Liquids)
+        {
+            var key = FluidKey.Of(liquid.identifier);
+            var amount = incoming.Get(key);
+            if (amount <= 0) continue;
+            if (amount > int.MaxValue) throw new InvalidOperationException("Native liquid part exceeds the game amount range.");
+            var retained = WaterHelper.HandleFilter(liquid.identifier, (int)amount, null, clone);
+            parts.Add(new KeyValuePair<FluidKey, long>(key, retained));
+        }
+
+        var afterReal = DurabilityHelper.GetRealDurability(clone);
+        var afterFake = DurabilityHelper.GetFakeDurability(clone);
+        var token = string.Join("|", filter.identifier,
+            filter.GetTagReadonly("FILTER_SIZE_TAG").GetInt().ToString(CultureInfo.InvariantCulture),
+            beforeReal.ToString(CultureInfo.InvariantCulture), beforeFake.ToString(CultureInfo.InvariantCulture),
+            afterReal.ToString(CultureInfo.InvariantCulture), afterFake.ToString(CultureInfo.InvariantCulture),
+            DurabilityHelper.GetMaxDurability(filter).ToString(CultureInfo.InvariantCulture),
+            DurabilityHelper.GetDefDurability(filter).ToString(CultureInfo.InvariantCulture),
+            FilterIdentityOf(filter).ToString(CultureInfo.InvariantCulture));
+        var retainedMixture = FluidMixture.Of(parts, incoming.TemperatureC, incoming.Labels);
+        return new FluidReceivePreview(retainedMixture, token);
+    }
+
+    internal static bool ApplyFilter(GameItem container, FluidReceivePreview preview)
+    {
+        if (container == null) throw new ArgumentNullException(nameof(container));
+        if (preview == null) throw new ArgumentNullException(nameof(preview));
+        var filter = WaterHelper.GetFilterItem(container);
+        if (filter == null) return preview.StateToken.Length == 0;
+        var state = preview.StateToken.Split('|');
+        if (state.Length != 9 || !string.Equals(state[0], filter.identifier, StringComparison.Ordinal) ||
+            !int.TryParse(state[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var size) ||
+            !int.TryParse(state[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var beforeReal) ||
+            !int.TryParse(state[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out var beforeFake) ||
+            !int.TryParse(state[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out var afterReal) ||
+            !int.TryParse(state[5], NumberStyles.Integer, CultureInfo.InvariantCulture, out var afterFake) ||
+            !int.TryParse(state[6], NumberStyles.Integer, CultureInfo.InvariantCulture, out var max) ||
+            !int.TryParse(state[7], NumberStyles.Integer, CultureInfo.InvariantCulture, out var def) ||
+            !long.TryParse(state[8], NumberStyles.Integer, CultureInfo.InvariantCulture, out var filterIdentity) ||
+            size != filter.GetTagReadonly("FILTER_SIZE_TAG").GetInt() ||
+            FilterIdentityOf(filter) != filterIdentity ||
+            DurabilityHelper.GetRealDurability(filter) != beforeReal ||
+            DurabilityHelper.GetFakeDurability(filter) != beforeFake ||
+            DurabilityHelper.GetMaxDurability(filter) != max || DurabilityHelper.GetDefDurability(filter) != def) return false;
+        if (afterReal != beforeReal || afterFake != beforeFake)
+            DurabilityHelper.SetDurability(filter, afterReal, afterFake, max, def);
+        return DurabilityHelper.GetRealDurability(filter) == afterReal &&
+            DurabilityHelper.GetFakeDurability(filter) == afterFake;
+    }
+
+    private static long FilterIdentityOf(GameItem item) => FilterIdentities.GetValue(item,
+        _ => new FilterIdentity(Interlocked.Increment(ref _nextFilterIdentity))).Id;
+
+    private sealed class FilterIdentity
+    {
+        internal FilterIdentity(long id) => Id = id;
+        internal long Id { get; }
+    }
+
     /// <summary>
-    /// Writes the whole contents of a usable container and refreshes its purity display, price and sprite the way a
-    /// native pour does. Returns false, changing nothing, when the container cannot hold <paramref name="next"/>.
+    /// Writes the whole contents of a native liquid container and refreshes its purity display. Returns false,
+    /// changing nothing, when the container cannot hold <paramref name="next"/>.
     /// </summary>
     internal static bool Write(GameItem item, FluidMixture next)
     {
         if (item == null) throw new ArgumentNullException(nameof(item));
         if (next == null) throw new ArgumentNullException(nameof(next));
-        if (Classify(item) != NativeLiquidContainer.Usable || next.Total > Capacity(item)) return false;
+        var kind = Classify(item);
+        if (kind != NativeLiquidContainer.Usable && kind != NativeLiquidContainer.Filter || next.Total > Capacity(item)) return false;
         foreach (var key in next.Keys)
             if (!Liquid.LiquidDict.ContainsKey(key.LiquidId) || next.Get(key) > int.MaxValue) return false;
 
@@ -149,7 +242,6 @@ internal static class NativeLiquid
         var feature = WaterFeatureHelper.GetWaterFeature(item);
         if (labels.ClaimedPurity is { } claimed) feature.customIntValue1 = claimed;
         feature.SetExposed(labels.Exposed);
-        // The game's refresh after a liquid change clears the strip test, so the label is put back afterwards.
         WaterFeatureHelper.OnLiquidChanged(item, labels.Exposed);
         if (labels.StripTested) item.EnableTag(StripTestedTag, skipValidate: true);
         else item.DisableTag(StripTestedTag, skipValidate: true);

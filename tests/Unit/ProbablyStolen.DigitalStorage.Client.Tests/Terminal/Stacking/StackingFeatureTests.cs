@@ -420,10 +420,10 @@ public sealed class StackingFeatureTests
         var context = Context(new MemoryData(), Array.Empty<string>());
 
         var panels = pipeline.Tooltip(DisplayEntry.Single(new TerminalEntry(new ItemKey("fuel"), 3, "Fuel", "s", totalUnits: 70)),
-            context);
+            context).Panels;
         Assert.That(panels.Single().Definition, Is.SameAs(StorageTerminalFeature.ItemDetailsPanel));
         Assert.That(panels.Single().Lines.Single().Args.Single(), Is.EqualTo(70L));
-        Assert.That(pipeline.Tooltip(DisplayEntry.Single(new TerminalEntry(new ItemKey("ingot"), 3, "Ingot", "s")), context),
+        Assert.That(pipeline.Tooltip(DisplayEntry.Single(new TerminalEntry(new ItemKey("ingot"), 3, "Ingot", "s")), context).Panels,
             Is.Empty);
     }
 
@@ -443,12 +443,12 @@ public sealed class StackingFeatureTests
             new[] { StorageTerminalFeature.ItemDetailsPanel });
         var context = Context(new MemoryData(), Array.Empty<string>());
 
-        var panel = pipeline.Tooltip(merged, context).Single();
+        var panel = pipeline.Tooltip(merged, context).Panels.Single();
 
         Assert.That(panel.Definition, Is.SameAs(StorageTerminalFeature.ItemDetailsPanel));
         Assert.That(panel.Lines.Single().TextKey, Is.EqualTo(UnverifiedEntryTooltip.TextKey));
-        Assert.That(pipeline.Tooltip(alone, context), Is.Empty, "An item kept apart needs no warning.");
-        Assert.That(pipeline.Tooltip(read, context), Is.Empty);
+        Assert.That(pipeline.Tooltip(alone, context).Panels, Is.Empty, "An item kept apart needs no warning.");
+        Assert.That(pipeline.Tooltip(read, context).Panels, Is.Empty);
     }
 
     [Test]
@@ -465,7 +465,7 @@ public sealed class StackingFeatureTests
         };
         var pipeline = TestPipelines.WithPanels(new[] { StackingInfoTooltip.Panel }, new StackingInfoTooltip(fallbacks));
 
-        var lines = pipeline.TooltipForSelection(first, Context(data, Installed), new[] { first, second }, EntryAttributes.Empty)
+        var lines = pipeline.TooltipForSelection(first, Context(data, Installed), new[] { first, second }, EntryAttributes.Empty).Panels
             .Single().Lines;
         var reasons = lines.Where(line => line.TextKey == StackingInfoTooltip.SelectionDifferenceKey)
             .Select(line => (LocalizedText)line.Args.Single()).ToArray();
@@ -481,7 +481,7 @@ public sealed class StackingFeatureTests
         var pipeline = TestPipelines.WithPanels(new[] { StackingInfoTooltip.Panel }, new StackingInfoTooltip(Fallbacks.None));
         var mixed = new DisplayEntry("g", new[] { Bottle(1, 1), Bottle(2, 1), Bottle(3, 1) });
 
-        var panel = pipeline.Tooltip(mixed, Context(data, Installed)).Single();
+        var panel = pipeline.Tooltip(mixed, Context(data, Installed)).Panels.Single();
 
         Assert.That(panel.Definition.Id, Is.EqualTo(StackingInfoTooltip.PanelId));
         Assert.That(panel.Definition.BorderRgb, Is.EqualTo(0xC3A6FF), "Set apart by its border.");
@@ -493,8 +493,8 @@ public sealed class StackingFeatureTests
         Assert.That(panel.Lines[1].Args.Single(), Is.EqualTo(3));
         var name = (LocalizedText)panel.Lines[3].Args.Single();
         Assert.That(name.TextKey, Is.EqualTo(StackingFieldCatalog.Find(StackingFieldCatalog.ContainerContent)!.NameKey));
-        Assert.That(pipeline.Tooltip(DisplayEntry.Single(Bottle(1, 1)), Context(data, Installed)), Is.Empty);
-        Assert.That(pipeline.Tooltip(mixed, Context(data, Array.Empty<string>())), Is.Empty);
+        Assert.That(pipeline.Tooltip(DisplayEntry.Single(Bottle(1, 1)), Context(data, Installed)).Panels, Is.Empty);
+        Assert.That(pipeline.Tooltip(mixed, Context(data, Array.Empty<string>())).Panels, Is.Empty);
     }
 
     [Test]
@@ -511,7 +511,7 @@ public sealed class StackingFeatureTests
         var mixed = new DisplayEntry("g", new[] { first, second });
         var values = Values((first, 20), (second, 20));
 
-        var lines = pipeline.Tooltip(mixed, Context(data, Installed), values).Single().Lines;
+        var lines = pipeline.Tooltip(mixed, Context(data, Installed), values).Panels.Single().Lines;
         Assert.That(lines.Select(line => (line.TextKey, line.Args.FirstOrDefault())), Is.EqualTo(new (string, object?)[]
         {
             (StackingInfoTooltip.TitleKey, null), (StackingInfoTooltip.KindsKey, 2),
@@ -521,7 +521,7 @@ public sealed class StackingFeatureTests
 
         var store = new StackingConfigStore(data);
         store.TryCommit(store.Effective()!.WithAllEnabled(false));
-        Assert.That(pipeline.Tooltip(mixed, Context(data, Installed), values).Single().Lines.Select(line => line.TextKey),
+        Assert.That(pipeline.Tooltip(mixed, Context(data, Installed), values).Panels.Single().Lines.Select(line => line.TextKey),
             Does.Contain(StackingInfoTooltip.ItemRuleOffKey).And.Not.Contain(StackingInfoTooltip.ItemRulesKey));
     }
 
@@ -563,7 +563,7 @@ public sealed class StackingFeatureTests
         var b = Group("b", Tagged("fruit", Tag("B")));
         var values = Values((a.Representative, 20), (b.Representative, 20));
 
-        var lines = pipeline.TooltipForSelection(a, Context(data, Installed), new[] { a, b }, values).Single().Lines;
+        var lines = pipeline.TooltipForSelection(a, Context(data, Installed), new[] { a, b }, values).Panels.Single().Lines;
         Assert.That(lines.Select(line => line.TextKey), Does.Contain(StackingInfoTooltip.SelectionOverriddenKey));
     }
 
@@ -587,10 +587,10 @@ public sealed class StackingFeatureTests
         var group = pipeline.Project(new[] { first, second }, context, attributes).Single();
         var entry = new DisplayEntry(group.Id, group.Members);
 
-        var panel = pipeline.Tooltip(entry, context, attributes).Single();
+        var panel = pipeline.Tooltip(entry, context, attributes).Panels.Single();
         var names = panel.Lines.Where(line => line.TextKey == StackingInfoTooltip.RuleKey)
             .Select(line => line.Args.Single()).ToArray();
-        var refreshedPanel = pipeline.Tooltip(entry, context, CapturedValues(10)).Single();
+        var refreshedPanel = pipeline.Tooltip(entry, context, CapturedValues(10)).Panels.Single();
         var refreshedNames = refreshedPanel.Lines.Where(line => line.TextKey == StackingInfoTooltip.RuleKey)
             .Select(line => line.Args.Single());
 
@@ -612,7 +612,7 @@ public sealed class StackingFeatureTests
         var groups = new[] { first, second, third, other }.Select(DisplayEntry.Single).ToArray();
         var pipeline = TestPipelines.WithPanels(new[] { StackingInfoTooltip.Panel }, new StackingInfoTooltip(Fallbacks.None));
 
-        var panel = pipeline.TooltipForSelection(groups[0], Context(data, Installed), groups, EntryAttributes.Empty).Single();
+        var panel = pipeline.TooltipForSelection(groups[0], Context(data, Installed), groups, EntryAttributes.Empty).Panels.Single();
         var differences = panel.Lines.Where(line => line.TextKey == StackingInfoTooltip.SelectionDifferenceKey)
             .Select(line => line.Args.Single()).ToArray();
 
@@ -639,8 +639,8 @@ public sealed class StackingFeatureTests
         var forward = new[] { first, second, third };
         var reverse = new[] { third, second, first };
 
-        var forwardPanel = pipeline.TooltipForSelection(first, Context(data, Installed), forward, attributes).Single();
-        var reversePanel = pipeline.TooltipForSelection(third, Context(data, Installed), reverse, attributes).Single();
+        var forwardPanel = pipeline.TooltipForSelection(first, Context(data, Installed), forward, attributes).Panels.Single();
+        var reversePanel = pipeline.TooltipForSelection(third, Context(data, Installed), reverse, attributes).Panels.Single();
         var forwardTags = forwardPanel.Lines.Where(line => line.TextKey == StackingInfoTooltip.SelectionDifferenceKey)
             .Select(line => line.Args.Single()).OfType<string>().ToArray();
         var reverseTags = reversePanel.Lines.Where(line => line.TextKey == StackingInfoTooltip.SelectionDifferenceKey)
@@ -667,8 +667,8 @@ public sealed class StackingFeatureTests
         var forward = new[] { hidden, visibleLow, visibleHigh };
         var reverse = new[] { visibleHigh, visibleLow, hidden };
 
-        var forwardPanel = pipeline.TooltipForSelection(hidden, Context(data, Installed), forward, EntryAttributes.Empty).Single();
-        var reversePanel = pipeline.TooltipForSelection(visibleHigh, Context(data, Installed), reverse, EntryAttributes.Empty).Single();
+        var forwardPanel = pipeline.TooltipForSelection(hidden, Context(data, Installed), forward, EntryAttributes.Empty).Panels.Single();
+        var reversePanel = pipeline.TooltipForSelection(visibleHigh, Context(data, Installed), reverse, EntryAttributes.Empty).Panels.Single();
         var forwardFeatures = DifferenceNames(forwardPanel, "stacking_field_feature");
         var reverseFeatures = DifferenceNames(reversePanel, "stacking_field_feature");
 
@@ -695,7 +695,7 @@ public sealed class StackingFeatureTests
         var pipeline = TestPipelines.WithPanels(new[] { StackingInfoTooltip.Panel }, new StackingInfoTooltip(fallbacks));
         var selection = new[] { first, second, named };
 
-        var lines = pipeline.TooltipForSelection(first, Context(data, Installed), selection, EntryAttributes.Empty)
+        var lines = pipeline.TooltipForSelection(first, Context(data, Installed), selection, EntryAttributes.Empty).Panels
             .Single().Lines;
 
         var caption = lines.ToList().FindIndex(line => line.TextKey == StackingInfoTooltip.SelectionUnknownPartsKey);
@@ -717,7 +717,7 @@ public sealed class StackingFeatureTests
             fallbacks[entries[i].Representative.Item] = new ItemIdentityFallback("Failure" + i);
         var pipeline = TestPipelines.WithPanels(new[] { StackingInfoTooltip.Panel }, new StackingInfoTooltip(fallbacks));
 
-        var lines = pipeline.TooltipForSelection(entries[0], Context(data, Installed), entries, EntryAttributes.Empty)
+        var lines = pipeline.TooltipForSelection(entries[0], Context(data, Installed), entries, EntryAttributes.Empty).Panels
             .Single().Lines;
         var reasons = lines.Where(line => line.TextKey == StackingInfoTooltip.SelectionDifferenceKey)
             .Select(line => (LocalizedText)line.Args.Single()).ToArray();
@@ -728,7 +728,7 @@ public sealed class StackingFeatureTests
         Assert.That(lines.Last().Args.Single(), Is.EqualTo(1));
 
         var unknown = pipeline.TooltipForSelection(entries[6], Context(data, Installed), new[] { entries[6], entries[7] },
-            EntryAttributes.Empty).Single().Lines;
+            EntryAttributes.Empty).Panels.Single().Lines;
         Assert.That(unknown.SelectMany(line => line.Args).OfType<LocalizedText>().Select(text => text.TextKey),
             Does.Contain(StackingInfoTooltip.IdentityPartKeyPrefix + ItemIdentityPart.Unreadable), "Without a recorded reason.");
     }
@@ -742,7 +742,7 @@ public sealed class StackingFeatureTests
         var second = DisplayEntry.Single(Named("coffee_bean", "Green"));
         var pipeline = TestPipelines.WithPanels(new[] { StackingInfoTooltip.Panel }, new StackingInfoTooltip(Fallbacks.None));
 
-        var lines = pipeline.TooltipForSelection(first, Context(data, Installed), new[] { first, second }, EntryAttributes.Empty)
+        var lines = pipeline.TooltipForSelection(first, Context(data, Installed), new[] { first, second }, EntryAttributes.Empty).Panels
             .Single().Lines;
 
         Assert.That(lines.Select(line => line.TextKey), Does.Contain(StackingInfoTooltip.SelectionUnknownPartsKey));
@@ -760,7 +760,7 @@ public sealed class StackingFeatureTests
         var second = DisplayEntry.Single(Tagged("scrap_metal", new CanonicalIdentityTag("TAG_B", enabled: true, valueString: "secret")));
         var pipeline = TestPipelines.WithPanels(new[] { StackingInfoTooltip.Panel }, new StackingInfoTooltip(Fallbacks.None));
 
-        var panel = pipeline.TooltipForSelection(first, Context(data, Installed), new[] { first, second }, EntryAttributes.Empty).Single();
+        var panel = pipeline.TooltipForSelection(first, Context(data, Installed), new[] { first, second }, EntryAttributes.Empty).Panels.Single();
 
         Assert.That(panel.Lines.Select(line => line.TextKey), Does.Contain(StackingInfoTooltip.SelectionUnavailableKey));
         Assert.That(panel.Lines.SelectMany(line => line.Args), Does.Not.Contain("TAG_A").And.Not.Contain("private"));

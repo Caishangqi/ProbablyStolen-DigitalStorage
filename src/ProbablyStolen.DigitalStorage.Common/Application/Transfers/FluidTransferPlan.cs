@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Storage;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
+using ProbablyStolen.DigitalStorage.Common.Ports;
 
 namespace ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 
@@ -36,12 +37,14 @@ public enum FluidTransferOutcome
 /// <summary>The state a preview saw; a request that carries it runs only while the state is the same.</summary>
 public sealed class FluidPreviewStamp : IEquatable<FluidPreviewStamp>
 {
-    internal FluidPreviewStamp(FluidBucketTarget target, FluidMixture giver, FluidMixture receiver, long amount)
+    internal FluidPreviewStamp(FluidBucketTarget target, FluidMixture giver, FluidMixture receiver, long amount,
+        string receiveToken = "")
     {
         Target = target;
         Giver = giver;
         Receiver = receiver;
         Amount = amount;
+        ReceiveToken = receiveToken;
     }
 
     /// <summary>Gets the bucket.</summary>
@@ -56,9 +59,13 @@ public sealed class FluidPreviewStamp : IEquatable<FluidPreviewStamp>
     /// <summary>Gets the microlitres the preview moves.</summary>
     public long Amount { get; }
 
+    /// <summary>Gets the receiver endpoint's state token for native receive effects.</summary>
+    public string ReceiveToken { get; }
+
     /// <inheritdoc />
     public bool Equals(FluidPreviewStamp? other) => other != null && Target.Equals(other.Target) &&
-        Amount == other.Amount && Giver.Equals(other.Giver) && Receiver.Equals(other.Receiver);
+        Amount == other.Amount && string.Equals(ReceiveToken, other.ReceiveToken, StringComparison.Ordinal) &&
+        Giver.Equals(other.Giver) && Receiver.Equals(other.Receiver);
 
     /// <inheritdoc />
     public override bool Equals(object? obj) => Equals(obj as FluidPreviewStamp);
@@ -157,7 +164,8 @@ public sealed class FluidTransferResult
 internal sealed class FluidTransferPlan
 {
     internal FluidTransferPlan(FluidCellMount cell, FluidSlotRef slot, FluidMixture giver, FluidMixture receiver,
-        FluidMixture moved, FluidMixture receiverAfter, FluidStoreReason reason, IReadOnlyList<FluidDilutionWarning> warnings)
+        FluidMixture moved, FluidMixture receiverAfter, FluidStoreReason reason, IReadOnlyList<FluidDilutionWarning> warnings,
+        FluidReceivePreview? receivePreview = null)
     {
         Cell = cell;
         Target = new FluidBucketTarget(cell.CellToken, slot);
@@ -167,7 +175,8 @@ internal sealed class FluidTransferPlan
         ReceiverAfter = receiverAfter;
         Reason = reason;
         Warnings = warnings;
-        Stamp = new FluidPreviewStamp(Target, giver, receiver, moved.Total);
+        ReceivePreview = receivePreview;
+        Stamp = new FluidPreviewStamp(Target, giver, receiver, moved.Total, receivePreview?.StateToken ?? string.Empty);
     }
 
     internal FluidCellMount Cell { get; }
@@ -189,6 +198,8 @@ internal sealed class FluidTransferPlan
     internal FluidStoreReason Reason { get; }
 
     internal IReadOnlyList<FluidDilutionWarning> Warnings { get; }
+
+    internal FluidReceivePreview? ReceivePreview { get; }
 
     internal FluidPreviewStamp Stamp { get; }
 }

@@ -50,6 +50,7 @@ internal sealed class FluidTerminalWiringTests
     [Test]
     public void KeyRendering_LeavesAnUndrawnKeyWithoutAPicture()
     {
+        KeyRendering.Remove(KeyType.Fluids());
         var entry = new TerminalEntry(new FluidBucketKey(1, 0), 5, "water", FluidKeyRenderer.SpriteKeyOf(0));
         var picture = KeyRendering.Picture(entry);
         Assert.That(picture.Layers, Is.Null);
@@ -57,19 +58,41 @@ internal sealed class FluidTerminalWiringTests
     }
 
     [Test]
-    public void KeyRendering_AsksTheRendererThatHandlesTheKey()
+    public void KeyRendering_AsksTheRendererOfTheKeyType()
     {
         var renderer = new StubRenderer();
-        KeyRendering.Register(renderer);
-        var entry = new TerminalEntry(new FluidBucketKey(2, 3), 5, "water", FluidKeyRenderer.SpriteKeyOf(0));
-        Assert.That(KeyRendering.Picture(entry), Is.SameAs(renderer.Drawn));
+        KeyRendering.Register(KeyType.Fluids(), renderer);
+        try
+        {
+            var entry = new TerminalEntry(new FluidBucketKey(2, 3), 5, "water", FluidKeyRenderer.SpriteKeyOf(0));
+            Assert.That(KeyRendering.Picture(entry), Is.SameAs(renderer.Drawn));
+            Assert.That(KeyRendering.Get(new FluidBucketKey(4, 0)), Is.SameAs(renderer));
+        }
+        finally
+        {
+            KeyRendering.Remove(KeyType.Fluids());
+        }
+    }
+
+    [Test]
+    public void KeyRendering_IgnoresTheSameRendererAndRefusesASecondOneForTheType()
+    {
+        var renderer = new StubRenderer();
+        KeyRendering.Register(KeyType.Fluids(), renderer);
+        try
+        {
+            KeyRendering.Register(KeyType.Fluids(), renderer);
+            Assert.Throws<InvalidOperationException>(new Action(() => KeyRendering.Register(KeyType.Fluids(), new StubRenderer())));
+        }
+        finally
+        {
+            KeyRendering.Remove(KeyType.Fluids());
+        }
     }
 
     private sealed class StubRenderer : IKeyRenderer
     {
         internal ItemPicture Drawn { get; } = new(null, null);
-
-        public bool Handles(Key key) => key is FluidBucketKey { CellToken: 2 };
 
         public ItemPicture Picture(TerminalEntry entry) => Drawn;
     }

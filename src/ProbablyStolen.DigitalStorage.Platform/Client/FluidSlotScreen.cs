@@ -7,6 +7,7 @@ using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Partition;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Client.Workbench;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 using ProbablyStolen.DigitalStorage.Common.Domain.Terminal.Stacking;
 using ProbablyStolen.DigitalStorage.Platform.Client.Rules;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
@@ -21,20 +22,20 @@ using UnityEngine.UI;
 namespace ProbablyStolen.DigitalStorage.Platform.Client;
 
 /// <summary>
-/// One rule slot of the fluid rule editor: its conditions, names, color and removal. The recipe is the set of liquids
-/// the conditions test, so adding a liquid from the game's liquid list or changing a condition's liquid edits it.
-/// While the slot's bucket holds liquid only the names and color can change; the recipe controls are disabled and a
-/// line says why.
+/// One rule slot of the fluid rule editor: its conditions, names, color and removal. Conditions no batch can meet are
+/// kept and flagged. While the slot's bucket holds liquid it cannot be removed, and a line says why.
 /// </summary>
 internal sealed class FluidSlotScreen : SubScreen
 {
     private const float Gap = 4f;
     private const float LiquidWidth = 156f;
-    private const float KindWidth = 76f;
+    private const float OperatorWidth = 84f;
     private const float FieldWidth = 72f;
+    private const float RangeFieldWidth = 52f;
+    private const float RangeSeparatorWidth = 12f;
     private const float SwatchSize = 28f;
     private const int VisibleCards = 4;
-    private static readonly FluidConditionKind[] Kinds = { FluidConditionKind.Contains, FluidConditionKind.Above, FluidConditionKind.Below };
+    private static readonly Color WarningFill = new(1f, 0.78f, 0.1f, 0.28f);
     private readonly FluidPartitionBoard _owner;
     private PopupDropdown? _dropdown;
     private ScrollRect? _scroll;
@@ -136,6 +137,7 @@ internal sealed class FluidSlotScreen : SubScreen
         var cardWidth = RuleCardWidgets.ConfigureListScroll(view, width - 2 * RuleCardWidgets.ListPadding, Gap,
             slot.Conditions.Count > VisibleCards);
         _scroll = view.Scroll;
+        if (slot.Conditions.Count == 0) Note(builder.AddLabel(text.Get("fluid_partition_any")), cardWidth);
         for (var index = 0; index < slot.Conditions.Count; index++) BuildCondition(builder, text, slot, index, cardWidth);
         builder.End();
         builder.End();
@@ -145,42 +147,77 @@ internal sealed class FluidSlotScreen : SubScreen
             RuleCardWidgets.ControlHeight);
         TerminalTooltipPresenter.SetButtonText(add, text.Get("fluid_partition_add_condition"));
 
-        if (editor.Range() is { IsFeasible: false }) Note(builder.AddWarning(text.Get("fluid_partition_infeasible")), width);
-
+        if (editor.Issues() is { Count: > 0 } issues) BuildWarning(builder, text, issues, width);
+        if (editor.SampleOf(slot.SlotId) is { } sample) Note(builder.AddLabel(FluidConditionText.Sample(text, sample)), width);
         Note(builder.AddLabel(text.Get("fluid_partition_stored", FluidDropHint.Format(editor.Stored().Total))), width);
+        builder.End();
+    }
+
+    // A yellow strip, not a refusal: the rule is saved as typed, and hovering it lists why nothing can enter.
+    private static void BuildWarning(UiComposition builder, ModText text, IReadOnlyList<FluidRuleIssue> issues, float width)
+    {
+        builder.BeginRow(Gap, TextAnchor.MiddleLeft);
+        var strip = builder.CurrentContainer.gameObject;
+        RuleCardWidgets.Fill(strip, WarningFill);
+        if (strip.GetComponent<HorizontalLayoutGroup>() is { } row)
+            row.padding = new RectOffset((int)RuleCardWidgets.CardPadding, (int)RuleCardWidgets.CardPadding,
+                (int)RuleCardWidgets.CardPadding, (int)RuleCardWidgets.CardPadding);
+        RuleCardWidgets.FixWidth(strip, width);
+        var label = builder.AddLabel(text.Get("fluid_partition_infeasible"));
+        Note(label, width - 2 * RuleCardWidgets.CardPadding);
+        TerminalTooltipPresenter.SetText(label, string.Join("\n", FluidConditionText.Issues(text, issues)));
         builder.End();
     }
 
     private void BuildCondition(UiComposition builder, ModText text, FluidRuleSlot slot, int index, float width)
     {
         var condition = slot.Conditions[index];
+        var range = condition.Operator == PartitionOperator.Range;
+        var valueWidth = !condition.HasThreshold ? 0f : range ? 2 * RangeFieldWidth + RangeSeparatorWidth + 2 * Gap : FieldWidth;
         RuleCardWidgets.BeginCard(builder, Gap, width);
-        var available = width - 2 * RuleCardWidgets.CardPadding - KindWidth - FieldWidth - RuleCardWidgets.ControlHeight - 3 * Gap;
+        var available = width - 2 * RuleCardWidgets.CardPadding - OperatorWidth - valueWidth - RuleCardWidgets.ControlHeight -
+                        (condition.HasThreshold ? 3 : 2) * Gap;
         var liquidName = NativeLiquid.DisplayName(condition.Key);
         UiButton? field = null;
         field = PopupDropdown.AddField(builder, liquidName, Mathf.Min(LiquidWidth, available), () => OpenLiquids(field!, slot, index));
         TerminalTooltipPresenter.SetButtonText(field, liquidName);
-        UiButton? kindField = null;
-        kindField = PopupDropdown.AddField(builder, text.Get(KindKey(condition.Kind)), KindWidth,
-            () => OpenKinds(kindField!, text, condition, index));
+        UiButton? operatorField = null;
+        operatorField = PopupDropdown.AddField(builder, FluidConditionText.Operator(text, condition.Operator), OperatorWidth,
+            () => OpenOperators(operatorField!, text, condition, index));
 
-        var threshold = builder.AddInput("%", condition.Kind == FluidConditionKind.Contains ? string.Empty : Percent(condition.PartsPerMillion),
-            onChanged: typed =>
-            {
-                if (TryPartsPerMillion(typed, out var ppm))
-                    Edit(current => current.ReplaceCondition(index, condition.Key, condition.Kind, ppm));
-                else
-                {
-                    _owner.Refuse("fluid_partition_invalid");
-                    RefreshContent();
-                }
-            });
-        RuleCardWidgets.SetSize(threshold, FieldWidth, RuleCardWidgets.ControlHeight);
-        threshold.Input.interactable = condition.Kind != FluidConditionKind.Contains;
+        if (range)
+        {
+            AddThreshold(builder, condition.PartsPerMillion, RangeFieldWidth,
+                ppm => Edit(current => current.ReplaceCondition(index, condition.Key, condition.Operator, ppm, condition.UpperPartsPerMillion)));
+            var separator = builder.AddLabel("~");
+            RuleCardWidgets.SetSize(separator, RangeSeparatorWidth, RuleCardWidgets.ControlHeight);
+            AddThreshold(builder, condition.UpperPartsPerMillion, RangeFieldWidth,
+                ppm => Edit(current => current.ReplaceCondition(index, condition.Key, condition.Operator, condition.PartsPerMillion, ppm)));
+        }
+        else if (condition.HasThreshold)
+        {
+            AddThreshold(builder, condition.PartsPerMillion, FieldWidth,
+                ppm => Edit(current => current.ReplaceCondition(index, condition.Key, condition.Operator, ppm)));
+        }
+
         var remove = UiIconButton.AddIcon(builder, Window.ButtonIcons, "button_delete", false,
             () => Edit(current => current.RemoveCondition(index)), RuleCardWidgets.ControlHeight);
         TerminalTooltipPresenter.SetButtonText(remove, text.Get("fluid_partition_remove_condition"));
         builder.End();
+    }
+
+    private void AddThreshold(UiComposition builder, int ppm, float width, Action<int> commit)
+    {
+        var input = builder.AddInput("%", FluidConditionText.Percent(ppm), onChanged: typed =>
+        {
+            if (FluidConditionText.TryPartsPerMillion(typed, out var value)) commit(value);
+            else
+            {
+                _owner.Refuse("fluid_partition_invalid");
+                RefreshContent();
+            }
+        });
+        RuleCardWidgets.SetSize(input, width, RuleCardWidgets.ControlHeight);
     }
 
     private void BuildNames(UiComposition builder, ModText text, FluidRuleSlot slot, float width)
@@ -263,11 +300,12 @@ internal sealed class FluidSlotScreen : SubScreen
         var options = liquids.Select(key => new DropdownOption(NativeLiquid.DisplayName(key))).ToArray();
         var selected = liquids.ToList().IndexOf(condition.Key);
         _dropdown.Open(field, options, selected, chosen =>
-                Edit(current => current.ReplaceCondition(index, liquids[chosen], condition.Kind, condition.PartsPerMillion)),
+                Edit(current => current.ReplaceCondition(index, liquids[chosen], condition.Operator, condition.PartsPerMillion,
+                    condition.UpperPartsPerMillion)),
             new PopupDropdownSettings(searchPlaceholder: Window.Text.Get("fluid_partition_search")));
     }
 
-    private void OpenKinds(UiButton field, ModText text, FluidCondition condition, int index)
+    private void OpenOperators(UiButton field, ModText text, FluidCondition condition, int index)
     {
         if (_dropdown == null || !Window.IsTopScreen(this)) return;
         if (_dropdown.IsOpenFor(field))
@@ -276,12 +314,16 @@ internal sealed class FluidSlotScreen : SubScreen
             return;
         }
 
-        var options = Kinds.Select(kind => new DropdownOption(text.Get(KindKey(kind)))).ToArray();
-        _dropdown.Open(field, options, Array.IndexOf(Kinds, condition.Kind), chosen =>
-            Edit(current => current.ReplaceCondition(index, condition.Key, Kinds[chosen], DefaultThreshold(Kinds[chosen], condition))));
+        var operators = FluidCondition.Operators;
+        var options = operators.Select(op => new DropdownOption(FluidConditionText.Operator(text, op))).ToArray();
+        _dropdown.Open(field, options, operators.ToList().IndexOf(condition.Operator), chosen =>
+        {
+            var (lower, upper) = DefaultBounds(operators[chosen], condition);
+            Edit(current => current.ReplaceCondition(index, condition.Key, operators[chosen], lower, upper));
+        });
     }
 
-    // Every liquid the game registers can join the recipe; each picked one adds a presence condition.
+    // Every liquid the game registers can be picked; each picked one adds a presence condition.
     private void OpenLiquidPicker(UiButton anchor)
     {
         if (_dropdown == null || !Window.IsTopScreen(this) || _owner.Editor?.Selected is not { } slot) return;
@@ -305,9 +347,9 @@ internal sealed class FluidSlotScreen : SubScreen
             }, new PopupDropdownSettings(searchPlaceholder: text.Get("fluid_partition_search")));
     }
 
-    // The game's liquids by name, and any recipe liquid this game does not know, so a condition can still show it.
+    // The game's liquids by name, and any condition's liquid this game does not know, so the condition can still show it.
     private static IReadOnlyList<FluidKey> Liquids(FluidRuleSlot slot) => NativeLiquid.Known()
-        .Concat(slot.BaseRecipe)
+        .Concat(slot.Conditions.Select(condition => condition.Key))
         .Distinct()
         .OrderBy(NativeLiquid.DisplayName, StringComparer.CurrentCultureIgnoreCase)
         .ToArray();
@@ -329,32 +371,24 @@ internal sealed class FluidSlotScreen : SubScreen
     private bool CanApply() => Window.IsTopScreen(this) && _displayedConfig != null &&
         ReferenceEquals(_displayedConfig, _owner.Editor?.Config);
 
-    private static bool TryPartsPerMillion(string? text, out int ppm)
+    // A new operator keeps the bound the player already typed where it still means something.
+    private static (int Lower, int Upper) DefaultBounds(PartitionOperator next, FluidCondition current)
     {
-        ppm = 0;
-        if (!decimal.TryParse(text?.Trim().TrimEnd('%'), NumberStyles.Number, CultureInfo.InvariantCulture, out var percent) ||
-            percent < 0 || percent > 100) return false;
-        ppm = (int)Math.Round(percent * FluidCondition.Million / 100m);
-        return true;
+        var lower = current.Operator is PartitionOperator.Gt or PartitionOperator.Ge or PartitionOperator.Range ? current.PartsPerMillion : 0;
+        var upper = current.Operator switch
+        {
+            PartitionOperator.Range => current.UpperPartsPerMillion,
+            PartitionOperator.Lt or PartitionOperator.Le => current.PartsPerMillion,
+            _ => FluidCondition.Million,
+        };
+        return next switch
+        {
+            PartitionOperator.Gt or PartitionOperator.Ge => (lower, 0),
+            PartitionOperator.Lt or PartitionOperator.Le => (upper, 0),
+            PartitionOperator.Range => (Math.Min(lower, upper), upper),
+            _ => (0, 0),
+        };
     }
-
-    private static int DefaultThreshold(FluidConditionKind kind, FluidCondition current) => kind switch
-    {
-        FluidConditionKind.Contains => 0,
-        _ when current.Kind != FluidConditionKind.Contains => current.PartsPerMillion,
-        FluidConditionKind.Below => FluidCondition.Million,
-        _ => 0,
-    };
-
-    private static string Percent(int ppm) =>
-        (ppm * 100m / FluidCondition.Million).ToString("0.####", CultureInfo.InvariantCulture);
-
-    private static string KindKey(FluidConditionKind kind) => kind switch
-    {
-        FluidConditionKind.Above => "fluid_condition_above",
-        FluidConditionKind.Below => "fluid_condition_below",
-        _ => "fluid_condition_contains",
-    };
 
     private static Color ColorOf(int rgb) => new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
 

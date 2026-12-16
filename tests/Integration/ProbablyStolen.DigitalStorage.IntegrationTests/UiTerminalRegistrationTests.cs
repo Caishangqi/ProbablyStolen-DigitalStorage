@@ -48,7 +48,7 @@ public sealed class UiTerminalRegistrationTests
         groupsOwner.ReleaseStagedEntries();
 
         Assert.That(ApiVersion.Major, Is.EqualTo(6));
-        Assert.That(ApiVersion.Minor, Is.EqualTo(0));
+        Assert.That(ApiVersion.Minor, Is.EqualTo(1));
         Assert.That(DigitalStorageContentKeys.ContentApiMinor, Is.EqualTo(2));
         Assert.That(DigitalStorageRuntimeKeys.RuntimeServiceKey, Is.EqualTo("api.v3"));
         Assert.That(DigitalStorageContentKeys.ContentServiceKey, Is.EqualTo("content.v2"));

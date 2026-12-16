@@ -30,7 +30,7 @@ public static class FluidSplitter
         long given = 0;
         for (var index = 0; index < parts.Length; index++)
         {
-            // decimal keeps the product exact: both factors can approach the 2,000 L bucket limit.
+            // decimal keeps the product exact: both factors can approach a whole cell's volume.
             var product = (decimal)parts[index].Value * amount;
             taken[index] = (long)decimal.Floor(product / source.Total);
             remainders[index] = product - (decimal)taken[index] * source.Total;

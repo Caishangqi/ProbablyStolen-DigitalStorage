@@ -38,9 +38,9 @@ internal static class FluidCellRestore
         var pages = FluidBucketPort.ReadFacts(cell, layout!);
         var failure = FluidCellAudit.Check(schema, partition, binding, pages);
         if (failure != null) return failure;
-        foreach (var page in binding!.SlotPages.Values)
+        foreach (var slotPages in binding!.SlotPages.Values)
         {
-            var amount = pages[page].Volume;
+            var amount = slotPages.Aggregate(0L, (sum, page) => checked(sum + pages[page].Volume));
             if (amount == 0) continue;
             filled++;
             volume = checked(volume + amount);

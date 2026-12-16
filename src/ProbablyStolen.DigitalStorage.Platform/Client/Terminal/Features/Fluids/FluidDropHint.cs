@@ -6,32 +6,11 @@ using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Storage;
 using ProbablyStolen.DigitalStorage.Platform.Behaviors;
+using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Keys;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
 using ProbablyStolen.DigitalStorage.Platform.Native;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Fluids;
-
-/// <summary>One line of a drop hint in one color.</summary>
-internal readonly struct HintLine
-{
-    internal HintLine(string text, RenderHandler.ColorPalette color) => (Text, Color) = (text, color);
-
-    internal string Text { get; }
-    internal RenderHandler.ColorPalette Color { get; }
-}
-
-/// <summary>
-/// What a held liquid container does over the terminal grid: <see cref="Left"/> replaces the item store line when a
-/// release fills the container instead, and <see cref="Right"/> says what a right click pours, its first line naming the
-/// button.
-/// </summary>
-internal sealed class FluidDragHint
-{
-    internal FluidDragHint(HintLine? left, IReadOnlyList<HintLine>? right) => (Left, Right) = (left, right);
-
-    internal HintLine? Left { get; }
-    internal IReadOnlyList<HintLine>? Right { get; }
-}
 
 /// <summary>
 /// The tooltip beside the pointer while liquid is poured into the terminal or filled out of it: what moves, the
@@ -94,7 +73,6 @@ internal static class FluidDropHint
     internal static string RefusalKey(ContainerRefusal refusal) => refusal switch
     {
         ContainerRefusal.NotOwned => "fluid_container_not_owned",
-        ContainerRefusal.Filter => "fluid_container_filter",
         ContainerRefusal.Wine => "fluid_container_wine",
         ContainerRefusal.Dropper => "fluid_container_dropper",
         ContainerRefusal.Pipette => "fluid_container_pipette",

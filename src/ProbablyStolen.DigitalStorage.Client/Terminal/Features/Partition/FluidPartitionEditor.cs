@@ -4,6 +4,7 @@ using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Interaction.Slots;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 
 namespace ProbablyStolen.DigitalStorage.Client.Terminal.Features.Partition;
 
@@ -25,7 +26,7 @@ public enum FluidEditorOutcome
     /// <summary>The slot's bucket holds liquid, so it cannot be removed.</summary>
     HoldsLiquid,
 
-    /// <summary>The value is out of range or names a liquid outside the recipe.</summary>
+    /// <summary>The value is out of range for its operator.</summary>
     Invalid,
 }
 
@@ -39,6 +40,7 @@ public sealed class FluidPartitionEditor
     private readonly Func<int, FluidMixture> _bucketOf;
     private readonly Func<FluidKey, string> _defaultName;
     private readonly int _columns;
+    private readonly Dictionary<int, FluidMixture> _samples = new();
 
     /// <summary>Creates an editor.</summary>
     /// <param name="config">The cell's rule slots.</param>
@@ -97,18 +99,23 @@ public sealed class FluidPartitionEditor
         position = -1;
         if (sample.IsEmpty) return FluidEditorOutcome.EmptySample;
         var name = Clip(_defaultName(FluidNaming.DefaultPartitionComponent(sample)));
-        return Insert(origin, id => FluidRuleSlot.FromSample(id, sample, name), out position);
+        var outcome = Insert(origin, id => FluidRuleSlot.FromSample(id, sample, name), out position);
+        if (outcome == FluidEditorOutcome.Done) _samples[At(position)!.SlotId] = sample;
+        return outcome;
     }
 
+    /// <summary>Gets the sample a slot was made from while this editor is open, or null.</summary>
+    public FluidMixture? SampleOf(int slotId) => _samples.TryGetValue(slotId, out var sample) ? sample : null;
+
     /// <summary>
-    /// Copies the slot at <paramref name="source"/> under a new id into the nearest free cell: its recipe, conditions,
+    /// Copies the slot at <paramref name="source"/> under a new id into the nearest free cell: its conditions,
     /// names and color, but not its bucket. The copy matches after the source when it lands later in the grid.
     /// </summary>
     public FluidEditorOutcome Duplicate(int source, out int position)
     {
         position = -1;
         if (At(source) is not { } slot) return FluidEditorOutcome.NoSlot;
-        return Insert(source, id => new FluidRuleSlot(id, slot.BaseRecipe, slot.Conditions, slot.PartitionName,
+        return Insert(source, id => new FluidRuleSlot(id, slot.Conditions, slot.PartitionName,
             slot.TerminalName, slot.AutoNameEnabled, slot.AutoNameMax, slot.ColorMode, slot.CustomRgb), out position);
     }
 
@@ -147,37 +154,44 @@ public sealed class FluidPartitionEditor
     /// <summary>Gets what the selected slot's bucket holds, or an empty mixture.</summary>
     public FluidMixture Stored() => SelectedSlotId is { } id ? _bucketOf(id) : FluidMixture.Empty;
 
-    /// <summary>Gets the shares the selected slot accepts, or null without a slot.</summary>
-    public FluidRuleRange? Range() => Selected is { } slot ? FluidRuleRange.Of(slot) : null;
+    /// <summary>Gets why the selected slot can accept nothing; empty when it can, or without a slot.</summary>
+    public IReadOnlyList<FluidRuleIssue> Issues() =>
+        Selected is { } slot ? FluidRuleCheck.Issues(slot) : Array.Empty<FluidRuleIssue>();
 
-    /// <summary>
-    /// Adds one presence condition per liquid. A liquid outside the recipe joins it: the recipe is always the set of
-    /// liquids the conditions test.
-    /// </summary>
+    /// <summary>Adds one presence condition per liquid.</summary>
     public FluidEditorOutcome AddLiquids(IEnumerable<FluidKey> keys)
     {
         if (keys == null) throw new ArgumentNullException(nameof(keys));
         var added = keys.ToArray();
         if (added.Length == 0) return FluidEditorOutcome.Invalid;
-        return EditConditions(list => list.AddRange(added.Select(key => new FluidCondition(key, FluidConditionKind.Contains))));
+        return EditConditions(list => list.AddRange(added.Select(key => new FluidCondition(key, PartitionOperator.Contains))));
     }
 
-    /// <summary>Adds a condition; its liquid joins the recipe.</summary>
-    public FluidEditorOutcome AddCondition(FluidKey key, FluidConditionKind kind, int partsPerMillion) =>
-        EditConditions(list => list.Add(new FluidCondition(key, kind, partsPerMillion)));
+    /// <summary>
+    /// Replaces the condition at <paramref name="index"/>. Conditions no batch can meet are kept; only a bound that does
+    /// not fit its operator is refused.
+    /// </summary>
+    public FluidEditorOutcome ReplaceCondition(int index, FluidKey key, PartitionOperator op, int partsPerMillion,
+        int upperPartsPerMillion = 0)
+    {
+        FluidCondition condition;
+        try
+        {
+            condition = new FluidCondition(key, op, partsPerMillion, upperPartsPerMillion);
+        }
+        catch (ArgumentException)
+        {
+            return FluidEditorOutcome.Invalid;
+        }
 
-    /// <summary>Replaces the condition at <paramref name="index"/>.</summary>
-    public FluidEditorOutcome ReplaceCondition(int index, FluidKey key, FluidConditionKind kind, int partsPerMillion) =>
-        EditConditions(list =>
+        return EditConditions(list =>
         {
             if (index < 0 || index >= list.Count) throw new ArgumentOutOfRangeException(nameof(index));
-            list[index] = new FluidCondition(key, kind, partsPerMillion);
+            list[index] = condition;
         });
+    }
 
-    /// <summary>
-    /// Removes the condition at <paramref name="index"/>. A liquid left without conditions leaves the recipe; the last
-    /// condition stays, since a slot needs a recipe.
-    /// </summary>
+    /// <summary>Removes the condition at <paramref name="index"/>; a slot left without conditions takes any liquid.</summary>
     public FluidEditorOutcome RemoveCondition(int index) => EditConditions(list =>
     {
         if (index < 0 || index >= list.Count) throw new ArgumentOutOfRangeException(nameof(index));
@@ -197,7 +211,7 @@ public sealed class FluidPartitionEditor
     public FluidEditorOutcome SetAutoName(bool enabled, int max)
     {
         if (Selected is not { } slot) return FluidEditorOutcome.NoSlot;
-        return max < 1 || max > slot.BaseRecipe.Count ? FluidEditorOutcome.Invalid : Replace(slot.WithAutoName(enabled, max));
+        return max < 1 || max > FluidRuleSlot.MaxAutoNameMax ? FluidEditorOutcome.Invalid : Replace(slot.WithAutoName(enabled, max));
     }
 
     /// <summary>Sets the display color: automatic, or a custom 24-bit RGB value.</summary>
@@ -278,17 +292,7 @@ public sealed class FluidPartitionEditor
         if (Selected is not { } slot) return FluidEditorOutcome.NoSlot;
         var list = slot.Conditions.ToList();
         edit(list);
-        if (list.Count == 0) return FluidEditorOutcome.Invalid;
-        FluidRuleSlot changed;
-        try
-        {
-            changed = slot.WithRecipe(list.Select(condition => condition.Key), list);
-        }
-        catch (ArgumentException)
-        {
-            return FluidEditorOutcome.Invalid;
-        }
-        return FluidRuleRange.Of(changed).IsFeasible ? Replace(changed) : FluidEditorOutcome.Invalid;
+        return Replace(slot.WithConditions(list));
     }
 
     private FluidEditorOutcome Replace(FluidRuleSlot slot)

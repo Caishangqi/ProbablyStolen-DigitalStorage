@@ -22,11 +22,12 @@ internal static class TestPipelines
 
     /// <summary>Attaches named stages with optional panels and log.</summary>
     internal static StoragePresentationPipeline Named(IEnumerable<(string Id, IStorageStage Stage)> stages,
-        IEnumerable<TooltipPanelDefinition>? panels = null, Action<string>? log = null)
+        IEnumerable<TooltipPanelDefinition>? panels = null, Action<string>? log = null,
+        IEnumerable<TooltipBadgeDefinition>? badges = null)
     {
         var pipeline = new StoragePresentationPipeline(
             stages.Select(pair => StorageStages.Shared(pair.Id, UiActionScope.AllViews, pair.Stage)),
-            panels ?? Array.Empty<TooltipPanelDefinition>(), SameView, log ?? (_ => { }));
+            panels ?? Array.Empty<TooltipPanelDefinition>(), badges ?? Array.Empty<TooltipBadgeDefinition>(), SameView, log ?? (_ => { }));
         pipeline.Attach(TerminalRegistry.StorageTerminalName);
         return pipeline;
     }

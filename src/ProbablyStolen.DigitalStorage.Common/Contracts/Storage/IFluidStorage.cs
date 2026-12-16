@@ -15,15 +15,19 @@ namespace ProbablyStolen.DigitalStorage.Common.Contracts.Storage;
 /// </remarks>
 public interface IFluidStorage
 {
-    /// <summary>Gets whether a slot whose rule accepts the mixture already holds liquid.</summary>
+    /// <summary>
+    /// Gets whether a slot accepts the mixture and is preferred for it: its rule has conditions, or it has none but
+    /// already holds the same liquids.
+    /// </summary>
     bool IsPreferredStorageFor(FluidMixture what, IActionSource source);
 
     /// <summary>
     /// Takes up to <paramref name="maxAmount"/> of the offered mixture, in its proportions, into one slot. With a
     /// target only that slot is tried; otherwise the first slot that accepts any amount receives it and nothing spills
-    /// into another slot.
+    /// into another slot. Without <paramref name="mayMix"/>, slots without conditions that hold other liquids are
+    /// skipped, so a network can try every cell's unmixed slots first.
     /// </summary>
-    FluidInsertResult Insert(FluidMixture offered, long maxAmount, FluidSlotRef? target, Actionable mode,
+    FluidInsertResult Insert(FluidMixture offered, long maxAmount, FluidSlotRef? target, bool mayMix, Actionable mode,
         IActionSource source);
 
     /// <summary>Takes up to <paramref name="amount"/> out of one slot in its current proportions.</summary>

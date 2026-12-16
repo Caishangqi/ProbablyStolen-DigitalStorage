@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Fluids;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
-using ProbablyStolen.DigitalStorage.Client.Terminal.Search;
 using ProbablyStolen.DigitalStorage.Common.Application.Storage;
 using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Storage;
@@ -47,6 +47,8 @@ internal sealed class FluidReading
 
 internal sealed partial class StorageService
 {
+    private const string ModId = "digital_storage";
+
     private readonly FluidTransferService _fluidTransfers = new(new FluidOperationLedger(), Player);
     private long _fluidRequests;
 
@@ -112,12 +114,10 @@ internal sealed partial class StorageService
     {
         var key = new FluidBucketKey(cellToken, bucket.Rule.SlotId);
         var name = BucketName(bucket);
-        var contents = bucket.Contents.Keys.Select(NativeLiquid.DisplayName).ToArray();
-        var labels = new[] { bucket.Rule.PartitionName, bucket.Rule.TerminalName ?? string.Empty }.Concat(contents)
-            .Where(text => !string.IsNullOrWhiteSpace(text)).ToArray();
-        var document = new SearchDocument(name, key.GetId(), labels, descriptions: labels);
         var color = FluidColor.Resolve(bucket.Rule, NativeLiquid.ColorParts(bucket.Contents));
-        return new TerminalEntry(key, bucket.Contents.Total, name, FluidKeyRenderer.SpriteKeyOf(color), document: document);
+        return new TerminalEntry(key, bucket.Contents.Total, name, FluidKeyRenderer.SpriteKeyOf(color),
+            document: FluidSearchDocument.Of(name, bucket.Rule, bucket.Contents, NativeLiquid.DisplayName,
+                new[] { ModHelper.GetLocalized(ModId, "fluid_search_type"), ModHelper.GetLocalized(ModId, "fluid_search_type_liquid") }));
     }
 
     /// <summary>Gets the name a bucket card shows: its automatic or manual terminal name.</summary>

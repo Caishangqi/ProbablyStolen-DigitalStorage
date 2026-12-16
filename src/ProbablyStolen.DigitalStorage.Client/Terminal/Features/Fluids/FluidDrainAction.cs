@@ -9,8 +9,8 @@ using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
 namespace ProbablyStolen.DigitalStorage.Client.Terminal.Features.Fluids;
 
 /// <summary>
-/// The right rail drain button. It shows only while every selected card is a bucket, so a mixed selection never
-/// offers to throw items away.
+/// The right rail drain button. One click destroys the liquid in the selected buckets; the tooltip says it cannot be
+/// undone. It shows only while every selected card is a bucket, so a mixed selection never offers to throw items away.
 /// </summary>
 public static class FluidDrainAction
 {
@@ -33,6 +33,14 @@ public static class FluidDrainAction
             : Array.Empty<FluidBucketKey>();
     }
 
+    /// <summary>Gets the status line a drain ends with.</summary>
+    public static string MessageKey(FluidDrainCount count) =>
+        !count.Ran ? "fluid_drain_busy"
+        : count.Uncertain > 0 ? "fluid_drain_protected"
+        : count.Failed > 0 ? "fluid_drain_partial"
+        : count.Drained > 0 ? "fluid_drain_done"
+        : "fluid_drain_nothing";
+
     internal static UiDockAction Create(int order, IFluidEntryPlatform platform)
     {
         var appearance = new UiActionAppearance(IconKey, TooltipKey);
@@ -42,7 +50,10 @@ public static class FluidDrainAction
             context =>
             {
                 var buckets = SelectedBuckets(context);
-                if (buckets.Count > 0) context.Commands.PushScreen(platform.CreateDrainScreen(context.Window, buckets));
+                if (buckets.Count == 0) return;
+                var count = platform.Drain(context.Window, buckets);
+                context.Commands.ClearSelection();
+                context.Commands.ShowMessage(MessageKey(count));
             });
     }
 }

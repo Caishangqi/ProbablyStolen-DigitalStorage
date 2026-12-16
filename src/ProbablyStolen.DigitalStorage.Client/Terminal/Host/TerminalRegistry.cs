@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Api.Registries;
+using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
@@ -25,6 +26,8 @@ public sealed class TerminalRegistry
     private IReadOnlyList<UiDockAction>? _frozenActions;
     private readonly List<IStorageStageProvider> _stages = new();
     private readonly List<TooltipPanelDefinition> _panels = new();
+    private readonly List<TooltipBadgeDefinition> _badges = new();
+    private readonly Dictionary<KeyType, IReadOnlyList<string>> _controls = new();
     private readonly Dictionary<string, Func<bool>> _finalBackGuards = new(StringComparer.Ordinal);
     private readonly Dictionary<TerminalRailSide, DockDefinition> _docks = new();
     private readonly List<(TerminalRailSide Side, UiActionScope Scope, string TitleKey)> _dockTitles = new();
@@ -290,6 +293,49 @@ public sealed class TerminalRegistry
         return true;
     }
 
+    /// <summary>Adds a tooltip badge. A repeated id is refused and logged.</summary>
+    public bool AddTooltipBadge(TooltipBadgeDefinition badge)
+    {
+        if (badge == null) throw new ArgumentNullException(nameof(badge));
+        EnsureOpen();
+        if (_badges.Any(existing => existing.Id == badge.Id))
+        {
+            _diagnostic($"terminal_registry refused=tooltip_badge id={badge.Id} reason=duplicate");
+            return false;
+        }
+
+        _badges.Add(badge);
+        return true;
+    }
+
+    /// <summary>
+    /// Adds the operation hints shown for entries of a key type, as localization keys in display order. A second set
+    /// for the same type is refused and logged.
+    /// </summary>
+    public bool AddKeyTypeControls(KeyType type, IReadOnlyList<string> hintKeys)
+    {
+        if (type == null) throw new ArgumentNullException(nameof(type));
+        if (hintKeys == null) throw new ArgumentNullException(nameof(hintKeys));
+        if (hintKeys.Count == 0 || hintKeys.Any(string.IsNullOrWhiteSpace))
+            throw new ArgumentException("Operation hints need at least one key and no blank keys.", nameof(hintKeys));
+        EnsureOpen();
+        if (_controls.ContainsKey(type))
+        {
+            _diagnostic($"terminal_registry refused=key_type_controls type={type.Id} reason=duplicate");
+            return false;
+        }
+
+        _controls.Add(type, Array.AsReadOnly(hintKeys.ToArray()));
+        return true;
+    }
+
+    /// <summary>Gets the operation hint keys of a key type; empty when none were registered.</summary>
+    public IReadOnlyList<string> KeyTypeControls(KeyType type) =>
+        _controls.TryGetValue(type ?? throw new ArgumentNullException(nameof(type)), out var keys) ? keys : Array.Empty<string>();
+
+    /// <summary>Gets the registered tooltip badges.</summary>
+    public IReadOnlyList<TooltipBadgeDefinition> TooltipBadges => _badges;
+
     /// <summary>Gets the registered tooltip panels, the storage view's own first.</summary>
     public IReadOnlyList<TooltipPanelDefinition> TooltipPanels => _panels;
 
@@ -298,7 +344,7 @@ public sealed class TerminalRegistry
 
     /// <summary>Creates the storage pipeline of one window over the registered stages.</summary>
     public StoragePresentationPipeline CreateStoragePipeline(Action<string> diagnostic) =>
-        new(_stages, _panels, CoversView, diagnostic ?? throw new ArgumentNullException(nameof(diagnostic)));
+        new(_stages, _panels, _badges, CoversView, diagnostic ?? throw new ArgumentNullException(nameof(diagnostic)));
 
     /// <summary>Closes registration. The default view and the dock of every button's side must be registered by then.</summary>
     public void Freeze()

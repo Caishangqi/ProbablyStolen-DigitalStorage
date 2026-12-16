@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using NUnit.Framework;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Fluids;
 using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.ExtractDestination;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
@@ -164,6 +165,7 @@ public sealed class UiMetricsServiceTests
         public TerminalSortDirection SortDirection { get; set; }
         public TerminalSize Size { get; set; } = TerminalSize.Medium;
         public bool HideOperationHints => false;
+        public FluidTooltipOptions FluidTooltip => FluidTooltipOptions.All;
         public TerminalSize PartitionSize { get; set; } = TerminalSize.Tall;
         public ExtractionPreference ExtractionPreference { get; set; }
 

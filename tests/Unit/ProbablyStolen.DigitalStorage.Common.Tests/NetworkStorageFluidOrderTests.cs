@@ -18,7 +18,7 @@ public sealed class NetworkStorageFluidOrderTests
     private static IActionSource Source => ActionSource.OfPlayer("tester");
 
     [Test]
-    public void FluidInsertOrder_HighPriorityFirstThenPreferredWithinGroup()
+    public void FluidInsertGroups_HighPriorityFirstThenPreferredWithinGroup()
     {
         var storage = new NetworkStorage();
         var low = Mount(storage, "low", -1, preferred: true);
@@ -26,13 +26,13 @@ public sealed class NetworkStorageFluidOrderTests
         var holding = Mount(storage, "holding", 0, preferred: true);
         var high = Mount(storage, "high", 5, preferred: false);
 
-        var order = storage.FluidInsertOrder(Water, Source);
+        var groups = storage.FluidInsertGroups(Water, Source);
 
-        Assert.That(order, Is.EqualTo(new[] { high, holding, plain, low }));
+        Assert.That(groups, Is.EqualTo(new[] { new[] { high }, new[] { holding, plain }, new[] { low } }));
     }
 
     [Test]
-    public void FluidInsertOrder_KeepsMountOrderInsideEachRound()
+    public void FluidInsertGroups_KeepsMountOrderInsideEachRound()
     {
         var storage = new NetworkStorage();
         var a = Mount(storage, "a", 0, preferred: false);
@@ -40,7 +40,7 @@ public sealed class NetworkStorageFluidOrderTests
         var c = Mount(storage, "c", 0, preferred: false);
         var d = Mount(storage, "d", 0, preferred: true);
 
-        Assert.That(storage.FluidInsertOrder(Water, Source), Is.EqualTo(new[] { b, d, a, c }));
+        Assert.That(storage.FluidInsertGroups(Water, Source).Single(), Is.EqualTo(new[] { b, d, a, c }));
     }
 
     [Test]
@@ -91,8 +91,8 @@ public sealed class NetworkStorageFluidOrderTests
 
         public bool IsPreferredStorageFor(FluidMixture what, IActionSource source) => _preferred;
 
-        public FluidInsertResult Insert(FluidMixture offered, long maxAmount, FluidSlotRef? target, Actionable mode,
-            IActionSource source) => throw new NotSupportedException();
+        public FluidInsertResult Insert(FluidMixture offered, long maxAmount, FluidSlotRef? target, bool mayMix,
+            Actionable mode, IActionSource source) => throw new NotSupportedException();
 
         public FluidExtractResult Extract(FluidSlotRef slot, long amount, Actionable mode, IActionSource source) =>
             throw new NotSupportedException();

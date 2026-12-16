@@ -7,63 +7,72 @@ using System.Text;
 namespace ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
 
 /// <summary>
-/// Which locked page holds the bucket of each filled rule slot, and the page of the one spare bucket kept for the next
-/// slot that receives liquid. Stored as <c>slot:page;...|spare</c>. Pages are native page indices and must be checked
-/// against the restored pages before use.
+/// Which locked pages hold the buckets of each filled rule slot, in order, and the page of the one spare bucket kept for
+/// the next bucket a slot needs. Stored as <c>slot:page,page;...|spare</c>. Pages are native page indices and must be
+/// checked against the restored pages before use.
 /// </summary>
 public sealed class FluidBucketBinding : IEquatable<FluidBucketBinding>
 {
     /// <summary>The longest text accepted.</summary>
     public const int MaxTextLength = 32 * 1024;
 
+    private static readonly IReadOnlyList<int> NoPages = Array.Empty<int>();
+
     /// <summary>A cell with no buckets.</summary>
-    public static readonly FluidBucketBinding None = new(new SortedDictionary<int, int>(), null);
+    public static readonly FluidBucketBinding None = new(new SortedDictionary<int, IReadOnlyList<int>>(), null);
 
-    private readonly SortedDictionary<int, int> _pages;
+    private readonly SortedDictionary<int, IReadOnlyList<int>> _pages;
 
-    private FluidBucketBinding(SortedDictionary<int, int> pages, int? sparePage)
+    private FluidBucketBinding(SortedDictionary<int, IReadOnlyList<int>> pages, int? sparePage)
     {
         _pages = pages;
         SparePage = sparePage;
     }
 
-    /// <summary>Gets the bucket page of each filled slot, by slot id.</summary>
-    public IReadOnlyDictionary<int, int> SlotPages => _pages;
+    /// <summary>Gets the bucket pages of each filled slot, by slot id; every list holds at least one page.</summary>
+    public IReadOnlyDictionary<int, IReadOnlyList<int>> SlotPages => _pages;
 
     /// <summary>Gets the page of the spare bucket, or null when none is kept.</summary>
     public int? SparePage { get; }
 
     /// <summary>Gets every bucket page, filled slots first.</summary>
-    public IEnumerable<int> AllPages => SparePage is { } spare ? _pages.Values.Concat(new[] { spare }) : _pages.Values;
+    public IEnumerable<int> AllPages
+    {
+        get
+        {
+            var pages = _pages.Values.SelectMany(each => each);
+            return SparePage is { } spare ? pages.Concat(new[] { spare }) : pages;
+        }
+    }
 
-    /// <summary>Gets the page of a slot's bucket, or null when the slot has none.</summary>
-    public int? PageOf(int slotId) => _pages.TryGetValue(slotId, out var page) ? page : null;
+    /// <summary>Gets the pages of a slot's buckets in order; empty when the slot has none.</summary>
+    public IReadOnlyList<int> PagesOf(int slotId) => _pages.TryGetValue(slotId, out var pages) ? pages : NoPages;
 
-    /// <summary>Gets this binding with the spare bucket moved to <paramref name="slotId"/>.</summary>
+    /// <summary>Gets this binding with the spare bucket added as the last bucket of <paramref name="slotId"/>.</summary>
     public FluidBucketBinding BindSpare(int slotId)
     {
         if (SparePage is not { } spare) throw new InvalidOperationException("No spare bucket is kept.");
-        if (_pages.ContainsKey(slotId)) throw new InvalidOperationException("The slot already has a bucket.");
-        return new FluidBucketBinding(new SortedDictionary<int, int>(_pages) { [slotId] = spare }, null);
+        return new FluidBucketBinding(Appended(slotId, spare), null);
     }
 
-    /// <summary>Gets this binding with a new bucket page for <paramref name="slotId"/>.</summary>
+    /// <summary>Gets this binding with a new bucket page added as the last bucket of <paramref name="slotId"/>.</summary>
     public FluidBucketBinding Bind(int slotId, int page)
     {
-        if (_pages.ContainsKey(slotId)) throw new InvalidOperationException("The slot already has a bucket.");
         if (AllPages.Contains(page)) throw new InvalidOperationException("The page already holds a bucket.");
-        return new FluidBucketBinding(new SortedDictionary<int, int>(_pages) { [slotId] = page }, SparePage);
+        return new FluidBucketBinding(Appended(slotId, page), SparePage);
     }
 
     /// <summary>
-    /// Gets this binding after the slot's bucket emptied: it becomes the spare when none is kept, otherwise its page is
-    /// returned through <paramref name="freedPage"/> for removal.
+    /// Gets this binding after the slot's last bucket emptied: it becomes the spare when none is kept, otherwise its page
+    /// is returned through <paramref name="freedPage"/> for removal.
     /// </summary>
     public FluidBucketBinding Release(int slotId, out int? freedPage)
     {
-        if (!_pages.TryGetValue(slotId, out var page)) throw new InvalidOperationException("The slot has no bucket.");
-        var pages = new SortedDictionary<int, int>(_pages);
-        pages.Remove(slotId);
+        if (!_pages.TryGetValue(slotId, out var slotPages)) throw new InvalidOperationException("The slot has no bucket.");
+        var page = slotPages[slotPages.Count - 1];
+        var pages = new SortedDictionary<int, IReadOnlyList<int>>(_pages);
+        if (slotPages.Count == 1) pages.Remove(slotId);
+        else pages[slotId] = slotPages.Take(slotPages.Count - 1).ToArray();
         if (SparePage == null)
         {
             freedPage = null;
@@ -79,8 +88,8 @@ public sealed class FluidBucketBinding : IEquatable<FluidBucketBinding>
     {
         if (AllPages.Contains(removedPage)) throw new InvalidOperationException("A bound page cannot be removed.");
         int Shift(int page) => page > removedPage ? page - 1 : page;
-        var pages = new SortedDictionary<int, int>();
-        foreach (var (slot, page) in _pages) pages[slot] = Shift(page);
+        var pages = new SortedDictionary<int, IReadOnlyList<int>>();
+        foreach (var (slot, slotPages) in _pages) pages[slot] = slotPages.Select(Shift).ToArray();
         return new FluidBucketBinding(pages, SparePage is { } spare ? Shift(spare) : null);
     }
 
@@ -98,10 +107,11 @@ public sealed class FluidBucketBinding : IEquatable<FluidBucketBinding>
         if (_pages.Count > FluidPartitionCodec.MaxSlotLines || AllPages.Any(page => page < 1 || page >= LayoutDescriptor.MaxPages) ||
             _pages.Keys.Any(slot => slot < 0)) return false;
         var builder = new StringBuilder();
-        foreach (var (slot, page) in _pages)
+        foreach (var (slot, pages) in _pages)
         {
             if (builder.Length > 0) builder.Append(';');
-            builder.Append(slot.ToString(CultureInfo.InvariantCulture)).Append(':').Append(page.ToString(CultureInfo.InvariantCulture));
+            builder.Append(slot.ToString(CultureInfo.InvariantCulture)).Append(':')
+                .Append(string.Join(",", pages.Select(page => page.ToString(CultureInfo.InvariantCulture))));
         }
 
         builder.Append('|');
@@ -118,17 +128,23 @@ public sealed class FluidBucketBinding : IEquatable<FluidBucketBinding>
         if (text == null || text.Length > MaxTextLength) return false;
         var parts = text.Split('|');
         if (parts.Length != 2) return false;
-        var pages = new SortedDictionary<int, int>();
+        var pages = new SortedDictionary<int, IReadOnlyList<int>>();
         var used = new HashSet<int>();
         if (parts[0].Length > 0)
         {
             foreach (var entry in parts[0].Split(';'))
             {
                 var pair = entry.Split(':');
-                if (pair.Length != 2 || !TryNumber(pair[0], 0, out var slot) || !TryNumber(pair[1], 1, out var page) ||
-                    page >= LayoutDescriptor.MaxPages || pages.Count == FluidPartitionCodec.MaxSlotLines ||
-                    pages.ContainsKey(slot) || !used.Add(page)) return false;
-                pages[slot] = page;
+                if (pair.Length != 2 || !TryNumber(pair[0], 0, out var slot) || pages.Count == FluidPartitionCodec.MaxSlotLines ||
+                    pages.ContainsKey(slot)) return false;
+                var slotPages = new List<int>();
+                foreach (var each in pair[1].Split(','))
+                {
+                    if (!TryNumber(each, 1, out var page) || page >= LayoutDescriptor.MaxPages || !used.Add(page)) return false;
+                    slotPages.Add(page);
+                }
+
+                pages[slot] = slotPages.ToArray();
             }
         }
 
@@ -143,13 +159,17 @@ public sealed class FluidBucketBinding : IEquatable<FluidBucketBinding>
         return true;
     }
 
+    private SortedDictionary<int, IReadOnlyList<int>> Appended(int slotId, int page) =>
+        new(_pages) { [slotId] = PagesOf(slotId).Concat(new[] { page }).ToArray() };
+
     private static bool TryNumber(string text, int minimum, out int value) =>
         int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value) && value >= minimum &&
         value.ToString(CultureInfo.InvariantCulture) == text;
 
     /// <inheritdoc />
     public bool Equals(FluidBucketBinding? other) => other != null && SparePage == other.SparePage &&
-        _pages.SequenceEqual(other._pages);
+        _pages.Count == other._pages.Count &&
+        _pages.All(entry => other._pages.TryGetValue(entry.Key, out var pages) && pages.SequenceEqual(entry.Value));
 
     /// <inheritdoc />
     public override bool Equals(object? obj) => Equals(obj as FluidBucketBinding);

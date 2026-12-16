@@ -264,10 +264,66 @@ internal sealed class FluidBucketPortTests
         Assert.That(read, Has.Count.EqualTo(count));
         Assert.That(parses, Is.EqualTo(1));
         cell.ModifyTag(FluidCellTags.BindingsTag, tag => tag.Enable().SetString("invalid"));
-        var result = storage.Insert(Sample, Sample.Total, new FluidSlotRef(0), Actionable.Modulate, Source);
+        var result = storage.Insert(Sample, Sample.Total, new FluidSlotRef(0), mayMix: true, Actionable.Modulate, Source);
         Assert.That(result.Reason, Is.EqualTo(FluidStoreReason.Uncertain));
         Assert.That(result.LiquidWriteUncertain, Is.False);
         Assert.That(FluidBucketPort.BucketOn(cell, 1)!.TestLiquid, Is.EqualTo(Sample));
+    }
+
+    [Test]
+    public void Inventory_SlotBeyondOneBucket_KeepsItsBucketsOnSeveralPagesAndReleasesTheLastOne()
+    {
+        const long litre = FluidKeys.Litre;
+        var cell = NewCell();
+        var usage = FluidCellUsage.Of(StorageTier.All[StorageTier.All.Count - 1]);
+        var storage = new FluidCellInventory(usage, Partition, new FluidBucketPort(cell, NewBucket, Diagnostics()), CellWriteState.Writable);
+        var offered = FluidMixture.Of(new Dictionary<FluidKey, long> { [Water] = 1_875 * litre, [Alcohol] = 625 * litre });
+        var slot = new FluidSlotRef(0);
+
+        var stored = storage.Insert(offered, offered.Total, slot, mayMix: true, Actionable.Modulate, Source);
+
+        Assert.That((stored.Inserted, stored.Reason), Is.EqualTo((offered.Total, FluidStoreReason.None)));
+        Assert.That(FluidCellTags.TryReadBindings(cell, out var binding) ? binding!.Format() : null, Is.EqualTo("0:1,2|"));
+        Assert.That(FluidBucketPort.BucketOn(cell, 1)!.TestLiquid.Total, Is.EqualTo(1_250 * litre));
+        Assert.That(FluidBucketPort.BucketOn(cell, 2)!.TestLiquid.Total, Is.EqualTo(1_250 * litre));
+        Assert.That(FluidCellRestore.Check(cell), Is.Null);
+
+        var taken = storage.Extract(slot, 1_000 * litre, Actionable.Modulate, Source);
+
+        Assert.That((taken.Extracted, taken.Reason), Is.EqualTo((1_000 * litre, FluidStoreReason.None)));
+        Assert.That(FluidCellTags.TryReadBindings(cell, out binding) ? binding!.Format() : null, Is.EqualTo("0:1|2"));
+        Assert.That(FluidBucketPort.BucketOn(cell, 1)!.TestLiquid.Total, Is.EqualTo(1_500 * litre));
+        Assert.That(FluidBucketPort.BucketOn(cell, 2)!.TestLiquid.IsEmpty, Is.True);
+        Assert.That(taken.Moved.Plus(FluidBucketPort.BucketOn(cell, 1)!.TestLiquid).SameAmounts(offered), Is.True);
+        Assert.That(FluidCellRestore.Check(cell), Is.Null);
+    }
+
+    [Test]
+    public void Inventory_ReleaseWithASpareKept_RemovesThePageAndRenumbersLaterPages()
+    {
+        const long litre = FluidKeys.Litre;
+        var cell = NewCell();
+        var usage = FluidCellUsage.Of(StorageTier.All[StorageTier.All.Count - 1]);
+        var storage = new FluidCellInventory(usage, Partition, new FluidBucketPort(cell, NewBucket, Diagnostics()), CellWriteState.Writable);
+        var offered = FluidMixture.Of(new Dictionary<FluidKey, long> { [Water] = 1_875 * litre, [Alcohol] = 625 * litre });
+        string? Bindings() => FluidCellTags.TryReadBindings(cell, out var binding) ? binding!.Format() : null;
+
+        Assert.That(storage.Insert(offered, offered.Total, new FluidSlotRef(0), mayMix: true, Actionable.Modulate, Source).Reason,
+            Is.EqualTo(FluidStoreReason.None));
+        Assert.That(storage.Insert(offered, offered.Total, new FluidSlotRef(1), mayMix: true, Actionable.Modulate, Source).Reason,
+            Is.EqualTo(FluidStoreReason.None));
+        Assert.That(storage.Extract(new FluidSlotRef(1), 1_000 * litre, Actionable.Modulate, Source).Reason, Is.EqualTo(FluidStoreReason.None));
+        Assert.That(Bindings(), Is.EqualTo("0:1,2;1:3|4"));
+
+        var taken = storage.Extract(new FluidSlotRef(0), 1_000 * litre, Actionable.Modulate, Source);
+
+        Assert.That((taken.Extracted, taken.Reason), Is.EqualTo((1_000 * litre, FluidStoreReason.None)));
+        Assert.That(Bindings(), Is.EqualTo("0:1;1:2|3"));
+        Assert.That(CellPages.Pages(cell).Count, Is.EqualTo(4));
+        Assert.That(FluidBucketPort.BucketOn(cell, 1)!.TestLiquid.Total, Is.EqualTo(1_500 * litre));
+        Assert.That(FluidBucketPort.BucketOn(cell, 2)!.TestLiquid.Total, Is.EqualTo(1_500 * litre));
+        Assert.That(FluidBucketPort.BucketOn(cell, 3)!.TestLiquid.IsEmpty, Is.True);
+        Assert.That(FluidCellRestore.Check(cell), Is.Null);
     }
 
     private static FluidRuleSlot Rule(int id) => FluidRuleSlot.FromSample(id, Sample, "mix");

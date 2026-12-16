@@ -115,7 +115,7 @@ public sealed class FluidTransferService
 
         // The full source is offered again so the rule sees every component; the same state splits the same way.
         scene.BeginCellMutation?.Invoke(plan.Target.CellToken);
-        var stored = plan.Cell.Storage.Insert(before, plan.Moved.Total, plan.Slot, Actionable.Modulate, _source);
+        var stored = plan.Cell.Storage.Insert(before, plan.Moved.Total, plan.Slot, mayMix: true, Actionable.Modulate, _source);
         if (!stored.LiquidWriteUncertain && stored.Moved.IsEmpty)
         {
             var restored = Restore(container, before, plan.Target, stored.Reason, stored.CellChanged);
@@ -155,13 +155,42 @@ public sealed class FluidTransferService
             // A bucket write that was not confirmed may have happened; the container keeps the liquid rather than
             // risk losing it.
             if (taken.LiquidWriteUncertain) return Protect(scene.Guard, plan, FluidMixture.Empty);
-            var restored = Restore(container, before, plan.Target, taken.Reason);
+            var restored = Restore(container, before, plan.Target, taken.Reason, taken.CellChanged);
             return taken.Reason == FluidStoreReason.Uncertain ? Protect(scene.Guard, plan, FluidMixture.Empty) : restored;
         }
 
-        var filled = Receive(before, taken.Moved);
-        if (!taken.Moved.SameAmounts(plan.Moved) && WriteContainer(container, filled) != FluidWriteOutcome.Written)
+        FluidReceivePreview? receivePreview;
+        FluidMixture filled;
+        if (plan.ReceivePreview != null && taken.Moved.SameAmounts(plan.Moved))
+        {
+            receivePreview = plan.ReceivePreview;
+            filled = plan.ReceiverAfter;
+        }
+        else
+        {
+            try
+            {
+                filled = ReceiveFor(container, before, taken.Moved, out receivePreview);
+            }
+            catch (Exception)
+            {
+                return Protect(scene.Guard, plan, taken.Moved);
+            }
+        }
+        if (!container.Read().SameAmounts(filled) && WriteContainer(container, filled) != FluidWriteOutcome.Written)
             return Protect(scene.Guard, plan, taken.Moved);
+        if (receivePreview != null && container is IFluidReceiveEndpoint receiveEndpoint)
+        {
+            try
+            {
+                if (!receiveEndpoint.ApplyReceive(taken.Moved, receivePreview))
+                    return Protect(scene.Guard, plan, taken.Moved);
+            }
+            catch (Exception)
+            {
+                return Protect(scene.Guard, plan, taken.Moved);
+            }
+        }
         if (taken.Reason == FluidStoreReason.Uncertain) return Protect(scene.Guard, plan, taken.Moved);
 
         var conserved = container.Read().SameAmounts(filled) &&
@@ -224,9 +253,9 @@ public sealed class FluidTransferService
 
         var wanted = Math.Min(request.RequestedAmount, source.Total);
         FluidStoreReason? best = null;
-        foreach (var cell in DepositOrder(request, scene, source))
+        foreach (var (cell, mayMix) in DepositOrder(request, scene, source))
         {
-            var offer = cell.Storage.Insert(source, wanted, request.Target?.Slot, Actionable.Simulate, _source);
+            var offer = cell.Storage.Insert(source, wanted, request.Target?.Slot, mayMix, Actionable.Simulate, _source);
             if (offer.Inserted == 0 || offer.Slot == null)
             {
                 if (best == null || offer.Reason != FluidStoreReason.Mismatch) best = offer.Reason;
@@ -279,17 +308,42 @@ public sealed class FluidTransferService
         var limit = amount == request.RequestedAmount ? FluidStoreReason.None
             : amount == room ? FluidStoreReason.TargetFull
             : FluidStoreReason.Empty;
+        FluidReceivePreview? receivePreview;
+        try
+        {
+            receivePreview = (scene.Container as IFluidReceiveEndpoint)?.PreviewReceive(offer.Moved);
+        }
+        catch (Exception)
+        {
+            blocked = new Blocked(FluidTransferOutcome.Rejected, FluidStoreReason.Refused);
+            return null;
+        }
+        var received = receivePreview?.Received ?? offer.Moved;
         return new FluidTransferPlan(cell, target.Slot, view.Contents, container, offer.Moved,
-            Receive(container, offer.Moved), limit, Array.Empty<FluidDilutionWarning>());
+            Receive(container, received), limit, Array.Empty<FluidDilutionWarning>(), receivePreview);
     }
 
-    private IEnumerable<FluidCellMount> DepositOrder(FluidTransferRequest request, FluidTransferScene scene, FluidMixture source)
+    // Priority decides first. Inside a priority group every cell is tried without mixing before any slot of the group
+    // may take liquid into other liquids, so an empty slot in a later cell wins over mixing in an earlier one.
+    private IEnumerable<(FluidCellMount Cell, bool MayMix)> DepositOrder(FluidTransferRequest request, FluidTransferScene scene,
+        FluidMixture source)
     {
-        if (request.Target is { } target) return scene.Cells.Where(mount => mount.CellToken == target.CellToken);
+        if (request.Target is { } target)
+            return scene.Cells.Where(mount => mount.CellToken == target.CellToken).Select(mount => (mount, true));
         var network = new NetworkStorage();
         foreach (var mount in scene.Cells) network.Mount(mount.Storage, mount.Priority);
-        return network.FluidInsertOrder(source, _source)
-            .Select(storage => scene.Cells.First(mount => ReferenceEquals(mount.Storage, storage)));
+        return network.FluidInsertGroups(source, _source).SelectMany(group =>
+        {
+            var cells = group.Select(storage => scene.Cells.First(mount => ReferenceEquals(mount.Storage, storage))).ToArray();
+            return cells.Select(cell => (cell, false)).Concat(cells.Select(cell => (cell, true)));
+        });
+    }
+
+    private static FluidMixture ReceiveFor(IFluidEndpoint container, FluidMixture receiver, FluidMixture incoming,
+        out FluidReceivePreview? preview)
+    {
+        preview = (container as IFluidReceiveEndpoint)?.PreviewReceive(incoming);
+        return Receive(receiver, preview?.Received ?? incoming);
     }
 
     private static FluidTransferResult Restore(IFluidEndpoint container, FluidMixture before, FluidBucketTarget target,

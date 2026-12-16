@@ -1,14 +1,12 @@
 using System;
 using System.Collections.Generic;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
-using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
-using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Behaviors;
 
 /// <summary>
-/// The container strategies of this session, one per key type. The terminal asks here, so a key type joins container
-/// transfers by registering a strategy.
+/// The container strategies of this session, one per key type. A key type joins container transfers by registering a
+/// strategy; items never do, because an item is stored whole rather than poured.
 /// </summary>
 internal static class ContainerItemStrategies
 {
@@ -16,9 +14,12 @@ internal static class ContainerItemStrategies
 
     /// <summary>Registers a strategy; the same strategy again is ignored.</summary>
     /// <exception cref="InvalidOperationException">Another strategy already handles the key type.</exception>
+    /// <exception cref="ArgumentException">The strategy is for items.</exception>
     internal static void Register(IContainerItemStrategy strategy)
     {
         if (strategy == null) throw new ArgumentNullException(nameof(strategy));
+        if (ReferenceEquals(strategy.KeyType, KeyType.Items()))
+            throw new ArgumentException("Items are stored whole and have no container strategy.", nameof(strategy));
         var existing = Find(strategy.KeyType);
         if (ReferenceEquals(existing, strategy)) return;
         if (existing != null)
@@ -32,6 +33,9 @@ internal static class ContainerItemStrategies
     /// <summary>Gets whether containers of the key type can be poured and filled.</summary>
     internal static bool IsTypeSupported(KeyType? type) => type != null && Find(type) != null;
 
+    /// <summary>Gets whether containers can exchange the key's type with the network.</summary>
+    internal static bool IsKeySupported(Key? key) => key != null && IsTypeSupported(key.GetKeyType());
+
     /// <summary>Gets the key types with a strategy, in registration order.</summary>
     internal static IReadOnlyList<KeyType> GetSupportedKeyTypes()
     {
@@ -40,47 +44,24 @@ internal static class ContainerItemStrategies
         return types;
     }
 
-    /// <summary>Gets the contents of the item from the first strategy that reads it, or null.</summary>
-    internal static FluidMixture? GetContainedStack(GameItem item)
-    {
-        if (item == null) throw new ArgumentNullException(nameof(item));
-        foreach (var strategy in Strategies)
-            if (strategy.GetContainedStack(item) is { } contents) return contents;
-        return null;
-    }
-
-    /// <summary>Opens the player's container for the key type, or returns null with the reason.</summary>
-    internal static ContainerItemContext? FindCarriedContext(KeyType type, GameItem item, out ContainerRefusal refusal)
+    /// <summary>Gets the strategy of a key type, or null.</summary>
+    internal static IContainerItemStrategy? Find(KeyType type)
     {
         if (type == null) throw new ArgumentNullException(nameof(type));
-        if (item == null) throw new ArgumentNullException(nameof(item));
-        var strategy = Find(type);
-        if (strategy != null) return strategy.FindCarriedContext(item, out refusal);
-        refusal = ContainerRefusal.NotContainer;
-        return null;
-    }
-
-    /// <summary>
-    /// Gets what pouring the item would offer, or null when no strategy accepts it or it is empty.
-    /// </summary>
-    internal static EmptyingAction? GetEmptyingAction(GameItem item)
-    {
-        if (item == null) throw new ArgumentNullException(nameof(item));
-        foreach (var strategy in Strategies)
-        {
-            var context = strategy.FindCarriedContext(item, out _);
-            if (context == null) continue;
-            var contents = context.Read();
-            return contents.IsEmpty ? null : new EmptyingAction(item.identifier, contents, contents.Total);
-        }
-
-        return null;
-    }
-
-    private static IContainerItemStrategy? Find(KeyType type)
-    {
         foreach (var strategy in Strategies)
             if (ReferenceEquals(strategy.KeyType, type)) return strategy;
         return null;
     }
+
+    /// <summary>Gets the strategy of a key type with its contents and context types, or null.</summary>
+    /// <exception cref="InvalidOperationException">The key type's strategy works with other types.</exception>
+    internal static IContainerItemStrategy<TContents, TContext>? Find<TContents, TContext>(KeyType type)
+        where TContents : class
+        where TContext : class => Find(type) switch
+        {
+            null => null,
+            IContainerItemStrategy<TContents, TContext> typed => typed,
+            var other => throw new InvalidOperationException($"The container strategy of {type.Id} " +
+                $"({other.GetType().Name}) does not hold {typeof(TContents).Name} through {typeof(TContext).Name}."),
+        };
 }

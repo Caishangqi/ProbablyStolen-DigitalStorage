@@ -5,6 +5,7 @@ using System.Reflection;
 using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Api.Integration;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.ExtractDestination;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Fluids;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Partition;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.StorageTerminal;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.TerminalStyle;
@@ -97,6 +98,7 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
     private readonly ConfigEntry<IconMarginTier> _iconMargin;
     private readonly ConfigEntry<SizeTier> _dockButtonSize;
     private readonly TerminalDragBadgeSettings _dragBadge;
+    private readonly FluidTooltipSettings _fluidTooltip;
     private bool _invalidPinyinModeLogged;
 
     internal DigitalStorageSettings(string modId, ModText text, LogCategories logCategories)
@@ -206,6 +208,7 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
         _dockButtonSize = config.DefineEnum(DockButtonSizeKey, SizeTier.Default, view,
             () => text.Get("terminal_dock_button_size_name"), () => text.Get("terminal_dock_button_size_desc"));
         _dragBadge = new TerminalDragBadgeSettings(config, text, view);
+        _fluidTooltip = new FluidTooltipSettings(config, text, view);
         foreach (var (entry, section) in new (ConfigEntry, string)[]
         {
             (_controllerPowerUsage, power), (_drivePowerUsage, power), (_terminalPowerUsage, power), (_ioPortPowerUsage, power), (_importBusPowerUsage, power), (_exportBusPowerUsage, power),
@@ -220,7 +223,7 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
             (_sortOrder, view), (_sortDirection, view), (_size, view), (_partitionSize, view), (_terminalKeepOpen, view),
             (_hideTerminalOperationHints, view), (_preparseOnLoad, view), (_mergeUnreadable, view),
             (_extractionPreference, view), (_slotSize, view), (_iconMargin, view), (_dockButtonSize, view)
-        })
+        }.Concat(_fluidTooltip.Entries.Select(entry => (entry, view))))
         {
             _sections.Add(new KeyValuePair<ConfigEntry, string>(entry, section));
         }
@@ -501,6 +504,8 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
     }
 
     public bool HideOperationHints => _hideTerminalOperationHints.Value;
+
+    public FluidTooltipOptions FluidTooltip => _fluidTooltip.Read();
 
     public TerminalSize PartitionSize
     {

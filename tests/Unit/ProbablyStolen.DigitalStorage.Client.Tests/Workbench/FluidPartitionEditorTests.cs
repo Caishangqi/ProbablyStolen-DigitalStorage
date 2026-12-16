@@ -4,6 +4,7 @@ using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Partition;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 
 namespace ProbablyStolen.DigitalStorage.Client.Tests.Workbench;
 
@@ -79,9 +80,11 @@ public sealed class FluidPartitionEditorTests
         Assert.That((outcome, position), Is.EqualTo((FluidEditorOutcome.Done, 4)));
         var slot = editor.At(4)!;
         Assert.That(slot.PartitionName, Is.EqualTo("mixed water"));
-        Assert.That(slot.BaseRecipe, Is.EquivalentTo(new[] { Alcohol, Water }));
-        Assert.That(slot.Conditions.Select(condition => condition.Kind), Is.All.EqualTo(FluidConditionKind.Contains));
-        Assert.That((slot.AutoNameEnabled, slot.AutoNameMax), Is.EqualTo((true, 2)));
+        Assert.That(slot.Conditions.Select(condition => condition.Key), Is.EquivalentTo(new[] { Alcohol, Water }));
+        Assert.That(slot.Conditions.Select(condition => condition.Operator), Is.All.EqualTo(PartitionOperator.Contains));
+        Assert.That((slot.AutoNameEnabled, slot.AutoNameMax), Is.EqualTo((true, 3)));
+        Assert.That(editor.SampleOf(slot.SlotId)!.Total, Is.EqualTo(1_000), "The editor keeps the sample to show its shares.");
+        Assert.That(editor.SampleOf(slot.SlotId + 1), Is.Null);
         Assert.That((editor.Used, editor.Capacity), Is.EqualTo((1, 9)));
     }
 
@@ -165,7 +168,7 @@ public sealed class FluidPartitionEditorTests
     public void Duplicate_CopiesTheRuleToTheNearestFreeCellUnderANewId()
     {
         var editor = Sampled();
-        editor.AddCondition(Alcohol, FluidConditionKind.Above, 50_000);
+        editor.ReplaceCondition(0, Alcohol, PartitionOperator.Gt, 50_000);
         editor.SetNames("brew", "my brew");
         editor.SetColor(FluidColorMode.Custom, 0x112233);
         _buckets[0] = Mix((Water, 10), (Alcohol, 1));
@@ -175,7 +178,6 @@ public sealed class FluidPartitionEditorTests
         var source = editor.At(0)!;
         var copy = editor.At(1)!;
         Assert.That(copy.SlotId, Is.EqualTo(1));
-        Assert.That(copy.BaseRecipe, Is.EqualTo(source.BaseRecipe));
         Assert.That(copy.Conditions, Is.EqualTo(source.Conditions));
         Assert.That((copy.PartitionName, copy.TerminalName, copy.CustomRgb), Is.EqualTo(("brew", "my brew", (int?)0x112233)));
         Assert.That(editor.HoldsLiquid(copy.SlotId), Is.False, "The copy starts with an empty bucket.");
@@ -184,58 +186,80 @@ public sealed class FluidPartitionEditorTests
     }
 
     [Test]
-    public void TheRecipe_FollowsTheConditions()
+    public void Liquids_AddPresenceConditions()
     {
         var editor = Sampled();
 
         Assert.That(editor.AddLiquids(new[] { Salt, Water }), Is.EqualTo(FluidEditorOutcome.Done));
-        Assert.That(editor.Selected!.BaseRecipe, Is.EquivalentTo(new[] { Alcohol, Salt, Water }));
-        Assert.That(editor.Selected.Conditions, Has.Count.EqualTo(4), "A liquid already in the recipe gets another condition.");
-        Assert.That(editor.RemoveCondition(2), Is.EqualTo(FluidEditorOutcome.Done));
-        Assert.That(editor.Selected.BaseRecipe, Is.EquivalentTo(new[] { Alcohol, Water }), "Salt lost its only condition.");
-        Assert.That(editor.ReplaceCondition(0, Salt, FluidConditionKind.Contains, 0), Is.EqualTo(FluidEditorOutcome.Done));
-        Assert.That(editor.Selected.BaseRecipe, Is.EquivalentTo(new[] { Salt, Water }));
+        Assert.That(editor.Selected!.Conditions, Has.Count.EqualTo(4), "A liquid that already has a condition gets another.");
+        Assert.That(editor.Selected.Conditions.Skip(2).Select(condition => (condition.Key, condition.Operator)),
+            Is.EqualTo(new[] { (Salt, PartitionOperator.Contains), (Water, PartitionOperator.Contains) }));
         Assert.That(editor.AddLiquids(System.Array.Empty<FluidKey>()), Is.EqualTo(FluidEditorOutcome.Invalid));
     }
 
     [Test]
-    public void TheLastCondition_Stays()
+    public void EveryCondition_CanBeRemoved_LeavingASlotThatTakesAnyLiquid()
     {
-        var editor = Editor(FluidPartitionConfig.Empty(9));
-        editor.AddSample(Mix((Water, 1)), 0, out _);
-        editor.Select(0);
+        var editor = Sampled();
 
-        Assert.That(editor.RemoveCondition(0), Is.EqualTo(FluidEditorOutcome.Invalid));
-        Assert.That(editor.Selected!.BaseRecipe, Is.EqualTo(new[] { Water }));
+        Assert.That(editor.RemoveCondition(0), Is.EqualTo(FluidEditorOutcome.Done));
+        Assert.That(editor.RemoveCondition(0), Is.EqualTo(FluidEditorOutcome.Done));
+        Assert.That(editor.Selected!.Conditions, Is.Empty);
+        Assert.That(editor.Selected.IsPartitioned, Is.False);
+        Assert.That(editor.Issues(), Is.Empty);
         editor.Select(null);
         Assert.That(editor.AddLiquids(new[] { Salt }), Is.EqualTo(FluidEditorOutcome.NoSlot));
     }
 
     [Test]
-    public void Conditions_AreAddedReplacedAndRemoved()
+    public void Conditions_AreReplacedWithAnyOperator()
     {
         var editor = Sampled();
 
-        Assert.That(editor.AddCondition(Alcohol, FluidConditionKind.Above, 50_000), Is.EqualTo(FluidEditorOutcome.Done));
-        Assert.That(editor.AddCondition(Alcohol, FluidConditionKind.Below, 200_000), Is.EqualTo(FluidEditorOutcome.Done));
-        Assert.That(editor.ReplaceCondition(3, Alcohol, FluidConditionKind.Below, 300_000), Is.EqualTo(FluidEditorOutcome.Done));
-        Assert.That(editor.RemoveCondition(0), Is.EqualTo(FluidEditorOutcome.Done));
+        Assert.That(editor.ReplaceCondition(0, Alcohol, PartitionOperator.Range, 50_000, 300_000), Is.EqualTo(FluidEditorOutcome.Done));
+        Assert.That(editor.ReplaceCondition(1, Salt, PartitionOperator.NotContains, 0), Is.EqualTo(FluidEditorOutcome.Done));
 
-        var alcohol = editor.Range()!.Shares.Single(share => share.Key.Equals(Alcohol));
-        Assert.That((alcohol.Lower, alcohol.Upper), Is.EqualTo((50_000, 300_000)));
-        Assert.That(editor.Selected!.Conditions, Has.Count.EqualTo(3));
+        Assert.That(editor.Selected!.Conditions, Is.EqualTo(new[]
+        {
+            new FluidCondition(Alcohol, PartitionOperator.Range, 50_000, 300_000),
+            new FluidCondition(Salt, PartitionOperator.NotContains),
+        }));
     }
 
     [Test]
-    public void Conditions_ThatNoBatchMeets_AreRefused()
+    public void BoundsThatDoNotFitTheOperator_AreRefused()
     {
         var editor = Sampled();
         var before = editor.Config;
 
-        Assert.That(editor.AddCondition(Alcohol, FluidConditionKind.Above, 700_000), Is.EqualTo(FluidEditorOutcome.Done));
-        Assert.That(editor.AddCondition(Water, FluidConditionKind.Above, 400_000), Is.EqualTo(FluidEditorOutcome.Invalid));
-        Assert.That(editor.Config, Is.Not.SameAs(before));
-        Assert.That(editor.Selected!.Conditions, Has.Count.EqualTo(3));
+        Assert.That(editor.ReplaceCondition(0, Alcohol, PartitionOperator.Range, 50_000, 1_000_001), Is.EqualTo(FluidEditorOutcome.Invalid));
+        Assert.That(editor.ReplaceCondition(0, Alcohol, PartitionOperator.Ge, 1_000_001), Is.EqualTo(FluidEditorOutcome.Invalid));
+        Assert.That(editor.ReplaceCondition(0, Alcohol, PartitionOperator.Eq, 10), Is.EqualTo(FluidEditorOutcome.Invalid));
+        Assert.That(editor.Config, Is.SameAs(before));
+    }
+
+    [Test]
+    public void Conditions_ThatNoBatchMeets_AreSavedAndReported()
+    {
+        var editor = Sampled();
+
+        Assert.That(editor.ReplaceCondition(0, Alcohol, PartitionOperator.Gt, 700_000), Is.EqualTo(FluidEditorOutcome.Done));
+        Assert.That(editor.ReplaceCondition(1, Water, PartitionOperator.Ge, 400_000), Is.EqualTo(FluidEditorOutcome.Done));
+
+        Assert.That(editor.Issues().Select(issue => issue.Kind), Is.EqualTo(new[] { FluidRuleIssueKind.MinimumsOverWhole }));
+        Assert.That(editor.Selected!.Conditions[1], Is.EqualTo(new FluidCondition(Water, PartitionOperator.Ge, 400_000)));
+    }
+
+    [Test]
+    public void RangeStartingAboveItsEnd_IsSavedAndReported()
+    {
+        var editor = Sampled();
+
+        Assert.That(editor.ReplaceCondition(0, Alcohol, PartitionOperator.Range, 300_000, 50_000), Is.EqualTo(FluidEditorOutcome.Done));
+
+        Assert.That(editor.Selected!.Conditions[0], Is.EqualTo(new FluidCondition(Alcohol, PartitionOperator.Range, 300_000, 50_000)));
+        Assert.That(editor.Issues().Select(issue => (issue.Kind, issue.Key)),
+            Is.EqualTo(new[] { (FluidRuleIssueKind.Conflict, (FluidKey?)Alcohol) }));
     }
 
     [Test]
@@ -246,9 +270,9 @@ public sealed class FluidPartitionEditorTests
 
         Assert.That(editor.HoldsLiquid(editor.SelectedSlotId!.Value), Is.True);
         Assert.That(editor.AddLiquids(new[] { Salt }), Is.EqualTo(FluidEditorOutcome.Done));
-        Assert.That(editor.Selected!.BaseRecipe, Does.Contain(Salt));
+        Assert.That(editor.Selected!.ListedLiquids, Does.Contain(Salt));
         Assert.That(editor.RemoveCondition(editor.Selected.Conditions.Count - 1), Is.EqualTo(FluidEditorOutcome.Done));
-        Assert.That(editor.Selected!.BaseRecipe, Does.Not.Contain(Salt));
+        Assert.That(editor.Selected!.ListedLiquids, Does.Not.Contain(Salt));
         Assert.That(editor.RemoveSelected(), Is.EqualTo(FluidEditorOutcome.HoldsLiquid));
         Assert.That(editor.SetNames("brew", "my brew"), Is.EqualTo(FluidEditorOutcome.Done));
         Assert.That(editor.SetColor(FluidColorMode.Custom, 0x112233), Is.EqualTo(FluidEditorOutcome.Done));
@@ -265,7 +289,9 @@ public sealed class FluidPartitionEditorTests
 
         Assert.That(editor.SetNames(" ", null), Is.EqualTo(FluidEditorOutcome.Invalid));
         Assert.That(editor.SetNames(new string('x', 65), null), Is.EqualTo(FluidEditorOutcome.Invalid));
-        Assert.That(editor.SetAutoName(true, 3), Is.EqualTo(FluidEditorOutcome.Invalid), "The recipe has two liquids.");
+        Assert.That(editor.SetAutoName(true, FluidRuleSlot.MaxAutoNameMax + 1), Is.EqualTo(FluidEditorOutcome.Invalid));
+        Assert.That(editor.SetAutoName(true, 0), Is.EqualTo(FluidEditorOutcome.Invalid));
+        Assert.That(editor.SetAutoName(true, FluidRuleSlot.MaxAutoNameMax), Is.EqualTo(FluidEditorOutcome.Done));
         Assert.That(editor.SetColor(FluidColorMode.Custom, null), Is.EqualTo(FluidEditorOutcome.Invalid));
         Assert.That(editor.SetColor(FluidColorMode.Auto, null), Is.EqualTo(FluidEditorOutcome.Done));
     }
@@ -289,10 +315,10 @@ public sealed class FluidPartitionEditorTests
     {
         var editor = Editor(FluidPartitionConfig.Empty(9));
 
-        Assert.That(editor.AddCondition(Water, FluidConditionKind.Contains, 0), Is.EqualTo(FluidEditorOutcome.NoSlot));
+        Assert.That(editor.ReplaceCondition(0, Water, PartitionOperator.Contains, 0), Is.EqualTo(FluidEditorOutcome.NoSlot));
         Assert.That(editor.SetNames("x", null), Is.EqualTo(FluidEditorOutcome.NoSlot));
         Assert.That(editor.RemoveSelected(), Is.EqualTo(FluidEditorOutcome.NoSlot));
-        Assert.That(editor.Range(), Is.Null);
+        Assert.That(editor.Issues(), Is.Empty);
         Assert.That(editor.Stored().IsEmpty, Is.True);
     }
 

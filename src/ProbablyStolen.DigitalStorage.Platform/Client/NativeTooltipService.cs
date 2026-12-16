@@ -404,6 +404,7 @@ internal sealed class NativeTooltipService : IDisposable
         private readonly List<TooltipPanel> _activePanels = new();
         private readonly List<ClientLayout.TooltipPanelMeasure> _measures = new();
         private readonly List<ClientLayout.TooltipRect> _obstacles = new();
+        private readonly TooltipBadgeRow _badges = new();
         private readonly Vector3[] _corners = new Vector3[4];
         private bool _membershipDirty = true;
         private RectTransform? _anchor;
@@ -492,6 +493,12 @@ internal sealed class NativeTooltipService : IDisposable
             return panel;
         }
 
+        public void SetBadges(IReadOnlyList<UiTooltipBadge> badges)
+        {
+            ThrowIfDisposed();
+            if (_badges.Set(badges)) InvalidateLayout();
+        }
+
         public void Show(Vector2 screenPosition) { ThrowIfDisposed(); _screenPosition = screenPosition; _anchor = null; InvalidateLayout(); ShowCore(); }
         public void Show(RectTransform anchor) { ThrowIfDisposed(); _anchor = anchor ?? throw new ArgumentNullException(nameof(anchor)); _screenPosition = null; InvalidateLayout(); ShowCore(); }
         public bool TryConsumeScroll(bool altHeld, float wheelDelta, int frameId) =>
@@ -505,6 +512,7 @@ internal sealed class NativeTooltipService : IDisposable
             _service._visibleGroupCount--;
             InvalidateLayout();
             foreach (var panel in _panels.Values) panel.Hide();
+            _badges.Hide();
             SetScrollVisible(false);
         }
 
@@ -517,6 +525,7 @@ internal sealed class NativeTooltipService : IDisposable
             foreach (var panel in _panels.Values) panel.Dispose();
             _panels.Clear();
             _activePanels.Clear();
+            _badges.Dispose();
             DestroyGroupRoot();
             _service.Remove(this);
         }
@@ -531,7 +540,7 @@ internal sealed class NativeTooltipService : IDisposable
         {
             ThrowIfDisposed();
             if (!_useNativeAnchor && !_preferHorizontal && !CheckOwner()) return;
-            if (_panels.Count == 0) { Hide(); return; }
+            if (_panels.Count == 0 && !_badges.HasBadges) { Hide(); return; }
             if (!_visible) _service._visibleGroupCount++;
             _visible = true;
             _service.EnsureDriver();
@@ -581,9 +590,24 @@ internal sealed class NativeTooltipService : IDisposable
                 _activePanels.Sort(ComparePanels);
                 _membershipDirty = false;
             }
-            if (_activePanels.Count == 0) { Hide(); return; }
+            if (_activePanels.Count == 0 && !_badges.HasBadges) { Hide(); return; }
             foreach (var panel in _activePanels) if (!panel.Ensure(_content)) return;
 
+            // The badges sit on the anchor's top edge first; the panels then keep clear of them like any obstacle.
+            var badgeSize = _badges.Measure(parent, BadgeTemplate(native));
+            ClientLayout.TooltipRect? badgeBounds = badgeSize == null
+                ? null
+                : ClientLayout.TooltipBadgeLayout.Place(anchor, badgeSize.Width, badgeSize.Height, _obstacles, viewport);
+            if (badgeBounds is { } badgeRect) _badges.ShowAt(parent, parentLeft, parentTop, badgeRect, badgeSize!);
+            else _badges.Hide();
+            if (_activePanels.Count == 0)
+            {
+                SetScrollVisible(false);
+                _layoutFrame.Complete();
+                return;
+            }
+
+            if (badgeBounds.HasValue) _obstacles.Add(badgeBounds.Value);
             if (nativeRect.HasValue) _obstacles.Add(nativeRect.Value);
             if (_preferHorizontal) _obstacles.Add(anchor);
             var fixedPanelWidth = 1d;
@@ -613,6 +637,16 @@ internal sealed class NativeTooltipService : IDisposable
             }
             SetScrollVisible(result.IsClipped || _scroll.IsOverflowing);
             _layoutFrame.Complete();
+        }
+
+        // The native tooltip's text when it is up, so the labels match the tooltip they sit on.
+        private TMP_Text? BadgeTemplate(PixelWindow? native)
+        {
+            if (native?.handler != null && native.IsVisible() && native.handler.GetComponentInChildren<TMP_Text>(true) is { } text)
+                return text;
+            foreach (var panel in _activePanels)
+                if (panel.Element != null) return panel.Element.GetText().text;
+            return null;
         }
 
         private static int ComparePanels(TooltipPanel left, TooltipPanel right) => left.Order != right.Order
@@ -684,6 +718,7 @@ internal sealed class NativeTooltipService : IDisposable
 
         private void DestroyGroupRoot()
         {
+            _badges.Destroy();
             if (_root != null) UnityEngine.Object.Destroy(_root.gameObject);
             _root = null;
             _viewport = null;

@@ -5,6 +5,7 @@ using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Storage;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
 using ProbablyStolen.DigitalStorage.Platform.Behaviors;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
 
@@ -48,15 +49,18 @@ internal sealed class FluidActionPort : IFluidActionPort
     {
         get
         {
-            if (_container == null) return ContainerRefusal.NotContainer;
-            ContainerItemStrategies.FindCarriedContext(KeyType.Fluids(), _container, out var refusal);
-            return refusal;
+            if (_container == null || Strategy is not { } strategy) return ContainerRefusal.NotContainer;
+            return strategy.Judge(_container);
         }
     }
 
     /// <inheritdoc />
-    public EmptyingAction? GetEmptyingAction() =>
-        _container == null ? null : ContainerItemStrategies.GetEmptyingAction(_container);
+    public EmptyingAction? GetEmptyingAction()
+    {
+        if (_container == null || Strategy?.FindCarriedContext(_container, out _) is not { } context) return null;
+        var contents = context.Read();
+        return contents.IsEmpty ? null : new EmptyingAction(_container.identifier, contents, contents.Total);
+    }
 
     /// <inheritdoc />
     public FluidDropPreview Preview(InventoryAction action, FluidBucketTarget? target, long amount) =>
@@ -117,13 +121,14 @@ internal sealed class FluidActionPort : IFluidActionPort
         return bucket == null ? null : new FluidBucketDetail(bucket, place.DriveName, place.Bay);
     }
 
+    private static IContainerItemStrategy<FluidMixture, FluidContainerContext>? Strategy =>
+        ContainerItemStrategies.Find<FluidMixture, FluidContainerContext>(KeyType.Fluids());
+
     private FluidTransferScene Scene() => Scene(_service.ReadFluids(_terminal, protectInvalidRecord: false));
 
     private FluidTransferScene Scene(FluidReading reading)
     {
-        var context = _container == null
-            ? null
-            : ContainerItemStrategies.FindCarriedContext(KeyType.Fluids(), _container, out _);
+        var context = _container == null ? null : Strategy?.FindCarriedContext(_container, out _);
         return _service.FluidScene(reading, context);
     }
 
@@ -135,8 +140,7 @@ internal sealed class FluidActionPort : IFluidActionPort
 
     private void Settle(InventoryAction action, FluidTransferResult result)
     {
-        if (result.Outcome != FluidTransferOutcome.Moved || _container == null) return;
-        var strategy = FluidContainerItemStrategy.Instance;
+        if (result.Outcome != FluidTransferOutcome.Moved || _container == null || Strategy is not { } strategy) return;
         if (action == InventoryAction.FillItem) strategy.PlayFillSound(_container);
         else strategy.PlayEmptySound(_container);
     }

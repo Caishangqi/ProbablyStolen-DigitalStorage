@@ -17,6 +17,7 @@ public sealed class StoragePresentationPipeline
     private readonly IReadOnlyList<IStorageStageProvider> _providers;
     private readonly Func<UiActionScope, string, bool> _covers;
     private readonly IReadOnlyDictionary<string, TooltipPanelDefinition> _panels;
+    private readonly IReadOnlyDictionary<string, TooltipBadgeDefinition> _badges;
     private readonly Action<string> _diagnostic;
     private readonly StorageStageHost _stageHost;
     private readonly List<Attached> _attached = new();
@@ -25,16 +26,21 @@ public sealed class StoragePresentationPipeline
     /// <summary>Creates a pipeline over registered stages; none is attached until <see cref="Attach"/>.</summary>
     /// <param name="providers">The registered stages.</param>
     /// <param name="panels">The registered tooltip panels besides the storage view's own.</param>
+    /// <param name="badges">The registered tooltip badges.</param>
     /// <param name="covers">Whether a scope covers a view, counting the views it derives from.</param>
     /// <param name="diagnostic">Receives refused and failing stages.</param>
     public StoragePresentationPipeline(IEnumerable<IStorageStageProvider> providers,
-        IEnumerable<TooltipPanelDefinition> panels, Func<UiActionScope, string, bool> covers, Action<string> diagnostic)
+        IEnumerable<TooltipPanelDefinition> panels, IEnumerable<TooltipBadgeDefinition> badges,
+        Func<UiActionScope, string, bool> covers, Action<string> diagnostic)
     {
         _providers = (providers ?? throw new ArgumentNullException(nameof(providers)))
             .OrderBy(provider => provider.Id, StringComparer.Ordinal).ToArray();
         var byId = new Dictionary<string, TooltipPanelDefinition>(StringComparer.Ordinal);
         foreach (var panel in panels ?? throw new ArgumentNullException(nameof(panels))) byId[panel.Id] = panel;
         _panels = byId;
+        var badgesById = new Dictionary<string, TooltipBadgeDefinition>(StringComparer.Ordinal);
+        foreach (var badge in badges ?? throw new ArgumentNullException(nameof(badges))) badgesById[badge.Id] = badge;
+        _badges = badgesById;
         _covers = covers ?? throw new ArgumentNullException(nameof(covers));
         _diagnostic = diagnostic ?? throw new ArgumentNullException(nameof(diagnostic));
         _stageHost = new StorageStageHost(_diagnostic, Invalidate, InvalidateFilter);
@@ -42,7 +48,7 @@ public sealed class StoragePresentationPipeline
 
     /// <summary>Gets a pipeline without stages: every entry listed, identity projection, no overlays, no added lines.</summary>
     public static StoragePresentationPipeline Empty { get; } = new(Array.Empty<IStorageStageProvider>(),
-        Array.Empty<TooltipPanelDefinition>(), (_, _) => false, _ => { });
+        Array.Empty<TooltipPanelDefinition>(), Array.Empty<TooltipBadgeDefinition>(), (_, _) => false, _ => { });
 
     /// <summary>Gets a number that changes whenever cached groups, marks or lines must be rebuilt.</summary>
     public long Revision { get; private set; }
@@ -290,15 +296,15 @@ public sealed class StoragePresentationPipeline
         return decorations ?? (IReadOnlyList<SlotDecoration>)Array.Empty<SlotDecoration>();
     }
 
-    /// <summary>Collects tooltip lines for one slot.</summary>
-    public IReadOnlyList<TooltipPanel> Tooltip(DisplayEntry entry, TerminalContext? context, EntryAttributes? attributes = null)
+    /// <summary>Collects tooltip lines and badges for one slot.</summary>
+    public TerminalTooltip Tooltip(DisplayEntry entry, TerminalContext? context, EntryAttributes? attributes = null)
     {
         if (entry == null) throw new ArgumentNullException(nameof(entry));
         return BuildTooltip(entry, context, null, attributes ?? EntryAttributes.Empty);
     }
 
-    /// <summary>Collects tooltip lines for one slot and its current retained selection.</summary>
-    public IReadOnlyList<TooltipPanel> TooltipForSelection(DisplayEntry entry, TerminalContext? context,
+    /// <summary>Collects tooltip lines and badges for one slot and its current retained selection.</summary>
+    public TerminalTooltip TooltipForSelection(DisplayEntry entry, TerminalContext? context,
         IReadOnlyList<DisplayEntry> selection, EntryAttributes attributes)
     {
         if (entry == null) throw new ArgumentNullException(nameof(entry));
@@ -307,11 +313,12 @@ public sealed class StoragePresentationPipeline
         return BuildTooltip(entry, context, selection, attributes);
     }
 
-    private IReadOnlyList<TooltipPanel> BuildTooltip(DisplayEntry entry, TerminalContext? context,
+    private TerminalTooltip BuildTooltip(DisplayEntry entry, TerminalContext? context,
         IReadOnlyList<DisplayEntry>? selection, EntryAttributes attributes)
     {
-        if (context == null) return Array.Empty<TooltipPanel>();
+        if (context == null) return TerminalTooltip.Empty;
         var lines = new Dictionary<string, List<TooltipLine>>(StringComparer.Ordinal);
+        var badges = new Dictionary<string, TooltipBadgeDefinition>(StringComparer.Ordinal);
         foreach (var attached in Ordered<ITooltipStage>(stage => stage.Order))
         {
             var contributor = (ITooltipStage)attached.Stage;
@@ -322,7 +329,7 @@ public sealed class StoragePresentationPipeline
                 contributor.Contribute(entry, context, attributes, sink);
                 return true;
             }, false);
-            if (ran) AddTooltipLines(attached.Provider.Id, sink, lines);
+            if (ran) AddTooltipLines(attached.Provider.Id, sink, lines, badges);
         }
 
         if (selection is { Count: > 1 })
@@ -337,17 +344,27 @@ public sealed class StoragePresentationPipeline
                     contributor.ContributeSelection(entry, selection, context, attributes, sink);
                     return true;
                 }, false);
-                if (ran) AddTooltipLines(attached.Provider.Id, sink, lines);
+                if (ran) AddTooltipLines(attached.Provider.Id, sink, lines, badges);
             }
         }
 
-        return lines.Select(pair => new TooltipPanel(_panels[pair.Key], pair.Value))
-            .OrderBy(panel => panel.Definition.Order).ThenBy(panel => panel.Definition.Id, StringComparer.Ordinal)
-            .ToArray();
+        if (lines.Count == 0 && badges.Count == 0) return TerminalTooltip.Empty;
+        return new TerminalTooltip(
+            lines.Select(pair => new TooltipPanel(_panels[pair.Key], pair.Value))
+                .OrderBy(panel => panel.Definition.Order).ThenBy(panel => panel.Definition.Id, StringComparer.Ordinal)
+                .ToArray(),
+            badges.Values.OrderBy(badge => badge.Order).ThenBy(badge => badge.Id, StringComparer.Ordinal).ToArray());
     }
 
-    private void AddTooltipLines(string stageId, EntryTooltipSink sink, Dictionary<string, List<TooltipLine>> lines)
+    private void AddTooltipLines(string stageId, EntryTooltipSink sink, Dictionary<string, List<TooltipLine>> lines,
+        Dictionary<string, TooltipBadgeDefinition> badges)
     {
+        foreach (var id in sink.Badges)
+        {
+            if (_badges.TryGetValue(id, out var badge)) badges[id] = badge;
+            else _diagnostic($"storage_pipeline skipped=tooltip id={stageId} badge={id} reason=unknown_badge");
+        }
+
         foreach (var line in sink.Lines)
         {
             if (!_panels.ContainsKey(line.PanelId))

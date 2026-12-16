@@ -207,7 +207,7 @@ public sealed class TerminalDragPresentationTests
     {
         var pipeline = new StoragePresentationPipeline(
             new[] { StorageStages.Shared("projection", UiActionScope.AllViews, stage) },
-            Array.Empty<TooltipPanelDefinition>(), (scope, _) => scope.IsAllViews, _ => { });
+            Array.Empty<TooltipPanelDefinition>(), Array.Empty<TooltipBadgeDefinition>(), (scope, _) => scope.IsAllViews, _ => { });
         pipeline.Attach(TerminalRegistry.StorageTerminalName);
         return pipeline;
     }

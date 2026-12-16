@@ -1,6 +1,7 @@
 using System;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
 using ProbablyStolen.DigitalStorage.Platform.Behaviors;
 using ProbablyStolen.DigitalStorage.Platform.Native;
@@ -26,7 +27,8 @@ internal sealed class ContainerItemStrategiesTests
     [TestCase(NativeLiquidContainer.Usable, false, ContainerRefusal.NotOwned)]
     [TestCase(NativeLiquidContainer.None, true, ContainerRefusal.NotContainer)]
     [TestCase(NativeLiquidContainer.Wine, true, ContainerRefusal.Wine)]
-    [TestCase(NativeLiquidContainer.Filter, true, ContainerRefusal.Filter)]
+    [TestCase(NativeLiquidContainer.Filter, true, ContainerRefusal.None)]
+    [TestCase(NativeLiquidContainer.Filter, false, ContainerRefusal.NotOwned)]
     [TestCase(NativeLiquidContainer.Dropper, true, ContainerRefusal.Dropper)]
     [TestCase(NativeLiquidContainer.Pipette, true, ContainerRefusal.Pipette)]
     public void Judge_AcceptsOnlyOwnedOrdinaryContainers(NativeLiquidContainer kind, bool usable, ContainerRefusal expected) =>
@@ -57,6 +59,39 @@ internal sealed class ContainerItemStrategiesTests
     }
 
     [Test]
+    public void Register_RefusesItems() =>
+        Assert.Throws<ArgumentException>(new Action(() => ContainerItemStrategies.Register(new StubStrategy(KeyType.Items()))));
+
+    [Test]
+    public void IsKeySupported_FollowsTheKeyType()
+    {
+        ContainerItemStrategies.Register(_fluids);
+        Assert.That(ContainerItemStrategies.IsKeySupported(new FluidBucketKey(1, 0)), Is.True);
+        Assert.That(ContainerItemStrategies.IsKeySupported(null), Is.False);
+    }
+
+    [Test]
+    public void Find_GivesTheStrategyWithItsContentTypes()
+    {
+        ContainerItemStrategies.Register(FluidContainerItemStrategy.Instance);
+        try
+        {
+            Assert.That(ContainerItemStrategies.Find<FluidMixture, FluidContainerContext>(KeyType.Fluids()),
+                Is.SameAs(FluidContainerItemStrategy.Instance));
+            Assert.Throws<InvalidOperationException>(new Action(() =>
+                ContainerItemStrategies.Find<string, FluidContainerContext>(KeyType.Fluids())));
+        }
+        finally
+        {
+            ContainerItemStrategies.Remove(FluidContainerItemStrategy.Instance);
+        }
+    }
+
+    [Test]
+    public void Find_IsNullForATypeWithoutAStrategy() =>
+        Assert.That(ContainerItemStrategies.Find<FluidMixture, FluidContainerContext>(KeyType.Fluids()), Is.Null);
+
+    [Test]
     public void Remove_DropsSupport()
     {
         ContainerItemStrategies.Register(_fluids);
@@ -71,13 +106,7 @@ internal sealed class ContainerItemStrategiesTests
 
         public KeyType KeyType { get; }
 
-        public FluidMixture? GetContainedStack(GameItem item) => null;
-
-        public ContainerItemContext? FindCarriedContext(GameItem item, out ContainerRefusal refusal)
-        {
-            refusal = ContainerRefusal.NotContainer;
-            return null;
-        }
+        public ContainerRefusal Judge(GameItem item) => ContainerRefusal.NotContainer;
 
         public void PlayFillSound(GameItem item)
         {

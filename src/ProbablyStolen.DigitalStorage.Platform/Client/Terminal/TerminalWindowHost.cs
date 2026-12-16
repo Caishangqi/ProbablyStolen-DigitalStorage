@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Client;
+using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
@@ -137,6 +138,8 @@ internal partial class TerminalWindowHost : ITerminalPagePresenter, ITerminalVie
     internal StoragePresentationPipeline StoragePipeline => _buildingPipeline ?? (_pipeline ??= _registry.CreateStoragePipeline(WriteDiagnostic));
 
     StoragePresentationPipeline ITerminalViewHost.Pipeline => StoragePipeline;
+
+    IReadOnlyList<string> ITerminalViewHost.KeyTypeControls(KeyType type) => _registry.KeyTypeControls(type);
 
     TerminalContext? ITerminalViewHost.Context => CurrentContext;
 

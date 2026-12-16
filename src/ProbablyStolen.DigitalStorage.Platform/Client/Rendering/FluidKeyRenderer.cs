@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using UnityEngine;
 
@@ -37,9 +36,6 @@ internal sealed class FluidKeyRenderer : IKeyRenderer
         color = new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
         return true;
     }
-
-    /// <inheritdoc />
-    public bool Handles(Key key) => KeyType.Fluids().Contains(key);
 
     /// <inheritdoc />
     public ItemPicture Picture(TerminalEntry entry)

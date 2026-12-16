@@ -17,6 +17,7 @@ using ProbablyStolen.DigitalStorage.Client.Terminal.Search;
 using ProbablyStolen.DigitalStorage.Common.Application.Events;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Platform.Client.Drag;
+using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Keys;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Identity;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
@@ -63,7 +64,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
     private IReadOnlyList<string>? _hoverSelectionIds;
     private IReadOnlyList<string> _notifiedSelectionIds = Array.Empty<string>();
     private bool _notifiedSelectionKept;
-    private IReadOnlyList<PanelText>? _hoverPanels;
+    private HoverContent? _hoverContent;
     private IUiTooltip? _hoverTooltip;
     private IReadOnlyList<PanelText>? _submittedPanels;
     private ItemKey? _submittedPanelSource;
@@ -118,10 +119,11 @@ internal sealed partial class StorageTerminalView : ITerminalView
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _screen = new StorageScreen(Columns, TerminalWindowMetrics.Rows, services.Search);
+        _keyHandlers = new TerminalKeyHandlers(services.KeyHandlers, this, services.WriteDiagnostic);
         _pictureCapture = new ItemPictureCapture(new PictureSourceChain<GameItem>(FindPresentationSample),
             message => services.WriteWarning(message), "terminal");
         _pictures = new TerminalSnapshotCache<ItemPicture>(KeptPicture,
-            (entry, error) => entry.Key is ItemKey item
+            (entry, error) => KeyType.Items().TryCast<ItemKey>(entry.Key) is { } item
                 ? _pictureCapture.Failed(item, entry.SpriteKey, error)
                 : KeyRendering.Picture(entry));
         _grid = new UiItemGrid(_pictureCapture, showBadge: true, host.Metrics);
@@ -171,7 +173,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
             (items, amount) => _services.StoreRefusals(items, amount, amount.HasValue),
             () => _services.InventoryPolicies.Revision, Diagnostics, ShowDragHint, SetDropHighlight, IsPointerOverSlots,
             IsLoadingContent, BlocksIdleContentInput);
-        _dropInput.SetFluidDrop(this);
+        _dropInput.SetContainerHandler(this);
     }
 
     /// <inheritdoc />
@@ -366,7 +368,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
         _grid.Reset();
         _decorations.Reset();
         _messageKey = null;
-        _hoverPanels = null;
+        _hoverContent = null;
         if (_container != null) UiStaging.Destroy(_container.gameObject);
         _container = null;
         _bodyReady = false;
@@ -399,16 +401,16 @@ internal sealed partial class StorageTerminalView : ITerminalView
         var controller = _dragController;
         if (!AcceptsContentInput() || controller == null || !gesture.IsValid)
         {
-            EndCardDrag();
+            EndKeyGesture();
             return false;
         }
-        if (_cardDrag != null) return HandleFluidCardGesture(gesture);
+        if (_gestureHandler is { } keyHandler) return HandleKeyGesture(keyHandler, gesture);
         switch (gesture.Phase)
         {
             case PointerGesturePhase.Press when gesture.Button == GestureButton.Primary:
                 var page = CurrentDragPage();
                 var slotIndex = _grid.IndexAt(new Vector2(gesture.Position.X, gesture.Position.Y), EventCamera(), page.Slots.Count);
-                if (TryPressFluidCard(gesture, slotIndex, page, nativeThreshold)) return true;
+                if (TryPressKeyHandler(gesture, slotIndex, page, nativeThreshold)) return true;
                 var candidates = BuildDragCandidates(page);
                 var region = DragRegionAt(gesture.Position, slotIndex, page);
                 var slotId = slotIndex >= 0 ? page.Slots[slotIndex].Group?.Id : null;
@@ -852,7 +854,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
 
     private void CancelDrag()
     {
-        EndCardDrag();
+        EndKeyGesture();
         _dragController?.Cancel();
         NotifySelectionChanged();
     }
@@ -899,7 +901,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
         _grid.HideTooltips();
 
         overlay.ShowTooltip(Input.mousePosition, new Vector2(32f, 0f),
-            TerminalDropHint.Build(_services.Text, count, refused, refusal, pending, canAttemptOthers, FluidHint()));
+            TerminalDropHint.Build(_services.Text, count, refused, refusal, pending, canAttemptOthers, ContainerHint()));
     }
 
     private void StoreSelection(IReadOnlyList<GameItem> items)
@@ -914,7 +916,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
     private void StoreSingle(GameItem item, int amount)
     {
         if (!AcceptsContentCommit()) return;
-        if (TryFillSingle(item)) return;
+        if (TryReleaseContainer(item)) return;
         var operation = _services.Transfers.Begin("store_single", 1);
         var result = Store(operation, () => _menu.HandleInsertion(() => _services.StoreSingle(item, amount, operation)));
         ShowStoreResult(result);
@@ -1086,7 +1088,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
             {
                 _hoverKey = null;
                 _hoverSample = null;
-                _hoverPanels = null;
+                _hoverContent = null;
             }
             entries[index] = new TerminalEntry(entry.Key, entry.Amount, entry.DisplayName, entry.SpriteKey,
                 entry.SpriteWidth, entry.SpriteHeight, entry.Serial, Prepared(entry.Document), entry.TotalUnits);
@@ -1133,8 +1135,8 @@ internal sealed partial class StorageTerminalView : ITerminalView
         var page = _screen.GetPage();
         if (index < 0 || index >= page.Slots.Count) return;
         var group = page.Slots[index].Group;
-        // A bucket card fills containers by dragging; a click takes nothing.
-        if (group == null || group.Total <= 0 || group.Representative.Key is not ItemKey) return;
+        // Only stored items are taken out by a click; other key types move through their handlers.
+        if (group == null || group.Total <= 0 || !KeyType.Items().Contains(group.Representative.Key)) return;
         var pieces = TerminalClickAmount.For(click, group.Total);
         RecordIdentities(group);
         var mode = click == TerminalClick.Half ? "half" : click == TerminalClick.All ? "all" : "single";
@@ -1217,7 +1219,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
         _pipelineRevision = _host.Pipeline.Revision;
         _filterRevision = _host.Pipeline.FilterRevision;
         _attributes.Clear();
-        _hoverPanels = null;
+        _hoverContent = null;
         _menu.SetPlan(MainPlan());
         _screen.InvalidatePage();
         ApplyMenuView(preserveView: true);
@@ -1257,9 +1259,9 @@ internal sealed partial class StorageTerminalView : ITerminalView
         // Keep the hovered picture live (animation frames, growing crops); other slots update on each refresh.
         SyncSlotPicture(slotIndex, entry);
 
-        if (entry.Key is not ItemKey hoveredItem)
+        if (KeyType.Items().TryCast<ItemKey>(entry.Key) is not { } hoveredItem)
         {
-            ShowFluidEntryTooltip(slotIndex, entry);
+            ShowKeyTooltip(slotIndex, entry);
             return;
         }
         if (!entry.Key.Equals(_hoverKey))
@@ -1282,7 +1284,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
         overlay.ShowTooltip(Input.mousePosition, new Vector2(32f, 0f), _services.RenderStoredTooltip(_hoverSample),
             NativeTooltipWidth(_hoverSample));
         _showingTooltip = true;
-        ShowPanels(PanelsFor(slotIndex));
+        ShowPanels(HoverContentFor(slotIndex));
     }
 
     /// <summary>Uses the same maximum width rules as the native ItemTooltipHandler.</summary>
@@ -1313,9 +1315,10 @@ internal sealed partial class StorageTerminalView : ITerminalView
         return null;
     }
 
-    private void ShowPanels(IReadOnlyList<PanelText> panels)
+    private void ShowPanels(HoverContent content)
     {
-        if (panels.Count == 0)
+        var panels = content.Panels;
+        if (panels.Count == 0 && content.Badges.Count == 0)
         {
             _hoverTooltip?.Hide();
             return;
@@ -1323,6 +1326,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
 
         if (_hoverTooltip == null) _hoverTooltip = TerminalTooltipPresenter.Service?.CreateSupplementalTooltip(this);
         if (_hoverTooltip == null) return;
+        _hoverTooltip.SetBadges(content.Badges);
         if (!ReferenceEquals(_submittedPanels, panels) || !Equals(_submittedPanelSource, _hoverKey))
         {
             if (_hoverTooltip is NativeTooltipService.TooltipGroup group)
@@ -1340,22 +1344,22 @@ internal sealed partial class StorageTerminalView : ITerminalView
             _submittedPanels = panels;
             _submittedPanelSource = _hoverKey;
         }
-        if (_hoverSample != null) _hoverTooltip.Show(Input.mousePosition);
+        _hoverTooltip.Show(Input.mousePosition);
     }
 
-    private IReadOnlyList<PanelText> PanelsFor(int slotIndex)
+    private HoverContent HoverContentFor(int slotIndex)
     {
         var page = _screen.GetPage();
         var group = slotIndex >= 0 && slotIndex < page.Slots.Count ? page.Slots[slotIndex].Group : null;
-        if (group == null) return Array.Empty<PanelText>();
+        if (group == null) return HoverContent.Empty;
 
         var hideControls = _services.Settings.HideOperationHints;
         var selection = SelectedGroupsFor(group, page);
         var selectionIds = selection?.Select(selected => selected.Id).ToArray() ?? Array.Empty<string>();
-        if (_hoverPanels != null && ReferenceEquals(_hoverPanelGroup, group) &&
+        if (_hoverContent != null && ReferenceEquals(_hoverPanelGroup, group) &&
             _hoverPanelRevision == _host.Pipeline.Revision && _hoverPanelsHideControls == hideControls &&
             _hoverSelectionIds!.SequenceEqual(selectionIds))
-            return _hoverPanels;
+            return _hoverContent;
 
         _hoverPanelGroup = group;
         _hoverPanelRevision = _host.Pipeline.Revision;
@@ -1367,8 +1371,8 @@ internal sealed partial class StorageTerminalView : ITerminalView
             var members = selection == null ? group.Members : selection.SelectMany(selected => selected.Members);
             attributes = _attributes.Read(members, projector.RequiredAttributes);
         }
-        _hoverPanels = BuildPanels(group, selection, attributes, hideControls);
-        return _hoverPanels;
+        _hoverContent = BuildHoverContent(group, selection, attributes, hideControls);
+        return _hoverContent;
     }
 
     private IReadOnlyList<DisplayEntry>? SelectedGroupsFor(DisplayEntry hovered, StorageScreenPage page)
@@ -1385,34 +1389,34 @@ internal sealed partial class StorageTerminalView : ITerminalView
         return groups.Length > 1 ? groups : null;
     }
 
-    private IReadOnlyList<PanelText> BuildPanels(DisplayEntry group, IReadOnlyList<DisplayEntry>? selection,
+    private HoverContent BuildHoverContent(DisplayEntry group, IReadOnlyList<DisplayEntry>? selection,
         EntryAttributes attributes, bool hideControls)
     {
-        var panels = selection == null
+        var tooltip = selection == null
             ? _host.Pipeline.Tooltip(group, _host.Context, attributes)
             : _host.Pipeline.TooltipForSelection(group, _host.Context, selection, attributes);
-        var result = new List<PanelText>(panels.Count + (hideControls ? 0 : 1));
-        if (!hideControls)
-            result.Add(new PanelText("digital_storage:terminal_controls", 1, BuildControls(), null));
+        var panels = tooltip.Panels;
+        var controls = hideControls ? Array.Empty<string>() : _host.KeyTypeControls(group.Representative.Key.GetKeyType());
+        var result = new List<PanelText>(panels.Count + (controls.Count > 0 ? 1 : 0));
+        if (controls.Count > 0)
+            result.Add(new PanelText("digital_storage:terminal_controls", 1, BuildControls(controls), null));
         foreach (var panel in panels)
         {
             result.Add(new PanelText(panel.Definition.Id, panel.Definition.Order,
                 BuildPanelText(panel), panel.Definition.BorderRgb, panel.Definition.ExpandToContent));
         }
 
-        return result;
+        var badges = tooltip.Badges.Select(badge => new UiTooltipBadge(_services.Text.Get(badge.TextKey),
+            badge.BackgroundRgb, badge.BorderRgb, badge.TextRgb)).ToArray();
+        return new HoverContent(result, badges);
     }
 
-    private RichTextBuilder BuildControls()
+    private RichTextBuilder BuildControls(IReadOnlyList<string> hintKeys)
     {
         var text = _services.Text;
-        return new RichTextBuilder(60)
-            .Section(text.Get("terminal_hint_title"))
-            .Hint(text.Get("terminal_hint_left"))
-            .Hint(text.Get("terminal_hint_right"))
-            .Hint(text.Get("terminal_hint_shift"))
-            .Hint(text.Get("terminal_hint_drag"))
-            .Hint(text.Get("terminal_hint_drag_amount"));
+        var builder = new RichTextBuilder(60).Section(text.Get("terminal_hint_title"));
+        foreach (var key in hintKeys) builder.Hint(text.Get(key));
+        return builder;
     }
 
     private RichTextBuilder BuildPanelText(TooltipPanel panel)
@@ -1425,6 +1429,8 @@ internal sealed partial class StorageTerminalView : ITerminalView
             {
                 TooltipRole.Title => builder.Title(value),
                 TooltipRole.Label => builder.Section(value),
+                TooltipRole.Caution => builder.IndentedCaution(value),
+                TooltipRole.Body => builder.IndentedDetail(value),
                 _ => builder.Detail(value)
             };
         }
@@ -1433,6 +1439,20 @@ internal sealed partial class StorageTerminalView : ITerminalView
 
     private string Localize(string key, IReadOnlyList<object> args) =>
         _services.Text.Get(key, args.Select(arg => arg is LocalizedText inner ? Localize(inner.TextKey, inner.Args) : arg).ToArray());
+
+    private sealed class HoverContent
+    {
+        internal static HoverContent Empty { get; } = new(Array.Empty<PanelText>(), Array.Empty<UiTooltipBadge>());
+
+        internal HoverContent(IReadOnlyList<PanelText> panels, IReadOnlyList<UiTooltipBadge> badges)
+        {
+            Panels = panels;
+            Badges = badges;
+        }
+
+        internal IReadOnlyList<PanelText> Panels { get; }
+        internal IReadOnlyList<UiTooltipBadge> Badges { get; }
+    }
 
     private sealed class PanelText
     {
@@ -1525,7 +1545,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
 
     private ItemPicture KeptPicture(TerminalEntry entry)
     {
-        if (entry.Key is not ItemKey item) return KeyRendering.Picture(entry);
+        if (KeyType.Items().TryCast<ItemKey>(entry.Key) is not { } item) return KeyRendering.Picture(entry);
         if (TerminalPictures.TryGet(item, out var kept)) return kept;
         var picture = _pictureCapture.Capture(item, entry.SpriteKey);
         TerminalPictures.Keep(item, picture);

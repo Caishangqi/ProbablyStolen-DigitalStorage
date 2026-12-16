@@ -133,7 +133,10 @@ public enum TooltipRole
     Label,
 
     /// <summary>Ordinary content.</summary>
-    Body
+    Body,
+
+    /// <summary>Something the player should notice.</summary>
+    Caution
 }
 
 /// <summary>One line an extension adds to a registered tooltip panel next to the native tooltip.</summary>

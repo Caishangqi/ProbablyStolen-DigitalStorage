@@ -49,13 +49,16 @@ public sealed class NetworkStorage : IRootStorage, IStorageMounts
     public IReadOnlyList<IRootStorage> ExtractOrder() => Groups(_mounted, descending: false).SelectMany(group => group).ToArray();
 
     /// <summary>
-    /// Gets the mounted fluid storage in insertion order for one mixture: priority groups from high to low, and inside
-    /// a group the storage that already holds matching liquid first, then the rest in mount order.
+    /// Gets the mounted fluid storage for one mixture as priority groups from high to low. Inside a group, storage
+    /// with a preferred slot (<see cref="IFluidStorage.IsPreferredStorageFor"/>) comes first, then the rest in mount
+    /// order. A deposit tries a whole group without mixing before it lets any slot of that group mix.
     /// </summary>
-    public IReadOnlyList<IFluidStorage> FluidInsertOrder(FluidMixture what, IActionSource source)
+    public IReadOnlyList<IReadOnlyList<IFluidStorage>> FluidInsertGroups(FluidMixture what, IActionSource source)
     {
         if (what == null) throw new ArgumentNullException(nameof(what));
-        return PreferredFirst(_fluids, storage => storage.IsPreferredStorageFor(what, source));
+        return Groups(_fluids, descending: true)
+            .Select(group => (IReadOnlyList<IFluidStorage>)PreferredFirst(group, storage => storage.IsPreferredStorageFor(what, source)))
+            .ToArray();
     }
 
     /// <summary>Gets the mounted fluid storage in extraction order: lowest priority first, mount order within.</summary>
@@ -174,18 +177,21 @@ public sealed class NetworkStorage : IRootStorage, IStorageMounts
     private static List<T> PreferredFirst<T>(List<(int Priority, T Storage)> mounted, Func<T, bool> preferred)
     {
         var result = new List<T>();
-        foreach (var group in Groups(mounted, descending: true))
-        {
-            var others = new List<T>();
-            foreach (var storage in group)
-            {
-                if (preferred(storage)) result.Add(storage);
-                else others.Add(storage);
-            }
+        foreach (var group in Groups(mounted, descending: true)) result.AddRange(PreferredFirst(group, preferred));
+        return result;
+    }
 
-            result.AddRange(others);
+    private static List<T> PreferredFirst<T>(IEnumerable<T> group, Func<T, bool> preferred)
+    {
+        var result = new List<T>();
+        var others = new List<T>();
+        foreach (var storage in group)
+        {
+            if (preferred(storage)) result.Add(storage);
+            else others.Add(storage);
         }
 
+        result.AddRange(others);
         return result;
     }
 

@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 using static ProbablyStolen.DigitalStorage.Common.Tests.Storage.Fluids.Fluids;
 
 namespace ProbablyStolen.DigitalStorage.Common.Tests.Storage.Fluids;
@@ -15,7 +16,13 @@ public sealed class FluidPartitionCodecTests
         config.TryAdd(0, id => FluidRuleSlot.FromSample(id, Mix((Water, 95), (Alcohol, 5)), "Wine | 1\tx"), out config, out _);
         config.TryAdd(4, id => FluidRuleSlot.FromSample(id, Mix((Water, 1)), "Water").WithNames("Water", "Tap")
             .WithAutoName(false, 1).WithColor(FluidColorMode.Custom, 0x102030)
-            .WithRecipe(new[] { Water }, new[] { new FluidCondition(Water, FluidConditionKind.Above, 999_000) }),
+            .WithConditions(new[]
+            {
+                new FluidCondition(Water, PartitionOperator.Ge, 999_000),
+                new FluidCondition(Alcohol, PartitionOperator.Range, 0, 1_000),
+                new FluidCondition(Salt, PartitionOperator.NotContains),
+                new FluidCondition(Alcohol, PartitionOperator.Range, 600_000, 200_000),
+            }),
             out config, out _);
         return config;
     }
@@ -33,30 +40,55 @@ public sealed class FluidPartitionCodecTests
         Assert.That(water.TerminalName, Is.EqualTo("Tap"));
         Assert.That(water.AutoNameEnabled, Is.False);
         Assert.That(water.CustomRgb, Is.EqualTo(0x102030));
-        Assert.That(water.BaseRecipe, Is.EqualTo(config.Slots[1].BaseRecipe));
         Assert.That(water.Conditions, Is.EqualTo(config.Slots[1].Conditions));
+        Assert.That(FluidPartitionCodec.Format(config), Does.StartWith("v2;next=2\n"));
         Assert.That(FluidPartitionCodec.Format(parsed), Is.EqualTo(FluidPartitionCodec.Format(config)));
     }
 
     [TestCase("")]
-    [TestCase("next=x")]
-    [TestCase("next=01")]
-    [TestCase("next=1\n0\t0\twater\t\tA\t\t1\t1\tauto\textra")]
+    [TestCase("v2;next=x")]
+    [TestCase("v2;next=01")]
+    [TestCase("v3;next=1")]
+    [TestCase("v2;next=1\n0\t0\t\tA\t\t1\t1\tauto\textra")]
+    [TestCase("v2;next=1\n0\t0\twater:z\tA\t\t1\t1\tauto")]
+    [TestCase("v2;next=1\n0\t0\twater:has:0\tA\t\t1\t1\tauto")]
+    [TestCase("v2;next=1\n0\t0\twater:gt\tA\t\t1\t1\tauto")]
+    [TestCase("v2;next=1\n0\t0\twater:in:9:1000001\tA\t\t1\t1\tauto")]
+    [TestCase("v2;next=1\n0\t0\twater:ge:1000001\tA\t\t1\t1\tauto")]
+    [TestCase("v2;next=1\n0\t0\t:has\tA\t\t1\t1\tauto")]
+    [TestCase("v2;next=1\n0\t0\t\tA\t\t1\t10\tauto")]
+    [TestCase("v2;next=1\n0\t0\t\tA\t\t1\t1\tFFFFFF")]
+    [TestCase("v2;next=1\n1\t0\t\tA\t\t1\t1\tauto")]
+    [TestCase("v2;next=2\n0\t0\t\tA\t\t1\t1\tauto\n0\t1\t\tB\t\t1\t1\tauto")]
+    [TestCase("v2;next=1\n0\t0\t\tA%2\t\t1\t1\tauto")]
+    [TestCase("v2;next=1\n0\t\tA\t\t1\t1\tauto")]
+    [TestCase("v2;next=1\n0\t9\t\tA\t\t1\t1\tauto")]
+    [TestCase("v2;next=1\n0\t-1\t\tA\t\t1\t1\tauto")]
+    [TestCase("v2;next=2\n0\t3\t\tA\t\t1\t1\tauto\n1\t3\t\tB\t\t1\t1\tauto")]
     [TestCase("next=1\n0\t0\t\t\tA\t\t1\t1\tauto")]
-    [TestCase("next=1\n0\t0\twater\twater:z:0\tA\t\t1\t1\tauto")]
-    [TestCase("next=1\n0\t0\twater\t\tA\t\t1\t1\tFFFFFF")]
-    [TestCase("next=1\n1\t0\twater\t\tA\t\t1\t1\tauto")]
-    [TestCase("next=2\n0\t0\twater\t\tA\t\t1\t1\tauto\n0\t1\twater\t\tB\t\t1\t1\tauto")]
     [TestCase("next=1\n0\t0\twater,water\t\tA\t\t1\t1\tauto")]
-    [TestCase("next=1\n0\t0\twater\t\tA%2\t\t1\t1\tauto")]
-    [TestCase("next=1\n0\twater\t\tA\t\t1\t1\tauto")]
-    [TestCase("next=1\n0\t9\twater\t\tA\t\t1\t1\tauto")]
-    [TestCase("next=1\n0\t-1\twater\t\tA\t\t1\t1\tauto")]
-    [TestCase("next=2\n0\t3\twater\t\tA\t\t1\t1\tauto\n1\t3\twater\t\tB\t\t1\t1\tauto")]
+    [TestCase("next=1\n0\t0\twater\twater:z:0\tA\t\t1\t1\tauto")]
+    [TestCase("next=1\n0\t0\twater\tA\t\t1\t1\tauto")]
     public void TryParse_RefusesDamagedText(string text)
     {
         Assert.That(FluidPartitionCodec.TryParse(text, 9, out var config), Is.False);
         Assert.That(config, Is.Null);
+    }
+
+    [Test]
+    public void TryParse_UnversionedTextKeepsEachSlotButDropsItsConditions()
+    {
+        const string text = "next=3\n0\t0\twater,salt\twater:a:900000,salt:c:0\tBrine\tSea\t0\t2\t102030\n" +
+                            "2\t4\twater\t\tWater\t\t1\t1\tauto";
+
+        Assert.That(FluidPartitionCodec.TryParse(text, 9, out var config), Is.True);
+        Assert.That(config!.NextSlotId, Is.EqualTo(3));
+        Assert.That(config.Positions, Is.EqualTo(new[] { 0, 4 }));
+        var brine = config.Slots[0];
+        Assert.That((brine.SlotId, brine.PartitionName, brine.TerminalName, brine.AutoNameEnabled, brine.AutoNameMax, brine.CustomRgb),
+            Is.EqualTo((0, "Brine", "Sea", false, 2, (int?)0x102030)));
+        Assert.That(config.Slots.All(slot => slot.Conditions.Count == 0), Is.True);
+        Assert.That(FluidPartitionCodec.Format(config), Does.StartWith("v2;"));
     }
 
     [Test]
@@ -71,7 +103,7 @@ public sealed class FluidPartitionCodecTests
     {
         var limit = FluidPartitionCodec.MaxSlotLines;
         var config = FluidPartitionConfig.Of(limit, Enumerable.Range(0, limit).Select(position =>
-            (position, new FluidRuleSlot(position + 4, new[] { Water }, Array.Empty<FluidCondition>(), "W", autoNameMax: 1))), limit + 4);
+            (position, new FluidRuleSlot(position + 4, Array.Empty<FluidCondition>(), "W", autoNameMax: 1))), limit + 4);
         Assert.That(FluidPartitionCodec.TryFormat(config, out var text), Is.True);
         Assert.That(FluidPartitionCodec.TryParse(text, limit, out var read), Is.True);
         Assert.That(read!.Positions, Is.EqualTo(config.Positions));
@@ -102,7 +134,7 @@ public sealed class FluidPartitionCodecTests
 
         Assert.That(config.TryReplace(wine.WithNames("Red", null), out var renamed), Is.EqualTo(FluidPartitionEdit.Done));
         Assert.That(renamed.Slots[0].PartitionName, Is.EqualTo("Red"));
-        Assert.That(config.TryReplace(wine.WithRecipe(wine.BaseRecipe, Array.Empty<FluidCondition>()), out var loosened),
+        Assert.That(config.TryReplace(wine.WithConditions(Array.Empty<FluidCondition>()), out var loosened),
             Is.EqualTo(FluidPartitionEdit.Done));
         Assert.That(loosened.Slots[0].Conditions, Is.Empty);
         Assert.That(config.TryRemove(wine.SlotId, _ => true, out _), Is.EqualTo(FluidPartitionEdit.HoldsLiquid));
@@ -191,5 +223,41 @@ public sealed class FluidPartitionCodecTests
         binding = binding.Release(1, out var secondFreed);
         Assert.That(secondFreed, Is.EqualTo(2));
         Assert.That(binding.AfterPageRemoved(2).SparePage, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void Binding_KeepsASlotsBucketsInOrderAndReleasesTheLastFirst()
+    {
+        var binding = FluidBucketBinding.None.Bind(0, 1).Bind(2, 2).Bind(0, 3).Release(2, out _).BindSpare(0);
+
+        Assert.That(binding.PagesOf(0), Is.EqualTo(new[] { 1, 3, 2 }));
+        Assert.That(binding.PagesOf(2), Is.Empty);
+        Assert.That(binding.Format(), Is.EqualTo("0:1,3,2|"));
+        Assert.That(FluidBucketBinding.TryParse("0:1,3,2|", out var parsed) && binding.Equals(parsed), Is.True);
+
+        binding = binding.Release(0, out var kept).Release(0, out var freed);
+        Assert.That((kept, freed, binding.SparePage), Is.EqualTo(((int?)null, (int?)3, (int?)2)));
+        Assert.That(binding.PagesOf(0), Is.EqualTo(new[] { 1 }));
+        Assert.That(binding.AfterPageRemoved(3).Format(), Is.EqualTo("0:1|2"));
+    }
+
+    [Test]
+    public void Binding_ShiftsEveryPageOfASlotAfterARemovedPage()
+    {
+        var binding = FluidBucketBinding.None.Bind(0, 1).Bind(1, 3).Bind(0, 4);
+
+        Assert.That(binding.AfterPageRemoved(2).Format(), Is.EqualTo("0:1,3;1:2|"));
+        Assert.Throws<InvalidOperationException>(new Action(() => binding.AfterPageRemoved(4)));
+    }
+
+    [TestCase("0:1,1|")]
+    [TestCase("0:1;1:2,1|")]
+    [TestCase("0:|")]
+    [TestCase("0:1,|")]
+    [TestCase("0:1,2|2")]
+    [TestCase("0:1,0|")]
+    public void Binding_RefusesEmptyOrRepeatedPages(string text)
+    {
+        Assert.That(FluidBucketBinding.TryParse(text, out _), Is.False);
     }
 }

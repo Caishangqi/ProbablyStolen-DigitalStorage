@@ -3,6 +3,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
+using ProbablyStolen.DigitalStorage.Api.Stacks;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.StorageTerminal;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
 using static ProbablyStolen.DigitalStorage.Client.Tests.Terminal.TerminalFixtures;
@@ -278,6 +280,62 @@ public sealed class TerminalRegistryTests
         Assert.That(registry.InScope(UiActionScope.Screen("editor"), onEditor), Is.True);
         Assert.That(registry.InScope(UiActionScope.Screen("editor"), overStorage), Is.False);
         Assert.That(registry.InScope(UiActionScope.Screen("list"), onEditor), Is.False);
+    }
+
+    [Test]
+    public void KeyTypeControls_AreKeptPerKeyType()
+    {
+        var registry = New();
+
+        Assert.That(registry.AddKeyTypeControls(KeyType.Items(), new[] { "left", "right" }), Is.True);
+        Assert.That(registry.KeyTypeControls(KeyType.Items()), Is.EqualTo(new[] { "left", "right" }));
+        Assert.That(registry.KeyTypeControls(KeyType.Fluids()), Is.Empty);
+    }
+
+    [Test]
+    public void KeyTypeControls_RefuseASecondSetForTheSameType()
+    {
+        var registry = New();
+
+        registry.AddKeyTypeControls(KeyType.Items(), new[] { "left" });
+        Assert.That(registry.AddKeyTypeControls(KeyType.Items(), new[] { "other" }), Is.False);
+        Assert.That(registry.KeyTypeControls(KeyType.Items()), Is.EqualTo(new[] { "left" }));
+        Assert.That(_log, Is.EqualTo(new[] { "terminal_registry refused=key_type_controls type=items reason=duplicate" }));
+    }
+
+    [Test]
+    public void KeyTypeControls_KeepTheirOwnCopy()
+    {
+        var registry = New();
+        var keys = new[] { "left" };
+
+        registry.AddKeyTypeControls(KeyType.Items(), keys);
+        keys[0] = "changed";
+        Assert.That(registry.KeyTypeControls(KeyType.Items()), Is.EqualTo(new[] { "left" }));
+    }
+
+    [Test]
+    public void KeyTypeControls_RejectEmptyOrBlankKeysAndLateRegistration()
+    {
+        var registry = New();
+
+        Assert.Throws<ArgumentException>(new Action(() => registry.AddKeyTypeControls(KeyType.Items(), Array.Empty<string>())));
+        Assert.Throws<ArgumentException>(new Action(() => registry.AddKeyTypeControls(KeyType.Items(), new[] { " " })));
+        registry.AddTerminal(Storage());
+        registry.Freeze();
+        Assert.Throws<InvalidOperationException>(new Action(() => registry.AddKeyTypeControls(KeyType.Items(), new[] { "left" })));
+    }
+
+    [Test]
+    public void StorageFeature_AddsTheItemOperationHints()
+    {
+        var registry = New();
+
+        StorageTerminalFeature.Register(registry, _ => new object());
+        Assert.That(registry.KeyTypeControls(KeyType.Items()), Is.EqualTo(new[]
+        {
+            "terminal_hint_left", "terminal_hint_right", "terminal_hint_shift", "terminal_hint_drag", "terminal_hint_drag_amount",
+        }));
     }
 
     private TerminalRegistry New() => Registry(log: _log.Add);

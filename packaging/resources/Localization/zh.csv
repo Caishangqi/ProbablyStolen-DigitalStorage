@@ -233,6 +233,18 @@ terminal_drag_badge_text_color_name,拖拽件数文字颜色
 terminal_drag_badge_text_color_desc,用 #RRGGBB 设置不透明颜色，或用 #RRGGBBAA 的末两位设置不透明度（00 到 FF）。填错时显示不透明白字。
 terminal_drag_badge_background_color_name,拖拽件数背景颜色
 terminal_drag_badge_background_color_desc,用 #RRGGBB 设置不透明颜色，或用 #RRGGBBAA 的末两位设置不透明度（00 到 FF）。填错时使用半透明黑底。
+fluid_tooltip_badge_name,流体徽章
+fluid_tooltip_badge_desc,在液桶卡片的提示框上方显示淡蓝色的「流体」标签。
+fluid_tooltip_panel_name,流体详情面板
+fluid_tooltip_panel_desc,在液桶卡片的提示框旁显示淡蓝色边框的详情面板。关闭后，下面四项都不显示。
+fluid_tooltip_rules_name,流体面板: 规则条件
+fluid_tooltip_rules_desc,列出这个规则槽的条件。没有条件时显示「接收所有液体」。
+fluid_tooltip_warnings_name,流体面板: 规则警告
+fluid_tooltip_warnings_desc,规则没有液体能满足时，列出原因，与规则详情页的黄色警告相同。
+fluid_tooltip_place_name,流体面板: 位置
+fluid_tooltip_place_desc,显示驱动器、仓位、规则槽，以及多于一个时的内部液桶数。
+fluid_tooltip_capacity_name,流体面板: 容量
+fluid_tooltip_capacity_desc,显示这个槽装了多少液体，以及它的液桶一共能装多少。
 terminal_icon_margin_name,物品图标边距
 terminal_icon_margin_desc,物品图标与槽位边缘的间距。边距越小，图标越大，窗口宽度不变。
 terminal_dock_button_size_name,侧边按钮大小
@@ -258,6 +270,9 @@ terminal_hint_right,右键单击取出该格一半的件数
 terminal_hint_shift,Shift + 左键单击取出全部
 terminal_hint_drag,单格拖动从 1 件开始，按住 Shift 开始则取全量
 terminal_hint_drag_amount,单格拖动中滚轮每档增减 1 件，点右键减半
+fluid_terminal_hint_fill,将液桶卡片拖到自己拥有的容器上并松开左键，即可灌装
+fluid_terminal_hint_amount,拖动液桶卡片时滚动鼠标滚轮调整取出量，右键可减半
+fluid_terminal_hint_sample,将液桶卡片拖到流体规则槽，可用其中的液体作为样品
 config_section_power,网络耗电
 config_section_debug,调试
 debug_show_cell_pages_name,双击存储元件时显示存储页
@@ -834,7 +849,7 @@ manual_capacity_fit,字节不足、种类达到上限或分区拒收时，元件
 manual_workbench_fit_heading,放入元件
 manual_workbench_fit,把物品或流体元件放进工作台，就能查看字节用量、已存种类、规则槽和已装模块。解锁「进阶数据管理」可领取工作台。
 manual_workbench_partition_heading,配置分区
-manual_workbench_partition,点「配置分区」，拖入样品就能创建规则。物品元件使用白名单或黑名单。流体元件每次存入都需要匹配一条配方。
+manual_workbench_partition,点「配置分区」，拖入样品就能创建规则。物品元件使用白名单或黑名单。流体规则的条件只限制写到的液体，没有条件的规则槽接收所有液体。
 manual_workbench_modules_heading,安装元件模块
 manual_workbench_modules,元件放在工作台中时，将兼容模块拖进中间的模块栏。悬停元件或查看工作台信息栏，可以看到容量上限变化。
 manual_module_types_heading,种类上限模块
@@ -873,23 +888,30 @@ manual_fluid_rules,流体规则
 manual_fluid_terminal,流体存取
 manual_fluid_assembly_heading,获取流体元件
 manual_fluid_assembly,把存储组件装进流体元件外壳，或在 Wild 的「数字存储」页签解锁「基础流体存储」领取 1k 元件。到工作台设好规则，再把元件装进已接入供电网络的驱动器。
-manual_fluid_capacity,每个装有液体的桶槽算一种。桶槽本身和其中的液体都占用字节。悬停元件可查看用量和上限。
+manual_fluid_capacity,"每个装着液体的规则槽算一种，规则槽和液体都占用字节。一个槽超过 2,000 L 时会分到多个内部液桶。悬停元件可查看用量和上限。"
 manual_fluid_modules_heading,扩槽与均分
 manual_fluid_modules,在工作台打开「模块」。种类上限模块能增加种类和规则槽上限。均分模块给每个已配置的槽分一份体积，空槽也算。超出配额的液体仍能取出。
 manual_fluid_sample_heading,用样品创建规则
-manual_fluid_sample,打开「配置分区」，把装着液体的容器拖进规则网格。工作台照样品设一条配方，容器和液体都留在原处。先设规则，元件才能接收液体。
-manual_fluid_recipe_heading,编辑配方
-manual_fluid_recipe,双击规则打开详情。倒入的液体必须和配方成分完全一致，并满足所有条件。点加号可添加成分，也可以在详情页设置终端卡片的名称和颜色。
+manual_fluid_sample,打开「配置分区」，把装着液体的容器拖进规则网格。新规则槽会给样品里的每种液体各加一条「包含」条件，详情页列出样品各成分的占比，供设置条件时参考。容器和液体都留在原处。
+manual_fluid_conditions_heading,设置条件
+manual_fluid_conditions,双击规则槽打开详情。每条条件选一种液体和一种比较方式：包含、不包含、大于、大于等于、小于、小于等于或介于，介于包含两端。没写到的液体不受限制，没有条件的槽接收所有液体。
 manual_fluid_rule_changes_heading,修改或删除规则
-manual_fluid_rule_changes,改完规则后，下次倒入就按新配方检查。桶里原有的液体照常取出。要删规则，先把对应的桶取净或排空。
+manual_fluid_rule_changes,条件互相矛盾，或各液体的最低占比加起来超过 100% 时，规则照常保存，详情页显示黄色警告，悬停可查看原因。改动只影响之后倒入的液体，液桶里已有的液体照常取出。删除规则槽前，先把它的液桶取净或排空。
+manual_fluid_rule_examples,流体规则示例
+manual_fluid_example_water_heading,只收纯水
+manual_fluid_example_water,加一条「水 大于等于 99%」。含水 99.5% 的液体可以存入。掺了 2% 酒精的水只有 98% 是水，这个槽不收，网络会另找能接收的槽。
+manual_fluid_example_range_heading,限定酒精浓度
+manual_fluid_example_range,加「酒精 介于 20% 到 40%」和「重金属 不包含」。酒精正好占 20% 或 40% 都能存入；占到 45%，或混进任何重金属，就会被拒收。其他液体不设单独限制。
+manual_fluid_example_order_heading,几个槽都能接收时
+manual_fluid_example_order,倒入时，先试已装液体的有条件槽，以及装着同样液体的无条件槽；接着是有条件的空槽，再是无条件的空槽；装着别的液体的无条件槽排在最后。同级按网格顺序。拖到液桶卡片上倒入时，只尝试那一个槽。有多个元件时，优先级高的驱动器先试；同一优先级里，网络先在各元件中找不必混合的槽，都放不下才混合。
 manual_fluid_visibility_heading,显示流体
-manual_fluid_visibility,点终端左侧的「可见类型」，勾选「流体」。每个装着液体的桶在网格里各有一张卡片。
+manual_fluid_visibility,点终端左侧的「可见类型」，勾选「流体」。每个装着液体的规则槽有一张卡片。搜索框可按卡片名称或液体名称查找，支持拼音；输入 @流体 或 @液体 只显示流体。鼠标停在卡片上时，旁边的淡蓝色面板会列出规则条件、警告、位置和容量。
 manual_fluid_pour_heading,倒入液体
 manual_fluid_pour,把装液容器拖到终端网格上，滚轮调量，再按右键倒入。指针对着哪张液桶卡片，就只尝试往那个桶倒。在网格的其他位置松开左键会把容器当物品存入。
 manual_fluid_fill_heading,装到容器里
 manual_fluid_fill,把液桶卡片拖到自己的容器上，拖动时可以用滚轮调量。也可以把容器拖到卡片上，再松开左键装液。
 manual_fluid_drain_heading,排空液桶
-manual_fluid_drain,只选液桶卡片，再点右侧的「排空」。排出的液体无法恢复。总量超过 1 L 时，按住确认按钮直到进度条填满。
+manual_fluid_drain,只选液桶卡片，再点右侧的「排空」。选中的液桶会立即排空，液体无法找回。
 manual_terminal_deposit_heading,存入物品
 manual_terminal_deposit,把自己的物品拖到终端网格，或把模块拖到终端图标上存入网络。要安装模块，请把它拖进「模块」面板的槽位。存不进去的物品留在原处。一整堆算一件。
 manual_terminal_withdraw_heading,取出物品
@@ -1064,20 +1086,16 @@ key_types_items_fluids,物品和流体
 terminal_button_key_types_tip,可见类型: {0}
 terminal_key_types_title,可见类型
 terminal_key_types_install_fluid_cell,在联网的驱动器中装入流体存储元件，即可在这里显示流体。
-fluid_drain_tip,排空选中的液桶
-fluid_drain_title,排空液桶
+fluid_drain_tip,立即排空选中的液桶。液体会被销毁，无法找回。
+fluid_search_type,流体
+fluid_search_type_liquid,液体
 fluid_drain_nothing,选中的液桶都是空的。
-fluid_drain_total,共 {0} 个液桶，{1}。
-fluid_drain_hold,按住排空
-fluid_drain_confirm,排空
-fluid_drain_hold_hint,液体超过 1 L，按住按钮直到进度条走满。排空的液体无法找回。
-fluid_drain_hint,排空的液体无法找回。
-fluid_drain_part,{0} {1}%
-fluid_drain_line,{0}: {1}，{2}
-fluid_drain_done,已排空 {0} 个液桶。
-fluid_drain_partial,已排空 {0} 个液桶，{1} 个未能排空。
-fluid_drop_left,左键：{0}
-fluid_drop_right,右键：{0}
+fluid_drain_done,已排空选中的液桶。
+fluid_drain_partial,有液桶未能排空，请重试。
+fluid_drain_busy,终端正在处理另一项液体操作，这次没有排空任何液桶。请稍后再点一次。
+fluid_drain_protected,有液桶无法确认是否已排空，所在元件已进入保护状态。
+terminal_drop_left,左键：{0}
+terminal_drop_right,右键：{0}
 fluid_drop_deposit,倒入 {0}。已选 {1}，最多可倒入 {2}。
 fluid_drop_fill,装入 {0}。已选 {1}，最多可装入 {2}。
 fluid_drop_dilution,{0} 的占比会从 {1}% 变为 {2}%。
@@ -1085,7 +1103,6 @@ fluid_drop_group,依次倒入 {0} 个容器。
 fluid_drop_top_up,从此桶装入 {0}。
 fluid_container_none,这件物品里没有可存储的液体。
 fluid_container_not_owned,这个容器不属于你。
-fluid_container_filter,装有滤网的容器不能用于存取。
 fluid_container_wine,酒瓶不能用于存取。
 fluid_container_dropper,滴管不能用于存取。
 fluid_container_pipette,移液管不能用于存取。
@@ -1095,7 +1112,7 @@ fluid_reason_mismatch,没有规则接受这种混合液。
 fluid_reason_capacity,元件容量已满。
 fluid_reason_type_limit,没有空余的规则槽。
 fluid_reason_distribution_quota,此槽已达到均分配额。
-fluid_reason_bucket_full,液桶已满。
+fluid_reason_bucket_full,内部液桶无法扩容，液体没有移动。
 fluid_reason_read_only,这个元件只能取出液体。
 fluid_reason_empty,液桶是空的。
 fluid_reason_gone,液桶已经不存在。
@@ -1118,10 +1135,15 @@ fluid_tooltip_claimed,标注纯度: {0}%
 fluid_entry_place,位置
 fluid_entry_drive,驱动器: {0}
 fluid_entry_bay,仓位: {0}
+fluid_entry_buckets,内部液桶: {0} 个
 fluid_entry_slot,规则槽: {0}
-fluid_condition_contains,包含
-fluid_condition_above,高于
-fluid_condition_below,低于
+fluid_badge,流体
+fluid_details_title,流体详情
+fluid_details_rules,规则条件
+fluid_details_any,接收所有液体
+fluid_details_warnings,规则警告
+fluid_details_line,{0}
+fluid_details_capacity,容量: {0} / {1}
 fluid_partition_title,流体规则
 fluid_partition_used,{0}/{1} 个规则槽
 fluid_partition_empty,还没有规则槽。
@@ -1136,12 +1158,16 @@ fluid_partition_empty_sample,样品里没有液体。
 fluid_partition_full,规则槽已用完。
 fluid_partition_holds_liquid,这个规则槽的液桶里有液体，不能删除。
 fluid_partition_kept,{0} 个规则槽的液桶里还有液体，已保留。
-fluid_partition_invalid,输入的值无效。
+fluid_partition_invalid,输入的值无效。占比要在 0 到 100 之间。
 fluid_partition_conditions,条件
-fluid_partition_add_condition,选择要加入配方的液体。每种液体都会添加一条「包含」条件。
+fluid_partition_add_condition,选择要设条件的液体。每种液体先加一条「包含」条件，再按需改成别的比较方式。
 fluid_partition_add_liquids_confirm,加入 {0} 种液体
 fluid_partition_remove_condition,删除条件
-fluid_partition_infeasible,没有液体能同时满足这些条件。
+fluid_partition_infeasible,没有液体能满足这些条件。规则照常保存，悬停查看原因。
+fluid_partition_any,没有条件：接收所有液体。
+fluid_partition_issue_conflict,{0} 的条件互相矛盾。
+fluid_partition_issue_minimums,各液体要求的最低占比加起来超过 100%。
+fluid_partition_sample,样品成分：{0}
 fluid_partition_stored,已存储: {0}
 fluid_partition_locked,清空液桶后才能删除这个规则槽。改动只影响之后倒入的液体，已存液体仍可取出。
 fluid_partition_names,名称

@@ -407,7 +407,7 @@ internal sealed partial class StorageTerminalView
                 {
                     if (!pictures.TryGetValue(entry.Key, out picture))
                     {
-                        if (entry.Key is not ItemKey item) picture = KeyRendering.Picture(entry);
+                        if (KeyType.Items().TryCast<ItemKey>(entry.Key) is not { } item) picture = KeyRendering.Picture(entry);
                         else if (TerminalPictures.TryGet(item, out picture)) keptCount++;
                         else
                         {
@@ -465,7 +465,7 @@ internal sealed partial class StorageTerminalView
             _pipelineRevision = pipelineRevision;
             _filterRevision = filterRevision;
             _searchRevision = searchRevision;
-            _hoverPanels = null;
+            _hoverContent = null;
             _storageUnavailable = snapshot.StorageUnavailable;
             _inventory = read;
             _loadingInventory = null;

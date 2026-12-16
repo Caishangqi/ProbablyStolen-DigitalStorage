@@ -153,7 +153,7 @@ public sealed class StoragePresentationPipelineTests
             ("lost", new FakeContributor(4, "nobody", "lost"))
         }, new[] { info, details }, log.Add);
 
-        var panels = pipeline.Tooltip(DisplayEntry.Single(Apple), Context());
+        var panels = pipeline.Tooltip(DisplayEntry.Single(Apple), Context()).Panels;
 
         Assert.That(panels.Select(panel => panel.Definition), Is.EqualTo(new[] { details, info }));
         Assert.That(panels[1].Lines.Select(line => line.TextKey), Is.EqualTo(new[] { "second", "third" }));
@@ -168,8 +168,45 @@ public sealed class StoragePresentationPipelineTests
         var pipeline = TestPipelines.Named(new (string, IStorageStage)[] { ("a", new FakeContributor(0, "info", "line")) },
             new[] { new TooltipPanelDefinition("info", 10), new TooltipPanelDefinition("quiet", 20) });
 
-        Assert.That(pipeline.Tooltip(DisplayEntry.Single(Apple), Context()).Select(panel => panel.Definition.Id),
+        Assert.That(pipeline.Tooltip(DisplayEntry.Single(Apple), Context()).Panels.Select(panel => panel.Definition.Id),
             Is.EqualTo(new[] { "info" }));
+    }
+
+    [Test]
+    public void Tooltip_BadgesAreRegisteredOnceAndOrderedWithoutPanels()
+    {
+        var log = new List<string>();
+        var fluid = new TooltipBadgeDefinition("fluid", 5, "fluid_badge", 0x2B6F8F, 0x9FDBFF);
+        var rare = new TooltipBadgeDefinition("rare", 1, "rare_badge", 0x553A85, 0xC3A6FF);
+        var pipeline = TestPipelines.Named(new (string, IStorageStage)[]
+        {
+            ("a", new BadgeContributor(0, "fluid", "lost", "fluid")), ("b", new BadgeContributor(1, "rare")),
+        }, log: log.Add, badges: new[] { fluid, rare });
+
+        var tooltip = pipeline.Tooltip(DisplayEntry.Single(Apple), Context());
+
+        Assert.That(tooltip.Badges, Is.EqualTo(new[] { rare, fluid }));
+        Assert.That(tooltip.Panels, Is.Empty);
+        Assert.That(tooltip.IsEmpty, Is.False);
+        Assert.That(log, Is.EqualTo(new[] { "storage_pipeline skipped=tooltip id=a badge=lost reason=unknown_badge" }));
+    }
+
+    [Test]
+    public void Tooltip_WithoutLinesOrBadgesIsEmpty()
+    {
+        var pipeline = TestPipelines.Named(Array.Empty<(string, IStorageStage)>());
+
+        Assert.That(pipeline.Tooltip(DisplayEntry.Single(Apple), Context()), Is.SameAs(TerminalTooltip.Empty));
+    }
+
+    [Test]
+    public void BadgeDefinition_RejectsMissingTextAndBadColors()
+    {
+        Assert.Throws<ArgumentException>((Action)(() => _ = new TooltipBadgeDefinition("", 0, "k", 0, 0)));
+        Assert.Throws<ArgumentException>((Action)(() => _ = new TooltipBadgeDefinition("b", 0, "", 0, 0)));
+        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _ = new TooltipBadgeDefinition("b", 0, "k", -1, 0)));
+        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _ = new TooltipBadgeDefinition("b", 0, "k", 0, 0x1000000)));
+        Assert.That(new TooltipBadgeDefinition("b", 0, "k", 0, 0).TextRgb, Is.EqualTo(0xFFFFFF));
     }
 
     [Test]
@@ -243,7 +280,7 @@ public sealed class StoragePresentationPipelineTests
         var broken = new CountingProvider("broken", UiActionScope.AllViews) { FailAttach = true };
         var noisy = new CountingProvider("noisy", UiActionScope.AllViews) { FailDispose = true };
         var pipeline = new StoragePresentationPipeline(new IStorageStageProvider[] { broken, noisy },
-            Array.Empty<TooltipPanelDefinition>(), TestPipelines.SameView, log.Add);
+            Array.Empty<TooltipPanelDefinition>(), Array.Empty<TooltipBadgeDefinition>(), TestPipelines.SameView, log.Add);
 
         pipeline.Attach(TerminalRegistry.StorageTerminalName);
         Assert.That(Attached(pipeline), Is.EqualTo(new[] { "noisy" }));
@@ -259,7 +296,7 @@ public sealed class StoragePresentationPipelineTests
     {
         var provider = new CountingProvider("kept", UiActionScope.AllViews);
         var pipeline = new StoragePresentationPipeline(new IStorageStageProvider[] { provider },
-            Array.Empty<TooltipPanelDefinition>(), TestPipelines.SameView, _ => { });
+            Array.Empty<TooltipPanelDefinition>(), Array.Empty<TooltipBadgeDefinition>(), TestPipelines.SameView, _ => { });
         pipeline.Attach(TerminalRegistry.StorageTerminalName);
         provider.Last!.State = "chosen";
 
@@ -307,11 +344,16 @@ public sealed class StoragePresentationPipelineTests
         Assert.That(registry.AddTooltipPanel(new TooltipPanelDefinition("info", 10)), Is.True);
         Assert.That(registry.AddTooltipPanel(new TooltipPanelDefinition("info", 5)), Is.False);
         Assert.That(registry.TooltipPanels.Select(panel => panel.Id), Is.EqualTo(new[] { "info" }));
+        Assert.That(registry.AddTooltipBadge(new TooltipBadgeDefinition("fluid", 0, "fluid_badge", 0, 0)), Is.True);
+        Assert.That(registry.AddTooltipBadge(new TooltipBadgeDefinition("fluid", 1, "other", 0, 0)), Is.False);
+        Assert.That(log.Last(), Is.EqualTo("terminal_registry refused=tooltip_badge id=fluid reason=duplicate"));
+        Assert.That(registry.TooltipBadges.Select(badge => badge.TextKey), Is.EqualTo(new[] { "fluid_badge" }));
         Assert.That(registry.StorageStages.Select(stage => stage.Id), Is.EqualTo(new[] { "x" }));
         registry.Freeze();
         Assert.Throws<InvalidOperationException>(new Action(() => registry.AddStorageStage(
             StorageStages.Shared("z", UiActionScope.AllViews, new FakeDecorator(0)))));
         Assert.Throws<InvalidOperationException>(new Action(() => registry.AddTooltipPanel(new TooltipPanelDefinition("late", 0))));
+        Assert.Throws<InvalidOperationException>(new Action(() => registry.AddTooltipBadge(new TooltipBadgeDefinition("late", 0, "k", 0, 0))));
         var pipeline = registry.CreateStoragePipeline(_ => { });
         Assert.That(pipeline.ActiveProjection(Context()), Is.Null, "Nothing runs before a view attaches the stages.");
         pipeline.Attach(TerminalRegistry.StorageTerminalName);
@@ -377,6 +419,24 @@ public sealed class StoragePresentationPipelineTests
         {
             if (_decorations == null) throw new InvalidOperationException();
             foreach (var decoration in _decorations) sink.Add(decoration.OverlayKey, decoration.TintRgb);
+        }
+    }
+
+    private sealed class BadgeContributor : FakeStage, ITooltipStage
+    {
+        private readonly string[] _badges;
+
+        internal BadgeContributor(int order, params string[] badges) : base(true)
+        {
+            Order = order;
+            _badges = badges;
+        }
+
+        public int Order { get; }
+
+        public void Contribute(DisplayEntry entry, TerminalContext context, EntryAttributes attributes, EntryTooltipSink sink)
+        {
+            foreach (var badge in _badges) sink.Badge(badge);
         }
     }
 

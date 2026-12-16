@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Api;
 using ProbablyStolen.DigitalStorage.Api.Client;
+using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Api.Content;
 using ProbablyStolen.DigitalStorage.Client.Initialization;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
@@ -209,7 +210,7 @@ public sealed class PlatformComposition : IDisposable
             });
         var logs = new PlatformLogs(diagnosticLogger, categories);
         var buttonIcons = new ButtonIcons(logs.Ui.Sink(LogVerbosity.Error, "button_icons_failed"));
-        KeyRendering.Register(new FluidKeyRenderer(buttonIcons.Overlay));
+        KeyRendering.Register(KeyType.Fluids(), new FluidKeyRenderer(buttonIcons.Overlay));
         var appearance = new ItemAppearance(identity!);
         var componentDefinition = new StorageComponent();
         var recipe = new StorageCellDisassemblyRecipe(componentDefinition);

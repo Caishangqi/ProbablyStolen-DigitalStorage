@@ -13,8 +13,8 @@ using ProbablyStolen.DigitalStorage.Common.Ports;
 namespace ProbablyStolen.DigitalStorage.Common.Application.Storage;
 
 /// <summary>
-/// One fluid storage cell: rule slots, each with at most one internal bucket. Billing charges a type cost per slot that
-/// holds liquid plus one byte per 100 mL of the cell total. Every operation reads the buckets again through
+/// One fluid storage cell: rule slots, each with as many internal buckets as its liquid needs. Billing charges a type
+/// cost per slot that holds liquid plus one byte per 100 mL of the cell total. Every operation reads the buckets again through
 /// <see cref="IFluidBucketPort"/>; amounts are never kept between calls.
 /// </summary>
 public sealed class FluidCellInventory : IStorageCell, IFluidStorage
@@ -81,12 +81,12 @@ public sealed class FluidCellInventory : IStorageCell, IFluidStorage
     {
         if (what == null) throw new ArgumentNullException(nameof(what));
         if (_state == CellWriteState.ExtractOnly) return false;
-        return TryReadAll()?.Any(slot => !slot.Contents.IsEmpty && FluidRuleMatcher.Accepts(slot.Rule, what)) == true;
+        return TryReadAll()?.Any(slot => FluidRuleMatcher.Accepts(slot.Rule, what) && IsPreferred(slot, what)) == true;
     }
 
     /// <inheritdoc />
-    public FluidInsertResult Insert(FluidMixture offered, long maxAmount, FluidSlotRef? target, Actionable mode,
-        IActionSource source)
+    public FluidInsertResult Insert(FluidMixture offered, long maxAmount, FluidSlotRef? target, bool mayMix,
+        Actionable mode, IActionSource source)
     {
         if (offered == null) throw new ArgumentNullException(nameof(offered));
         if (maxAmount <= 0) throw new ArgumentOutOfRangeException(nameof(maxAmount), maxAmount, "Insert at least one microlitre.");
@@ -98,7 +98,7 @@ public sealed class FluidCellInventory : IStorageCell, IFluidStorage
         if (target is { } wanted && read.All(slot => slot.Rule.SlotId != wanted.SlotId))
             return FluidInsertResult.Nothing(target, FluidStoreReason.UnknownSlot);
 
-        var candidates = Candidates(read, offered, target);
+        var candidates = Candidates(read, offered, target, mayMix);
         if (candidates.Count == 0) return FluidInsertResult.Nothing(target, FluidStoreReason.Mismatch);
 
         var filled = Filled(read);
@@ -133,47 +133,20 @@ public sealed class FluidCellInventory : IStorageCell, IFluidStorage
         if (source == null) throw new ArgumentNullException(nameof(source));
         if (_partition.Find(slot.SlotId) == null) return FluidExtractResult.Nothing(FluidStoreReason.UnknownSlot);
 
-        IFluidEndpoint? endpoint;
-        FluidMixture contents;
-        try
-        {
-            if (!_buckets.TryOpen(slot, out endpoint)) return FluidExtractResult.Nothing(FluidStoreReason.Uncertain);
-            contents = endpoint?.Read() ?? FluidMixture.Empty;
-        }
-        catch (Exception)
-        {
-            return FluidExtractResult.Nothing(FluidStoreReason.Uncertain);
-        }
-        if (endpoint == null || contents.IsEmpty) return FluidExtractResult.Nothing(FluidStoreReason.Empty);
+        var buckets = FluidSlotBuckets.TryOpen(_buckets, slot);
+        if (buckets == null) return FluidExtractResult.Nothing(FluidStoreReason.Uncertain);
+        var contents = buckets.Contents;
+        if (contents.IsEmpty) return FluidExtractResult.Nothing(FluidStoreReason.Empty);
 
         var moved = FluidSplitter.Take(contents, amount);
         var reason = amount > contents.Total ? FluidStoreReason.Empty : FluidStoreReason.None;
         if (mode == Actionable.Simulate) return new FluidExtractResult(moved, reason);
 
         var left = contents.Minus(moved);
-        var next = left.IsEmpty ? FluidMixture.Empty : left;
-        switch (WriteLiquid(endpoint, next))
-        {
-            case FluidWriteOutcome.Refused:
-                return FluidExtractResult.Nothing(FluidStoreReason.Refused);
-            case FluidWriteOutcome.Mismatch:
-                return FluidExtractResult.Nothing(FluidStoreReason.Uncertain, liquidWriteUncertain: true);
-        }
-
-        if (next.IsEmpty)
-        {
-            // Keep delivering the confirmed extraction even when release fails after the liquid is gone.
-            try
-            {
-                if (!endpoint.Read().IsEmpty || _buckets.ReleaseBucket(slot) == FluidPortOutcome.Uncertain)
-                    return new FluidExtractResult(moved, FluidStoreReason.Uncertain);
-            }
-            catch (Exception)
-            {
-                return new FluidExtractResult(moved, FluidStoreReason.Uncertain);
-            }
-        }
-        return new FluidExtractResult(moved, reason);
+        var write = buckets.Store(left.IsEmpty ? FluidMixture.Empty : left);
+        // Keep delivering a confirmed extraction even when an emptied bucket could not be released.
+        if (write.Stored) return new FluidExtractResult(moved, write.Reason == FluidStoreReason.None ? reason : write.Reason);
+        return FluidExtractResult.Nothing(write.Reason, write.LiquidUncertain, write.CellChanged);
     }
 
     /// <inheritdoc />
@@ -181,7 +154,7 @@ public sealed class FluidCellInventory : IStorageCell, IFluidStorage
     {
         if (output == null) throw new ArgumentNullException(nameof(output));
         foreach (var slot in (TryReadAll() ?? Array.Empty<SlotRead>()).Where(slot => !slot.Contents.IsEmpty))
-            output.Add(new FluidBucketView(slot.Rule, slot.Contents, slot.Capacity));
+            output.Add(new FluidBucketView(slot.Rule, slot.Contents, slot.Capacity, slot.Buckets));
     }
 
     /// <inheritdoc />
@@ -190,124 +163,59 @@ public sealed class FluidCellInventory : IStorageCell, IFluidStorage
     private FluidInsertResult InsertInto(SlotRead slot, FluidSlotRef slotRef, FluidMixture offered, long amount,
         FluidStoreReason reason)
     {
-        IFluidEndpoint? endpoint;
-        FluidMixture current;
-        var bound = false;
-        var cellChanged = false;
-        try
-        {
-            // The bulk snapshot is for reads only. Resolve the target against the live bindings before writing.
-            if (!_buckets.TryOpen(slotRef, out endpoint) || (endpoint != null) != slot.IsBound)
-                return FluidInsertResult.Nothing(slotRef, FluidStoreReason.Uncertain);
-            if (endpoint == null)
-            {
-                var outcome = _buckets.BindSpare(slotRef);
-                if (outcome == FluidPortOutcome.NoSpare)
-                {
-                    outcome = _buckets.AllocateBucket(slotRef);
-                    cellChanged = outcome == FluidPortOutcome.Done;
-                }
-                if (outcome != FluidPortOutcome.Done) return FluidInsertResult.Nothing(slotRef, PortReason(outcome));
-                bound = true;
-                if (!_buckets.TryOpen(slotRef, out endpoint) || endpoint == null)
-                    return FluidInsertResult.Nothing(slotRef, FluidStoreReason.Uncertain);
-            }
-
-            current = endpoint.Read();
-            if (!current.Equals(slot.Contents)) return FluidInsertResult.Nothing(slotRef, FluidStoreReason.Uncertain);
-            var after = checked(current.Total + amount);
-            if (after > endpoint.GetCapacity())
-            {
-                var grown = _buckets.EnsureCapacity(slotRef, FluidBucketCapacity.StepFor(after));
-                if (grown == FluidPortOutcome.Uncertain || !_buckets.TryOpen(slotRef, out endpoint) || endpoint == null ||
-                    !endpoint.Read().Equals(current)) return FluidInsertResult.Nothing(slotRef, FluidStoreReason.Uncertain);
-                cellChanged |= grown == FluidPortOutcome.Done;
-                var fits = Math.Max(0, endpoint.GetCapacity() - current.Total);
-                if (fits < amount)
-                {
-                    amount = fits;
-                    reason = FluidStoreReason.BucketFull;
-                }
-
-                if (amount == 0) return Abandon(slotRef, endpoint, bound, cellChanged, FluidStoreReason.BucketFull);
-            }
-        }
-        catch (Exception)
-        {
-            // A setup failure can affect the record, but the source liquid has not reached a bucket.
+        // The bulk snapshot is for reads only. Resolve the target against the live bindings before writing.
+        var buckets = FluidSlotBuckets.TryOpen(_buckets, slotRef);
+        if (buckets == null || buckets.Count != slot.Buckets || !buckets.Contents.Equals(slot.Contents))
             return FluidInsertResult.Nothing(slotRef, FluidStoreReason.Uncertain);
-        }
 
+        var current = buckets.Contents;
         var moved = FluidSplitter.Take(offered, amount);
         var next = current.Plus(moved)
             .WithTemperature(FluidTemperature.Mix(current, moved))
             .WithLabels(FluidLabelRules.OnReceive(current.Labels, current.IsEmpty, offered.Labels));
-        return WriteLiquid(endpoint, next) switch
-        {
-            FluidWriteOutcome.Written => new FluidInsertResult(moved, slotRef, reason, cellChanged: true),
-            FluidWriteOutcome.Refused => Abandon(slotRef, endpoint, bound, cellChanged, FluidStoreReason.Refused),
-            _ => FluidInsertResult.Nothing(slotRef, FluidStoreReason.Uncertain, liquidWriteUncertain: true)
-        };
+        var write = buckets.Store(next);
+        if (write.Stored)
+            return new FluidInsertResult(moved, slotRef, write.Reason == FluidStoreReason.None ? reason : write.Reason, cellChanged: true);
+        return FluidInsertResult.Nothing(slotRef, write.Reason, write.LiquidUncertain, write.CellChanged);
     }
 
-    private static FluidWriteOutcome WriteLiquid(IFluidEndpoint endpoint, FluidMixture next)
-    {
-        try
-        {
-            return endpoint.Write(next);
-        }
-        catch (Exception)
-        {
-            return FluidWriteOutcome.Mismatch;
-        }
-    }
-
-    // A bucket bound for this insertion goes back once it reads back empty, so a refused first fill does not leave
-    // the slot holding an empty bucket.
-    private FluidInsertResult Abandon(FluidSlotRef slotRef, IFluidEndpoint endpoint, bool bound, bool cellChanged,
-        FluidStoreReason reason)
-    {
-        try
-        {
-            if (!bound || (endpoint.Read().IsEmpty && _buckets.ReleaseBucket(slotRef) == FluidPortOutcome.Done))
-                return FluidInsertResult.Nothing(slotRef, reason, cellChanged: cellChanged);
-        }
-        catch (Exception)
-        {
-            // The liquid write was refused. An unverified structural change still requires protection.
-        }
-        return FluidInsertResult.Nothing(slotRef, FluidStoreReason.Uncertain);
-    }
-
-    private static FluidStoreReason PortReason(FluidPortOutcome outcome) => outcome switch
-    {
-        FluidPortOutcome.Uncertain => FluidStoreReason.Uncertain,
-        FluidPortOutcome.NoSpare => FluidStoreReason.TypeLimit,
-        _ => FluidStoreReason.Refused
-    };
-
-    // Room in one slot: the cell's bytes, the type cost of a first fill and the largest bucket all bound it.
+    // Room in one slot: the cell's bytes, the type cost of a first fill and the equal distribution quota bound it.
     private (long Room, FluidStoreReason Limit) Room(SlotRead slot, int filled, long volume)
     {
         var isNew = slot.Contents.IsEmpty;
         if (isNew && (filled >= GetTotalTypes() || _usage.UsedBytes(filled + 1, volume, GetTotalTypes()) > _usage.GetBytes()))
             return (0, FluidStoreReason.TypeLimit);
         var byBytes = _usage.FreeMicrolitres(filled, volume, isNew, GetTotalTypes());
-        var byBucket = Math.Max(0, FluidBucketCapacity.SafeMaximum - slot.Contents.Total);
         var byQuota = Math.Max(0, _slotQuota - slot.Contents.Total);
-        if (byQuota < Math.Min(byBytes, byBucket)) return (byQuota, FluidStoreReason.DistributionQuota);
-        return byBucket < byBytes ? (byBucket, FluidStoreReason.BucketFull) : (byBytes, FluidStoreReason.Capacity);
+        return byQuota < byBytes ? (byQuota, FluidStoreReason.DistributionQuota) : (byBytes, FluidStoreReason.Capacity);
     }
 
-    // Slots that already hold liquid come first, then empty ones, each in panel order; a target narrows it to one.
-    private static List<SlotRead> Candidates(IReadOnlyList<SlotRead> read, FluidMixture offered, FluidSlotRef? target)
+    // Preferred slots come first, filled before empty. A slot without conditions that holds other liquids is last, so
+    // liquids only mix there when nothing else has room. Panel order breaks ties; a target narrows it to one slot,
+    // which the player chose, so it may mix.
+    private static List<SlotRead> Candidates(IReadOnlyList<SlotRead> read, FluidMixture offered, FluidSlotRef? target,
+        bool mayMix) => read
+        .Where(slot => target == null || slot.Rule.SlotId == target.Value.SlotId)
+        .Where(slot => FluidRuleMatcher.Accepts(slot.Rule, offered))
+        .Select((slot, order) => (Slot: slot, Rank: Rank(slot, offered), Order: order))
+        .Where(entry => mayMix || target != null || entry.Rank != MixingRank)
+        .OrderBy(entry => entry.Rank)
+        .ThenBy(entry => entry.Order)
+        .Select(entry => entry.Slot)
+        .ToList();
+
+    private const int MixingRank = 3;
+
+    private static int Rank(SlotRead slot, FluidMixture offered)
     {
-        var matching = read
-            .Where(slot => target == null || slot.Rule.SlotId == target.Value.SlotId)
-            .Where(slot => FluidRuleMatcher.Accepts(slot.Rule, offered))
-            .ToList();
-        return matching.Where(slot => !slot.Contents.IsEmpty).Concat(matching.Where(slot => slot.Contents.IsEmpty)).ToList();
+        if (IsPreferred(slot, offered)) return slot.Contents.IsEmpty ? 1 : 0;
+        return slot.Contents.IsEmpty ? 2 : MixingRank;
     }
+
+    // A slot whose conditions name what it takes is preferred for every batch it accepts; one without conditions only
+    // when it already holds the same liquids as the batch.
+    private static bool IsPreferred(SlotRead slot, FluidMixture offered) =>
+        slot.Rule.IsPartitioned || !slot.Contents.IsEmpty && slot.Contents.SameLiquids(offered);
 
     private IReadOnlyList<SlotRead> ReadAll() => TryReadAll() ?? throw new InvalidOperationException("Fluid bindings could not be read.");
 
@@ -315,11 +223,12 @@ public sealed class FluidCellInventory : IStorageCell, IFluidStorage
     {
         try
         {
-            if (!_buckets.TryOpenSnapshot(out var endpoints)) return null;
+            if (!_buckets.TryOpenSnapshot(out var snapshot)) return null;
             return _partition.Slots.Select(rule =>
             {
-                endpoints.TryGetValue(rule.SlotId, out var endpoint);
-                return new SlotRead(rule, endpoint != null, endpoint?.Read() ?? FluidMixture.Empty, endpoint?.GetCapacity() ?? 0);
+                var buckets = snapshot.TryGetValue(rule.SlotId, out var bound) ? bound : Array.Empty<IFluidEndpoint>();
+                return new SlotRead(rule, buckets.Count, FluidBucketSplit.Combine(buckets.Select(bucket => bucket.Read())),
+                    buckets.Aggregate(0L, (sum, bucket) => checked(sum + bucket.GetCapacity())));
             }).ToArray();
         }
         catch (Exception)
@@ -334,16 +243,16 @@ public sealed class FluidCellInventory : IStorageCell, IFluidStorage
 
     private sealed class SlotRead
     {
-        internal SlotRead(FluidRuleSlot rule, bool isBound, FluidMixture contents, long capacity)
+        internal SlotRead(FluidRuleSlot rule, int buckets, FluidMixture contents, long capacity)
         {
             Rule = rule;
-            IsBound = isBound;
+            Buckets = buckets;
             Contents = contents;
             Capacity = capacity;
         }
 
         internal FluidRuleSlot Rule { get; }
-        internal bool IsBound { get; }
+        internal int Buckets { get; }
         internal FluidMixture Contents { get; }
         internal long Capacity { get; }
     }

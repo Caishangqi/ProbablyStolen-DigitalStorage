@@ -14,9 +14,9 @@ namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 
 /// <summary>
 /// The internal buckets of one fluid cell. Each bucket is the only item on its own locked bucket page, and the
-/// <see cref="FluidCellTags.BindingsTag"/> tag names the page of each filled slot and of the one spare. A step that
-/// cannot be confirmed reports <see cref="FluidPortOutcome.Uncertain"/>; the caller then protects the cell, and nothing
-/// here rewrites unverified contents.
+/// <see cref="FluidCellTags.BindingsTag"/> tag names the pages of each filled slot, in order, and of the one spare. A
+/// step that cannot be confirmed reports <see cref="FluidPortOutcome.Uncertain"/>; the caller then protects the cell,
+/// and nothing here rewrites unverified contents.
 /// </summary>
 internal sealed class FluidBucketPort : IFluidBucketPort
 {
@@ -32,26 +32,34 @@ internal sealed class FluidBucketPort : IFluidBucketPort
     }
 
     /// <inheritdoc />
-    public bool TryOpen(FluidSlotRef slot, out IFluidEndpoint? endpoint)
+    public bool TryOpen(FluidSlotRef slot, out IReadOnlyList<IFluidEndpoint> buckets)
     {
-        endpoint = null;
-        if (!FluidCellTags.TryReadBindings(_cell, out var binding)) return false;
-        if (binding!.PageOf(slot.SlotId) is not { } page) return true;
-        if (BucketOn(_cell, page) is not { } bucket || NativeLiquid.HasUnknownLiquid(bucket)) return false;
-        endpoint = new FluidBucketEndpoint(bucket);
-        return true;
+        buckets = Array.Empty<IFluidEndpoint>();
+        return FluidCellTags.TryReadBindings(_cell, out var binding) && TryOpenPages(binding!.PagesOf(slot.SlotId), out buckets);
     }
 
     /// <inheritdoc />
-    public bool TryOpenSnapshot(out IReadOnlyDictionary<int, IFluidEndpoint> endpoints)
+    public bool TryOpenSnapshot(out IReadOnlyDictionary<int, IReadOnlyList<IFluidEndpoint>> buckets)
     {
-        var snapshot = new Dictionary<int, IFluidEndpoint>();
-        endpoints = snapshot;
+        var snapshot = new Dictionary<int, IReadOnlyList<IFluidEndpoint>>();
+        buckets = snapshot;
         if (!FluidCellTags.TryReadBindings(_cell, out var binding)) return false;
-        foreach (var (slotId, page) in binding!.SlotPages)
+        foreach (var (slotId, pages) in binding!.SlotPages)
         {
-            if (BucketOn(_cell, page) is not { } bucket || NativeLiquid.HasUnknownLiquid(bucket)) return false;
-            snapshot.Add(slotId, new FluidBucketEndpoint(bucket));
+            if (!TryOpenPages(pages, out var opened)) return false;
+            snapshot.Add(slotId, opened);
+        }
+        return true;
+    }
+
+    private bool TryOpenPages(IReadOnlyList<int> pages, out IReadOnlyList<IFluidEndpoint> buckets)
+    {
+        var opened = new IFluidEndpoint[pages.Count];
+        buckets = opened;
+        for (var index = 0; index < pages.Count; index++)
+        {
+            if (BucketOn(_cell, pages[index]) is not { } bucket || NativeLiquid.HasUnknownLiquid(bucket)) return false;
+            opened[index] = new FluidBucketEndpoint(bucket);
         }
         return true;
     }
@@ -61,7 +69,6 @@ internal sealed class FluidBucketPort : IFluidBucketPort
     {
         if (!FluidCellTags.TryReadBindings(_cell, out var binding)) return FluidPortOutcome.Uncertain;
         if (binding!.SparePage is not { } spare) return FluidPortOutcome.NoSpare;
-        if (binding.PageOf(slot.SlotId) != null) return FluidPortOutcome.Refused;
         if (BucketOn(_cell, spare) is not { } bucket || !IsKnownEmpty(bucket)) return FluidPortOutcome.Uncertain;
         var next = binding.BindSpare(slot.SlotId);
         if (!next.TryFormat(out _)) return FluidPortOutcome.Refused;
@@ -74,10 +81,9 @@ internal sealed class FluidBucketPort : IFluidBucketPort
     {
         if (!FluidCellTags.TryReadBindings(_cell, out var binding) || !CellTags.TryReadLayout(_cell, out var layout))
             return FluidPortOutcome.Uncertain;
-        if (binding!.PageOf(slot.SlotId) != null) return FluidPortOutcome.Refused;
 
         var pageIndex = layout!.Pages.Count;
-        var next = binding.Bind(slot.SlotId, pageIndex);
+        var next = binding!.Bind(slot.SlotId, pageIndex);
         if (!next.TryFormat(out _)) return FluidPortOutcome.Refused;
 
         GameItem bucket;
@@ -184,11 +190,13 @@ internal sealed class FluidBucketPort : IFluidBucketPort
         !NativeLiquid.HasUnknownLiquid(bucket) && NativeLiquid.Read(bucket).IsEmpty;
 
     /// <inheritdoc />
-    public FluidPortOutcome EnsureCapacity(FluidSlotRef slot, long capacityMicroliters)
+    public FluidPortOutcome EnsureCapacity(FluidSlotRef slot, int bucketIndex, long capacityMicroliters)
     {
         if (capacityMicroliters <= 0 || capacityMicroliters > FluidBucketCapacity.SafeMaximum) return FluidPortOutcome.Refused;
-        if (!FluidCellTags.TryReadBindings(_cell, out var binding) || binding!.PageOf(slot.SlotId) is not { } page ||
-            BucketOn(_cell, page) is not { } bucket) return FluidPortOutcome.Uncertain;
+        if (!FluidCellTags.TryReadBindings(_cell, out var binding)) return FluidPortOutcome.Uncertain;
+        var pages = binding!.PagesOf(slot.SlotId);
+        if (bucketIndex < 0 || bucketIndex >= pages.Count) return FluidPortOutcome.Refused;
+        if (BucketOn(_cell, pages[bucketIndex]) is not { } bucket) return FluidPortOutcome.Uncertain;
         var before = NativeLiquid.Capacity(bucket);
         if (before >= capacityMicroliters) return FluidPortOutcome.Done;
         // Only the capacity tag changes; the bucket and its liquid stay where they are.
@@ -200,8 +208,9 @@ internal sealed class FluidBucketPort : IFluidBucketPort
     public FluidPortOutcome ReleaseBucket(FluidSlotRef slot)
     {
         if (!FluidCellTags.TryReadBindings(_cell, out var binding)) return FluidPortOutcome.Uncertain;
-        if (binding!.PageOf(slot.SlotId) is not { } page) return FluidPortOutcome.Refused;
-        if (BucketOn(_cell, page) is not { } bucket) return FluidPortOutcome.Uncertain;
+        var pages = binding!.PagesOf(slot.SlotId);
+        if (pages.Count == 0) return FluidPortOutcome.Refused;
+        if (BucketOn(_cell, pages[pages.Count - 1]) is not { } bucket) return FluidPortOutcome.Uncertain;
         if (!IsKnownEmpty(bucket)) return FluidPortOutcome.Uncertain;
 
         var next = binding.Release(slot.SlotId, out var freed);

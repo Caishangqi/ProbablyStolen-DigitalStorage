@@ -1,5 +1,7 @@
-using ProbablyStolen.DigitalStorage.Api.Client;
 using System;
+using System.Collections.Generic;
+using ProbablyStolen.DigitalStorage.Api.Client;
+using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
@@ -17,6 +19,12 @@ public static class StorageTerminalFeature
     public const string TranslationKey = "terminal_view_storage";
 
     internal static TooltipPanelDefinition ItemDetailsPanel { get; } = new("digital_storage:stored_item_info", 0);
+
+    /// <summary>The operation hints of stored items: clicks take items out, and a drag picks where they go.</summary>
+    public static readonly IReadOnlyList<string> ItemControls = new[]
+    {
+        "terminal_hint_left", "terminal_hint_right", "terminal_hint_shift", "terminal_hint_drag", "terminal_hint_drag_amount",
+    };
 
     /// <summary>The sort order setting name, which is also its existing global config key.</summary>
     public const string SortByName = "terminal_view_sort";
@@ -60,6 +68,7 @@ public static class StorageTerminalFeature
         registry.AddSetting(SortBy, 0, UiActionPlacement.Rail(TerminalRailSide.Left), UiActionScope.View(TerminalRegistry.StorageTerminalName));
         registry.AddSetting(SortDirection, 10, UiActionPlacement.Rail(TerminalRailSide.Left), UiActionScope.View(TerminalRegistry.StorageTerminalName));
         registry.AddTooltipPanel(ItemDetailsPanel);
+        registry.AddKeyTypeControls(KeyType.Items(), ItemControls);
         registry.AddStorageStage(StorageStages.Shared(UnitTotalTooltip.ContributorId,
             UiActionScope.View(TerminalRegistry.StorageTerminalName), new UnitTotalTooltip()));
     }

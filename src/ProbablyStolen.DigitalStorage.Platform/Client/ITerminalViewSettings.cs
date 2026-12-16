@@ -1,5 +1,6 @@
 using ProbablyStolen.DigitalStorage.Api.Client;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.ExtractDestination;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Fluids;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client;
@@ -17,6 +18,9 @@ internal interface ITerminalViewSettings
     TerminalSize Size { get; set; }
 
     bool HideOperationHints { get; }
+
+    /// <summary>Gets which parts of the fluid badge and panel the player turned on.</summary>
+    FluidTooltipOptions FluidTooltip { get; }
 
     TerminalSize PartitionSize { get; set; }
 

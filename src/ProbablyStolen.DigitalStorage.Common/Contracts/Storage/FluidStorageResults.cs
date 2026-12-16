@@ -18,7 +18,7 @@ public enum FluidStoreReason
     /// <summary>No empty slot is left, or its type cost does not fit.</summary>
     TypeLimit = 3,
 
-    /// <summary>The bucket is at its largest capacity, or growing it failed.</summary>
+    /// <summary>A bucket the slot needed could not be grown.</summary>
     BucketFull = 4,
 
     /// <summary>The cell only releases liquid.</summary>
@@ -84,11 +84,13 @@ public sealed class FluidInsertResult
 public sealed class FluidExtractResult
 {
     /// <summary>Creates a result.</summary>
-    public FluidExtractResult(FluidMixture moved, FluidStoreReason reason, bool liquidWriteUncertain = false)
+    public FluidExtractResult(FluidMixture moved, FluidStoreReason reason, bool liquidWriteUncertain = false,
+        bool cellChanged = false)
     {
         Moved = moved ?? throw new ArgumentNullException(nameof(moved));
         Reason = reason;
         LiquidWriteUncertain = liquidWriteUncertain;
+        CellChanged = cellChanged;
     }
 
     /// <summary>Gets the components that came out, with the bucket's temperature and labels.</summary>
@@ -103,20 +105,27 @@ public sealed class FluidExtractResult
     /// <summary>Gets whether an unconfirmed write may have removed liquid from the bucket.</summary>
     public bool LiquidWriteUncertain { get; }
 
+    /// <summary>
+    /// Gets whether the cell changed although nothing came out: fewer buckets can need a larger one, and that bucket
+    /// keeps its new capacity when the liquid write is then refused.
+    /// </summary>
+    public bool CellChanged { get; }
+
     /// <summary>Creates a result with no confirmed liquid moved.</summary>
-    public static FluidExtractResult Nothing(FluidStoreReason reason, bool liquidWriteUncertain = false) =>
-        new(FluidMixture.Empty, reason, liquidWriteUncertain);
+    public static FluidExtractResult Nothing(FluidStoreReason reason, bool liquidWriteUncertain = false,
+        bool cellChanged = false) => new(FluidMixture.Empty, reason, liquidWriteUncertain, cellChanged);
 }
 
-/// <summary>One slot that holds liquid, as read from its bucket.</summary>
+/// <summary>One slot that holds liquid, as read from its buckets.</summary>
 public sealed class FluidBucketView
 {
     /// <summary>Creates a view.</summary>
-    public FluidBucketView(FluidRuleSlot rule, FluidMixture contents, long capacity)
+    public FluidBucketView(FluidRuleSlot rule, FluidMixture contents, long capacity, int buckets)
     {
         Rule = rule ?? throw new ArgumentNullException(nameof(rule));
         Contents = contents ?? throw new ArgumentNullException(nameof(contents));
         Capacity = capacity >= 0 ? capacity : throw new ArgumentOutOfRangeException(nameof(capacity));
+        Buckets = buckets >= 0 ? buckets : throw new ArgumentOutOfRangeException(nameof(buckets));
     }
 
     /// <summary>Gets the slot.</summary>
@@ -125,9 +134,12 @@ public sealed class FluidBucketView
     /// <summary>Gets the slot rule, names and color.</summary>
     public FluidRuleSlot Rule { get; }
 
-    /// <summary>Gets the bucket contents.</summary>
+    /// <summary>Gets what the slot's buckets hold together.</summary>
     public FluidMixture Contents { get; }
 
-    /// <summary>Gets the bucket capacity in microlitres.</summary>
+    /// <summary>Gets the capacity of the slot's buckets together, in microlitres.</summary>
     public long Capacity { get; }
+
+    /// <summary>Gets how many internal buckets hold the slot's liquid.</summary>
+    public int Buckets { get; }
 }

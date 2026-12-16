@@ -208,8 +208,15 @@ public sealed class SlotDecorationSink
 public sealed class EntryTooltipSink
 {
     private readonly List<TooltipLine> _lines = new();
+    private readonly List<string> _badges = new();
 
     internal IReadOnlyList<TooltipLine> Lines => _lines;
+
+    internal IReadOnlyList<string> Badges => _badges;
+
+    /// <summary>Shows a registered badge above the native tooltip; a badge named twice is shown once.</summary>
+    public void Badge(string badgeId) =>
+        _badges.Add(string.IsNullOrEmpty(badgeId) ? throw new ArgumentException("A badge id is required.", nameof(badgeId)) : badgeId);
 
     /// <summary>Adds a line to its panel.</summary>
     public void Append(TooltipLine line) => _lines.Add(line ?? throw new ArgumentNullException(nameof(line)));
@@ -225,4 +232,8 @@ public sealed class EntryTooltipSink
     /// <summary>Adds a content line.</summary>
     public void Body(string panelId, string textKey, params object[] args) =>
         Append(new TooltipLine(panelId, TooltipRole.Body, textKey, args));
+
+    /// <summary>Adds a line the player should notice, such as a rule no liquid can meet.</summary>
+    public void Caution(string panelId, string textKey, params object[] args) =>
+        Append(new TooltipLine(panelId, TooltipRole.Caution, textKey, args));
 }

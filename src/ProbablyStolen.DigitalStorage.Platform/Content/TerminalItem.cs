@@ -12,6 +12,7 @@ using ProbablyStolen.DigitalStorage.Platform.Client;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Fluids;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.StorageTerminal;
+using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Keys;
 using ProbablyStolen.DigitalStorage.Platform.Compatibility;
 using ProbablyStolen.DigitalStorage.Platform.Events;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
@@ -96,6 +97,12 @@ internal sealed class TerminalItem
         {
             _appearance.Apply(item, SpriteKey, Width, Height);
             _windows.Attach(item, moduleTypes: ModuleTypes);
+            Func<GameItem?, FluidActionPort>? fluids = GamePatchStatus.IsActive(GameFeature.FluidStorage)
+                ? container => new FluidActionPort(_networkPower.Storage, item, container)
+                : null;
+            var keyHandlers = fluids == null
+                ? Array.Empty<TerminalKeyHandlerFactory>()
+                : new TerminalKeyHandlerFactory[] { host => new FluidTerminalHandler(host, fluids) };
             var storage = new StorageTerminalServices(_text, _view,
                 () => _networkPower.BeginTerminalRead(item),
                 (entry, pieces, operation) =>
@@ -108,7 +115,7 @@ internal sealed class TerminalItem
                 RenderStoredTooltip,
                 _logs.Ui, _identityLogEnabled, _logs.Storage, _events.Subscribe, _search, _transfers,
                 _decorations, _modId, _readDragBadgeStyle, _networkPower.Storage.InventoryPolicies,
-                GamePatchStatus.IsActive(GameFeature.FluidStorage) ? container => new FluidActionPort(_networkPower.Storage, item, container) : null);
+                fluids, keyHandlers);
             new TerminalWindow(_registry, storage, _view, _testViewEnabled, _icons, _slotMetrics).Attach(item);
             new TerminalItemDrop(item, (sources, amount) => _networkPower.StoreRefusals(item, sources, amount, amount.HasValue),
                 (source, amount) => _networkPower.StoreSingle(item, source, amount), _text,

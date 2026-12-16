@@ -33,4 +33,16 @@ internal static class LoreStyle
     /// <summary>A control hint, indented under its section heading.</summary>
     internal static RichTextBuilder Hint(this RichTextBuilder builder, string text) =>
         builder.AddLine(string.IsNullOrEmpty(text) ? text : " " + text, ignoreEmpty: true, RenderHandler.ColorPalette.LightBlue);
+
+    /// <summary>A detail line indented beneath its heading.</summary>
+    internal static RichTextBuilder IndentedDetail(this RichTextBuilder builder, string text) =>
+        builder.AddLine(string.IsNullOrEmpty(text) ? text : " " + text, ignoreEmpty: true, RenderHandler.ColorPalette.LightCyan);
+
+    /// <summary>A caution line indented beneath its heading.</summary>
+    internal static RichTextBuilder IndentedCaution(this RichTextBuilder builder, string text) =>
+        builder.AddLine(string.IsNullOrEmpty(text) ? text : " " + text, ignoreEmpty: true, RenderHandler.ColorPalette.Yellow);
+
+    /// <summary>A status line indented beneath its heading.</summary>
+    internal static RichTextBuilder IndentedStatus(this RichTextBuilder builder, string text) =>
+        builder.AddLine(string.IsNullOrEmpty(text) ? text : " " + text, ignoreEmpty: true, RenderHandler.ColorPalette.LightBlue);
 }

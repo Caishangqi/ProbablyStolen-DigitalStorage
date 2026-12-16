@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using UnityEngine;
 
@@ -86,4 +87,7 @@ internal interface ITerminalViewHost
 
     /// <summary>Asks the docks to re-evaluate their buttons, for example after the selection changed.</summary>
     void RefreshButtons();
+
+    /// <summary>Gets the operation hint keys registered for a key type; empty when it has none.</summary>
+    IReadOnlyList<string> KeyTypeControls(KeyType type);
 }

@@ -6,7 +6,7 @@ namespace ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
 
 /// <summary>
 /// Sizes of an internal bucket. A new bucket holds 50 L and grows in place by doubling to 2,000 L, which leaves margin
-/// below the game's 32-bit microlitre capacity (about 2,147 L).
+/// below the game's 32-bit microlitre capacity (about 2,147 L). A slot that holds more uses more buckets.
 /// </summary>
 public static class FluidBucketCapacity
 {

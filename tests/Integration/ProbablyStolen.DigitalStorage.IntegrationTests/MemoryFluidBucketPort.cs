@@ -9,7 +9,7 @@ namespace ProbablyStolen.DigitalStorage.IntegrationTests;
 /// <summary>Buckets kept in memory, with switches that make the native side refuse or misreport.</summary>
 internal sealed class MemoryFluidBucketPort : IFluidBucketPort
 {
-    private readonly Dictionary<int, MemoryBucket> _bound = new();
+    private readonly Dictionary<int, List<MemoryBucket>> _bound = new();
 
     internal int Spares { get; set; }
 
@@ -27,28 +27,49 @@ internal sealed class MemoryFluidBucketPort : IFluidBucketPort
 
     internal bool RefuseRelease { get; set; }
 
+    /// <summary>Makes every release report that the record may have changed.</summary>
+    internal bool UncertainRelease { get; set; }
+
+    /// <summary>What a spare holds when it is bound; a real spare holds nothing.</summary>
+    internal FluidMixture SpareContents { get; set; } = FluidMixture.Empty;
+
+    /// <summary>Makes buckets bound from now on refuse every write.</summary>
+    internal bool NewBucketsRefuseWrites { get; set; }
+
+    /// <summary>Gives the slot one bucket holding <paramref name="contents"/>, replacing any it had.</summary>
     internal MemoryBucket Fill(int slotId, FluidMixture contents, long capacity = FluidBucketCapacity.Initial)
     {
+        _bound.Remove(slotId);
+        return AddBucket(slotId, contents, capacity);
+    }
+
+    /// <summary>Adds a bucket holding <paramref name="contents"/> after the slot's other buckets.</summary>
+    internal MemoryBucket AddBucket(int slotId, FluidMixture contents, long capacity = FluidBucketCapacity.Initial)
+    {
         var bucket = new MemoryBucket(this, capacity) { Contents = contents };
-        _bound[slotId] = bucket;
+        BucketsOf(slotId).Add(bucket);
         return bucket;
     }
 
-    internal FluidMixture ContentsOf(int slotId) => _bound.TryGetValue(slotId, out var bucket) ? bucket.Contents : FluidMixture.Empty;
+    internal FluidMixture ContentsOf(int slotId) =>
+        FluidBucketSplit.Combine(_bound.TryGetValue(slotId, out var buckets) ? buckets.Select(bucket => bucket.Contents) : Enumerable.Empty<FluidMixture>());
 
     internal bool IsBound(int slotId) => _bound.ContainsKey(slotId);
 
-    internal long CapacityOf(int slotId) => _bound[slotId].Capacity;
+    internal long CapacityOf(int slotId) => _bound[slotId].Sum(bucket => bucket.Capacity);
 
-    public bool TryOpen(FluidSlotRef slot, out IFluidEndpoint? endpoint)
+    internal IReadOnlyList<MemoryBucket> Buckets(int slotId) =>
+        _bound.TryGetValue(slotId, out var buckets) ? buckets : new List<MemoryBucket>();
+
+    public bool TryOpen(FluidSlotRef slot, out IReadOnlyList<IFluidEndpoint> buckets)
     {
-        endpoint = _bound.TryGetValue(slot.SlotId, out var bucket) ? bucket : null;
+        buckets = Buckets(slot.SlotId).ToArray();
         return true;
     }
 
-    public bool TryOpenSnapshot(out IReadOnlyDictionary<int, IFluidEndpoint> endpoints)
+    public bool TryOpenSnapshot(out IReadOnlyDictionary<int, IReadOnlyList<IFluidEndpoint>> buckets)
     {
-        endpoints = _bound.ToDictionary(pair => pair.Key, pair => (IFluidEndpoint)pair.Value);
+        buckets = _bound.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<IFluidEndpoint>)pair.Value.ToArray());
         return true;
     }
 
@@ -56,7 +77,11 @@ internal sealed class MemoryFluidBucketPort : IFluidBucketPort
     {
         if (Spares == 0) return FluidPortOutcome.NoSpare;
         Spares--;
-        _bound[slot.SlotId] = new MemoryBucket(this, FluidBucketCapacity.Initial);
+        BucketsOf(slot.SlotId).Add(new MemoryBucket(this, FluidBucketCapacity.Initial)
+        {
+            Contents = SpareContents,
+            RefusesWrites = NewBucketsRefuseWrites,
+        });
         return FluidPortOutcome.Done;
     }
 
@@ -64,25 +89,34 @@ internal sealed class MemoryFluidBucketPort : IFluidBucketPort
     {
         if (RefuseAllocate) return FluidPortOutcome.Refused;
         Allocated++;
-        _bound[slot.SlotId] = new MemoryBucket(this, FluidBucketCapacity.Initial);
+        BucketsOf(slot.SlotId).Add(new MemoryBucket(this, FluidBucketCapacity.Initial) { RefusesWrites = NewBucketsRefuseWrites });
         return FluidPortOutcome.Done;
     }
 
-    public FluidPortOutcome EnsureCapacity(FluidSlotRef slot, long capacityMicroliters)
+    public FluidPortOutcome EnsureCapacity(FluidSlotRef slot, int bucket, long capacityMicroliters)
     {
         if (RefuseGrow) return FluidPortOutcome.Refused;
-        var bucket = _bound[slot.SlotId];
-        if (bucket.Capacity < capacityMicroliters) bucket.Capacity = capacityMicroliters;
+        var target = _bound[slot.SlotId][bucket];
+        if (target.Capacity < capacityMicroliters) target.Capacity = capacityMicroliters;
         return FluidPortOutcome.Done;
     }
 
     public FluidPortOutcome ReleaseBucket(FluidSlotRef slot)
     {
-        if (RefuseRelease) return FluidPortOutcome.Refused;
-        if (!_bound.Remove(slot.SlotId)) return FluidPortOutcome.Refused;
+        if (UncertainRelease) return FluidPortOutcome.Uncertain;
+        if (RefuseRelease || !_bound.TryGetValue(slot.SlotId, out var buckets)) return FluidPortOutcome.Refused;
+        if (!buckets[buckets.Count - 1].Contents.IsEmpty) return FluidPortOutcome.Uncertain;
+        buckets.RemoveAt(buckets.Count - 1);
+        if (buckets.Count == 0) _bound.Remove(slot.SlotId);
         Spares++;
         Released++;
         return FluidPortOutcome.Done;
+    }
+
+    private List<MemoryBucket> BucketsOf(int slotId)
+    {
+        if (!_bound.TryGetValue(slotId, out var buckets)) _bound[slotId] = buckets = new List<MemoryBucket>();
+        return buckets;
     }
 
     internal sealed class MemoryBucket : IFluidEndpoint
@@ -99,15 +133,29 @@ internal sealed class MemoryFluidBucketPort : IFluidBucketPort
 
         internal long Capacity { get; set; }
 
+        internal bool RefusesWrites { get; set; }
+
+        /// <summary>Gets or sets how many more writes this bucket accepts; null for no limit.</summary>
+        internal int? WritesLeft { get; set; }
+
+        /// <summary>Makes a refused write change the bucket anyway.</summary>
+        internal bool ChangesWhenRefusing { get; set; }
+
         public FluidMixture Read() => Contents;
 
         public long GetCapacity() => Capacity;
 
         public FluidWriteOutcome Write(FluidMixture next)
         {
-            if (_port.RefuseWrites || next.Total > Capacity) return FluidWriteOutcome.Refused;
+            if (_port.RefuseWrites || RefusesWrites || WritesLeft == 0 || next.Total > Capacity)
+            {
+                if (ChangesWhenRefusing) Contents = next;
+                return FluidWriteOutcome.Refused;
+            }
+
             if (_port.MisreportWrites) return FluidWriteOutcome.Mismatch;
             Contents = next;
+            WritesLeft--;
             return FluidWriteOutcome.Written;
         }
     }
