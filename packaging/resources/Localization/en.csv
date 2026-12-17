@@ -120,7 +120,7 @@ network_power_io_port_name,IO Port power draw
 network_power_io_port_desc,Game power units used by each connected IO Port each night. Transfer fees are charged separately. Default: 0.
 config_section_bus,Buses
 export_bus_day_batch_size_name,Daytime export bus batch size
-export_bus_day_batch_size_desc,Maximum items each export bus can move in one daytime batch. A whole stack counts as one item.
+export_bus_day_batch_size_desc,Maximum items an export bus can move in one daytime batch. A whole stack counts as one item.
 config_section_io_port,IO Port
 io_port_rate_name,IO Port transfer rate
 io_port_rate_desc,How many items each IO Port can move per game second. A whole stack counts as one item. Default: 64.
@@ -236,13 +236,13 @@ terminal_drag_badge_background_color_desc,Use #RRGGBB for an opaque color. In #R
 fluid_tooltip_badge_name,Fluid badge
 fluid_tooltip_badge_desc,Shows a light blue Fluid label above the tooltip of a bucket card.
 fluid_tooltip_panel_name,Fluid details panel
-fluid_tooltip_panel_desc,"Shows a panel with a light blue border next to the tooltip of a bucket card. When it is off, the four parts below are hidden too."
+fluid_tooltip_panel_desc,"Shows a light-blue panel beside a bucket card's tooltip. Turning it off also hides the four sections below."
 fluid_tooltip_rules_name,Fluid panel: rule conditions
 fluid_tooltip_rules_desc,Lists the conditions of the rule slot. A slot without conditions shows that it accepts every liquid.
 fluid_tooltip_warnings_name,Fluid panel: rule warnings
-fluid_tooltip_warnings_desc,"When no liquid can meet the rule, lists why. These are the same reasons as the yellow warning on the rule page."
+fluid_tooltip_warnings_desc,"Lists why a rule cannot accept any liquid. These are the same reasons shown by the yellow warning on the rule page."
 fluid_tooltip_place_name,Fluid panel: location
-fluid_tooltip_place_desc,"Shows the drive, bay and rule slot, and the number of internal buckets when there is more than one."
+fluid_tooltip_place_desc,"Shows the drive, bay, rule slot, and the number of internal buckets when there is more than one."
 fluid_tooltip_capacity_name,Fluid panel: capacity
 fluid_tooltip_capacity_desc,Shows how much liquid the slot holds and how much its buckets hold together.
 terminal_icon_margin_name,Item icon margin
@@ -903,7 +903,7 @@ manual_fluid_example_water,"Add the condition 'Water: at least 99%'. Liquid that
 manual_fluid_example_range_heading,Limit alcohol strength
 manual_fluid_example_range,"Add 'Alcohol: between 20% and 40%' and 'Heavy Metal: does not contain'. A mix with exactly 20% or 40% alcohol goes in. At 45% alcohol, or with any heavy metal, it is refused. Other liquids have no limits of their own."
 manual_fluid_example_order_heading,When several slots accept
-manual_fluid_example_order,"A pour tries, in order: slots with conditions that hold liquid and slots without conditions that hold the same liquids; empty slots with conditions; empty slots without; then slots without conditions that hold other liquids. Ties follow grid order. Across cells, higher-priority drives go first, and within one priority the network fills slots that need no mixing in every cell before it mixes anywhere."
+manual_fluid_example_order,"When several slots accept a pour, try them in this order: occupied slots whose conditions hold, empty slots whose conditions hold, occupied slots without conditions, then empty slots without conditions. Ties follow grid order. Across cells, higher-priority drives go first; within one priority, slots that avoid mixing are tried before slots that mix."
 manual_fluid_visibility_heading,Show fluids
 manual_fluid_visibility,"Open Shown types on the left toolbar and tick Fluids. Each rule slot with liquid gets a card. Search by card or liquid name; @fluid or @liquid shows only fluids. Hover a card for its conditions, warnings, location and capacity."
 manual_fluid_pour_heading,Pour into storage
@@ -1092,7 +1092,7 @@ fluid_search_type_liquid,Liquid
 fluid_drain_nothing,The selected buckets are already empty.
 fluid_drain_done,The selected buckets were drained.
 fluid_drain_partial,Some buckets could not be drained. Try again.
-fluid_drain_busy,"The terminal is busy with another liquid transfer, so nothing was drained. Click again in a moment."
+fluid_drain_busy,"The terminal is handling another liquid transfer, so nothing was drained. Try again shortly."
 fluid_drain_protected,Some buckets could not be confirmed as drained. Their cells are now protected.
 terminal_drop_left,Left-click: {0}
 terminal_drop_right,Right-click: {0}

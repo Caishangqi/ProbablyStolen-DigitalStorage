@@ -1,7 +1,11 @@
-1.3.15
+1.4.0
 
-Import and Export Buses now use inventory events to detect stack count changes in connected inventories.
+Fluid storage now supports rule conditions, fluid search, and clearer terminal feedback.
 
-- Fixed native machine windows failing to clean up during scene unload.
-- If the terminal's initial inventory load fails, the log records the last stage it reached. Verbose logging includes exception details.
-- Public API 6.0 removes the InventoryStackWatch type and registry.
+- Fluid rules can check liquid contents and percentage ranges, with warnings for rules that cannot accept any liquid.
+- Search fluids with names or the @fluid and @liquid filters. Fluid cards now show their rules, location, warnings, and capacity in the details panel.
+- Buckets can be poured into compatible containers by dragging. Containers that can accept the liquid are highlighted while dragging.
+- Draining selected buckets is now immediate. Wine bottles, droppers, and pipettes cannot be used for fluid transfers.
+- Export Bus daytime batch size is configurable.
+- Fluid and item terminal cards use shared amount labels, including uL, mL, and L for fluid volumes.
+- Public API versions 6.1 and 6.2 add fluid tooltip badges and KeyType.GetUnitSymbol.

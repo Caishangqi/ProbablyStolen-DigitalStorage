@@ -236,13 +236,13 @@ terminal_drag_badge_background_color_desc,用 #RRGGBB 设置不透明颜色，�
 fluid_tooltip_badge_name,流体徽章
 fluid_tooltip_badge_desc,在液桶卡片的提示框上方显示淡蓝色的「流体」标签。
 fluid_tooltip_panel_name,流体详情面板
-fluid_tooltip_panel_desc,在液桶卡片的提示框旁显示淡蓝色边框的详情面板。关闭后，下面四项都不显示。
+fluid_tooltip_panel_desc,在液桶卡片提示框旁显示淡蓝色边框的详情面板。关闭后，下面四个部分也会隐藏。
 fluid_tooltip_rules_name,流体面板: 规则条件
 fluid_tooltip_rules_desc,列出这个规则槽的条件。没有条件时显示「接收所有液体」。
 fluid_tooltip_warnings_name,流体面板: 规则警告
-fluid_tooltip_warnings_desc,规则没有液体能满足时，列出原因，与规则详情页的黄色警告相同。
+fluid_tooltip_warnings_desc,列出规则无法接收任何液体的原因，与规则详情页的黄色警告相同。
 fluid_tooltip_place_name,流体面板: 位置
-fluid_tooltip_place_desc,显示驱动器、仓位、规则槽，以及多于一个时的内部液桶数。
+fluid_tooltip_place_desc,显示驱动器、仓位、规则槽，以及内部液桶超过一个时的数量。
 fluid_tooltip_capacity_name,流体面板: 容量
 fluid_tooltip_capacity_desc,显示这个槽装了多少液体，以及它的液桶一共能装多少。
 terminal_icon_margin_name,物品图标边距
@@ -903,7 +903,7 @@ manual_fluid_example_water,加一条「水 大于等于 99%」。含水 99.5% �
 manual_fluid_example_range_heading,限定酒精浓度
 manual_fluid_example_range,加「酒精 介于 20% 到 40%」和「重金属 不包含」。酒精正好占 20% 或 40% 都能存入；占到 45%，或混进任何重金属，就会被拒收。其他液体不设单独限制。
 manual_fluid_example_order_heading,几个槽都能接收时
-manual_fluid_example_order,倒入时，先试已装液体的有条件槽，以及装着同样液体的无条件槽；接着是有条件的空槽，再是无条件的空槽；装着别的液体的无条件槽排在最后。同级按网格顺序。有多个元件时，优先级高的驱动器先试；同一优先级里，网络先在各元件中找不必混合的槽，都放不下才混合。
+manual_fluid_example_order,多个槽都能接收时，按以下顺序尝试：条件匹配且已有液体的槽、有条件的空槽、无条件且已有液体的槽，最后是无条件的空槽。同级按网格顺序。跨元件时先试高优先级驱动器；同一优先级内，先试不需要混合的槽，再试需要混合的槽。
 manual_fluid_visibility_heading,显示流体
 manual_fluid_visibility,点终端左侧的「可见类型」，勾选「流体」。每个装着液体的规则槽有一张卡片。搜索框可按卡片或液体名称查找，输入 @流体 或 @液体 只显示流体。悬停卡片可查看规则条件、警告、位置和容量。
 manual_fluid_pour_heading,倒入液体
@@ -1092,7 +1092,7 @@ fluid_search_type_liquid,液体
 fluid_drain_nothing,选中的液桶都是空的。
 fluid_drain_done,已排空选中的液桶。
 fluid_drain_partial,有液桶未能排空，请重试。
-fluid_drain_busy,终端正在处理另一项液体操作，这次没有排空任何液桶。请稍后再点一次。
+fluid_drain_busy,终端正在处理另一项液体操作，这次没有排空任何液桶。请稍后重试。
 fluid_drain_protected,有液桶无法确认是否已排空，所在元件已进入保护状态。
 terminal_drop_left,左键：{0}
 terminal_drop_right,右键：{0}
