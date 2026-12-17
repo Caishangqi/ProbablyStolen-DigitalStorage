@@ -304,7 +304,7 @@ public sealed class StorageMenu
         foreach (var step in GroupExtractionPlan.Steps(current, requested))
         {
             var member = step.Member;
-            if (GetStackBySerial(member.Serial) != member.Key) break;
+            if (!Equals(GetStackBySerial(member.Serial), member.Key)) break;
             last = extract(member, step.Pieces);
             moved = checked(moved + Math.Max(0, last.ExtractedAmount));
             if (last.Status == TerminalExtractionStatus.Failed)

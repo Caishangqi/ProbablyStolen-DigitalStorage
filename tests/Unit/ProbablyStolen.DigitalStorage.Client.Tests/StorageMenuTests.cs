@@ -170,6 +170,33 @@ public sealed class StorageMenuTests
         Assert.That(explicitResult.ExtractedAmount, Is.EqualTo(2));
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void HandleInteraction_AcceptsAnEqualKeyInstanceFromALaterUpdate(bool incremental)
+    {
+        var original = ItemKey.Of("apple", "condition", "fresh");
+        var reloaded = ItemKey.Of("apple", "condition", "fresh");
+        var menu = new StorageMenu();
+        menu.BroadcastChanges(new TerminalInventorySnapshot(true, new[] { new TerminalEntry(original, 2, "Apple", "items|apple") }));
+        var serial = menu.GetSerial(original);
+        var changes = new[] { new TerminalEntry(reloaded, 5, "Apple", "items|apple") };
+        if (incremental) menu.ApplyChanges(changes);
+        else menu.BroadcastChanges(new TerminalInventorySnapshot(true, changes));
+
+        var group = menu.GetEntries().Single();
+        Assert.That(group.Representative.Serial, Is.EqualTo(serial));
+        Assert.That(group.Representative.Key, Is.SameAs(reloaded));
+        var requested = new List<long>();
+        var result = menu.HandleGroupInteraction(group, 1, (_, amount) =>
+        {
+            requested.Add(amount);
+            return TerminalExtractionResult.Create(TerminalExtractionStatus.Success, amount, amount, "done");
+        });
+
+        Assert.That(result.Status, Is.EqualTo(TerminalExtractionStatus.Success));
+        Assert.That(requested, Is.EqualTo(new long[] { 1 }));
+    }
+
     [Test]
     public void HandleInteraction_InvalidAmountDoesNotInvokeCommit()
     {
