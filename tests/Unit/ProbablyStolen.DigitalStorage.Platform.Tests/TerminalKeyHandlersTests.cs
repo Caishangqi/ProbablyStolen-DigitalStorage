@@ -147,6 +147,12 @@ internal sealed class TerminalKeyHandlersTests
 
         public ItemPicture? Picture(Key key) => null;
 
+        public void ShowCandidateTargets(Func<GameItemElement, bool> accepts) { }
+
+        public void HoverCandidateTarget(GameItemElement? item, bool? accepted) { }
+
+        public void HideCandidateTargets() { }
+
         public void ShowResult(string textKey, params object[] args)
         {
         }

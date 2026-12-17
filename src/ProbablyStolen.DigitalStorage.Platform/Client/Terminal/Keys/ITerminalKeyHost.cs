@@ -1,3 +1,4 @@
+using System;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Platform.Client.Drag;
@@ -41,6 +42,21 @@ internal interface ITerminalKeyHost
 
     /// <summary>Gets the picture of a shown key, or null before it is drawn.</summary>
     ItemPicture? Picture(Key key);
+
+    /// <summary>
+    /// Highlights in blue the background of every visible native item <paramref name="accepts"/> takes, as an item drag
+    /// does for the slots it may drop into.
+    /// </summary>
+    void ShowCandidateTargets(Func<GameItemElement, bool> accepts);
+
+    /// <summary>
+    /// Marks the item under the pointer: green when the drop would succeed, red when it would not, blue while unknown.
+    /// A null item removes the mark.
+    /// </summary>
+    void HoverCandidateTarget(GameItemElement? item, bool? accepted);
+
+    /// <summary>Removes the candidate highlights and the hover mark.</summary>
+    void HideCandidateTargets();
 
     /// <summary>Shows the outcome of an operation on the status line, with the arguments of its text.</summary>
     void ShowResult(string textKey, params object[] args);

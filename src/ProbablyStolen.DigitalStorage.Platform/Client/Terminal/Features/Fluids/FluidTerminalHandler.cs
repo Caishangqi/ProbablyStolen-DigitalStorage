@@ -41,6 +41,7 @@ internal sealed class FluidTerminalHandler : ITerminalKeyHandler, ITerminalConta
     private int _pourGroupCount;
     private bool _hintShown;
     private CardDrag? _cardDrag;
+    private bool _targetsShown;
     private ITerminalFluidSampleSink? _sampleSink;
     private (FluidBucketKey Key, long Revision, RichText? Text)? _tooltip;
 
@@ -129,6 +130,8 @@ internal sealed class FluidTerminalHandler : ITerminalKeyHandler, ITerminalConta
             _host.Ghost?.Hide();
             _host.AmountBadge?.Hide();
         }
+        if (_targetsShown) _host.HideCandidateTargets();
+        _targetsShown = false;
         _sampleSink?.ClearHover();
         _sampleSink = null;
         _cardDrag = null;
@@ -301,6 +304,13 @@ internal sealed class FluidTerminalHandler : ITerminalKeyHandler, ITerminalConta
         var point = new PointerPoint(Input.mousePosition.x, Input.mousePosition.y);
         var camera = _host.EventCamera;
         _host.Ghost?.Show(_host.Picture(drag.Key), point, camera, 0.8f);
+        if (!_targetsShown)
+        {
+            // Like an item drag, the containers the card may fill light up once when the drag begins.
+            _targetsShown = true;
+            if (_fluids(null).Describe(drag.Key)?.Bucket.Rule is { } rule)
+                _host.ShowCandidateTargets(candidate => _fluids(candidate).MayFillFrom(rule));
+        }
         var sink = TerminalSampleSinks.Find<ITerminalFluidSampleSink>(point);
         if (!ReferenceEquals(sink, _sampleSink)) _sampleSink?.ClearHover();
         _sampleSink = sink;
@@ -308,6 +318,7 @@ internal sealed class FluidTerminalHandler : ITerminalKeyHandler, ITerminalConta
         {
             // A sample takes no amount, so only the droplet follows the pointer.
             _host.AmountBadge?.Hide();
+            _host.HoverCandidateTarget(null, null);
             HideHint();
             sink.Hover(point);
             return;
@@ -330,6 +341,9 @@ internal sealed class FluidTerminalHandler : ITerminalKeyHandler, ITerminalConta
             drag.PreviewAt = Time.unscaledTime + PreviewInterval;
         }
 
+        // Only liquid containers are marked; any other item under the pointer is no target at all.
+        var target = drag.Refusal == ContainerRefusal.NotContainer ? null : container as GameItemElement;
+        _host.HoverCandidateTarget(target, target == null ? null : drag.Preview != null && FluidDropHint.Moved(drag.Preview));
         var hint = drag.Preview != null
             ? FluidDropHint.Build(_host.Text, drag.Preview, drag.Amount.RequestedPieces, drag.Available)
             : FluidDropHint.Refused(_host.Text, drag.Refusal);

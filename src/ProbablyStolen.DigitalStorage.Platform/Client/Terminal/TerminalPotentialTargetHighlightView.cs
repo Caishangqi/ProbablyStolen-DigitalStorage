@@ -5,7 +5,7 @@ using ProbablyStolen.DigitalStorage.Platform.Storage;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
 
-/// <summary>Shows blue candidate slots behind single-item drag feedback using native inventory highlights.</summary>
+/// <summary>Shows blue candidate slots behind single drag feedback using native inventory highlights.</summary>
 internal sealed class TerminalPotentialTargetHighlightView : IDisposable
 {
     private readonly Dictionary<GameItemElement, NativeHighlightView> _active = new();
@@ -18,8 +18,10 @@ internal sealed class TerminalPotentialTargetHighlightView : IDisposable
     internal TerminalPotentialTargetHighlightView(Action<string> diagnostic) =>
         _diagnostic = diagnostic ?? throw new ArgumentNullException(nameof(diagnostic));
 
-    internal void Show(GameItem source)
+    /// <summary>Highlights every visible native item that <paramref name="accepts"/> takes, other than the dragged one.</summary>
+    internal void Show(Func<GameItemElement, bool> accepts, GameItem? source)
     {
+        if (accepts == null) throw new ArgumentNullException(nameof(accepts));
         Hide();
         var windows = WindowsHandler.current?.visibleWindows;
         if (windows == null) return;
@@ -34,8 +36,7 @@ internal sealed class TerminalPotentialTargetHighlightView : IDisposable
             var parent = item.parentInventory;
             try
             {
-                if (!TerminalDragTargetResolver.TryCreateItemTarget(item, null, out var destination) ||
-                    !destination!.MayAccept(source)) continue;
+                if (!accepts(item)) continue;
                 var highlight = _pool.Count == 0 ? new NativeHighlightView() : _pool.Pop();
                 _active.Add(item, highlight);
                 if (!_byInventory.TryGetValue(parent, out var items))

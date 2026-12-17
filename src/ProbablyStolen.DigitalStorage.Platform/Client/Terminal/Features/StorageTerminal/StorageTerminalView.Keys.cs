@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Interaction.Drag;
@@ -49,6 +50,27 @@ internal sealed partial class StorageTerminalView : ITerminalKeyHost, ITerminalC
     void ITerminalKeyHost.HideGridTooltips() => _grid.HideTooltips();
 
     ItemPicture? ITerminalKeyHost.Picture(Key key) => _pictures.Get(key);
+
+    void ITerminalKeyHost.ShowCandidateTargets(Func<GameItemElement, bool> accepts) =>
+        _potentialTargetHighlight.Show(accepts, null);
+
+    void ITerminalKeyHost.HoverCandidateTarget(GameItemElement? item, bool? accepted)
+    {
+        _potentialTargetHighlight.SetCovered(item, null, _targetHover);
+        if (item == null) return;
+        _targetHover.Show(item, accepted switch
+        {
+            true => RenderHandler.BackgroundColor.Green,
+            false => RenderHandler.BackgroundColor.Red,
+            null => RenderHandler.BackgroundColor.Blue,
+        });
+    }
+
+    void ITerminalKeyHost.HideCandidateTargets()
+    {
+        _potentialTargetHighlight.SetCovered(null, null, _targetHover);
+        _potentialTargetHighlight.Hide();
+    }
 
     void ITerminalKeyHost.ShowResult(string textKey, params object[] args)
     {

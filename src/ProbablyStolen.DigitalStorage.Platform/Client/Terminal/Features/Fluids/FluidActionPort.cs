@@ -54,6 +54,18 @@ internal sealed class FluidActionPort : IFluidActionPort
         }
     }
 
+    /// <summary>
+    /// Gets whether the container may be filled from a bucket of <paramref name="rule"/>: one the player may pour, with
+    /// room left, holding nothing the rule refuses. The transfer service still decides when the drop happens.
+    /// </summary>
+    internal bool MayFillFrom(FluidRuleSlot rule)
+    {
+        if (rule == null) throw new ArgumentNullException(nameof(rule));
+        if (_container == null || Strategy?.FindCarriedContext(_container, out _) is not { } context) return false;
+        var contents = context.Read();
+        return contents.Total < context.GetCapacity() && (contents.IsEmpty || FluidRuleMatcher.Accepts(rule, contents));
+    }
+
     /// <inheritdoc />
     public EmptyingAction? GetEmptyingAction()
     {

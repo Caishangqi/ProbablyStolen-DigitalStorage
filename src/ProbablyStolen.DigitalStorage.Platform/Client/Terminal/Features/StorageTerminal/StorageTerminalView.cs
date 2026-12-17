@@ -674,7 +674,10 @@ internal sealed partial class StorageTerminalView : ITerminalView
         {
             var batch = controller.CreatePreviewBatch();
             var source = batch?.Steps.FirstOrDefault().Key;
-            if (source != null && FindPreviewSample(source) is { } root) _potentialTargetHighlight.Show(root);
+            if (source != null && FindPreviewSample(source) is { } root)
+                _potentialTargetHighlight.Show(candidate =>
+                    TerminalDragTargetResolver.TryCreateItemTarget(candidate, null, out var destination) &&
+                    destination!.MayAccept(root), root);
             _potentialTargetsPrepared = true;
         }
         var singleGroup = _screen.GetPage().Slots.Select(slot => slot.Group)

@@ -46,7 +46,8 @@ internal static class FluidDropHint
     internal static HintLine RefusedLine(ModText text, ContainerRefusal refusal) =>
         new(text.Get(RefusalKey(refusal)), RenderHandler.ColorPalette.Red);
 
-    private static bool Moved(FluidDropPreview preview) => preview.Outcome == FluidTransferOutcome.Moved && preview.Amount > 0;
+    /// <summary>Gets whether the previewed transfer would move liquid.</summary>
+    internal static bool Moved(FluidDropPreview preview) => preview.Outcome == FluidTransferOutcome.Moved && preview.Amount > 0;
 
     private static HintLine Reason(ModText text, FluidDropPreview preview) =>
         new(text.Get(ReasonKey(preview.Outcome, preview.Reason)), RenderHandler.ColorPalette.Red);
