@@ -34,28 +34,42 @@ public sealed class FluidKeys : KeyType
     public override string GetUnitSymbol() => "L";
 
     /// <summary>
-    /// Formats microlitres. Below 1 mL the amount is whole µL; below 1 L it is whole mL, rounded down; from 1 L it is
-    /// litres with at most two decimals, rounded down and without trailing zeros. <see cref="AmountFormat.Full"/>
-    /// keeps every digit in the same unit.
+    /// Formats microlitres. The unit follows the volume: µL below 1 mL, mL below 1 L, otherwise L.
+    /// <see cref="AmountFormat.Full"/> keeps every digit and appends the unit. A slot label is the number alone, in at
+    /// most four characters (three in a large font), cut rather than rounded; <see cref="GetUnitSymbol(long)"/> gives
+    /// its unit.
     /// </summary>
     public override string FormatAmount(long amount, AmountFormat format)
     {
         if (amount < 0) throw new ArgumentOutOfRangeException(nameof(amount), amount, "An amount cannot be negative.");
-        var full = format == AmountFormat.Full;
-        if (amount < Millilitre) return Whole(amount) + " µL";
-        if (amount < Litre) return (full ? Decimal(amount, 3, 3) : Whole(amount / Millilitre)) + " mL";
-        return Decimal(amount, 6, full ? 6 : 2) + " L";
+        var unit = UnitOf(amount);
+        return format switch
+        {
+            AmountFormat.Slot => ReadableNumberConverter.Format((decimal)amount / unit, 4),
+            AmountFormat.SlotLargeFont => ReadableNumberConverter.Format((decimal)amount / unit, 3),
+            _ => (unit == 1 ? Whole(amount) : Decimal(amount, unit == Millilitre ? 3 : 6)) + " " + SymbolOf(unit),
+        };
     }
+
+    /// <inheritdoc />
+    public override string GetUnitSymbol(long amount)
+    {
+        if (amount < 0) throw new ArgumentOutOfRangeException(nameof(amount), amount, "An amount cannot be negative.");
+        return SymbolOf(UnitOf(amount));
+    }
+
+    private static long UnitOf(long amount) => amount < Millilitre ? 1 : amount < Litre ? Millilitre : Litre;
+
+    private static string SymbolOf(long unit) => unit == 1 ? "µL" : unit == Millilitre ? "mL" : "L";
 
     private static string Whole(long value) => value.ToString(CultureInfo.InvariantCulture);
 
-    // Writes amount / 10^scale with the first `digits` decimals, cut rather than rounded so a label never shows more
-    // than is stored.
-    private static string Decimal(long amount, int scale, int digits)
+    // Writes amount / 10^scale with every decimal and no trailing zeros.
+    private static string Decimal(long amount, int scale)
     {
         long unit = 1;
         for (var index = 0; index < scale; index++) unit *= 10;
-        var fraction = Whole(amount % unit).PadLeft(scale, '0').Substring(0, digits).TrimEnd('0');
+        var fraction = Whole(amount % unit).PadLeft(scale, '0').TrimEnd('0');
         var whole = Whole(amount / unit);
         return fraction.Length == 0 ? whole : whole + "." + fraction;
     }

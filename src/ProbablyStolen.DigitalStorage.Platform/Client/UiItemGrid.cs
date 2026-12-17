@@ -29,8 +29,8 @@ internal enum SlotTone
 
 /// <summary>
 /// A grid of item slots on a <see cref="UiComposition"/>: a border panel per slot holding a button, the mirrored
-/// native item layers, a fallback sprite and an optional quantity badge. The terminal shows badges;
-/// partition rules do not. Every part inside a slot is sized by the grid's <see cref="UiMetricsSnapshot"/>.
+/// native item layers, a fallback sprite and an optional quantity badge, with the badge's unit in the top right corner.
+/// The terminal shows badges; partition rules do not. Every part inside a slot is sized by the grid's <see cref="UiMetricsSnapshot"/>.
 /// </summary>
 internal sealed class UiItemGrid
 {
@@ -39,6 +39,7 @@ internal sealed class UiItemGrid
     private readonly UiMetricsSnapshot _slots;
     private UiButton?[] _buttons = Array.Empty<UiButton?>();
     private UiText?[] _badges = Array.Empty<UiText?>();
+    private UiText?[] _units = Array.Empty<UiText?>();
     private Image?[] _icons = Array.Empty<Image?>();
     private RectTransform?[] _views = Array.Empty<RectTransform?>();
     private List<Image>[] _layers = Array.Empty<List<Image>>();
@@ -72,6 +73,7 @@ internal sealed class UiItemGrid
         if (count < 0) throw new ArgumentOutOfRangeException(nameof(count), count, "A slot count is not negative.");
         _buttons = new UiButton?[count];
         _badges = new UiText?[count];
+        _units = new UiText?[count];
         _icons = new Image?[count];
         _views = new RectTransform?[count];
         _layers = new List<Image>[count];
@@ -94,8 +96,13 @@ internal sealed class UiItemGrid
             if (_showBadge)
             {
                 var label = builder.AddLabel(string.Empty);
-                ConfigureBadge(label, _slots);
+                ConfigureBadge(label, _slots, TextAlignmentOptions.BottomRight);
                 _badges[index] = label;
+                // Added after the quantity so overlays, which go just below the quantity, stay below both labels.
+                var unit = builder.AddLabel(string.Empty);
+                ConfigureBadge(unit, _slots, TextAlignmentOptions.TopRight);
+                unit.SetVisible(false);
+                _units[index] = unit;
             }
 
             builder.End();
@@ -136,6 +143,7 @@ internal sealed class UiItemGrid
         if (button?.Button != null) button.Button.interactable = interactable;
         ShowPicture(index, null, occupied: false);
         Badge(index)?.SetVisible(false);
+        Unit(index)?.SetVisible(false);
     }
 
     /// <summary>
@@ -152,8 +160,9 @@ internal sealed class UiItemGrid
         return panel;
     }
 
-    /// <summary>Shows an occupied slot. A null badge text hides the badge.</summary>
-    internal void SetEntry(int index, ItemPicture? picture, bool showPicture, bool interactable, string? badgeText)
+    /// <summary>Shows an occupied slot. A null badge text hides the badge; an empty unit hides the unit.</summary>
+    internal void SetEntry(int index, ItemPicture? picture, bool showPicture, bool interactable, string? badgeText,
+        string? unitText = null)
     {
         var button = Button(index);
         button?.SetVisible(true);
@@ -167,6 +176,12 @@ internal sealed class UiItemGrid
             badge.SetVisible(true);
             badge.SetText(badgeText);
         }
+
+        var unit = Unit(index);
+        if (unit == null) return;
+        var showUnit = badgeText != null && !string.IsNullOrEmpty(unitText);
+        unit.SetVisible(showUnit);
+        if (showUnit) unit.SetText(unitText!);
     }
 
     /// <summary>Renders a cached picture, or clears the slot when it is unoccupied.</summary>
@@ -330,6 +345,7 @@ internal sealed class UiItemGrid
             if (badge != null) TerminalTooltipPresenter.SetText(badge, string.Empty);
         _buttons = Array.Empty<UiButton?>();
         _badges = Array.Empty<UiText?>();
+        _units = Array.Empty<UiText?>();
         _icons = Array.Empty<Image?>();
         _views = Array.Empty<RectTransform?>();
         _layers = Array.Empty<List<Image>>();
@@ -337,6 +353,8 @@ internal sealed class UiItemGrid
     }
 
     private UiText? Badge(int index) => index >= 0 && index < _badges.Length ? _badges[index] : null;
+
+    private UiText? Unit(int index) => index >= 0 && index < _units.Length ? _units[index] : null;
 
     private static void ConfigureBorder(UiPanel slot)
     {
@@ -377,7 +395,7 @@ internal sealed class UiItemGrid
         return view;
     }
 
-    private static void ConfigureBadge(UiText badge, UiMetricsSnapshot slots)
+    private static void ConfigureBadge(UiText badge, UiMetricsSnapshot slots, TextAlignmentOptions alignment)
     {
         var layout = badge.Root.GetComponent<LayoutElement>() ?? badge.Root.AddComponent<LayoutElement>();
         layout.ignoreLayout = true;
@@ -387,7 +405,7 @@ internal sealed class UiItemGrid
         badge.Rect.offsetMax = new Vector2(-slots.BadgeOffsetX, -slots.BadgeOffsetY);
         if (badge.Text != null)
         {
-            badge.Text.alignment = TextAlignmentOptions.BottomRight;
+            badge.Text.alignment = alignment;
             badge.Text.fontSize = slots.BadgeFontSize;
             badge.Text.raycastTarget = false;
         }

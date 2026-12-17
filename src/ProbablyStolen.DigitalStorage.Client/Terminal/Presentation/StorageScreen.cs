@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
@@ -19,9 +18,8 @@ public sealed class TerminalSlotView
         if (group == null) return;
 
         var key = group.Representative.Key;
-        QuantityBadge = KeyType.Fluids().Contains(key)
-            ? key.FormatAmount(group.Total, AmountFormat.Slot)
-            : TerminalQuantityFormatter.Format(group.Total);
+        QuantityBadge = key.FormatAmount(group.Total, AmountFormat.Slot);
+        UnitBadge = key.GetUnitSymbol(group.Total);
     }
 
     /// <summary>Gets the stable zero-based slot index.</summary>
@@ -38,6 +36,9 @@ public sealed class TerminalSlotView
 
     /// <summary>Gets the quantity badge text, or an empty string for an empty slot.</summary>
     public string QuantityBadge { get; } = string.Empty;
+
+    /// <summary>Gets the unit the quantity badge is written in, or an empty string for counted things.</summary>
+    public string UnitBadge { get; } = string.Empty;
 }
 
 /// <summary>Describes the terminal data state independently from the native window.</summary>
@@ -54,36 +55,6 @@ public enum TerminalDisplayState
 
     /// <summary>The current grid has matching items.</summary>
     Ready
-}
-
-/// <summary>Formats quantities for a compact badge without changing the authoritative value.</summary>
-public static class TerminalQuantityFormatter
-{
-    /// <summary>Formats a quantity with compact suffixes only above four digits.</summary>
-    public static string Format(long amount)
-    {
-        if (amount < 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(amount));
-        }
-
-        if (amount < 10_000)
-        {
-            return amount.ToString(CultureInfo.InvariantCulture);
-        }
-
-        if (amount < 1_000_000)
-        {
-            return $"{amount / 1000.0:0.#}k";
-        }
-
-        if (amount < 1_000_000_000)
-        {
-            return $"{amount / 1_000_000.0:0.#}m";
-        }
-
-        return $"{amount / 1_000_000_000.0:0.#}b";
-    }
 }
 
 /// <summary>Immutable view snapshot consumed by a platform renderer.</summary>

@@ -27,6 +27,9 @@ public abstract class Key
     /// <summary>Gets the symbol of the displayed unit, or an empty string for counted things.</summary>
     public string GetUnitSymbol() => GetKeyType().GetUnitSymbol();
 
+    /// <summary>Gets the unit a slot label of <paramref name="amount"/> is written in.</summary>
+    public string GetUnitSymbol(long amount) => GetKeyType().GetUnitSymbol(amount);
+
     /// <summary>Formats an amount of this key in base units.</summary>
     public virtual string FormatAmount(long amount, AmountFormat format) => GetKeyType().FormatAmount(amount, format);
 

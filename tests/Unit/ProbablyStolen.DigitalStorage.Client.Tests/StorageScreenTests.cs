@@ -225,28 +225,37 @@ public sealed class StorageScreenTests
         Assert.That(screen.GetPage().State, Is.EqualTo(TerminalDisplayState.Offline));
     }
 
-    [TestCase(0, "0")]
-    [TestCase(9999, "9999")]
-    [TestCase(10000, "10k")]
-    [TestCase(12500, "12.5k")]
-    [TestCase(1000000, "1m")]
-    public void QuantityBadge_UsesCompactTextWithoutChangingSourceCount(long count, string expected)
+    [TestCase(0L, "0")]
+    [TestCase(9999L, "9999")]
+    [TestCase(12_345L, "12K")]
+    [TestCase(999_999L, "999K")]
+    [TestCase(1_550_000L, "1.5M")]
+    public void QuantityBadge_ShortensItemCountsWithoutAUnit(long count, string expected)
     {
-        Assert.That(TerminalQuantityFormatter.Format(count), Is.EqualTo(expected));
+        var screen = new StorageScreen(columns: 1, rows: 1);
+        screen.SetEntries(new[] { Entry("stone", count, "Stone", "stone") });
+
+        var slot = screen.GetPage().Slots[0];
+
+        Assert.That(slot.QuantityBadge, Is.EqualTo(expected));
+        Assert.That(slot.UnitBadge, Is.Empty);
+        Assert.That(slot.Amount, Is.EqualTo(count));
     }
 
-    [TestCase(250L, "250 µL")]
-    [TestCase(125_000L, "125 mL")]
-    [TestCase(9_000_000L, "9 L")]
-    [TestCase(9_259_999L, "9.25 L")]
-    public void FluidQuantityBadge_UsesVolumeWithoutChangingSlotAmount(long amount, string expected)
+    [TestCase(250L, "250", "µL")]
+    [TestCase(125_000L, "125", "mL")]
+    [TestCase(9_000_000L, "9", "L")]
+    [TestCase(9_259_999L, "9.25", "L")]
+    [TestCase(25_923_000_000L, "25K", "L")]
+    public void FluidQuantityBadge_WritesTheNumberAndItsUnitWithoutChangingSlotAmount(long amount, string number, string unit)
     {
         var screen = new StorageScreen(columns: 1, rows: 1);
         screen.SetEntries(new[] { new TerminalEntry(new FluidBucketKey(1, 0), amount, "Water", "water") });
 
         var slot = screen.GetPage().Slots[0];
 
-        Assert.That(slot.QuantityBadge, Is.EqualTo(expected));
+        Assert.That(slot.QuantityBadge, Is.EqualTo(number));
+        Assert.That(slot.UnitBadge, Is.EqualTo(unit));
         Assert.That(slot.Amount, Is.EqualTo(amount));
     }
 

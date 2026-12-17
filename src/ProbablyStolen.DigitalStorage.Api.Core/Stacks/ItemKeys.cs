@@ -13,5 +13,11 @@ public sealed class ItemKeys : KeyType
     }
 
     /// <inheritdoc />
-    public override string FormatAmount(long amount, AmountFormat format) => amount.ToString(CultureInfo.InvariantCulture);
+    /// <remarks>Slot labels keep at most four characters, three in a large font, with K, M and larger suffixes.</remarks>
+    public override string FormatAmount(long amount, AmountFormat format) => format switch
+    {
+        AmountFormat.Slot => ReadableNumberConverter.Format(amount, 4),
+        AmountFormat.SlotLargeFont => ReadableNumberConverter.Format(amount, 3),
+        _ => amount.ToString(CultureInfo.InvariantCulture),
+    };
 }

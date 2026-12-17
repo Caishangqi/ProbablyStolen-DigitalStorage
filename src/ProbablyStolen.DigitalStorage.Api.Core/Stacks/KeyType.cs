@@ -47,6 +47,13 @@ public abstract class KeyType
     /// <summary>Gets the symbol of the displayed unit, or an empty string for counted things.</summary>
     public virtual string GetUnitSymbol() => string.Empty;
 
+    /// <summary>
+    /// Gets the unit a slot label of <paramref name="amount"/> is written in, shown beside the number that
+    /// <see cref="FormatAmount"/> writes for a slot; an empty string for counted things. By default it is the
+    /// displayed unit.
+    /// </summary>
+    public virtual string GetUnitSymbol(long amount) => GetUnitSymbol();
+
     /// <summary>Formats an amount in base units.</summary>
     public abstract string FormatAmount(long amount, AmountFormat format);
 

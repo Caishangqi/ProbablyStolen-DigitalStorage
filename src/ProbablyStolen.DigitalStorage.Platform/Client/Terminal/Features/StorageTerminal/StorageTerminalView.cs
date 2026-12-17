@@ -1558,7 +1558,7 @@ internal sealed partial class StorageTerminalView : ITerminalView
         else
         {
             var available = slot.Amount > 0;
-            _grid.SetEntry(index, available ? picture : null, available, available, slot.QuantityBadge);
+            _grid.SetEntry(index, available ? picture : null, available, available, slot.QuantityBadge, slot.UnitBadge);
         }
     }
 
