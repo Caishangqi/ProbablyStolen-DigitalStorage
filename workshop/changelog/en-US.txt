@@ -1,11 +1,7 @@
-1.4.0
+1.4.3
 
-Fluid storage now supports rule conditions, fluid search, and clearer terminal feedback.
+Hypertech Power Cells now keep the entire network powered, and the vendor and terminal fixes are included.
 
-- Fluid rules can check liquid contents and percentage ranges, with warnings for rules that cannot accept any liquid.
-- Search fluids with names or the @fluid and @liquid filters. Fluid cards now show their rules, location, warnings, and capacity in the details panel.
-- Buckets can be poured into compatible containers by dragging. Containers that can accept the liquid are highlighted while dragging.
-- Draining selected buckets is now immediate. Wine bottles, droppers, and pipettes cannot be used for fluid transfers.
-- Export Bus daytime batch size is configurable.
-- Fluid and item terminal cards use shared amount labels, including uL, mL, and L for fluid volumes.
-- Public API versions 6.1 and 6.2 add fluid tooltip badges and KeyType.GetUnitSymbol.
+- A Hypertech Power Cell in the controller slot supplies standby power and IO Port transfer fees for a network of any size. It does not run down and keeps the controller's energy storage full.
+- When the front counter is full, merchant goods can flow into the game's stock pages.
+- Fixed terminal clicks that stopped extracting items after an inventory refresh.
