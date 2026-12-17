@@ -11,7 +11,8 @@ namespace ProbablyStolen.DigitalStorage.Common.Domain.Network.Energy;
 /// <summary>
 /// The energy of one network as it stands in one topology snapshot: the controller's own buffer and the battery in its
 /// slot. Energy drains the battery first and fills the buffer first, so the buffer stays as a reserve and the battery
-/// takes as little of the network's energy with it as possible when it is pulled out.
+/// takes as little of the network's energy with it as possible when it is pulled out. A slot item that never runs down
+/// pays for everything before either of them.
 /// </summary>
 public sealed class EnergyService : IEnergyService
 {
@@ -21,16 +22,22 @@ public sealed class EnergyService : IEnergyService
     private readonly long _idlePowerUsage;
     private readonly GridEnergyStorage _buffer;
     private readonly GridEnergyStorage _battery;
+    private readonly InfiniteEnergyStorage? _infinite;
+    private readonly IGridEnergyStorage[] _storages;
     private readonly IFallbackSupplyPort? _fallback;
     private readonly EnergyStatistics _statistics;
 
     private EnergyService(bool controllerOnline, long idlePowerUsage, GridEnergyStorage buffer, GridEnergyStorage battery,
-        IFallbackSupplyPort? fallback, EnergyStatistics statistics)
+        InfiniteEnergyStorage? infinite, IFallbackSupplyPort? fallback, EnergyStatistics statistics)
     {
         IsControllerOnline = controllerOnline;
         _idlePowerUsage = idlePowerUsage;
         _buffer = buffer;
         _battery = battery;
+        _infinite = infinite;
+        _storages = infinite == null
+            ? new IGridEnergyStorage[] { battery, buffer }
+            : new IGridEnergyStorage[] { infinite, battery, buffer };
         _fallback = fallback;
         _statistics = statistics;
     }
@@ -41,9 +48,11 @@ public sealed class EnergyService : IEnergyService
     /// <param name="bufferCapacity">The capacity of a controller's buffer.</param>
     /// <param name="battery">The battery in the controller slot, counted where it is, or null.</param>
     /// <param name="fallback">The slot item that may pay a shortfall, or null.</param>
+    /// <param name="infinite">The slot item that supplies any amount without running down, or null.</param>
     /// <param name="statistics">The session figures of this network.</param>
     internal static EnergyService Create(Grid grid, Func<GridNode, IEnergyBalancePort> bufferOf, long bufferCapacity,
-        SlotBattery? battery = null, IFallbackSupplyPort? fallback = null, EnergyStatistics statistics = default)
+        SlotBattery? battery = null, IFallbackSupplyPort? fallback = null,
+        InfiniteEnergyStorage? infinite = null, EnergyStatistics statistics = default)
     {
         if (grid == null) throw new ArgumentNullException(nameof(grid));
         if (bufferOf == null) throw new ArgumentNullException(nameof(bufferOf));
@@ -54,7 +63,7 @@ public sealed class EnergyService : IEnergyService
             : Array.Empty<EnergyBalance>();
         return new EnergyService(grid.GetPathingService().GetControllerState() == ControllerState.Online,
             grid.Nodes.Sum(node => (long)node.PowerUsage), new GridEnergyStorage(buffers, BufferPriority),
-            new GridEnergyStorage(batteries, BatteryPriority), fallback, statistics);
+            new GridEnergyStorage(batteries, BatteryPriority), infinite, fallback, statistics);
     }
 
     /// <summary>Gets whether the network has exactly one controller.</summary>
@@ -62,9 +71,6 @@ public sealed class EnergyService : IEnergyService
 
     /// <summary>Gets whether the buffer and the battery were read; when false the network reports unavailable, not empty.</summary>
     public bool IsAvailable => _buffer.IsReadable && _battery.IsReadable;
-
-    /// <summary>Gets the stored power of every pool, in drain order.</summary>
-    internal IReadOnlyList<IPowerStorage> Storages => new IPowerStorage[] { _battery, _buffer };
 
     private bool CanMove => IsControllerOnline && IsAvailable;
 
@@ -91,9 +97,13 @@ public sealed class EnergyService : IEnergyService
     public bool IsNetworkPowered()
     {
         if (!CanMove) return false;
+        if (_infinite != null) return true;
         var stored = Stored;
         return stored >= PoweredThreshold || _fallback?.CanSupply(PoweredThreshold - stored) == true;
     }
+
+    /// <summary>Gets whether the storages can give <paramref name="amount"/> and still pay a night of standby draw.</summary>
+    internal bool CanSpare(long amount) => CanMove && (_infinite != null || Stored - amount >= _idlePowerUsage);
 
     /// <inheritdoc />
     public double ExtractPower(double amount, Actionable mode, PowerMultiplier multiplier)
@@ -139,8 +149,8 @@ public sealed class EnergyService : IEnergyService
     }
 
     /// <summary>
-    /// Pulls energy from a slot source that holds none of its own, such as a wireless receiver, up to the room left in
-    /// the buffer. Only a network with exactly one controller pulls.
+    /// Pulls energy from a slot source that holds none of its own, such as a wireless receiver or a Hypertech battery,
+    /// up to the room left in the buffer. Only a network with exactly one controller pulls.
     /// </summary>
     /// <returns>The amount stored.</returns>
     /// <exception cref="EnergyLedgerException">The energy was taken but could neither be stored nor put back.</exception>
@@ -195,16 +205,16 @@ public sealed class EnergyService : IEnergyService
     private long PlanDrain(long amount, List<(EnergyBalance, long)> writes)
     {
         var taken = 0L;
-        foreach (var pool in Storages.OfType<GridEnergyStorage>().OrderByDescending(pool => pool.GetPriority()))
-            taken += pool.PlanDrain(amount - taken, writes);
+        foreach (var storage in _storages.OrderByDescending(storage => storage.GetPriority()))
+            taken += storage.PlanDrain(amount - taken, writes);
         return taken;
     }
 
     private long PlanFill(long amount, List<(EnergyBalance, long)> writes)
     {
         var stored = 0L;
-        foreach (var pool in Storages.OfType<GridEnergyStorage>().OrderBy(pool => pool.GetPriority()))
-            stored += pool.PlanFill(amount - stored, writes);
+        foreach (var storage in _storages.OrderBy(storage => storage.GetPriority()))
+            stored += storage.PlanFill(amount - stored, writes);
         return stored;
     }
 }

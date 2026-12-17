@@ -2,7 +2,7 @@ namespace ProbablyStolen.DigitalStorage.Common.Ports;
 
 /// <summary>
 /// The controller slot item that pays the part of a night's standby draw the stored balance cannot, by the game's own
-/// rules (a Current Converter, a Hypertech battery or a wireless receiver). It holds no balance of its own.
+/// rules (a Current Converter or a wireless receiver). It holds no balance of its own.
 /// </summary>
 public interface IFallbackSupplyPort
 {

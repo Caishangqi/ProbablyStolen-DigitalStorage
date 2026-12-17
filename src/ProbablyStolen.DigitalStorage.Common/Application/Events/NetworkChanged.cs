@@ -18,6 +18,9 @@ public enum NetworkChangeReason
     /// <summary>A controller battery was inserted or removed.</summary>
     BatteryChanged,
 
+    /// <summary>A module entered or left a controller.</summary>
+    ModulesChanged,
+
     /// <summary>A controller finished its turn-end power draw.</summary>
     PowerCycle,
 

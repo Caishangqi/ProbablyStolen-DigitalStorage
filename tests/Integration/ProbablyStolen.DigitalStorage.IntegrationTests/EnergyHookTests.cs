@@ -4,18 +4,20 @@ using System.Threading.Tasks;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Api.Config;
 using ProbablyStolen.DigitalStorage.Api.Networking.Energy;
+using ProbablyStolen.DigitalStorage.Common.Application.Events;
 using ProbablyStolen.DigitalStorage.Common.Domain.Network;
 using ProbablyStolen.DigitalStorage.Common.Domain.Network.Energy;
 using ProbablyStolen.DigitalStorage.Common.Ports;
 using ProbablyStolen.DigitalStorage.Platform.Api;
 using ProbablyStolen.DigitalStorage.Platform.Content;
 using ProbablyStolen.DigitalStorage.Platform.Energy;
+using ProbablyStolen.DigitalStorage.Platform.Events;
 using ProbablyStolen.DigitalStorage.Platform.Network;
 
 namespace ProbablyStolen.DigitalStorage.IntegrationTests;
 
 /// <summary>
-/// Checks the converter pricing override, the night and charge signals, the slot battery, the public energy service and
+/// Checks the declared controller draw and its pricing, controller updates, the night and charge signals, the slot battery, the public energy service and
 /// fee refunds against doubles of the native tag and inventory types. No game assembly or saved item is involved.
 /// </summary>
 [TestFixture]
@@ -25,129 +27,115 @@ public sealed class EnergyHookTests
     private static readonly Action<Exception> NoFailure = error => Assert.Fail(error.ToString());
 
     [Test]
-    public void DrawnPower_MissingTag_IsPricedThenRemovedAgain()
+    public void DrawnPower_Declare_WritesTheConfiguredDrawAndBase()
     {
-        var machine = new GameItem(ControllerItem.ItemId);
-        var overrides = new DrawnPowerOverrides();
+        var controller = new GameItem(ControllerItem.ItemId);
+        var configured = 3;
+        var power = new ControllerDrawnPower(() => configured);
 
-        overrides.Apply(machine, 7);
-        Assert.That(machine.GetTagReadonly(MachineryHelper.MACHINERY_DRAWN_POWER).GetInt(), Is.EqualTo(7));
-        Assert.That(machine.IsTag(MachineryHelper.MACHINERY_DRAWN_POWER), Is.True);
+        power.Declare(controller);
+        Assert.That(Drawn(controller), Is.EqualTo((3, 3)));
+        Assert.That(controller.IsTag(MachineryHelper.MACHINERY_DRAWN_POWER), Is.True);
 
-        overrides.RestoreAll(NoFailure);
-        Assert.That(machine.state.dict.ContainsKey(MachineryHelper.MACHINERY_DRAWN_POWER), Is.False);
-        Assert.That(machine.modifiedState.dict.ContainsKey(MachineryHelper.MACHINERY_DRAWN_POWER), Is.False);
-        Assert.That(overrides.Count, Is.Zero);
+        configured = 5;
+        controller.ModifyTag(MachineryHelper.MACHINERY_DRAWN_POWER, tag => tag.SetInt(1));
+        power.Declare(controller);
+        Assert.That(Drawn(controller), Is.EqualTo((5, 5)));
     }
 
     [Test]
-    public void DrawnPower_DisabledTag_KeepsItsValueAndStaysDisabled()
+    public void DrawnPower_Pricing_IsNotOverwrittenAndEndsAtTheCurrentDraw()
     {
-        var machine = new GameItem(ControllerItem.ItemId);
-        machine.ModifyTag(MachineryHelper.MACHINERY_DRAWN_POWER, tag => tag.SetInt(3));
-        var overrides = new DrawnPowerOverrides();
+        var controller = new GameItem(ControllerItem.ItemId);
+        var configured = 3;
+        var power = new ControllerDrawnPower(() => configured);
+        power.Declare(controller);
 
-        overrides.Apply(machine, 9);
-        Assert.That(machine.IsTag(MachineryHelper.MACHINERY_DRAWN_POWER), Is.True);
+        power.Bill(controller, 8);
+        power.Bill(controller, 9);
+        configured = 4;
+        power.Declare(controller);
+        Assert.That(Drawn(controller), Is.EqualTo((9, 3)));
+        Assert.That(power.Billed(controller), Is.EqualTo(9));
 
-        overrides.RestoreAll(NoFailure);
-        var tag = machine.state.dict[MachineryHelper.MACHINERY_DRAWN_POWER];
-        Assert.That(tag.GetInt(), Is.EqualTo(3));
-        Assert.That(tag.IsEnabled(), Is.False);
-        Assert.That(machine.IsTag(MachineryHelper.MACHINERY_DRAWN_POWER), Is.False);
+        power.ReleaseAll(NoFailure);
+        Assert.That(Drawn(controller), Is.EqualTo((4, 4)));
+        Assert.That(power.Billed(controller), Is.Zero);
     }
 
     [Test]
-    public void DrawnPower_RepeatedPricing_RestoresTheFirstOriginal()
-    {
-        var machine = new GameItem(ControllerItem.ItemId);
-        machine.ModifyTag(MachineryHelper.MACHINERY_DRAWN_POWER, tag => tag.Enable().SetInt(4));
-        var overrides = new DrawnPowerOverrides();
-
-        overrides.Apply(machine, 5);
-        overrides.Apply(machine, 6);
-        Assert.That(overrides.Count, Is.EqualTo(1));
-        Assert.That(overrides.Written(machine), Is.EqualTo(6));
-        Assert.That(machine.GetTagReadonly(MachineryHelper.MACHINERY_DRAWN_POWER).GetInt(), Is.EqualTo(6));
-
-        overrides.RestoreAll(NoFailure);
-        Assert.That(machine.GetTagReadonly(MachineryHelper.MACHINERY_DRAWN_POWER).GetInt(), Is.EqualTo(4));
-        Assert.That(machine.IsTag(MachineryHelper.MACHINERY_DRAWN_POWER), Is.True);
-        Assert.That(overrides.Written(machine), Is.Null);
-    }
-
-    [Test]
-    public void DrawnPower_ChangedBetweenPricings_RestoresTheNewerValue()
-    {
-        var machine = new GameItem(ControllerItem.ItemId);
-        machine.ModifyTag(MachineryHelper.MACHINERY_DRAWN_POWER, tag => tag.Enable().SetInt(4));
-        var overrides = new DrawnPowerOverrides();
-
-        overrides.Apply(machine, 5);
-        machine.ModifyTag(MachineryHelper.MACHINERY_DRAWN_POWER, tag => tag.SetInt(1));
-        overrides.Apply(machine, 6);
-        overrides.RestoreAll(NoFailure);
-
-        Assert.That(machine.GetTagReadonly(MachineryHelper.MACHINERY_DRAWN_POWER).GetInt(), Is.EqualTo(1));
-    }
-
-    [Test]
-    public void DrawnPower_RestoreExcept_KeepsThePricedMachines()
+    public void DrawnPower_ReleaseExcept_KeepsThePricedControllers()
     {
         var kept = new GameItem(ControllerItem.ItemId);
         var dropped = new GameItem(ControllerItem.ItemId);
-        var overrides = new DrawnPowerOverrides();
-        overrides.Apply(kept, 2);
-        overrides.Apply(dropped, 3);
+        var power = new ControllerDrawnPower(() => 3);
+        power.Bill(kept, 0);
+        power.Bill(dropped, 7);
 
-        overrides.RestoreExcept(new[] { kept }, NoFailure);
+        power.ReleaseExcept(new[] { kept }, NoFailure);
 
-        Assert.That(overrides.Written(kept), Is.EqualTo(2));
-        Assert.That(overrides.Written(dropped), Is.Null);
-        Assert.That(dropped.state.dict.ContainsKey(MachineryHelper.MACHINERY_DRAWN_POWER), Is.False);
+        Assert.That(kept.GetTagReadonly(MachineryHelper.MACHINERY_DRAWN_POWER).GetInt(), Is.Zero);
+        Assert.That(dropped.GetTagReadonly(MachineryHelper.MACHINERY_DRAWN_POWER).GetInt(), Is.EqualTo(3));
     }
 
     [Test]
-    public void DrawnPower_FailingRestore_DoesNotStopTheOthers()
+    public void DrawnPower_FailingRelease_DoesNotStopTheOthers()
     {
         var broken = new GameItem(ControllerItem.ItemId);
-        broken.ModifyTag(MachineryHelper.MACHINERY_DRAWN_POWER, tag => tag.Enable().SetInt(1));
         var healthy = new GameItem(ControllerItem.ItemId);
-        var overrides = new DrawnPowerOverrides();
-        overrides.Apply(broken, 5);
-        overrides.Apply(healthy, 5);
+        var power = new ControllerDrawnPower(() => 3);
+        power.Bill(broken, 5);
+        power.Bill(healthy, 5);
         broken.state = null!;
         var failures = 0;
 
-        overrides.RestoreAll(_ => failures++);
+        power.ReleaseAll(_ => failures++);
 
         Assert.That(failures, Is.EqualTo(1));
-        Assert.That(overrides.Count, Is.Zero);
-        Assert.That(healthy.state.dict.ContainsKey(MachineryHelper.MACHINERY_DRAWN_POWER), Is.False);
-    }
-
-    [Test]
-    public void DrawnPower_Forget_WritesNothing()
-    {
-        var machine = new GameItem(ControllerItem.ItemId);
-        var overrides = new DrawnPowerOverrides();
-        overrides.Apply(machine, 5);
-
-        overrides.Forget();
-
-        Assert.That(overrides.Count, Is.Zero);
-        Assert.That(machine.GetTagReadonly(MachineryHelper.MACHINERY_DRAWN_POWER).GetInt(), Is.EqualTo(5));
+        Assert.That(healthy.GetTagReadonly(MachineryHelper.MACHINERY_DRAWN_POWER).GetInt(), Is.EqualTo(3));
     }
 
     [Test]
     public void DrawnPower_NegativeAmount_IsRefused()
     {
-        var machine = new GameItem(ControllerItem.ItemId);
-        var overrides = new DrawnPowerOverrides();
+        var controller = new GameItem(ControllerItem.ItemId);
+        var power = new ControllerDrawnPower(() => 3);
 
-        Assert.Throws<ArgumentOutOfRangeException>(new Action(() => overrides.Apply(machine, -1)));
-        Assert.That(overrides.Count, Is.Zero);
-        Assert.That(machine.state.dict.ContainsKey(MachineryHelper.MACHINERY_DRAWN_POWER), Is.False);
+        Assert.Throws<ArgumentOutOfRangeException>(new Action(() => power.Bill(controller, -1)));
+        Assert.That(controller.state.dict.ContainsKey(MachineryHelper.MACHINERY_DRAWN_POWER), Is.False);
+    }
+
+    [Test]
+    public void ControllerUpdates_ShareOneScheduledRunAndIgnoreOtherChanges()
+    {
+        using var bus = new StorageEventBus(error => Assert.Fail(error));
+        var events = new NativeNetworkEvents(bus);
+        var scheduled = new Queue<Action>();
+        var runs = 0;
+        using var updates = new ControllerUpdates(events, scheduled.Enqueue, () => runs++);
+
+        events.Post(NetworkChangeReason.CellInserted);
+        events.Post(NetworkChangeReason.PowerCycle);
+        Assert.That(scheduled, Is.Empty);
+
+        events.Post(NetworkChangeReason.MachineRemoved);
+        events.Post(NetworkChangeReason.MachineAdded);
+        events.Post(NetworkChangeReason.BatteryChanged);
+        Assert.That(scheduled, Has.Count.EqualTo(1));
+        Assert.That(runs, Is.Zero);
+        scheduled.Dequeue()();
+        Assert.That(runs, Is.EqualTo(1));
+
+        events.Post(NetworkChangeReason.ModulesChanged);
+        scheduled.Dequeue()();
+        events.Post(NetworkChangeReason.ConfigChanged);
+        scheduled.Dequeue()();
+        Assert.That(runs, Is.EqualTo(3));
+
+        events.Post(NetworkChangeReason.MachineAdded);
+        updates.Reset();
+        scheduled.Dequeue()();
+        Assert.That(runs, Is.EqualTo(3));
     }
 
     [Test]
@@ -211,12 +199,12 @@ public sealed class EnergyHookTests
         Assert.That(signals.Observe(1, 50, () => true, out _), Is.EqualTo(SlotChargeChange.Restored));
     }
 
-    [TestCase("ordinary_battery", 50, true, false, false, true)]
-    [TestCase("receiver", 0, false, true, true, true)]
-    [TestCase("hypertech_battery", 50, false, false, true, false)]
-    [TestCase("current_converter", 0, false, false, true, true)]
-    public void ControllerSlot_SeparatesBalancesReceiversAndStandbyOutput(string identifier, int capacity,
-        bool hasBalance, bool pulls, bool fallback, bool refills)
+    [TestCase("ordinary_battery", 50, true, false, false, true, false)]
+    [TestCase("receiver", 0, false, true, true, true, false)]
+    [TestCase("hypertech_battery", 0, false, true, false, true, true)]
+    [TestCase("current_converter", 0, false, false, true, true, false)]
+    public void ControllerSlot_SeparatesBalancesReceiversAndInfiniteSupply(string identifier, int capacity,
+        bool hasBalance, bool pulls, bool fallback, bool refills, bool infinite)
     {
         var controller = new GameItem(ControllerItem.ItemId);
         var slot = new GameSlotInventory { Owner = controller };
@@ -230,6 +218,7 @@ public sealed class EnergyHookTests
         Assert.That(NativeControllerSlot.FunnelSource(controller) != null, Is.EqualTo(pulls));
         Assert.That(NativeControllerSlot.Fallback(controller) != null, Is.EqualTo(fallback));
         Assert.That(NativeControllerSlot.RefillSource(controller) != null, Is.EqualTo(refills));
+        Assert.That(NativeControllerSlot.Infinite(controller) != null, Is.EqualTo(infinite));
     }
 
     [Test]
@@ -473,6 +462,24 @@ public sealed class EnergyHookTests
         Assert.That(balance.Amount, Is.EqualTo(5));
         Assert.That(commits, Is.EqualTo(1));
     }
+
+    [Test]
+    public void Fee_InfiniteSource_PaysFromAnEmptyBufferAndTakesTheRefund()
+    {
+        var balance = new Balance(0);
+        var grid = ControllerAndDrive();
+        var port = new GridTransferEnergyPort(() => (EnergyService.Create(grid, _ => balance, 100,
+            infinite: new InfiniteEnergyStorage()), null), () => { });
+
+        Assert.That(port.GetFeeSourceBlock(500), Is.Null);
+        Assert.That(port.TryReserve(500, out var reservation), Is.True);
+        Assert.That(balance.Amount, Is.Zero);
+        Assert.That(reservation!.Cancel(), Is.True);
+    }
+
+    private static (int Draw, int Base) Drawn(GameItem controller) =>
+        (controller.GetTagReadonly(MachineryHelper.MACHINERY_DRAWN_POWER).GetInt(),
+            controller.GetTagReadonly(MachineryHelper.MACHINERY_DRAWN_POWER_BASE).GetInt());
 
     private static (GameItem Controller, GameItem Item) ControllerWithSlotItem(int maximum)
     {

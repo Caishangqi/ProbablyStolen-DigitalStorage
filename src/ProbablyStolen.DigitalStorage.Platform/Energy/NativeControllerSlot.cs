@@ -8,15 +8,14 @@ namespace ProbablyStolen.DigitalStorage.Platform.Energy;
 /// <remarks>
 /// A power source with a maximum charge is a battery and counts where it is. One without, such as a Probably Industrial
 /// wireless receiver (created with a maximum of 0), only answers draws: it tops up the buffer and pays a night's
-/// shortfall. Current Converters buy energy for the buffer. Hypertech batteries cover a shortfall using their rated output.
+/// shortfall. Current Converters buy energy for the buffer. Hypertech batteries hold no charge and never run down; the
+/// game checks their rated output per machine, so one supplies every machine of the network.
 /// </remarks>
 internal static class NativeControllerSlot
 {
-    internal static GameItem? Item(GameItem controller) => MachineHelper.GetBatterySlot(controller)?.childItem;
+    private static readonly InfiniteEnergyStorage InfiniteStorage = new();
 
-    /// <summary>Gets whether the item pays a shortfall by the game's rules instead of holding a balance.</summary>
-    internal static bool IsFallback(GameItem item) =>
-        CurrentConverterHelper.IsCurrentConverter(item) || HypertechBatteryHelper.IsHypertechBattery(item);
+    internal static GameItem? Item(GameItem controller) => MachineHelper.GetBatterySlot(controller)?.childItem;
 
     internal static bool IsConverter(GameItem item) => CurrentConverterHelper.IsCurrentConverter(item);
 
@@ -25,7 +24,7 @@ internal static class NativeControllerSlot
         if (MachineHelper.GetBatterySlot(controller) is not { childItem: { } source } slot ||
             !ReferenceEquals(source.parentInventory, slot) || source.unitCount <= 0 ||
             source is GameItemElement { } element && element.IsDestroyed()) return null;
-        return IsConverter(source) || IsPowerSource(source) ? source : null;
+        return IsConverter(source) || IsInfinite(source) || IsPowerSource(source) ? source : null;
     }
 
     /// <summary>The slot battery, counted where it is, or null.</summary>
@@ -38,15 +37,24 @@ internal static class NativeControllerSlot
         Item(controller) is { } item && IsPowerSource(item) && MaxEnergy(item) > 0 && TryEnergy(item, out var energy)
             ? energy : null;
 
+    /// <summary>The slot item as a storage that never runs down, or null.</summary>
+    internal static InfiniteEnergyStorage? Infinite(GameItem controller) =>
+        Item(controller) is { } item && IsInfinite(item) ? InfiniteStorage : null;
+
     /// <summary>The slot item that pays a shortfall, or null.</summary>
     internal static IFallbackSupplyPort? Fallback(GameItem controller) =>
-        Item(controller) is { } item && (IsFallback(item) || IsPullSource(item)) ? new FallbackSupply(item) : null;
+        Item(controller) is { } item && (IsConverter(item) || IsPullSource(item)) ? new FallbackSupply(item) : null;
 
     /// <summary>The slot source without a charge of its own that tops up the buffer, or null.</summary>
     internal static IEnergyFunnelSourcePort? FunnelSource(GameItem controller) =>
-        Item(controller) is { } item && IsPullSource(item) ? new PullSource(item) : null;
+        Item(controller) is not { } item ? null
+        : IsInfinite(item) ? InfiniteStorage
+        : IsPullSource(item) ? new PullSource(item) : null;
 
-    private static bool IsPowerSource(GameItem item) => item.IsTag(PowerHelper.POWER_SOURCE_ITEM_TAG) && !IsFallback(item);
+    private static bool IsInfinite(GameItem item) => HypertechBatteryHelper.IsHypertechBattery(item);
+
+    private static bool IsPowerSource(GameItem item) => item.IsTag(PowerHelper.POWER_SOURCE_ITEM_TAG) &&
+        !IsConverter(item) && !IsInfinite(item);
 
     private static bool IsPullSource(GameItem item) => IsPowerSource(item) && MaxEnergy(item) <= 0;
 

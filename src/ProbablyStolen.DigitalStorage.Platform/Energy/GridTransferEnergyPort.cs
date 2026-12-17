@@ -9,8 +9,8 @@ using ProbablyStolen.DigitalStorage.Common.Ports;
 namespace ProbablyStolen.DigitalStorage.Platform.Energy;
 
 /// <summary>
-/// Charges IO Port operation fees to the network's stored energy. A fee is only taken when the balance left still
-/// covers a night of standby draw; the slot item never pays fees. Every call reads the balances again, so a session
+/// Charges IO Port operation fees to the network's storages. A fee is only taken when the balance left still
+/// covers a night of standby draw; a Current Converter or wireless receiver never pays fees directly. Every call reads the balances again, so a session
 /// that spans frames never works from a stale reading.
 /// </summary>
 internal sealed class GridTransferEnergyPort : ITransferEnergyPort
@@ -60,6 +60,6 @@ internal sealed class GridTransferEnergyPort : ITransferEnergyPort
         if (amount < 0) throw new ArgumentOutOfRangeException(nameof(amount));
         if (service == null || !service.IsNetworkPowered()) return IoPortRuntimeStatus.Unpowered;
         if (amount == 0) return null;
-        return service.GetStoredPower() - amount >= service.GetIdlePowerUsage() ? null : IoPortRuntimeStatus.Unpowered;
+        return service.CanSpare(amount) ? null : IoPortRuntimeStatus.Unpowered;
     }
 }

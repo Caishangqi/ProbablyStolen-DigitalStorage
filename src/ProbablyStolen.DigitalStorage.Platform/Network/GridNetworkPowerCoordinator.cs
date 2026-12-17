@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Network;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Controller;
@@ -31,11 +32,12 @@ internal sealed class GridNetworkPowerCoordinator
     private readonly Dictionary<int, Statistics> _statistics = new();
     private readonly Dictionary<GameItem, long> _settled = new();
     private readonly SlotChargeSignals _charges = new();
-    private readonly DrawnPowerOverrides _billed = new();
+    private readonly ControllerDrawnPower _drawnPower;
+    private readonly ControllerUpdates _updates;
     private readonly Dictionary<GameItem, long> _converterSupplied = new();
 
     internal GridNetworkPowerCoordinator(NativeNetworkScanner scanner, Action<string> nativeLog,
-        CellDiagnostics diagnostics, Func<long> bufferCapacity, Action<string> energyLog, NativeNetworkEvents events,
+        CellDiagnostics diagnostics, Func<int> controllerDraw, Func<long> bufferCapacity, Action<string> energyLog, NativeNetworkEvents events,
         Action<Action> schedule, InventoryPolicies? inventoryPolicies = null, StoredItemEvents? storedItems = null)
     {
         _events = events ?? throw new ArgumentNullException(nameof(events));
@@ -43,7 +45,9 @@ internal sealed class GridNetworkPowerCoordinator
         _bufferCapacity = bufferCapacity ?? throw new ArgumentNullException(nameof(bufferCapacity));
         _energyLog = energyLog ?? throw new ArgumentNullException(nameof(energyLog));
         _storage = new StorageService(scanner, IsPowered, nativeLog, diagnostics, inventoryPolicies, storedItems);
+        _drawnPower = new ControllerDrawnPower(controllerDraw);
         _refill = new ControllerCacheRefill(schedule, _bufferCapacity, ReadRefillEnergy, RecordRefill, _events, _energyLog);
+        _updates = new ControllerUpdates(_events, schedule, UpdateControllers);
     }
 
     /// <summary>Gets the storage operations shared by terminals and the public API.</summary>
@@ -81,6 +85,7 @@ internal sealed class GridNetworkPowerCoordinator
             _bufferCapacity(),
             controller == null ? null : NativeControllerSlot.Battery(controller),
             controller == null ? null : FallbackOf(controller),
+            controller == null ? null : NativeControllerSlot.Infinite(controller),
             controller == null ? default : StatisticsOf(controller).Snapshot);
     }
 
@@ -193,24 +198,42 @@ internal sealed class GridNetworkPowerCoordinator
         _statistics.Clear();
         _charges.Clear();
         _settled.Clear();
-        _billed.Forget();
+        _drawnPower.Forget();
+        _updates.Reset();
         _converterSupplied.Clear();
     }
 
-    internal void CloseRefills() => _refill.Close();
+    internal void CloseRefills()
+    {
+        _updates.Dispose();
+        _refill.Close();
+    }
+
+    private void UpdateControllers()
+    {
+        foreach (var controller in PlacedControllers())
+        {
+            _drawnPower.Declare(controller);
+            if (NativeControllerSlot.Infinite(controller) != null) Funnel(controller);
+        }
+    }
+
+    private static IEnumerable<GameItem> PlacedControllers() => SaveManager.IsDecoding || !PlayerStore.HasInstance
+        ? Array.Empty<GameItem>()
+        : StoredScans.Placed(PlayerStore.Instance).Where(item => item.identifier == ControllerItem.ItemId);
 
     internal bool IsPowered(NativeGridSnapshot snapshot, Grid grid) => GetEnergyService(snapshot, grid).IsNetworkPowered();
 
     /// <summary>
-    /// Refills the controller buffer from the slot battery, or tops it up from a receiver. The game sends no notice when
-    /// a battery is charged or a receiver's source changes, so this runs when a battery is put in, after loading, when
-    /// the window opens and before each night.
+    /// Refills the controller buffer from the slot battery, or tops it up from a receiver or Hypertech battery. The game
+    /// sends no notice when a battery is charged or a receiver's source changes, so this runs when a battery is put in,
+    /// after loading, when the window opens and before each night.
     /// </summary>
-    /// <returns>The amount pulled from a receiver; energy moved from the battery is already counted.</returns>
+    /// <returns>The amount pulled from a receiver or Hypertech battery; energy moved from the battery is already counted.</returns>
     internal long Funnel(GameItem controller)
     {
         if (SaveManager.IsDecoding || !NativeNetworkScanner.CanAccessGrid(controller)) return 0;
-        if (NativeControllerSlot.Item(controller) is not { } item || NativeControllerSlot.IsFallback(item))
+        if (NativeControllerSlot.Item(controller) is not { } item || NativeControllerSlot.IsConverter(item))
         {
             ForgetCharge(controller);
             return 0;
@@ -263,12 +286,14 @@ internal sealed class GridNetworkPowerCoordinator
     private void RememberCharge(GameItem controller) =>
         _charges.Remember(controller, () => GetEnergyService(controller).IsNetworkPowered());
 
-    /// <summary>Feeds ordinary batteries and receivers restored by the game's load callbacks.</summary>
-    internal void FunnelAll()
+    /// <summary>Declares the draw of controllers restored by the game's load callbacks and feeds their slot sources.</summary>
+    internal void OnGameLoaded()
     {
-        if (SaveManager.IsDecoding || !PlayerStore.HasInstance) return;
-        foreach (var item in StoredScans.Placed(PlayerStore.Instance))
-            if (item.identifier == ControllerItem.ItemId) Funnel(item);
+        foreach (var controller in PlacedControllers())
+        {
+            _drawnPower.Declare(controller);
+            Funnel(controller);
+        }
     }
 
     /// <summary>Settles the night's standby draw once per night pass of the store.</summary>
@@ -318,26 +343,24 @@ internal sealed class GridNetworkPowerCoordinator
     /// <summary>
     /// Lets the game price a Current Converter in a controller slot. The game prices converter service from the host's
     /// <c>machinery_drawn_power</c> when the store closes and again when the end-of-day screen opens, and charges the last
-    /// price in the night pass. So each pricing writes the part of the standby draw the stored energy does not cover,
-    /// and puts back the draw of controllers that no longer need a price.
+    /// price in the night pass. So each pricing writes the part of the standby draw the stored energy does not cover, or
+    /// nothing for a network that cannot be supplied, and controllers that no longer need a price declare their own draw.
     /// </summary>
     internal void OnServicePricing()
     {
         if (SaveManager.IsDecoding || !PlayerStore.HasInstance) return;
         var priced = new HashSet<GameItem>();
-        foreach (var controller in StoredScans.Placed(PlayerStore.Instance))
+        foreach (var controller in PlacedControllers())
         {
-            if (controller.identifier != ControllerItem.ItemId || NativeControllerSlot.Item(controller) is not { } item ||
-                !NativeControllerSlot.IsConverter(item)) continue;
+            if (NativeControllerSlot.Item(controller) is not { } item || !NativeControllerSlot.IsConverter(item)) continue;
             var energy = GetEnergyService(controller);
-            if (!energy.IsControllerOnline || !energy.IsAvailable) continue;
-            var shortfall = (long)Math.Max(0, energy.GetIdlePowerUsage() - energy.GetStoredPower());
-            if (shortfall > int.MaxValue) continue;
-            _billed.Apply(controller, (int)shortfall);
+            var shortfall = energy.IsControllerOnline && energy.IsAvailable
+                ? (long)Math.Max(0, energy.GetIdlePowerUsage() - energy.GetStoredPower()) : 0;
+            _drawnPower.Bill(controller, shortfall > int.MaxValue ? 0 : (int)shortfall);
             priced.Add(controller);
         }
 
-        _billed.RestoreExcept(priced, ReportHookFailure);
+        _drawnPower.ReleaseExcept(priced, ReportHookFailure);
     }
 
     internal void BeginNight()
@@ -349,7 +372,7 @@ internal sealed class GridNetworkPowerCoordinator
     internal void EndNight()
     {
         _converterSupplied.Clear();
-        _billed.RestoreAll(ReportHookFailure);
+        _drawnPower.ReleaseAll(ReportHookFailure);
         _refill.Resume();
     }
 
@@ -360,7 +383,7 @@ internal sealed class GridNetworkPowerCoordinator
         if (fallback == null || !EnergyCycleHooks.InNight || NativeControllerSlot.Item(controller) is not { } item ||
             !NativeControllerSlot.IsConverter(item)) return fallback;
         return new PricedFallbackSupply(fallback,
-            () => (_billed.Written(controller) ?? 0) - Supplied(controller),
+            () => _drawnPower.Billed(controller) - Supplied(controller),
             amount => _converterSupplied[controller] = Supplied(controller) + amount);
     }
 

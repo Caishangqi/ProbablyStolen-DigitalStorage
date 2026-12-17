@@ -366,12 +366,30 @@ public sealed class ControllerCacheRefillTests
         Assert.That(run.Pending, Is.Empty);
     }
 
+    [Test]
+    public void CacheRefill_HypertechBattery_FillsTheCacheForFree()
+    {
+        using var run = new PaidRefillRun("hypertech_battery");
+        run.Refill.Queue(run.Controller);
+        run.Finish();
+
+        Assert.That(run.Stored, Is.EqualTo(10));
+        Assert.That(run.Filled, Is.EqualTo(new[] { 10L }));
+        Assert.That(run.Store.playerCash, Is.EqualTo(100));
+
+        Assert.That(run.Balance.TryWrite(10, 4), Is.True);
+        run.Refill.Queue(run.Controller);
+        run.Finish();
+        Assert.That(run.Stored, Is.EqualTo(10));
+        Assert.That(run.Failures, Is.Empty);
+    }
+
     private sealed class PaidRefillRun : IDisposable
     {
         private readonly NativeNetworkScanner _scanner = new(new PowerSettings());
         internal GameGridInventory Grid { get; } = new();
         internal GameItem Controller { get; }
-        internal GameItem Source { get; } = new("current_converter");
+        internal GameItem Source { get; }
         internal PlayerStore Store { get; } = new() { playerCash = 100 };
         internal Queue<Action> Pending { get; } = new();
         internal List<long> Filled { get; } = new();
@@ -382,8 +400,9 @@ public sealed class ControllerCacheRefillTests
         internal long Stored => Balance.TryRead(out var amount) ? amount : -1;
         internal ControllerCacheRefill Refill { get; }
 
-        internal PaidRefillRun()
+        internal PaidRefillRun(string source = "current_converter")
         {
+            Source = new GameItem(source);
             PlayerStore.Instance = Store;
             EmporiumEntry.Instance = new EmporiumEntry(Grid);
             Controller = new GameItem(ControllerItem.ItemId) { uniqueId = 73 };
@@ -409,7 +428,7 @@ public sealed class ControllerCacheRefillTests
             var snapshot = _scanner.CapturePlacedEnergy(controller);
             return snapshot == null ? null : EnergyService.Create(snapshot.FindGrid(controller), node =>
                 new NativeEnergyBalance(snapshot.FindMachine(node), Refill.IsBalanceBlocked), 10,
-                NativeControllerSlot.Battery(controller));
+                NativeControllerSlot.Battery(controller), infinite: NativeControllerSlot.Infinite(controller));
         }
 
         internal void Finish()

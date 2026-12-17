@@ -247,7 +247,8 @@ public sealed class PlatformComposition : IDisposable
         var storedItems = new StoredItemEvents(eventBus, Schedule,
             error => logs.Storage.Warning("stored_item_event_failed", $"An intake event could not be delivered ({error.GetType().Name})."));
         var networkPower = new GridNetworkPowerCoordinator(networkScanner, logs.Transfer.Sink(LogVerbosity.Info, "store_rejected"),
-            cellDiagnostics, networkPowerSettings.GetControllerEnergyCapacity,
+            cellDiagnostics, () => networkPowerSettings.GetPowerUsage(Common.Domain.Network.GridNodeKind.Controller),
+            networkPowerSettings.GetControllerEnergyCapacity,
             logs.Network.Sink(LogVerbosity.Error, "energy_ledger_failed"), networkEvents,
             Schedule, inventoryPolicies, storedItems);
         networkPower.Storage.AddEntrySource(networkPower.Storage.FluidEntrySource);
@@ -464,7 +465,7 @@ public sealed class PlatformComposition : IDisposable
             ModHook.OnGameLoadedLate += _recovery.Run;
             ModHook.OnGameLoadedLate += PreparseCellContents;
             ModHook.OnGameLoadedLate += _itemContent.FinishLoad;
-            ModHook.OnGameLoadedLate += _networkPower.FunnelAll;
+            ModHook.OnGameLoadedLate += _networkPower.OnGameLoaded;
             ModHook.OnGameLoadedLate += StartIoPortRun;
             ModHook.OnGameLoadedLate += _buses.QueuePostLoad;
             ModHook.OnGameLoadedLate += _buses.NotifyTargetsMayRecover;
@@ -564,7 +565,7 @@ public sealed class PlatformComposition : IDisposable
         ModHook.OnGameLoadedLate -= _recovery.Run;
         ModHook.OnGameLoadedLate -= PreparseCellContents;
         ModHook.OnGameLoadedLate -= _itemContent.FinishLoad;
-        ModHook.OnGameLoadedLate -= _networkPower.FunnelAll;
+        ModHook.OnGameLoadedLate -= _networkPower.OnGameLoaded;
         ModHook.OnGameLoadedLate -= StartIoPortRun;
         ModHook.OnGameLoadedLate -= _buses.QueuePostLoad;
         ModHook.OnGameLoadedLate -= _buses.NotifyTargetsMayRecover;

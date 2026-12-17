@@ -10,7 +10,7 @@ namespace ProbablyStolen.DigitalStorage.Common.Domain.Network.Energy;
 /// A pool of balances that counts as one storage: a controller's own buffer, or the battery in its slot. Energy fills
 /// and drains the balances in their stable network order.
 /// </summary>
-internal sealed class GridEnergyStorage : IPowerStorage
+internal sealed class GridEnergyStorage : IGridEnergyStorage
 {
     private readonly IReadOnlyList<EnergyBalance> _balances;
     private readonly int _priority;
@@ -64,8 +64,8 @@ internal sealed class GridEnergyStorage : IPowerStorage
     /// <inheritdoc />
     public int GetPriority() => _priority;
 
-    /// <summary>Adds the writes that take up to <paramref name="amount"/> and returns the planned amount.</summary>
-    internal long PlanDrain(long amount, List<(EnergyBalance Balance, long Amount)> writes)
+    /// <inheritdoc />
+    public long PlanDrain(long amount, List<(EnergyBalance Balance, long Amount)> writes)
     {
         if (!IsReadable) return 0;
         var remaining = amount;
@@ -81,8 +81,8 @@ internal sealed class GridEnergyStorage : IPowerStorage
         return amount - remaining;
     }
 
-    /// <summary>Adds the writes that store up to <paramref name="amount"/> and returns the planned amount.</summary>
-    internal long PlanFill(long amount, List<(EnergyBalance Balance, long Amount)> writes)
+    /// <inheritdoc />
+    public long PlanFill(long amount, List<(EnergyBalance Balance, long Amount)> writes)
     {
         if (!IsReadable) return 0;
         var remaining = amount;

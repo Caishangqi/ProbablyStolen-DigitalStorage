@@ -82,9 +82,10 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Events\NativeNetworkEvents.cs" Link="Events\NativeNetworkEvents.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Events\TransferRetry.cs" Link="Events\TransferRetry.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Events\EnergyChanged.cs" Link="Events\EnergyChanged.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Events\ControllerUpdates.cs" Link="Events\ControllerUpdates.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Energy\GridTransferEnergyPort.cs" Link="Energy\GridTransferEnergyPort.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Energy\NativeTransferEnergyReservation.cs" Link="Energy\NativeTransferEnergyReservation.cs" />
-    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Energy\DrawnPowerOverrides.cs" Link="Energy\DrawnPowerOverrides.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Energy\ControllerDrawnPower.cs" Link="Energy\ControllerDrawnPower.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Energy\EnergyCycleHooks.cs" Link="Energy\EnergyCycleHooks.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Energy\EnergyChargeHooks.cs" Link="Energy\EnergyChargeHooks.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Energy\PricedFallbackSupply.cs" Link="Energy\PricedFallbackSupply.cs" />

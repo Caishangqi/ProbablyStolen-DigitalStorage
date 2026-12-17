@@ -1,7 +1,7 @@
 namespace ProbablyStolen.DigitalStorage.Common.Ports;
 
 /// <summary>
-/// A controller slot source that holds no charge of its own, such as a wireless receiver, and feeds the buffer; read and
+/// A controller slot source that holds no charge of its own, such as a wireless receiver or a Hypertech battery, and feeds the buffer; read and
 /// changed on the game thread.
 /// </summary>
 public interface IEnergyFunnelSourcePort

@@ -36,7 +36,7 @@ public readonly struct EnergySettlement
     /// <summary>Gets the standby draw of the network.</summary>
     public long Demand { get; }
 
-    /// <summary>Gets the amount taken from stored balances.</summary>
+    /// <summary>Gets the amount the network's storages paid, including a storage that never runs down.</summary>
     public long FromStorage { get; }
 
     /// <summary>Gets the amount the slot item paid by the game's rules.</summary>

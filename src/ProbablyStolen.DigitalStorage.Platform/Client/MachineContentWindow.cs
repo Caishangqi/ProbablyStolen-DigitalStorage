@@ -95,6 +95,9 @@ internal sealed class MachineContentWindow
 
         // Null keeps the native default, which accepts universal modules only.
         MachineHelper.SetupModuleBay(modules, machine, null, moduleTypes);
+        // The game recalculates the machine's draw when a module moves, so the signal follows its callbacks.
+        if (acceptsBattery)
+            _events.AttachSlot(modules, NetworkChangeReason.ModulesChanged, NetworkChangeReason.ModulesChanged);
         ModuleBayExpansionHooks.Initialize(machine);
         machine.mayStackItemFunc = (_, _) => false;
         machine.maxSlotAmountItemFunc = (_, _, _) => 1;

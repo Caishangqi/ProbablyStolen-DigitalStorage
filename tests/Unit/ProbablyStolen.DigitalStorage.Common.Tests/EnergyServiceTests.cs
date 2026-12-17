@@ -214,6 +214,60 @@ public sealed class EnergyServiceTests
     }
 
     [Test]
+    public void InfiniteSource_PowersAnyDrawWithoutTouchingBalances()
+    {
+        var buffer = new FakeBalance(0);
+        var grid = _propagator.Propagate(new[] { new GridNode(0, GridNodeKind.Controller, 5000) }, new GridConnection[0])[0];
+        var service = EnergyService.Create(grid, _ => buffer, BufferCapacity, infinite: new InfiniteEnergyStorage());
+
+        Assert.That(service.IsNetworkPowered(), Is.True);
+        Assert.That(service.CanSpare(1_000_000), Is.True);
+        Assert.That(service.ExtractPower(1_000_000, Actionable.Modulate, PowerMultiplier.One), Is.EqualTo(1_000_000));
+        Assert.That(service.SettleCycle().Status, Is.EqualTo(EnergySettlementStatus.Paid));
+        Assert.That(buffer.Writes, Is.Zero);
+        Assert.That(service.GetStoredPower(), Is.Zero);
+        Assert.That(service.GetMaxStoredPower(), Is.EqualTo(BufferCapacity));
+    }
+
+    [Test]
+    public void InfiniteSource_FillsTheBufferBeforeAbsorbingTheRest()
+    {
+        var buffer = new FakeBalance(40);
+        var infinite = new InfiniteEnergyStorage();
+        var service = EnergyService.Create(Network(), _ => buffer, BufferCapacity, infinite: infinite);
+
+        Assert.That(service.InjectPower(10, Actionable.Modulate), Is.Zero);
+        Assert.That(buffer.Amount, Is.EqualTo(50));
+        Assert.That(service.Funnel(infinite), Is.EqualTo(50));
+        Assert.That(service.InjectPower(10, Actionable.Modulate), Is.Zero);
+        Assert.That(buffer.Amount, Is.EqualTo(BufferCapacity));
+    }
+
+    [Test]
+    public void InfiniteSource_DoesNotHideAConflictOrAnUnreadableBuffer()
+    {
+        var infinite = new InfiniteEnergyStorage();
+        var conflict = EnergyService.Create(Network(GridNodeKind.Controller), _ => new FakeBalance(0), BufferCapacity, infinite: infinite);
+        var unreadable = EnergyService.Create(Network(), _ => new FakeBalance(0) { Readable = false }, BufferCapacity, infinite: infinite);
+
+        foreach (var service in new[] { conflict, unreadable })
+        {
+            Assert.That(service.IsNetworkPowered(), Is.False);
+            Assert.That(service.CanSpare(1), Is.False);
+            Assert.That(service.ExtractPower(1, Actionable.Modulate, PowerMultiplier.One), Is.Zero);
+        }
+    }
+
+    [Test]
+    public void CanSpare_KeepsANightOfStandbyDraw()
+    {
+        var service = Create(Network(), new FakeBalance(10));
+
+        Assert.That(service.CanSpare(4), Is.True);
+        Assert.That(service.CanSpare(5), Is.False);
+    }
+
+    [Test]
     public void ControllerConflict_NeitherChargesNorPays()
     {
         var buffer = new FakeBalance(500);
