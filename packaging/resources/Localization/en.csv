@@ -875,7 +875,7 @@ manual_rule_conditions,A rule card can have several conditions, and <b>all must 
 manual_rule_slots_heading,Manage rules
 manual_rule_slots,Right-click a rule to remove it. Middle-click to copy it into a free slot. Drag to move or swap it. Valid edits are saved as you make them. Invalid changes leave the last valid rule in use.
 manual_rule_effect_heading,When a rule applies
-manual_rule_effect,Conditions on one card work as AND; separate cards work as OR. A separate <b>Type does not contain Luxury</b> card also matches other non-luxury items. It does not cancel matches from another card. The list is checked when new items enter. Unknown attributes refuse the item. Stored items remain available for withdrawal.
+manual_rule_effect,Conditions on one card work as AND; separate cards work as OR. A separate <b>Type does not contain Luxury</b> card matches every non-luxury item and does not cancel another card's match. The list is checked when new items enter. Unknown attributes refuse the item. Stored items remain available for withdrawal.
 manual_partition_examples,Partition examples
 manual_partition_medical_heading,Medical items, except luxury
 manual_partition_medical,Blue blood has both Medical and Luxury types. A whitelist card with <b>type contains Medical</b> and <b>type does not contain Luxury</b> refuses blue blood while accepting other medical items. To exclude only the pink injector, use a blacklist card that matches that item.
@@ -888,13 +888,13 @@ manual_fluid_rules,Fluid Rules
 manual_fluid_terminal,Fluid Transfers
 manual_fluid_assembly_heading,Get a fluid cell
 manual_fluid_assembly,"Fit a storage component into a Fluid Cell Housing or unlock Fluid Storage Basics in Wild's Digital Storage tab to get a 1k cell. Set a rule at the workbench, then put the cell in a drive on a powered network."
-manual_fluid_capacity,"Each rule slot holding liquid counts as one type. Slots and liquid both use bytes. A slot over 2,000 L spreads across several internal buckets. Hover over the cell to check usage and limits."
+manual_fluid_capacity,"Each rule slot with liquid counts as one type, which costs bytes; liquid adds 1 byte per 100 mL, and empty slots are free. A slot over 2,000 L spreads across several buckets. Hover the cell for usage and limits."
 manual_fluid_modules_heading,Slot upgrades and quotas
 manual_fluid_modules,"In the workbench's Modules panel, use a Type Limit Module for more types and rules. Equal Distribution gives every configured slot a share, even when empty. You can still withdraw liquid above its quota."
 manual_fluid_sample_heading,Make a rule from a sample
 manual_fluid_sample,"Open Configure Partition and drag a container with liquid into the rule grid. The new slot gets a Contains condition for each liquid in the sample, and its detail page shows the sample's shares for reference. The container and liquid stay where they are."
 manual_fluid_conditions_heading,Set conditions
-manual_fluid_conditions,"Double-click a slot to open it. Each condition picks a liquid and a comparison: contains, does not contain, greater than, at least, less than, at most, or between. Between includes both ends. Unlisted liquids are not limited, and a slot with no conditions accepts any liquid."
+manual_fluid_conditions,"Double-click a slot to open it. Each condition sets a liquid and a comparison: contains, does not contain, greater than, at least, less than, at most, or between (inclusive). A slot takes a pour only when <b>all</b> its conditions hold. Unlisted liquids are free, and a slot with no conditions takes any liquid. Shares count the poured liquid, not the bucket's contents; accepted liquid mixes in."
 manual_fluid_rule_changes_heading,Change or delete a rule
 manual_fluid_rule_changes,"If conditions contradict each other, or the minimum shares add up to more than 100%, the rule still saves and its detail page shows a yellow warning. Hover over it to see why. Changes apply to future pours; liquid already in the buckets can still be withdrawn. Empty a slot's buckets before deleting it."
 manual_fluid_rule_examples,Fluid Rule Examples
@@ -903,13 +903,13 @@ manual_fluid_example_water,"Add the condition 'Water: at least 99%'. Liquid that
 manual_fluid_example_range_heading,Limit alcohol strength
 manual_fluid_example_range,"Add 'Alcohol: between 20% and 40%' and 'Heavy Metal: does not contain'. A mix with exactly 20% or 40% alcohol goes in. At 45% alcohol, or with any heavy metal, it is refused. Other liquids have no limits of their own."
 manual_fluid_example_order_heading,When several slots accept
-manual_fluid_example_order,"A pour first tries slots with conditions that already hold liquid, and slots without conditions that hold the same liquids. Empty slots with conditions come next, then empty slots without. Slots without conditions that hold other liquids come last. Ties follow grid order. Dropping onto a bucket card tries only that slot. Across cells, higher-priority drives go first. Within one priority, the network fills slots that need no mixing in every cell before it mixes anywhere."
+manual_fluid_example_order,"A pour tries, in order: slots with conditions that hold liquid and slots without conditions that hold the same liquids; empty slots with conditions; empty slots without; then slots without conditions that hold other liquids. Ties follow grid order. Across cells, higher-priority drives go first, and within one priority the network fills slots that need no mixing in every cell before it mixes anywhere."
 manual_fluid_visibility_heading,Show fluids
-manual_fluid_visibility,"Open Shown types on the terminal's left toolbar and tick Fluids. Each rule slot with liquid gets its own card. Search by card name or liquid name, with pinyin for Chinese names. Type @fluid or @liquid to show only fluids. Hover a card to see a light blue panel with its rule conditions, warnings, location and capacity."
+manual_fluid_visibility,"Open Shown types on the left toolbar and tick Fluids. Each rule slot with liquid gets a card. Search by card or liquid name; @fluid or @liquid shows only fluids. Hover a card for its conditions, warnings, location and capacity."
 manual_fluid_pour_heading,Pour into storage
 manual_fluid_pour,"Drag a container of liquid over the grid. Scroll to choose how much to pour, then right-click. Hover over a bucket card to pour into that bucket only. Release the left mouse button elsewhere in the grid to store the container as an item."
 manual_fluid_fill_heading,Fill a container
-manual_fluid_fill,"Drag a bucket card onto a container you own. Use the scroll wheel while dragging the card to adjust how much to take. You can also drag the container onto the card and release the left button to fill it."
+manual_fluid_fill,"Drag a bucket card onto a container you own; scroll while dragging to set the amount. Or drag the container onto the card and release to fill it. While you drag a card, containers that can take its liquid turn blue, and the one under the pointer turns green if it can be filled or red if not. Wine bottles, droppers and pipettes can't be used."
 manual_fluid_drain_heading,Drain buckets
 manual_fluid_drain,"Select only bucket cards and click Drain on the right toolbar. The selected buckets empty right away, and the liquid can't be recovered."
 manual_terminal_deposit_heading,Store items
