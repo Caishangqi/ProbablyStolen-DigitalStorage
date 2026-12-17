@@ -103,7 +103,7 @@ internal sealed class DetachedOverflowRoot : INativeRootSource
             _placedShape = shape.Clone();
             using var quiet = StoredItemChangePipeline.Silence();
             Item.modifiedShape = _assignedShape = shape;
-            NativeItemMove.Mutate(target, () => target.UncheckedAccept(Item));
+            NativeItemMove.Mutate(target, Item, () => target.UncheckedAccept(Item));
         }
         catch (Exception error)
         {

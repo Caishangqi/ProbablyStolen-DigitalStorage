@@ -72,7 +72,7 @@ public sealed class StoredItemChangePipeline
     {
         if (item == null || !IsWatching || _current!._locate(item) is not { } located) return;
         if (StoredItemReadScope.Absorb(located.Root, restorable)) return;
-        _current.Mark(located.Cell, located.Root, counted: null);
+        _current.Mark(located.Cell, located.Root);
     }
 
     internal void OnItemTagsChanged(ItemTagsChanged change)
@@ -81,28 +81,31 @@ public sealed class StoredItemChangePipeline
     }
 
     /// <summary>Called after native code changed an item's unit count. Does nothing for an item that is not stored.</summary>
-    /// <param name="item">The changed item.</param>
-    /// <param name="previousUnits">The count before the change.</param>
-    public static void ReportUnitCount(GameItem? item, int previousUnits)
+    public static void ReportUnitCount(GameItem? item)
     {
         if (item == null || !IsWatching || _current!._locate(item) is not { } located) return;
-        var isRoot = ReferenceEquals(item, located.Root);
         // A read compares the root's count when it ends; an item inside a root counts toward the root's type.
-        if (StoredItemReadScope.Absorb(located.Root, restorable: isRoot)) return;
-        _current.Mark(located.Cell, located.Root,
-            isRoot ? BasicCellHandler.Instance.Count(located.Cell, previousUnits) : null);
+        if (StoredItemReadScope.Absorb(located.Root, restorable: ReferenceEquals(item, located.Root))) return;
+        _current.Mark(located.Cell, located.Root);
+    }
+
+    /// <summary>
+    /// Marks a root known to need a check, whatever is silenced. Returns false when no pipeline is active to check it.
+    /// </summary>
+    internal static bool TryRecheck(GameItem cell, GameItem root)
+    {
+        if (!IsActive) return false;
+        _current!.Mark(cell, root);
+        return true;
     }
 
     /// <summary>
     /// Marks a root that a read changed in a way it could not undo. Inside this mod's own move it is left to the move,
     /// like any other change.
     /// </summary>
-    /// <param name="cell">The root's cell.</param>
-    /// <param name="root">The root.</param>
-    /// <param name="counted">The root's count taken when the read began, when the read changed it; otherwise null.</param>
-    internal static void ReportAfterRead(GameItem cell, GameItem root, CountedUnits? counted)
+    internal static void ReportAfterRead(GameItem cell, GameItem root)
     {
-        if (_quiet == 0 && _current is { _closed: false } current) current.Mark(cell, root, counted);
+        if (_quiet == 0 && _current is { _closed: false } current) current.Mark(cell, root);
         else StoredRootKeys.Forget(root);
     }
 
@@ -110,7 +113,7 @@ public sealed class StoredItemChangePipeline
     internal static void EnsureCurrent(GameItem cell)
     {
         if (_current is not { _closed: false } current || current._queue.Take(cell) is not { } pending) return;
-        if (!current._reconciler.Reconcile(pending)) return;
+        if (!current._reconciler.Reconcile(cell, pending)) return;
         current._changed.Add(cell);
         current.ScheduleTurn();
     }
@@ -143,14 +146,14 @@ public sealed class StoredItemChangePipeline
         if (ReferenceEquals(_current, this)) Activate(null);
     }
 
-    private void Mark(GameItem cell, GameItem root, CountedUnits? counted)
+    private void Mark(GameItem cell, GameItem root)
     {
         if (_closed) return;
         StoredRootKeys.Forget(root);
         // A cell still loading step by step may already have read the old state, so its load starts over.
         if (BasicCellHandler.Instance.TryGetContents(cell, out _, out _)) BasicCellHandler.Instance.NoteChange(cell);
         else CellPages.QueueInventoryChange(cell);
-        _queue.Mark(cell, root, counted);
+        _queue.Mark(cell, root);
         ScheduleTurn();
     }
 
@@ -158,7 +161,7 @@ public sealed class StoredItemChangePipeline
     {
         if (_closed) return;
         foreach (var pending in _queue.TakeAll())
-            if (_reconciler.Reconcile(pending)) _changed.Add(pending.Cell);
+            if (_reconciler.Reconcile(pending.Key, pending.Value)) _changed.Add(pending.Key);
         if (_changed.Count == 0) return;
         var changed = new List<GameItem>(_changed);
         _changed.Clear();

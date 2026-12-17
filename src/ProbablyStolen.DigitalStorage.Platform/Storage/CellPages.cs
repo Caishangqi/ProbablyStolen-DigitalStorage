@@ -326,7 +326,7 @@ internal static partial class CellPages
             }
             var roots = nativePage.childItems.ToArray();
 
-            var slots = new Dictionary<int, (ItemKey? Key, GameItem Root)>();
+            var slots = new Dictionary<int, (ItemKey Key, GameItem Root)>();
             var reservedSlots = new HashSet<int>();
             var accepted = new List<(ItemKey Key, int Units, BoundingSize Size, GameItem Root)>();
             var unknownFootprint = false;
@@ -443,16 +443,16 @@ internal static partial class CellPages
         finally { CellReadProfile.EndIdentify(mark); }
     }
 
-    private static IEnumerable<(int Slot, ItemKey? Key)> OccupiedSlots(PageGeometry geometry,
-        IReadOnlyDictionary<int, (ItemKey? Key, GameItem Root)> verified,
+    private static IEnumerable<(int Slot, ItemKey? Key, long Units)> OccupiedSlots(PageGeometry geometry,
+        IReadOnlyDictionary<int, (ItemKey Key, GameItem Root)> verified,
         IReadOnlyCollection<int> reserved, bool unknownFootprint)
     {
-        foreach (var pair in verified) yield return (pair.Key, pair.Value.Key);
+        foreach (var pair in verified) yield return (pair.Key, pair.Value.Key, pair.Value.Root.unitCount);
         foreach (var slot in reserved)
-            if (!verified.ContainsKey(slot)) yield return (slot, null);
+            if (!verified.ContainsKey(slot)) yield return (slot, null, 0);
         if (!unknownFootprint) yield break;
         for (var slot = 0; slot < geometry.SlotCount; slot++)
-            if (!verified.ContainsKey(slot) && !reserved.Contains(slot)) yield return (slot, null);
+            if (!verified.ContainsKey(slot) && !reserved.Contains(slot)) yield return (slot, null, 0);
     }
 
     /// <summary>

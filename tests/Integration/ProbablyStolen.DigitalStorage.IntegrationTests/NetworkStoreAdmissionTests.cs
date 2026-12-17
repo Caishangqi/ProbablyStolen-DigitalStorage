@@ -238,7 +238,7 @@ public sealed class NetworkStoreAdmissionTests
     {
         var access = new ExternalAccessScope(item => CellPages.CellOfStored(item, out _), _ => true,
             fixture.Storage.Compact, () => 0, () => true, _ => { });
-        return new NetworkStorageFacade(fixture.Storage, terminal, access, new ApiThread(), _ => { }, () => { }, () => true);
+        return new NetworkStorageFacade(fixture.Storage, terminal, access, new ApiThread(), _ => { }, () => true);
     }
 
     [Test]

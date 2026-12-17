@@ -203,7 +203,7 @@ internal sealed class ShapeRecoveryStrategy : ICellRecoveryStrategy
                 {
                     if (unknownFootprintPages.Contains(pageIndex)) slots.UnionWith(Enumerable.Range(0, geometry.SlotCount));
                     pageViews.Add(PageView.StripWithRootCount(geometry,
-                        slots.OrderBy(slot => slot).Select(slot => (slot, (ItemKey?)null)), page.childItems.Count));
+                        slots.OrderBy(slot => slot).Select(slot => (slot, (ItemKey?)null, 0L)), page.childItems.Count));
                 }
                 else pageViews.Add(PageView.Unslotted(geometry, page.childItems.Count));
             }
@@ -537,7 +537,7 @@ internal sealed class ShapeRecoveryStrategy : ICellRecoveryStrategy
             }
             if (unknownFootprint) slots.UnionWith(Enumerable.Range(0, geometry.SlotCount));
             rebuilt.Add(PageView.StripWithRootCount(geometry,
-                slots.OrderBy(slot => slot).Select(slot => (slot, (ItemKey?)null)), native.childItems.Count));
+                slots.OrderBy(slot => slot).Select(slot => (slot, (ItemKey?)null, 0L)), native.childItems.Count));
         }
         pages.Clear();
         pages.AddRange(rebuilt);
@@ -557,11 +557,11 @@ internal sealed class ShapeRecoveryStrategy : ICellRecoveryStrategy
         if (view.Kind != PageKind.Strip) return;
         if (slot >= 0 && slot < view.Geometry.SlotCount && !view.IsOccupied(slot))
         {
-            view.Occupy(slot, null);
+            view.Occupy(slot, null, 0);
             return;
         }
         for (var at = 0; at < view.Geometry.SlotCount; at++)
-            if (!view.IsOccupied(at)) view.Occupy(at, null);
+            if (!view.IsOccupied(at)) view.Occupy(at, null, 0);
     }
 
     private static bool Postcheck(GameItem cell, IReadOnlyList<Journal> journal, IReadOnlyList<AppliedMove> applied,

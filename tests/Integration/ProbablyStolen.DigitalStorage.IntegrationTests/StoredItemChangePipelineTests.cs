@@ -15,11 +15,9 @@ internal sealed class StoredItemChangePipelineTests
     private readonly Dictionary<GameItem, (GameItem Cell, GameItem Root)> _stored = new();
     private readonly List<Action> _scheduled = new();
     private readonly List<(GameItem Cell, GameItem Root)> _checked = new();
-    private readonly List<int?> _previous = new();
     private readonly List<GameItem> _dropped = new();
     private readonly List<GameItem> _notified = new();
     private Func<GameItem, BasicCellHandler.RootUpdate> _update = _ => BasicCellHandler.RootUpdate.Unchanged;
-    private bool _stillCounted = true;
     private int _announced;
     private StoredItemChangePipeline _pipeline = null!;
     private GameItem _cell = null!;
@@ -31,18 +29,15 @@ internal sealed class StoredItemChangePipelineTests
         _stored.Clear();
         _scheduled.Clear();
         _checked.Clear();
-        _previous.Clear();
         _dropped.Clear();
         _notified.Clear();
         _update = _ => BasicCellHandler.RootUpdate.Unchanged;
-        _stillCounted = true;
         _announced = 0;
         _cell = new GameItem("cell");
         _root = Stored("bread");
-        var reconciler = new StoredRootReconciler((_, _) => _stillCounted, (cell, root, counted) =>
+        var reconciler = new StoredRootReconciler((cell, root) =>
         {
             _checked.Add((cell, root));
-            _previous.Add(counted?.Units);
             return _update(root);
         }, _dropped.Add);
         _pipeline = new StoredItemChangePipeline(item => _stored.TryGetValue(item, out var located) ? located : null,
@@ -201,7 +196,6 @@ internal sealed class StoredItemChangePipelineTests
         Assert.That(_checked, Is.Empty, "A report never reads the item.");
         RunScheduled();
         Assert.That(_checked, Is.EqualTo(new[] { (_cell, _root) }));
-        Assert.That(_previous, Is.EqualTo(new int?[] { null }));
     }
 
     [Test]
@@ -233,42 +227,30 @@ internal sealed class StoredItemChangePipelineTests
     }
 
     [Test]
-    public void ReportUnitCount_KeepsTheCountBeforeTheFirstChangeOfTheBatch()
-    {
-        StoredItemChangePipeline.Report(_root, restorable: false);
-        StoredItemChangePipeline.ReportUnitCount(_root, previousUnits: 3);
-        StoredItemChangePipeline.ReportUnitCount(_root, previousUnits: 5);
-        RunScheduled();
-
-        Assert.That(_previous, Is.EqualTo(new int?[] { 3 }));
-    }
-
-    [Test]
-    public void ReportUnitCount_OfAnItemInsideARoot_ChecksTheRootTypeOnly()
+    public void ReportUnitCount_OfAnItemInsideARoot_ChecksTheRoot()
     {
         var child = Inside(_root, "crumb");
 
-        StoredItemChangePipeline.ReportUnitCount(child, previousUnits: 4);
+        StoredItemChangePipeline.ReportUnitCount(child);
         RunScheduled();
 
         Assert.That(_checked, Is.EqualTo(new[] { (_cell, _root) }));
-        Assert.That(_previous, Is.EqualTo(new int?[] { null }));
     }
 
     [Test]
-    public void ReportUnitCount_DuringARead_ReportsTheCountWhenTheReadEnds()
+    public void ReportUnitCount_DuringARead_ChecksTheRootWhenTheReadEnds()
     {
         _root.unitCount = 2;
         using (StoredItemReadScope.Read(_root))
         {
             _root.unitCount = 6;
-            StoredItemChangePipeline.ReportUnitCount(_root, previousUnits: 2);
+            StoredItemChangePipeline.ReportUnitCount(_root);
             Assert.That(_scheduled, Is.Empty);
         }
 
         RunScheduled();
         Assert.That(_root.unitCount, Is.EqualTo(6), "A read does not undo a count.");
-        Assert.That(_previous, Is.EqualTo(new int?[] { 2 }));
+        Assert.That(_checked, Is.EqualTo(new[] { (_cell, _root) }));
     }
 
     [Test]
@@ -278,31 +260,7 @@ internal sealed class StoredItemChangePipelineTests
         using (StoredItemReadScope.Read(_root)) _root.unitCount = 1;
 
         RunScheduled();
-        Assert.That(_previous, Is.EqualTo(new int?[] { 2 }));
-    }
-
-    [Test]
-    public void Reconcile_CountNoLongerHeldByTheContents_DropsTheCellWithoutUpdatingSlots()
-    {
-        _stillCounted = false;
-        StoredItemChangePipeline.Report(_root, restorable: false);
-        StoredItemChangePipeline.ReportUnitCount(_root, previousUnits: 3);
-        RunScheduled();
-
-        Assert.That(_checked, Is.Empty);
-        Assert.That(_dropped, Is.EqualTo(new[] { _cell }));
-        Assert.That(_notified, Is.EqualTo(new[] { _cell }));
-    }
-
-    [Test]
-    public void Reconcile_TypeChangeWithoutACount_DoesNotAskWhetherTheCountHolds()
-    {
-        _stillCounted = false;
-        StoredItemChangePipeline.Report(_root, restorable: false);
-        RunScheduled();
-
         Assert.That(_checked, Is.EqualTo(new[] { (_cell, _root) }));
-        Assert.That(_dropped, Is.Empty);
     }
 
     [Test]
@@ -320,7 +278,7 @@ internal sealed class StoredItemChangePipelineTests
     public void Report_ForAnItemNotStored_IsIgnored()
     {
         StoredItemChangePipeline.Report(new GameItem("loose"), restorable: true);
-        StoredItemChangePipeline.ReportUnitCount(new GameItem("loose"), previousUnits: 1);
+        StoredItemChangePipeline.ReportUnitCount(new GameItem("loose"));
 
         Assert.That(_scheduled, Is.Empty);
     }
@@ -445,6 +403,17 @@ internal sealed class StoredItemChangePipelineTests
 
         StoredItemChangePipeline.Report(_root, restorable: false);
         Assert.That(_scheduled, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void TryRecheck_InsideThisModsMove_StillChecksTheRoot()
+    {
+        using (StoredItemChangePipeline.Silence()) Assert.That(StoredItemChangePipeline.TryRecheck(_cell, _root), Is.True);
+
+        RunScheduled();
+        Assert.That(_checked, Is.EqualTo(new[] { (_cell, _root) }));
+        _pipeline.Close();
+        Assert.That(StoredItemChangePipeline.TryRecheck(_cell, _root), Is.False);
     }
 
     [Test]

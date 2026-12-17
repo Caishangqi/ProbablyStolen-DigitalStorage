@@ -124,15 +124,17 @@ public sealed class ItemKey : Key, IEquatable<ItemKey>, IComparable<ItemKey>
             return true;
         }
 
-        if (!string.Equals(Identifier, other.Identifier, StringComparison.Ordinal) ||
-            IsCanonical != other.IsCanonical)
+        if (_hashCode != other._hashCode || IsCanonical != other.IsCanonical ||
+            !string.Equals(Identifier, other.Identifier, StringComparison.Ordinal))
         {
             return false;
         }
 
         if (_canonicalState != null)
         {
-            return _canonicalState.SequenceEqual(other._canonicalState!);
+            // The game's LINQ compares a byte at a time through an interface, and storage compares states of
+            // kilobytes for every stored root.
+            return _canonicalState.AsSpan().SequenceEqual(other._canonicalState);
         }
 
         if (_components.Count != other._components.Count)

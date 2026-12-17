@@ -18,7 +18,14 @@ public interface ICellPagesPort
     /// <c>ItemMove</c>, and verifies it arrived. Returns <see cref="TransferOutcome.Returned"/> or
     /// <see cref="TransferOutcome.Unowned"/> when the native move failed.
     /// </summary>
-    TransferStep MoveInto(RootSnapshot root, int page, int slot);
+    /// <param name="root">The root to move.</param>
+    /// <param name="page">The target page.</param>
+    /// <param name="slot">The target slot.</param>
+    /// <param name="stored">
+    /// The root's type once stored, which the slot records. Callbacks of the native move can change an item, so it can
+    /// differ from the type the root was offered as.
+    /// </param>
+    TransferStep MoveInto(RootSnapshot root, int page, int slot, out ItemKey stored);
 
     /// <summary>Gets this cell's strip-page roots of one type, ordered by page, row and column.</summary>
     IRootSource StoredRoots(ItemKey key);

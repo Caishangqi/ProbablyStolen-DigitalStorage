@@ -136,15 +136,19 @@ public sealed class BasicCellInventory : IStorageCell, IRootStorage
             return new ExtractResult(extracted, extracted >= amount ? TransferStep.Moved : TransferStep.SourceEmpty, changes);
         }
 
-        var leaving = new LeavingSink(_view, destination);
         var step = TransferStep.Moved;
         var extractMark = TransferProfile.Mark();
         while (extracted < amount)
         {
-            step = RootTransfer.MoveFirst(stored, leaving, source);
-            if (!step.IsMoved) break;
-            extracted = checked(extracted + leaving.LastUnits);
-            changes.Add(what, -leaving.LastUnits);
+            if (!stored.TryPeekFirst(out var root))
+            {
+                step = TransferStep.SourceEmpty;
+                break;
+            }
+            step = MoveOut(stored, root, destination, source, out var moved);
+            if (moved == 0) break;
+            extracted = checked(extracted + moved);
+            changes.Add(what, -moved);
         }
 
         TransferProfile.Add(TransferPart.SourceExtract, extractMark);
@@ -158,27 +162,33 @@ public sealed class BasicCellInventory : IStorageCell, IRootStorage
         var changes = new StorageChangeSet();
         if (!stored.TryPeekFirst(out var root)) return new ExtractResult(0, TransferStep.SourceEmpty, changes);
 
+        var step = MoveOut(stored, root, destination, source, out var moved);
+        if (moved > 0) changes.Add(root.Key, -moved);
+        return new ExtractResult(moved, step, changes);
+    }
+
+    // Moves one root and records what left. A destination may take part of it into a stack it already holds; the rest
+    // stays in its slot and the step is Returned.
+    private TransferStep MoveOut(IRootSource stored, RootSnapshot root, IRootSink destination, IActionSource source, out long moved)
+    {
+        moved = 0;
         var step = RootTransfer.MoveFirst(new SingleRootSource(stored, root), destination, source);
-        long moved;
+        var slot = _view.SlotAt(root.Page, root.X, root.Y);
         if (step.IsMoved)
         {
             moved = root.Units;
-            _view.RecordRemoved(root.Page, _view.SlotAt(root.Page, root.X, root.Y), root.Key, moved, root.Size);
+            _view.RecordRemoved(root.Page, slot, root.Key, moved, root.Size);
         }
         else if (step.Outcome == TransferOutcome.Returned)
         {
-            if (!stored.TryPeekFirst(out var rest) || rest.Page != root.Page || rest.X != root.X || rest.Y != root.Y ||
+            if (!SingleRootSource.TryFind(stored, root.Page, root.X, root.Y, out var rest) ||
                 !ReferenceEquals(rest.PhysicalIdentity, root.PhysicalIdentity) || !rest.Size.Equals(root.Size) ||
-                !rest.Key.Equals(root.Key) || rest.Units > root.Units)
-                return new ExtractResult(0, TransferStep.Unowned, changes);
+                !rest.Key.Equals(root.Key) || rest.Units > root.Units) return TransferStep.Unowned;
 
             moved = root.Units - rest.Units;
-            if (moved > 0) _view.RecordUnitsRemoved(root.Key, moved, root.Size);
+            if (moved > 0) _view.RecordUnitsRemoved(root.Page, slot, root.Key, moved, rest.Units, root.Size);
         }
-        else return new ExtractResult(0, step, changes);
-
-        if (moved > 0) changes.Add(root.Key, -moved);
-        return new ExtractResult(moved, step, changes);
+        return step;
     }
 
     /// <summary>
@@ -187,9 +197,8 @@ public sealed class BasicCellInventory : IStorageCell, IRootStorage
     /// <see cref="Extract"/>. Page positions are only unique inside one cell, so callers address the cell first.
     /// </summary>
     /// <returns>
-    /// <see cref="TransferStep.SourceEmpty"/> when this cell holds no such root. Otherwise the units that actually left:
-    /// <see cref="TransferStep.Moved"/> when the whole root left, <see cref="TransferStep.Returned"/> when part of it
-    /// stays, or the destination's refusal when nothing left.
+    /// <see cref="TransferStep.SourceEmpty"/> when this cell holds no such root, <see cref="TransferStep.Moved"/> when
+    /// all of it left, or the step that stopped it with the units that left before.
     /// </returns>
     public ExtractResult ExtractRoot(ItemKey what, int page, int x, int y, IRootSink destination, Actionable mode, IActionSource source)
     {
@@ -199,10 +208,8 @@ public sealed class BasicCellInventory : IStorageCell, IRootStorage
 
         var stored = _pages.StoredRoots(what);
         var changes = new StorageChangeSet();
-        var found = stored.Snapshot().Where(root => root.Page == page && root.X == x && root.Y == y).Take(1).ToArray();
-        if (found.Length == 0) return new ExtractResult(0, TransferStep.SourceEmpty, changes);
-
-        var target = found[0];
+        if (!SingleRootSource.TryFind(stored, page, x, y, out var target))
+            return new ExtractResult(0, TransferStep.SourceEmpty, changes);
         if (mode == Actionable.Simulate)
         {
             var planned = destination.Accept(target, Actionable.Simulate, source);
@@ -210,16 +217,17 @@ public sealed class BasicCellInventory : IStorageCell, IRootStorage
             return new ExtractResult(planned.IsMoved ? target.Units : 0, planned, changes);
         }
 
-        // A destination may take only part of the root (a caller's unit limit or its room); the rest stays in its slot.
-        // The units that left are read back from the pages instead of trusting the step.
-        var step = RootTransfer.MoveFirst(new SingleRootSource(stored, target), destination, source);
-        var left = stored.Snapshot().Where(root => root.Page == page && root.X == x && root.Y == y).Sum(root => root.Units);
-        var moved = target.Units - left;
-        if (moved <= 0) return new ExtractResult(0, step.IsMoved ? TransferStep.Returned : step, changes);
-        if (left == 0) _view.RecordRemoved(target.Page, _view.SlotAt(target.Page, target.X, target.Y), target.Key, target.Units, target.Size);
-        else _view.RecordUnitsRemoved(target.Key, moved, target.Size);
-        changes.Add(target.Key, -moved);
-        return new ExtractResult(moved, left == 0 ? TransferStep.Moved : TransferStep.Returned, changes);
+        // After part of the root topped up one stack, the rest is offered again for another stack or a free place.
+        long extracted = 0;
+        TransferStep step;
+        do
+        {
+            step = MoveOut(stored, target, destination, source, out var moved);
+            if (moved == 0) break;
+            extracted += moved;
+        } while (!step.IsMoved && SingleRootSource.TryFind(stored, page, x, y, out target));
+        if (extracted > 0) changes.Add(what, -extracted);
+        return new ExtractResult(extracted, step, changes);
     }
 
     /// <inheritdoc />
@@ -279,33 +287,6 @@ public sealed class BasicCellInventory : IStorageCell, IRootStorage
         return new InsertResult(inserted, TransferStep.SourceEmpty, changes);
     }
 
-    /// <summary>Forwards to the caller's destination and records each verified departure in the view.</summary>
-    private sealed class LeavingSink : IRootSink
-    {
-        private readonly CellView _view;
-        private readonly IRootSink _destination;
-
-        internal LeavingSink(CellView view, IRootSink destination)
-        {
-            _view = view;
-            _destination = destination;
-        }
-
-        internal long LastUnits { get; private set; }
-
-        public TransferStep Accept(RootSnapshot root, Actionable mode, IActionSource source)
-        {
-            var step = _destination.Accept(root, mode, source);
-            if (mode == Actionable.Modulate && step.IsMoved)
-            {
-                _view.RecordRemoved(root.Page, _view.SlotAt(root.Page, root.X, root.Y), root.Key, root.Units, root.Size);
-                LastUnits = root.Units;
-            }
-
-            return step;
-        }
-    }
-
     // Simulation never reaches the port; a call would mean a simulated path tried to move an item.
     private sealed class NoNativePages : ICellPagesPort
     {
@@ -313,7 +294,7 @@ public sealed class BasicCellInventory : IStorageCell, IRootStorage
 
         public bool TryAppendStripPage(PageGeometry page) => throw new InvalidOperationException("Simulation cannot append pages.");
 
-        public TransferStep MoveInto(RootSnapshot root, int page, int slot) =>
+        public TransferStep MoveInto(RootSnapshot root, int page, int slot, out ItemKey stored) =>
             throw new InvalidOperationException("Simulation cannot move items.");
 
         public IRootSource StoredRoots(ItemKey key) => throw new InvalidOperationException("Simulation cannot read pages.");

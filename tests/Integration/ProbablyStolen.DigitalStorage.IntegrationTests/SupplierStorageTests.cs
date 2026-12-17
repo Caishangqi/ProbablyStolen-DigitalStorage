@@ -283,21 +283,22 @@ public sealed class SupplierStorageTests
         fixture.Callback();
         var portUpdate = Drain(read).Single();
         Assert.That(read.FindPreviewSample(portUpdate.Entry.Item), Is.SameAs(fromPort));
-        var apiRetry = 0;
+        var stored = 0;
+        fixture.Storage.Stored += (_, _) => stored++;
         var access = new ExternalAccessScope(item => CellPages.CellOfStored(item, out _), _ => true,
             fixture.Storage.Compact, () => 0, () => true, _ => { });
-        var api = new NetworkStorageFacade(fixture.Storage, terminal, access, new ApiThread(), _ => { }, () => apiRetry++, () => true);
+        var api = new NetworkStorageFacade(fixture.Storage, terminal, access, new ApiThread(), _ => { }, () => true);
         var fromApi = new GameItem("carrot") { unitCount = 5 };
         new GameGridInventory().Place(fromApi);
         var player = new PlayerSource("test");
         Assert.That(api.Insert(fromApi, 5, Actionable.Simulate, player).Status, Is.EqualTo(StorageStatus.Done));
         Assert.That(Drain(read), Is.Empty);
-        Assert.That(apiRetry, Is.Zero);
+        Assert.That(stored, Is.Zero);
         Assert.That(api.Insert(fromApi, 5, Actionable.Modulate, player).Status, Is.EqualTo(StorageStatus.Done));
         var apiUpdate = Drain(read).Single();
         Assert.That(apiUpdate.Entry.TotalUnits, Is.EqualTo(5));
         Assert.That(read.FindPreviewSample(apiUpdate.Entry.Item), Is.SameAs(fromApi));
-        Assert.That(apiRetry, Is.EqualTo(1));
+        Assert.That(stored, Is.EqualTo(1));
     }
 
     [Test]

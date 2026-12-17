@@ -119,7 +119,7 @@ public sealed class CellRecoveryPlannerTests
     [Test]
     public void UnknownRootType_StillOccupiesItsStripSlot()
     {
-        var page = PageView.Strip(StripLayout.PageFor(TwoByTwo), new[] { (0, (ItemKey?)null) });
+        var page = PageView.Strip(StripLayout.PageFor(TwoByTwo), new[] { (0, (ItemKey?)null, 0L) });
 
         Assert.That(page.IsOccupied(0), Is.True);
         Assert.That(page.KeyAt(0), Is.Null);
@@ -131,7 +131,7 @@ public sealed class CellRecoveryPlannerTests
     {
         var geometry = StripLayout.PageFor(TwoByTwo);
         var page = PageView.StripWithRootCount(geometry,
-            Enumerable.Range(0, geometry.SlotCount).Select(slot => (slot, (ItemKey?)null)), rootCount: 1);
+            Enumerable.Range(0, geometry.SlotCount).Select(slot => (slot, (ItemKey?)null, 0L)), rootCount: 1);
 
         Assert.That(page.IsProtected, Is.False);
         Assert.That(page.RootCount, Is.EqualTo(1));

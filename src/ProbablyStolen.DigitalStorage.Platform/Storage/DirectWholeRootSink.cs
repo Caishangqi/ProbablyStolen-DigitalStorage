@@ -60,8 +60,6 @@ internal sealed class DirectWholeRootSink : IRootSink
 
     internal DirectRootOutcome Outcome { get; private set; }
 
-    internal bool TouchedSource { get; private set; }
-
     internal void BindSource(ItemKey key, bool canonical, Func<bool> pageLinked, Func<bool> sourceAvailable) =>
         (_sourceKey, _hasCanonicalSourceKey, _pageLinked, _sourceAvailable) = (key, canonical, pageLinked, sourceAvailable);
 
@@ -99,10 +97,9 @@ internal sealed class DirectWholeRootSink : IRootSink
         Exception? error = null;
         var attemptedPlacement = false;
         Outcome = DirectRootOutcome.Uncertain;
-        TouchedSource = true;
         try
         {
-            if (NativeItemMove.Mutate(page, () => page.Expel(_root)) && IsDetached(page))
+            if (NativeItemMove.Mutate(page, _root, () => page.Expel(_root)) && IsDetached(page))
             {
                 var slot = DirectInventorySlot.Find(_destination, _root, _units);
                 if (Matches(slot) && IsReady(out var currentKey) && Equals(currentKey, mergeKey) &&
@@ -131,7 +128,7 @@ internal sealed class DirectWholeRootSink : IRootSink
             // A merged root is consumed and must never be reconstructed from the target stack.
             if (attemptedPlacement && _mergeTarget == null && ReachedTarget(null) && _root.MayRemove() &&
                 _root.MaxNumRemove() >= _units && CanReturn(page) && ReachedTarget(null))
-                NativeItemMove.Mutate(_destination, () => _destination.Expel(_root));
+                NativeItemMove.Mutate(_destination, _root, () => _destination.Expel(_root));
         }
         catch (Exception exception)
         {

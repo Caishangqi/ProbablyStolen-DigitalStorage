@@ -35,8 +35,8 @@ namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 /// </summary>
 internal sealed partial class StorageService
 {
-    private const string UnavailableKey = "terminal_storage_unavailable";
-    private const string RestoreUnavailableKey = "storage_restore_unavailable";
+    internal const string UnavailableKey = "terminal_storage_unavailable";
+    internal const string RestoreUnavailableKey = "storage_restore_unavailable";
     private readonly NativeNetworkScanner _scanner;
     private readonly Func<NativeGridSnapshot, Grid, bool> _isPowered;
     private readonly CellDiagnostics _diagnostics;
@@ -292,12 +292,14 @@ internal sealed partial class StorageService
     {
         foreach (var (cell, inventory) in inventories)
         {
-            if (_contentsUncertain) BasicCellHandler.Instance.Invalidate(cell);
+            // Contents dropped during the operation may have been loaded again while an item was between two places.
+            if (_contentsUncertain || !BasicCellHandler.Instance.IsCurrent(cell, inventory.View))
+                BasicCellHandler.Instance.Invalidate(cell);
             else BasicCellHandler.Instance.Keep(cell, inventory.View);
         }
     }
 
-    // A cell dropped during the operation, such as a stored root whose type changed in native callbacks.
+    // A cell dropped during the operation, such as one whose items native callbacks moved.
     private static bool HasStaleView(IEnumerable<(GameItem Cell, BasicCellInventory Inventory)> inventories) =>
         inventories.Any(pair => !BasicCellHandler.Instance.IsCurrent(pair.Cell, pair.Inventory.View));
 
@@ -538,27 +540,13 @@ internal sealed partial class StorageService
 
         // Extraction starts at the lowest priority, so drives with higher priority keep their items longest.
         var destination = new PieceLimitSink(ClickDestinations(preference, operation), pieces);
-        _contentsUncertain = false;
-        var failed = false;
-        try
-        {
-            var result = mounted.Storage.Extract(key, long.MaxValue, destination, Actionable.Modulate, Player);
-            if (result.StoppedBy.Outcome == TransferOutcome.Unowned) failed = _contentsUncertain = true;
-        }
-        catch (Exception error)
-        {
-            failed = _contentsUncertain = true;
-            operation.Record(error);
-        }
-        finally
-        {
-            Settle(mounted);
-            foreach (var cell in mounted.Cells) CellPages.Compact(cell, _diagnostics);
-        }
+        var completed = Extract(mounted, Actionable.Modulate,
+            () => mounted.Storage.Extract(key, long.MaxValue, destination, Actionable.Modulate, Player).StoppedBy, operation.Record);
+        foreach (var cell in mounted.Cells) Compact(cell);
 
         var moved = destination.Accepted;
-        if (moved > 0) Extracted?.Invoke();
-        if (failed)
+        if (moved > 0) NotifyExtracted();
+        if (!completed)
             return TerminalExtractionResult.Create(TerminalExtractionStatus.Failed, pieces, moved, UnavailableKey);
         if (moved == 0)
         {
@@ -582,9 +570,9 @@ internal sealed partial class StorageService
         foreach (var destination in ExtractionOrder.For(preference))
         {
             if (destination == ExtractionDestination.Warehouse)
-                sinks.Add(new InventoryRootSink(store.invElement, wholeRootOnly: true, operation: operation));
+                sinks.Add(new InventoryRootSink(store.invElement, operation: operation));
             else if (MapUIManager.Instance == null || !MapUIManager.Instance.IsOutside)
-                sinks.Add(new InventoryRootSink(store.backInvinvElement, wholeRootOnly: true, operation: operation));
+                sinks.Add(new InventoryRootSink(store.backInvinvElement, operation: operation));
         }
 
         return new FallbackRootSink(sinks);
@@ -605,13 +593,12 @@ internal sealed partial class StorageService
         if (!mounted.Network.Online)
             return TerminalExtractionResult.Create(TerminalExtractionStatus.Offline, requested, 0, UnavailableKey);
 
-        var sink = new InventoryRootSink(target.Inventory, wholeRootOnly: true,
+        var sink = new InventoryRootSink(target.Inventory,
             pointPlacement: target.ForSinglePlacement(requested), useNativeDragSearch: true,
             containerTarget: target.HoveredItem, itemInventories: target.ItemInventories, operation: operation);
         long moved = 0;
         var status = TerminalExtractionStatus.Success;
-        _contentsUncertain = false;
-        try
+        var completed = Extract(mounted, Actionable.Modulate, () =>
         {
             foreach (var step in batch.Steps)
             {
@@ -626,13 +613,6 @@ internal sealed partial class StorageService
                     moved += limited.Accepted;
                 }
 
-                if (result.StoppedBy.Outcome == TransferOutcome.Unowned)
-                {
-                    _contentsUncertain = true;
-                    status = TerminalExtractionStatus.Failed;
-                    break;
-                }
-
                 // RequestFilled is the limiter's normal stop, not a destination refusal.
                 if (limited.Accepted == step.Pieces &&
                     (result.StoppedBy.Outcome == TransferOutcome.SourceEmpty ||
@@ -644,20 +624,12 @@ internal sealed partial class StorageService
                     : result.StoppedBy.Outcome == TransferOutcome.Rejected
                         ? TerminalExtractionStatus.TargetRejected
                         : TerminalExtractionStatus.Failed;
-                break;
+                return result.StoppedBy;
             }
-        }
-        catch (Exception error)
-        {
-            _contentsUncertain = true;
-            operation.Record(error);
-            status = TerminalExtractionStatus.Failed;
-        }
-        finally
-        {
-            Settle(mounted);
-            foreach (var cell in mounted.Cells) CellPages.Compact(cell, _diagnostics);
-        }
+            return TransferStep.Moved;
+        }, operation.Record);
+        if (!completed) status = TerminalExtractionStatus.Failed;
+        foreach (var cell in mounted.Cells) Compact(cell);
 
         // Earlier successful roots can remain moved, but unknown ownership or an unexpected
         // recovery failure must stay Failed rather than looking like an ordinary partial transfer.
@@ -672,8 +644,48 @@ internal sealed partial class StorageService
             TerminalExtractionStatus.TargetRejected => "terminal_storage_target_rejected",
             _ => UnavailableKey
         };
-        if (moved > 0) Extracted?.Invoke();
+        if (moved > 0) NotifyExtracted();
         return TerminalExtractionResult.Create(status, requested, moved, message);
+    }
+
+    /// <summary>
+    /// Takes roots out of a mounted network and ends the operation; the terminal and the public API both extract
+    /// through it. The cells keep their contents unless a move was not accounted for. The caller then compacts the
+    /// cells and, when items left, calls <see cref="NotifyExtracted"/>.
+    /// </summary>
+    /// <param name="mounted">The mounted network.</param>
+    /// <param name="mode">Whether items move.</param>
+    /// <param name="move">Moves the roots and returns the step that stopped it.</param>
+    /// <param name="failed">Receives the exception that ended the move, if any.</param>
+    /// <returns>False when the move ended in an exception or left a root without a confirmed owner.</returns>
+    internal bool Extract(MountedNetwork mounted, Actionable mode, Func<TransferStep> move, Action<Exception> failed)
+    {
+        _contentsUncertain = false;
+        try
+        {
+            if (move().Outcome != TransferOutcome.Unowned) return true;
+            _contentsUncertain = true;
+        }
+        catch (Exception error)
+        {
+            MarkExtractFailure(error);
+            failed(error);
+        }
+        finally
+        {
+            if (mode == Actionable.Modulate) Settle(mounted);
+            else _contentsUncertain = false;
+        }
+        return false;
+    }
+
+    /// <summary>Tells logistics that items left storage, so refused stores can use the room.</summary>
+    internal void NotifyExtracted() => Extracted?.Invoke();
+
+    // A root that changed while stored stops the extraction before it moves, with its record already corrected.
+    private void MarkExtractFailure(Exception error)
+    {
+        if (error is not RootTransferNotStartedException { IsStoredRootChange: true }) _contentsUncertain = true;
     }
 
     private void SettleStore(MountedNetwork mounted, bool stored)
@@ -708,7 +720,7 @@ internal sealed partial class StorageService
         var units = item.unitCount;
         try
         {
-            var result = InsertRoot(mounted, item, key, mode, Player, out var refused, checks);
+            var result = InsertRoot(mounted, item, key, mode, out var refused, checks);
             return result.InsertedUnits > 0 ? null : refused ?? MessageKey(result.StoppedBy, operation);
         }
         catch (Exception error)
@@ -724,8 +736,8 @@ internal sealed partial class StorageService
         }
     }
 
-    internal InsertResult InsertRoot(MountedNetwork mounted, GameItem item, ItemKey key, Actionable mode,
-        IActionSource source, out string? refusal, NativeItemMove.Checks checks = default)
+    private InsertResult InsertRoot(MountedNetwork mounted, GameItem item, ItemKey key, Actionable mode,
+        out string? refusal, NativeItemMove.Checks checks = default)
     {
         refusal = AdmissionRefusal(mounted.Network, item);
         var run = InventoryPolicies.Run;
@@ -746,7 +758,7 @@ internal sealed partial class StorageService
                 () => original.ApproveAttach?.Invoke() != false && SameRun(run) && item.unitCount == units,
                 () => SameRun(run) && original.ApproveReturn?.Invoke() != false);
         }
-        return mounted.Storage.Insert(new ItemListSource(new[] { item }, new[] { key }, checks), mode, source);
+        return mounted.Storage.Insert(new ItemListSource(new[] { item }, new[] { key }, checks), mode, Player);
     }
 
     private string MessageKey(TransferStep step, TransferOperation? operation)
@@ -926,6 +938,10 @@ internal sealed class MountedNetwork
 
     /// <summary>Gets the mounted cells with the inventory mounted for each.</summary>
     internal IReadOnlyList<(GameItem Cell, BasicCellInventory Inventory)> Inventories { get; }
+
+    /// <summary>Gets the inventory mounted for a cell, or null when the cell is not mounted.</summary>
+    internal BasicCellInventory? InventoryOf(GameItem cell) =>
+        Inventories.FirstOrDefault(pair => ReferenceEquals(pair.Cell, cell)).Inventory;
 
     /// <summary>Gets the mounted cells.</summary>
     internal IReadOnlyList<GameItem> Cells { get; }

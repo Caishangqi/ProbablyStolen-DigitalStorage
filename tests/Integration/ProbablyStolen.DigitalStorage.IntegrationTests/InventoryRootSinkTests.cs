@@ -139,6 +139,34 @@ public sealed class InventoryRootSinkTests
         Assert.That(remounted.ReadStock().Get(key), Is.EqualTo(7 - moved));
     }
 
+    [Test]
+    public void Export_StoredRootChangedWithoutAReport_StopsAndKeepsTheCellContents()
+    {
+        using var fixture = new IoPortTransferFixture();
+        var terminal = fixture.AddTerminal();
+        var item = new GameItem("apple") { uniqueId = 42, unitCount = 7 };
+        new GameGridInventory().Place(item);
+        Assert.That(fixture.Store(terminal, item).Status, Is.EqualTo(TerminalInsertionStatus.Success));
+        var page = item.parentInventory;
+        var key = StorageService.Identify(item)!;
+        var cell = fixture.DriveCell!;
+        var usage = BasicCellHandler.Instance.LoadView(cell, CellWriteState.Writable).Usage;
+        item.identifier = "cider";
+        var target = new GameGridInventory { Owner = new GameItem("machine") { uniqueId = 20 } };
+        var operation = new TransferOperation(1, "export_bus", 1);
+
+        ExportStep result;
+        using (var session = fixture.Storage.BeginExport(terminal, operation))
+            result = session.Export(key, target, maxPieces: 1, maxUnits: 7);
+
+        Assert.That((result.Units, result.Stop), Is.EqualTo((0L, ExportStop.Failed)));
+        Assert.That(operation.Mismatch, Is.Not.Null);
+        Assert.That(item.parentInventory, Is.SameAs(page), "Nothing moved.");
+        Assert.That(BasicCellHandler.Instance.LoadView(cell, CellWriteState.Writable).Usage, Is.SameAs(usage));
+        Assert.That(usage.Get(StorageService.Identify(item)!).Units, Is.EqualTo(7));
+        Assert.That(usage.Contains(key), Is.False);
+    }
+
     [TestCase(false, 2)]
     [TestCase(true, 0)]
     public void Export_DerivedGridUsesNativeMergeAndRevalidatesProvider(bool withdrawDuringSearch, int moved)
@@ -219,7 +247,7 @@ public sealed class InventoryRootSinkTests
             }
             return new SlotMarker(target, moving, capacity: moving.unitCount);
         };
-        var sink = new InventoryRootSink(target, wholeRootOnly: true, useNativeDragSearch: true);
+        var sink = new InventoryRootSink(target, useNativeDragSearch: true);
 
         var result = sink.Accept(root, Actionable.Modulate, Player);
 
@@ -263,7 +291,7 @@ public sealed class InventoryRootSinkTests
         }
         var detached = 0;
         page.BeforeExpel = _ => detached++;
-        var sink = new InventoryRootSink(target, wholeRootOnly: true, useNativeDragSearch: true, exportUnitLimit: 3);
+        var sink = new InventoryRootSink(target, useNativeDragSearch: true, exportUnitLimit: 3);
 
         Assert.That(BusInventoryEligibility.TryValidate(target, IOBusKind.Export, null, out _, out _), Is.True);
         Assert.That(sink.Accept(root, Actionable.Modulate, Player).Outcome, Is.EqualTo(expected));
@@ -296,5 +324,5 @@ public sealed class InventoryRootSinkTests
     private static TransferStep ProbeExport(GameInventory target) => ExportSink(target).Accept(Root, Actionable.Simulate, Player);
 
     private static InventoryRootSink ExportSink(GameInventory target) =>
-        new(target, wholeRootOnly: true, useNativeDragSearch: true, exportUnitLimit: 1);
+        new(target, useNativeDragSearch: true, exportUnitLimit: 1);
 }

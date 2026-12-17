@@ -53,18 +53,13 @@ public sealed class StorageOutcomesTests
         Assert.That(StorageOutcomes.ExtractedRoot(moved, requested, missing), Is.EqualTo(new StorageResult(units, status)));
     }
 
-    [TestCase(false, 3, true)]
-    [TestCase(false, 0, false)]
-    [TestCase(true, 3, false)]
-    public void ShouldRetryTransfers_OnlyForPerformedMoves(bool simulated, long moved, bool expected)
+    [TestCase(5, 5, false, StorageStatus.Done, 5)]
+    [TestCase(5, 5, true, StorageStatus.Done, 5)]
+    [TestCase(2, 5, false, StorageStatus.Partial, 2)]
+    [TestCase(0, 5, true, StorageStatus.Unavailable, 0)]
+    [TestCase(0, 5, false, StorageStatus.Rejected, 0)]
+    public void Inserted_ReportsTheUnitsThatWentIn(long inserted, int units, bool unavailable, StorageStatus status, long reported)
     {
-        Assert.That(StorageOutcomes.ShouldRetryTransfers(simulated, moved), Is.EqualTo(expected));
-    }
-
-    [TestCase(5, 5, StorageStatus.Done, 5)]
-    [TestCase(0, 5, StorageStatus.Rejected, 0)]
-    public void Inserted_IsAllOrNothing(long inserted, int units, StorageStatus status, long reported)
-    {
-        Assert.That(StorageOutcomes.Inserted(inserted, units), Is.EqualTo(new StorageResult(reported, status)));
+        Assert.That(StorageOutcomes.Inserted(inserted, units, unavailable), Is.EqualTo(new StorageResult(reported, status)));
     }
 }

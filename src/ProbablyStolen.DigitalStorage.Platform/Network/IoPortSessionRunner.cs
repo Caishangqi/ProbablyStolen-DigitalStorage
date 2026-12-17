@@ -248,7 +248,7 @@ internal sealed class IoPortSessionRunner
                 if (batch.Fault is { } fault)
                 {
                     _diagnostics.IoPortFault(slot, fault);
-                    _storage.MarkUncertain();
+                    if (fault != IoPortTransferFault.StoredRootChanged) _storage.MarkUncertain();
                 }
                 // A batch stopped only by the time slice or the quota continues; anything else is this second's answer.
                 if (batch.Settled || batch.Status != IoPortRuntimeStatus.Working) session.Finished[slot] = true;

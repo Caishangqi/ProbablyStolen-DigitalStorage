@@ -241,8 +241,9 @@ public sealed class StripMeasurementTests
     {
         public bool TryAppendStripPage(PageGeometry page) => true;
 
-        public TransferStep MoveInto(RootSnapshot root, int page, int slot)
+        public TransferStep MoveInto(RootSnapshot root, int page, int slot, out ItemKey stored)
         {
+            stored = root.Key;
             ((MemorySource)root.Origin!).Take();
             return TransferStep.Moved;
         }

@@ -18,6 +18,7 @@ internal sealed class StoredRootIdentityMismatch : RootTransferNotStartedExcepti
         Slot = slot;
     }
 
+    public override bool IsStoredRootChange => true;
     internal string Reason { get; }
     internal string ExpectedId { get; }
     internal string ActualId { get; }

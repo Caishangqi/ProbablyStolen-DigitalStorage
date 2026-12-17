@@ -18,19 +18,21 @@ public enum CellWriteState
 
 /// <summary>Projection of one page: its geometry and which roots it holds.</summary>
 /// <remarks>
-/// Strip pages track occupied slots and the type in each, so roots of one type are found without reading every item;
-/// anchor and legacy pages only count their roots.
+/// Strip pages track the type and units counted in each occupied slot, so roots of one type are found without reading
+/// every item and one changed root can be recounted on its own; anchor and legacy pages only count their roots.
 /// </remarks>
 public sealed class PageView
 {
     private readonly bool[]? _occupied;
     private readonly ItemKey?[]? _keys;
+    private readonly long[]? _units;
 
-    private PageView(PageGeometry geometry, bool[]? occupied, ItemKey?[]? keys, int rootCount, bool isProtected)
+    private PageView(PageGeometry geometry, bool[]? occupied, ItemKey?[]? keys, long[]? units, int rootCount, bool isProtected)
     {
         Geometry = geometry;
         _occupied = occupied;
         _keys = keys;
+        _units = units;
         RootCount = rootCount;
         IsProtected = isProtected;
     }
@@ -40,46 +42,40 @@ public sealed class PageView
     public static PageView Strip(PageGeometry geometry, IEnumerable<int> occupiedSlots)
     {
         if (occupiedSlots == null) throw new ArgumentNullException(nameof(occupiedSlots));
-        return Strip(geometry, occupiedSlots.Select(slot => (slot, (ItemKey?)null)));
+        return Strip(geometry, occupiedSlots.Select(slot => (slot, (ItemKey?)null, 0L)));
     }
 
-    /// <summary>Creates a strip page projection that also records the type held in each occupied slot.</summary>
-    /// <exception cref="ArgumentException">The geometry is not a strip page, or a slot is outside it or repeated.</exception>
-    public static PageView Strip(PageGeometry geometry, IEnumerable<(int Slot, ItemKey? Key)> occupiedSlots)
+    /// <summary>Creates a strip page projection that also records the type and units held in each occupied slot.</summary>
+    /// <exception cref="ArgumentException">
+    /// The geometry is not a strip page, a slot is outside it or repeated, or a slot with a type has no units or the
+    /// other way around.
+    /// </exception>
+    public static PageView Strip(PageGeometry geometry, IEnumerable<(int Slot, ItemKey? Key, long Units)> occupiedSlots)
     {
-        if (geometry.Kind != PageKind.Strip) throw new ArgumentException("Only strip pages have slots.", nameof(geometry));
         if (occupiedSlots == null) throw new ArgumentNullException(nameof(occupiedSlots));
-        var occupied = new bool[geometry.SlotCount];
-        var keys = new ItemKey?[geometry.SlotCount];
-        var count = 0;
-        foreach (var (slot, key) in occupiedSlots)
-        {
-            if (slot < 0 || slot >= occupied.Length || occupied[slot])
-                throw new ArgumentException($"Slot {slot} is outside the page or repeated.", nameof(occupiedSlots));
-            occupied[slot] = true;
-            keys[slot] = key;
-            count++;
-        }
-
-        return new PageView(geometry, occupied, keys, count, isProtected: false);
+        var slots = occupiedSlots.ToArray();
+        return StripWithRootCount(geometry, slots, slots.Length);
     }
 
     internal static PageView StripWithRootCount(PageGeometry geometry,
-        IEnumerable<(int Slot, ItemKey? Key)> occupiedSlots, int rootCount)
+        IEnumerable<(int Slot, ItemKey? Key, long Units)> occupiedSlots, int rootCount)
     {
         if (geometry.Kind != PageKind.Strip) throw new ArgumentException("Only strip pages have slots.", nameof(geometry));
         if (occupiedSlots == null) throw new ArgumentNullException(nameof(occupiedSlots));
         if (rootCount < 0) throw new ArgumentOutOfRangeException(nameof(rootCount));
         var occupied = new bool[geometry.SlotCount];
         var keys = new ItemKey?[geometry.SlotCount];
-        foreach (var (slot, key) in occupiedSlots)
+        var counts = new long[geometry.SlotCount];
+        foreach (var (slot, key, units) in occupiedSlots)
         {
             if (slot < 0 || slot >= occupied.Length || occupied[slot])
                 throw new ArgumentException($"Slot {slot} is outside the page or repeated.", nameof(occupiedSlots));
+            RequireUnits(key, units);
             occupied[slot] = true;
             keys[slot] = key;
+            counts[slot] = units;
         }
-        return new PageView(geometry, occupied, keys, rootCount, isProtected: false);
+        return new PageView(geometry, occupied, keys, counts, rootCount, isProtected: false);
     }
 
     /// <summary>Creates an anchor or legacy page projection holding <paramref name="rootCount"/> roots.</summary>
@@ -88,14 +84,14 @@ public sealed class PageView
     {
         if (geometry.Kind == PageKind.Strip) throw new ArgumentException("Strip pages track slots.", nameof(geometry));
         if (rootCount < 0) throw new ArgumentException("A root count cannot be negative.", nameof(rootCount));
-        return new PageView(geometry, null, null, rootCount, isProtected: false);
+        return new PageView(geometry, null, null, null, rootCount, isProtected: false);
     }
 
     /// <summary>Creates a page whose structure is known but whose roots are protected from inventory operations.</summary>
     public static PageView Protected(PageGeometry geometry, int rootCount)
     {
         if (rootCount < 0) throw new ArgumentOutOfRangeException(nameof(rootCount));
-        return new PageView(geometry, null, null, rootCount, isProtected: true);
+        return new PageView(geometry, null, null, null, rootCount, isProtected: true);
     }
 
     /// <summary>Gets whether this page is structurally known but excluded from inventory operations.</summary>
@@ -119,6 +115,9 @@ public sealed class PageView
     /// <summary>Gets the type recorded in an occupied strip slot, or null when it is free, unknown or not a strip slot.</summary>
     public ItemKey? KeyAt(int slot) => IsOccupied(slot) ? _keys![slot] : null;
 
+    /// <summary>Gets the units counted for an occupied strip slot, or zero when its type is not recorded.</summary>
+    public long UnitsAt(int slot) => IsOccupied(slot) ? _units![slot] : 0;
+
     /// <summary>Gets the lowest free strip slot, or -1 when the page is full or not a strip page.</summary>
     public int FirstFreeSlot()
     {
@@ -128,15 +127,36 @@ public sealed class PageView
         return -1;
     }
 
-    internal PageView Clone() => new(Geometry, (bool[]?)_occupied?.Clone(), (ItemKey?[]?)_keys?.Clone(), RootCount, IsProtected);
+    internal PageView Clone() => new(Geometry, (bool[]?)_occupied?.Clone(), (ItemKey?[]?)_keys?.Clone(),
+        (long[]?)_units?.Clone(), RootCount, IsProtected);
 
-    internal void Occupy(int slot, ItemKey? key)
+    internal void Occupy(int slot, ItemKey? key, long units)
     {
+        RequireUnits(key, units);
         if (_occupied == null || slot < 0 || slot >= _occupied.Length || _occupied[slot])
             throw new InvalidOperationException($"Slot {slot} is not free on this page.");
         _occupied[slot] = true;
         _keys![slot] = key;
+        _units![slot] = units;
         RootCount++;
+    }
+
+    /// <summary>
+    /// Replaces what the slot of a root that stays in place counts, in the page and in the cell's usage: the recorded
+    /// units leave and the root's current type and units enter. A null type stops counting the root but keeps its slot
+    /// taken.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The slot has no recorded type.</exception>
+    internal void Recount(int slot, ItemKey? key, long units, CellUsage usage)
+    {
+        RequireUnits(key, units);
+        var recorded = KeyAt(slot) ?? throw new InvalidOperationException($"Slot {slot} has no recorded type on this page.");
+        var size = Geometry.SlotSize;
+        var area = CellUsage.AreaOf(size, units);
+        usage.Remove(recorded, _units![slot], CellUsage.AreaOf(size, _units[slot]));
+        if (key != null) usage.Add(key, units, area);
+        _keys![slot] = key;
+        _units[slot] = units;
     }
 
     internal void Release(int slot)
@@ -151,9 +171,16 @@ public sealed class PageView
                 throw new InvalidOperationException($"Slot {slot} is not occupied on this page.");
             _occupied[slot] = false;
             _keys![slot] = null;
+            _units![slot] = 0;
         }
 
         RootCount--;
+    }
+
+    private static void RequireUnits(ItemKey? key, long units)
+    {
+        if (key == null ? units != 0 : units <= 0)
+            throw new ArgumentException("A slot counts units exactly when its type is recorded.", nameof(units));
     }
 }
 
@@ -278,7 +305,7 @@ public sealed class CellView
     public void RecordStored(int page, int slot, ItemKey key, long units, BoundingSize size)
     {
         var area = CellUsage.AreaOf(size, units);
-        PageAt(page).Occupy(slot, key);
+        PageAt(page).Occupy(slot, key, units);
         try
         {
             Usage.Add(key, units, area);
@@ -290,13 +317,25 @@ public sealed class CellView
         }
     }
 
-    /// <summary>Records units leaving a root that stays in its slot; only usage changes.</summary>
-    public void RecordUnitsRemoved(ItemKey key, long units, BoundingSize size) =>
-        Usage.RemoveUnits(key, units, CellUsage.AreaOf(size, units));
+    /// <summary>
+    /// Records units leaving a root that stays in place; <paramref name="slot"/> is -1 for anchor and legacy pages. A
+    /// strip slot counts <paramref name="remaining"/> units afterwards, whatever it counted before.
+    /// </summary>
+    public void RecordUnitsRemoved(int page, int slot, ItemKey key, long removed, long remaining, BoundingSize size)
+    {
+        var view = PageAt(page);
+        if (view.KeyAt(slot) is { } recorded) view.Recount(slot, recorded, remaining, Usage);
+        else Usage.RemoveUnits(key, removed, CellUsage.AreaOf(size, removed));
+    }
 
-    /// <summary>Records a root leaving a page; <paramref name="slot"/> is -1 for anchor and legacy pages.</summary>
+    /// <summary>
+    /// Records a root leaving a page; <paramref name="slot"/> is -1 for anchor and legacy pages. A strip slot gives
+    /// back what it counted, which a change to the root that nothing reported can make differ from
+    /// <paramref name="key"/> and <paramref name="units"/>.
+    /// </summary>
     public void RecordRemoved(int page, int slot, ItemKey key, long units, BoundingSize size)
     {
+        if (PageAt(page).KeyAt(slot) is { } recorded) (key, units) = (recorded, _pages[page].UnitsAt(slot));
         var area = CellUsage.AreaOf(size, units);
         Usage.Remove(key, units, area);
         try

@@ -195,7 +195,7 @@ internal sealed class CellLoreCacheTests
         var root = new GameItem("bread");
         var reads = page.childItems.SnapshotReads;
 
-        NativeItemMove.Mutate(page, () => page.UncheckedAccept(root));
+        NativeItemMove.Mutate(page, root, () => page.UncheckedAccept(root));
         Assert.That(work.StoredTypes(cell), Is.Zero);
         Assert.That(work.Pending, Has.Count.EqualTo(1));
         view.RecordStored(1, 0, new ItemKey(root.identifier), root.unitCount, footprint);

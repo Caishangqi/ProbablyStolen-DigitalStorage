@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
@@ -97,6 +98,21 @@ internal sealed class StoredRootKeysTests
     }
 
     [Test]
+    public void RootsOfOneType_ShareOneKeyInstance()
+    {
+        var first = StoredRootKeys.Identify(Root("bread", 0));
+
+        Assert.That(StoredRootKeys.Identify(Root("bread", 1)), Is.SameAs(first));
+        Assert.That(StoredRootKeys.Remember(Root("bread", 2), new ItemKey("bread")), Is.SameAs(first));
+        Assert.That(StoredRootKeys.Share(new ItemKey("cheese")), Is.Not.SameAs(first));
+
+        var view = BasicCellHandler.Instance.LoadView(_cell, CellWriteState.Writable);
+        Assert.That(Enumerable.Range(0, 3).Select(slot => ReferenceEquals(view.KeyAt(1, slot), first)), Is.All.True);
+        Assert.That(view.Usage.Types.Keys.Single(), Is.SameAs(first));
+        GC.KeepAlive(first);
+    }
+
+    [Test]
     public void LoadView_AfterTheCellIsInvalidated_ReadsOnlyRootsWithoutAKeptType()
     {
         Root("bread", 0);
@@ -179,7 +195,7 @@ internal sealed class StoredRootKeysTests
     private StoredItemChangePipeline Watch(GameItem root)
     {
         var pipeline = new StoredItemChangePipeline(item => ReferenceEquals(item, root) ? (_cell, root) : null,
-            () => false, _ => { }, new StoredRootReconciler((_, _) => true, (_, _, _) => BasicCellHandler.RootUpdate.Unchanged, _ => { }),
+            () => false, _ => { }, new StoredRootReconciler((_, _) => BasicCellHandler.RootUpdate.Unchanged, _ => { }),
             _ => { }, () => { });
         StoredItemChangePipeline.Activate(pipeline);
         return pipeline;

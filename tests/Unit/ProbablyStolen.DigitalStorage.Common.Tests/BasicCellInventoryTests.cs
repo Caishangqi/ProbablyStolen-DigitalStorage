@@ -179,6 +179,21 @@ public sealed class BasicCellInventoryTests
     }
 
     [Test]
+    public void Insert_ItemChangesOnEntry_CountsWhatItBecame()
+    {
+        var (cell, pages) = NewCell();
+        pages.ChangeOnEntry = _ => new ItemKey("item.changed");
+
+        cell.Insert(new MemoryInventory().With(TwoByTwo, "item.a", 3), Actionable.Modulate, Player);
+
+        Assert.That(cell.View.Usage.Types.Keys, Is.EqualTo(new[] { new ItemKey("item.changed") }));
+        Assert.That(cell.View.KeyAt(1, 0), Is.EqualTo(new ItemKey("item.changed")));
+        var bag = new MemoryInventory();
+        cell.Extract(new ItemKey("item.changed"), 3, bag, Actionable.Modulate, Player);
+        Assert.That((bag.Units("item.changed"), cell.GetUsedBytes()), Is.EqualTo((3L, 0L)));
+    }
+
+    [Test]
     public void Insert_ReportsARefusedPageAppendAsPhysicalLimit()
     {
         var (cell, pages) = NewCell();
@@ -274,24 +289,6 @@ public sealed class BasicCellInventoryTests
     }
 
     [Test]
-    public void ExtractRoot_PartOfARoot_CountsOnlyTheUnitsThatLeft()
-    {
-        var (cell, pages) = NewCell();
-        cell.Insert(new MemoryInventory().With(OneByOne, "item.a", 10), Actionable.Modulate, Player);
-        var stored = pages.Roots.Single();
-        var sink = new SplittingSink(pages, 4);
-
-        var result = cell.ExtractRoot(stored.Key, stored.Page, stored.X, stored.Y, sink, Actionable.Modulate, Player);
-
-        Assert.That(result.ExtractedUnits, Is.EqualTo(4));
-        Assert.That(result.StoppedBy.Outcome, Is.EqualTo(TransferOutcome.Returned), "Part of the root stays.");
-        Assert.That(result.Changes.Get(stored.Key), Is.EqualTo(-4));
-        Assert.That(pages.Roots.Single().Units, Is.EqualTo(6));
-        Assert.That(cell.GetStoredItemCount(), Is.EqualTo(6), "Usage follows the units that left; the slot stays taken.");
-        Assert.That(cell.GetStoredItemCount() + sink.Taken, Is.EqualTo(10));
-    }
-
-    [Test]
     public void ExtractFirstRoot_WithMultipleMatchingRoots_MovesExactlyOne()
     {
         var (cell, pages) = NewCell();
@@ -327,29 +324,6 @@ public sealed class BasicCellInventoryTests
             if (mode == Actionable.Simulate) return TransferStep.Moved;
             MemoryInventory.Detach(root);
             return TransferStep.Returned;
-        }
-    }
-
-    // A destination that takes only part of a root, leaving the rest in its slot like a native split.
-    private sealed class SplittingSink : IRootSink
-    {
-        private readonly MemoryCellPages _pages;
-        private readonly long _units;
-
-        internal SplittingSink(MemoryCellPages pages, long units)
-        {
-            _pages = pages;
-            _units = units;
-        }
-
-        internal long Taken { get; private set; }
-
-        public TransferStep Accept(RootSnapshot root, Actionable mode, IActionSource source)
-        {
-            if (mode == Actionable.Simulate) return TransferStep.Moved;
-            _pages.KeepUnits(root, root.Units - _units);
-            Taken += _units;
-            return TransferStep.Moved;
         }
     }
 

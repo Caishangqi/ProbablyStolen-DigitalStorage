@@ -23,8 +23,17 @@ internal sealed class SingleRootSource : IRootSource
     public bool TryPeekFirst(out RootSnapshot root)
     {
         root = _root;
-        // Listing a cell's roots reads every page; a lookup reads only the snapshot's own page.
-        return _roots is IRootLookup lookup ? lookup.Contains(_root) : _roots.Snapshot().Any(candidate => candidate.Equals(_root));
+        return TryFind(_roots, _root.Page, _root.X, _root.Y, out var current) && current.Equals(_root);
+    }
+
+    /// <summary>Finds the root whose top-left corner is at a position.</summary>
+    internal static bool TryFind(IRootSource roots, int page, int x, int y, out RootSnapshot root)
+    {
+        // Listing a cell's roots reads every page; a lookup reads only the position's own page.
+        if (roots is IRootLookup lookup) return lookup.TryPeekAt(page, x, y, out root);
+        var found = roots.Snapshot().Where(candidate => candidate.Page == page && candidate.X == x && candidate.Y == y).Take(1).ToArray();
+        root = found.FirstOrDefault();
+        return found.Length == 1;
     }
 
     public IEnumerable<RootSnapshot> Snapshot()

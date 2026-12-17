@@ -147,7 +147,7 @@ public static class CellRecoveryPlanner
 
         if (move.AppendPage)
             pages.Add(PageView.Strip(StripLayout.PageFor(move.Size), Array.Empty<int>()));
-        pages[move.TargetPage].Occupy(move.TargetSlot, root.Key);
+        pages[move.TargetPage].Occupy(move.TargetSlot, root.Key, root.Units);
     }
 
     internal static IReadOnlyList<RecoveryRootPlan> PlanEach(IReadOnlyList<PageView> pages,

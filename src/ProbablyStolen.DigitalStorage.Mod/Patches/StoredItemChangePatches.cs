@@ -98,7 +98,7 @@ internal static class StoredItemChangePatches
 
     private static void UnitCountAfter(GameItem __instance, int __state)
     {
-        if (__instance.unitCount != __state) StoredItemChangePipeline.ReportUnitCount(__instance, __state);
+        if (__instance.unitCount != __state) StoredItemChangePipeline.ReportUnitCount(__instance);
     }
 
     private static void LoreBefore(GameItem __instance, out string __state)

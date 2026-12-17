@@ -114,7 +114,7 @@ internal sealed class DirectWholeRootSinkTests
         var terminal = fixture.AddTerminal();
         var access = new ExternalAccessScope(item => CellPages.CellOfStored(item, out _), _ => true,
             fixture.Storage.Compact, () => 0, () => true, _ => { });
-        return new NetworkStorageFacade(fixture.Storage, terminal, access, new ApiThread(), _ => { }, () => { }, () => true);
+        return new NetworkStorageFacade(fixture.Storage, terminal, access, new ApiThread(), _ => { }, () => true);
     }
 
     [Test]
@@ -186,7 +186,7 @@ internal sealed class DirectWholeRootSinkTests
     {
         var move = new Move();
         move.Counter.SlotSearch = _ => move.Slot(shape: new GridShape(1, 0));
-        var legacy = new InventoryRootSink(move.Counter, wholeRootOnly: true);
+        var legacy = new InventoryRootSink(move.Counter);
 
         Assert.That(legacy.Accept(move.Snapshot, Actionable.Modulate, ActionSource.OfMod("test")).IsMoved, Is.True);
         Assert.That(legacy.MovedUnits, Is.EqualTo(3));

@@ -4,6 +4,7 @@ using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Api.Config;
 using ProbablyStolen.DigitalStorage.Api.Networking.Energy;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
+using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Diagnostics;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
@@ -34,6 +35,27 @@ public sealed class IoPortTransferIntegrationTests
         Assert.That((fixture.FeeDraws, fixture.Energy), Is.EqualTo((1, 99)));
         Assert.That(fixture.State.CommittedRoots(0, source.uniqueId), Is.EqualTo(3));
         Assert.That(display.Progress.Value, Is.EqualTo(1d));
+    }
+
+    [Test]
+    public void Forward_StoredRootChangedWithoutAReport_KeepsTheContentsAndMovesItAfterwards()
+    {
+        using var fixture = new IoPortTransferFixture(IoPortDirection.Forward);
+        var source = fixture.Left[0].childItem!;
+        var root = fixture.AddRoot(source, 51);
+        var usage = BasicCellHandler.Instance.LoadView(source, CellWriteState.Writable).Usage;
+        root.identifier = "test.changed";
+
+        fixture.Callback();
+
+        Assert.That(fixture.Logs, Has.Some.Contain("StoredRootChanged"));
+        Assert.That(fixture.Roots(source), Is.EqualTo(new[] { root }), "Nothing moved.");
+        Assert.That(BasicCellHandler.Instance.LoadView(source, CellWriteState.Writable).Usage, Is.SameAs(usage));
+        Assert.That(usage.Types.Keys.Single(), Is.EqualTo(StorageService.Identify(root)));
+
+        fixture.CallbackAfterRetry();
+
+        Assert.That(fixture.Roots(fixture.DriveCell!), Is.EqualTo(new[] { root }));
     }
 
     [Test]
@@ -511,14 +533,15 @@ public sealed class IoPortTransferIntegrationTests
         var source = (CellRootSource)new CellRootPort(cell, StorageService.Identify, view).StoredRoots(key);
         var listed = source.Snapshot().ToArray();
         Assert.That(listed.Length, Is.EqualTo(2));
-        Assert.That(listed.All(source.Contains), Is.True);
+        static bool Finds(CellRootSource roots, RootSnapshot root) => roots.TryPeekAt(root.Page, root.X, root.Y, out var found) && found.Equals(root);
+        Assert.That(listed.All(root => Finds(source, root)), Is.True);
 
         var stranger = (CellRootSource)new CellRootPort(cell, StorageService.Identify, view).StoredRoots(key);
-        Assert.That(stranger.Contains(listed[0]), Is.False, "A snapshot from another listing is not this source's root.");
+        Assert.That(Finds(stranger, listed[0]), Is.False, "A snapshot from another listing is not this source's root.");
 
         var gone = listed.Single(root => root.X == leaving.modifiedShape.minX);
         new GameGridInventory().Place(leaving);
-        Assert.That(source.Contains(gone), Is.False);
+        Assert.That(Finds(source, gone), Is.False);
         Assert.That(source.Snapshot().Any(root => root.Equals(gone)), Is.False);
     }
 

@@ -22,5 +22,8 @@ public enum IoPortTransferFault
     ConfirmationFailed,
 
     /// <summary>The job cannot count another root.</summary>
-    RootCountOverflow
+    RootCountOverflow,
+
+    /// <summary>A stored root had changed, so it did not move; its record was corrected and the next batch can go on.</summary>
+    StoredRootChanged
 }

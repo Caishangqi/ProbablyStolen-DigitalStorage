@@ -82,6 +82,9 @@ internal sealed class MemoryCellPages : ICellPagesPort
 
     internal int FailMoveOnCall { get; set; } = -1;
     internal bool RefuseAppend { get; set; }
+
+    /// <summary>Changes a root's type while it is moved in, as native callbacks can.</summary>
+    internal Func<ItemKey, ItemKey>? ChangeOnEntry { get; set; }
     internal bool FailRootSnapshot { get; set; }
     internal int MoveCalls { get; private set; }
     internal IReadOnlyList<PageGeometry> Pages => _pages;
@@ -110,12 +113,13 @@ internal sealed class MemoryCellPages : ICellPagesPort
         return true;
     }
 
-    public TransferStep MoveInto(RootSnapshot root, int page, int slot)
+    public TransferStep MoveInto(RootSnapshot root, int page, int slot, out ItemKey stored)
     {
+        stored = ChangeOnEntry?.Invoke(root.Key) ?? root.Key;
         if (++MoveCalls == FailMoveOnCall) return TransferStep.Returned;
         MemoryInventory.Detach(root);
         var (x, y) = StripLayout.SlotOrigin(_pages[page], slot);
-        _roots.Add(new RootSnapshot(page, x, y, root.Size, root.Key, root.Units,
+        _roots.Add(new RootSnapshot(page, x, y, root.Size, stored, root.Units,
             physicalIdentity: root.PhysicalIdentity ?? new object()));
         return TransferStep.Moved;
     }

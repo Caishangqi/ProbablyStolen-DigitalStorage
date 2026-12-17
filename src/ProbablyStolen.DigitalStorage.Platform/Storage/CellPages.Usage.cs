@@ -27,7 +27,7 @@ internal static partial class CellPages
         {
             StoredRootKeys.Forget(item);
             if (SaveManager.IsDecoding || OwnerOfPage(page) is not { } cell || FluidCellTokens.IsSettling(cell)) return;
-            if (!NativeItemMove.IsMoving(cell)) LeftBehind(cell);
+            if (!NativeItemMove.IsMoving(cell, item)) LeftBehind(cell);
             CellChangeEvents.Contents(cell, usageChanged: true);
         }
 
@@ -37,7 +37,8 @@ internal static partial class CellPages
         {
             if (SaveManager.IsDecoding || OwnerOfPage(page) is not { } cell || FluidCellTokens.IsSettling(cell)) return;
             StoredRootKeys.Forget(item);
-            if (!NativeItemMove.IsMoving(cell)) LeftBehind(cell);
+            // The root stays in its slot, so only that slot is recounted.
+            if (!NativeItemMove.IsMoving(cell, item) && !StoredItemChangePipeline.TryRecheck(cell, item)) LeftBehind(cell);
             QueueInventoryChange(cell);
         };
     }

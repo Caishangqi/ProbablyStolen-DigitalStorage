@@ -61,21 +61,6 @@ public sealed class CellViewTests
     }
 
     [Test]
-    public void Usage_RevisionChangesWithEveryChangeAndNotWithARejectedOne()
-    {
-        var usage = new CellUsage();
-        usage.Add(Apple, 3, 12);
-        var added = usage.Revision;
-        usage.RemoveUnits(Apple, 1, 4);
-        var reduced = usage.Revision;
-        Assert.Throws<InvalidOperationException>(new Action(() => usage.Remove(Apple, 5, 20)));
-        var rejected = usage.Revision;
-        usage.Remove(Apple, 2, 8);
-
-        Assert.That(new[] { added, reduced, rejected, usage.Revision }, Is.EqualTo(new long[] { 1, 2, 2, 3 }));
-    }
-
-    [Test]
     public void AreaOf_IsCheckedAndRejectsNegativeUnits()
     {
         Assert.That(CellUsage.AreaOf(new BoundingSize(12, 12), 3), Is.EqualTo(432));
@@ -115,6 +100,73 @@ public sealed class CellViewTests
         Assert.Throws<InvalidOperationException>(new Action(() => view.RecordStored(1, 0, Apple, 1, TwoByTwo)));
         Assert.That(view.Contains(Apple), Is.False);
         Assert.That(strip.RootCount, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void RecordRemoved_GivesBackWhatTheSlotCounted()
+    {
+        var view = Empty(PageView.Strip(StripLayout.PageFor(TwoByTwo), Array.Empty<int>()));
+        view.RecordStored(1, 0, Apple, 5, TwoByTwo);
+        view.RecordStored(1, 1, Apple, 2, TwoByTwo);
+
+        // The root lost two units and nothing reported it.
+        view.RecordRemoved(1, 0, Apple, 3, TwoByTwo);
+
+        Assert.That(view.Usage.Get(Apple).Units, Is.EqualTo(2));
+        Assert.That(view.Usage.Get(Apple).Pieces, Is.EqualTo(1));
+        Assert.That(view.Usage.AreaUnits, Is.EqualTo(8));
+    }
+
+    [Test]
+    public void RecordUnitsRemoved_LeavesTheSlotCountingTheRemainder()
+    {
+        var view = Empty(PageView.Strip(StripLayout.PageFor(TwoByTwo), Array.Empty<int>()));
+        view.RecordStored(1, 0, Apple, 5, TwoByTwo);
+
+        view.RecordUnitsRemoved(1, 0, Apple, removed: 1, remaining: 2, TwoByTwo);
+
+        Assert.That(view.Pages[1].UnitsAt(0), Is.EqualTo(2));
+        Assert.That(view.Usage.Get(Apple).Units, Is.EqualTo(2));
+        Assert.That(view.Usage.Get(Apple).Pieces, Is.EqualTo(1));
+        Assert.That(view.Usage.AreaUnits, Is.EqualTo(8));
+    }
+
+    [Test]
+    public void RecordUnitsRemoved_FromALegacyPageTakesTheRemovedUnits()
+    {
+        var view = Empty(PageView.Unslotted(PageGeometry.Legacy, 1));
+        view.Usage.Add(Apple, 3, 12);
+
+        view.RecordUnitsRemoved(1, -1, Apple, removed: 1, remaining: 2, TwoByTwo);
+
+        Assert.That(view.Usage.Get(Apple).Units, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void Recount_MovesOneSlotAndStopsCountingARootWithoutAType()
+    {
+        var page = PageView.Strip(StripLayout.PageFor(TwoByTwo), new[] { (0, (ItemKey?)Apple, 2L), (1, (ItemKey?)Apple, 3L) });
+        var usage = new CellUsage();
+        usage.Add(Apple, 2, 8);
+        usage.Add(Apple, 3, 12);
+
+        page.Recount(0, Pear, 4, usage);
+
+        Assert.That((usage.Get(Apple).Units, usage.Get(Pear).Units, usage.AreaUnits), Is.EqualTo((3L, 4L, 28L)));
+
+        page.Recount(0, null, 0, usage);
+
+        Assert.That((page.IsOccupied(0), page.KeyAt(0), page.UnitsAt(0)), Is.EqualTo((true, (ItemKey?)null, 0L)));
+        Assert.That((usage.TypeCount, usage.AreaUnits, page.RootCount), Is.EqualTo((1, 12L, 2)));
+        Assert.Throws<InvalidOperationException>(new Action(() => page.Recount(0, Pear, 1, usage)));
+    }
+
+    [Test]
+    public void Strip_RejectsATypeWithoutUnitsAndUnitsWithoutAType()
+    {
+        var geometry = StripLayout.PageFor(TwoByTwo);
+        Assert.Throws<ArgumentException>(new Action(() => PageView.Strip(geometry, new[] { (0, (ItemKey?)Apple, 0L) })));
+        Assert.Throws<ArgumentException>(new Action(() => PageView.Strip(geometry, new[] { (0, (ItemKey?)null, 1L) })));
     }
 
     [Test]
@@ -203,7 +255,7 @@ public sealed class CellViewTests
     [Test]
     public void SlotKeys_ComeFromTheStripProjectionAndStayOutOfClones()
     {
-        var page = PageView.Strip(PageGeometry.Strip(TwoByTwo, 4), new[] { (1, (ItemKey?)Apple), (3, (ItemKey?)null) });
+        var page = PageView.Strip(PageGeometry.Strip(TwoByTwo, 4), new[] { (1, (ItemKey?)Apple, 1L), (3, (ItemKey?)null, 0L) });
         var usage = new CellUsage();
         usage.Add(Apple, 1, CellUsage.AreaOf(TwoByTwo, 1));
         usage.Add(Pear, 1, CellUsage.AreaOf(TwoByTwo, 1));

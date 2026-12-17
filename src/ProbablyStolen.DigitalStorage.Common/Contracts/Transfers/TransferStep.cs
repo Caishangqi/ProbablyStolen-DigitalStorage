@@ -10,6 +10,12 @@ public class RootTransferNotStartedException : InvalidOperationException
     public RootTransferNotStartedException(string message) : base(message) { }
 
     internal RootTransferNotStartedException(string message, Exception cause) : base(message, cause) { }
+
+    /// <summary>
+    /// Gets whether the failure was a stored root that changed while in storage, whose own record was corrected. What
+    /// the storage counts for its other roots still holds.
+    /// </summary>
+    public virtual bool IsStoredRootChange => false;
 }
 
 /// <summary>How one root transfer step ended.</summary>

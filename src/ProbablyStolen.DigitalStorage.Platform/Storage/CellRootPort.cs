@@ -66,8 +66,9 @@ internal sealed class CellRootPort : ICellPagesPort
 
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The root cannot be found, or the target page or layout is not readable.</exception>
-    public TransferStep MoveInto(RootSnapshot root, int page, int slot)
+    public TransferStep MoveInto(RootSnapshot root, int page, int slot, out ItemKey stored)
     {
+        stored = root.Key;
         if (_view?.WriteState == CellWriteState.ExtractOnly)
             return TransferStep.Rejected(StoreRejection.ReadOnly);
         var item = (root.Origin as INativeRootSource)?.Resolve(root)
@@ -94,7 +95,7 @@ internal sealed class CellRootPort : ICellPagesPort
             if (step.IsMoved)
             {
                 _itemStored?.Invoke(new ItemStored(item, _cell, item.unitCount));
-                StoredRootKeys.Remember(item, root.Key);
+                stored = StoredRootKeys.Remember(item, root.Key);
             }
             return step;
         }
@@ -130,8 +131,16 @@ internal sealed class CellRootPort : ICellPagesPort
             if (enteringStorage) _itemStored!(new ItemStored(item, _cell, units));
 
             // Native detach and attach callbacks can change a root's features without changing its slot or units.
-            if (root.Key.Equals(_identify(item))) StoredRootKeys.Remember(item, root.Key);
-            else BasicCellHandler.Instance.Invalidate(_cell);
+            if (_identify(item) is { } actual)
+            {
+                stored = StoredRootKeys.Remember(item, actual);
+                if (!stored.Equals(root.Key))
+                    PlatformLogs.Current?.Storage.Verbose("stored_root_changed_on_entry",
+                        $"an item changed while it was stored; its slot records the new type. id={item.identifier} " +
+                        $"cell={_cell.uniqueId} page={page} slot={slot}");
+            }
+            // The slot records the offered type until the next read, which finds the root has none and sets it aside.
+            else if (!StoredItemChangePipeline.TryRecheck(_cell, item)) BasicCellHandler.Instance.Invalidate(_cell);
             return TransferStep.Moved;
         }
 
@@ -178,7 +187,7 @@ internal sealed class CellRootSource : INativeRootSource, IRootLookup
     {
         _cell = cell;
         _identify = identify;
-        _key = key;
+        _key = StoredRootKeys.Share(key);
         _view = view;
     }
 
@@ -211,16 +220,17 @@ internal sealed class CellRootSource : INativeRootSource, IRootLookup
         return false;
     }
 
-    /// <summary>The same answer as finding <paramref name="root"/> in <see cref="Snapshot()"/>, reading only its page.</summary>
-    public bool Contains(RootSnapshot root)
+    /// <summary>The same answer as finding the position in <see cref="Snapshot()"/>, reading only its page.</summary>
+    public bool TryPeekAt(int page, int x, int y, out RootSnapshot root)
     {
-        if (!ReferenceEquals(root.Origin, this) || root.Key == null) return false;
-        var allowed = AllowedPages().FirstOrDefault(entry => entry.Index == root.Page);
+        root = default;
+        var allowed = AllowedPages().FirstOrDefault(entry => entry.Index == page);
         if (allowed.Page == null) return false;
         foreach (var item in allowed.Page.childItems)
         {
-            if (item.modifiedShape.minX == root.X && item.modifiedShape.minY == root.Y && Matches(root.Page, item) &&
-                Snapshot(root.Page, item).Equals(root)) return true;
+            if (item.modifiedShape.minX != x || item.modifiedShape.minY != y || !Matches(page, item)) continue;
+            root = Snapshot(page, item);
+            return true;
         }
         return false;
     }
@@ -232,7 +242,7 @@ internal sealed class CellRootSource : INativeRootSource, IRootLookup
         .ToArray();
 
     /// <exception cref="InvalidOperationException">
-    /// The root's own type is not the one its slot records; the cell's loaded contents are dropped, and nothing moves.
+    /// The root's own type is not the one its slot records; the slots of that type are read again, and nothing moves.
     /// </exception>
     public GameItem? Resolve(RootSnapshot root)
     {
@@ -248,7 +258,7 @@ internal sealed class CellRootSource : INativeRootSource, IRootLookup
         var nativeId = item.identifier;
         var reason = StoredRootIdentityMismatch.Classify(root.Key, actual, nativeId, failure != NativeItemIdentityFailure.None);
         if (reason == null) return item;
-        BasicCellHandler.Instance.InvalidateWithRoots(_cell);
+        BasicCellHandler.Instance.RecheckType(_cell, root.Key);
         var slot = _view == null ? -1 : StripLayout.SlotIndexAt(_view.Pages[root.Page].Geometry, root.X, root.Y);
         throw new StoredRootIdentityMismatch(reason, root.Key.Identifier, nativeId, _cell.uniqueId, root.Page, slot);
     }
@@ -342,12 +352,13 @@ internal sealed class ItemListSource : INativeRootSource
 
 /// <summary>
 /// Destination for extraction into a native player-accessible inventory. Locked source pages are released only during
-/// acceptance, and any root the destination does not take goes back to its page position.
+/// acceptance, and any root the destination does not take goes back to its page position. A free place takes
+/// whole roots only: the native partial accept splits a new item off without copying the root's full state.
 /// </summary>
 internal sealed class InventoryRootSink : IRootSink
 {
     private readonly GameInventory _destination;
-    private readonly bool _wholeRootOnly;
+    private readonly bool _topUpStacks;
     private readonly long? _exportUnitLimit;
     private readonly InventoryPolicies? _inventoryPolicies;
     private readonly long _exportRun;
@@ -361,9 +372,9 @@ internal sealed class InventoryRootSink : IRootSink
 
     /// <summary>Creates a sink into a native inventory.</summary>
     /// <param name="destination">The native inventory that receives roots.</param>
-    /// <param name="wholeRootOnly">
-    /// Whether a root the destination can only take in part stays stored. The native partial accept splits a new item
-    /// off without copying the root's full state, so the terminal never asks for it.
+    /// <param name="topUpStacks">
+    /// Whether a stack already in the destination may take part of a root. A merge creates no new item, so no state is
+    /// lost; the rest goes back to its page. An export always may.
     /// </param>
     /// <param name="pointPlacement">The release cell anchoring a single drop onto the visible grid.</param>
     /// <param name="useNativeDragSearch">Whether to use native orientation search within the resolved drop target.</param>
@@ -376,13 +387,13 @@ internal sealed class InventoryRootSink : IRootSink
     /// </param>
     /// <param name="inventoryPolicies">The active inventory sources that can qualify derived export targets.</param>
     /// <param name="exportConfigIsCurrent">Checks that the bus still authorizes the move before accepting a root.</param>
-    internal InventoryRootSink(GameInventory destination, bool wholeRootOnly = false,
+    internal InventoryRootSink(GameInventory destination, bool topUpStacks = false,
         InventoryDropTarget? pointPlacement = null, bool useNativeDragSearch = false,
         GameItemElement? containerTarget = null, IReadOnlyList<GameInventory>? itemInventories = null, TransferOperation? operation = null,
         long? exportUnitLimit = null, InventoryPolicies? inventoryPolicies = null, Func<bool>? exportConfigIsCurrent = null)
     {
         _destination = destination ?? throw new ArgumentNullException(nameof(destination));
-        _wholeRootOnly = wholeRootOnly;
+        _topUpStacks = topUpStacks || exportUnitLimit.HasValue;
         _exportUnitLimit = exportUnitLimit;
         _inventoryPolicies = inventoryPolicies;
         _exportRun = inventoryPolicies?.Run ?? 0;
@@ -439,7 +450,7 @@ internal sealed class InventoryRootSink : IRootSink
         {
             if (requested <= 0) return TransferStep.Rejected(StoreRejection.PhysicalLimit);
             using var quiet = StoredItemChangePipeline.Silence();
-            if (!NativeItemMove.Mutate(page, () => page.Expel(item)))
+            if (!NativeItemMove.Mutate(page, item, () => page.Expel(item)))
             {
                 _pointPlacement?.RecordPlacement("source_expel_rejected", original, requestedUnits: requested);
                 if (!_exportUnitLimit.HasValue)
@@ -457,7 +468,7 @@ internal sealed class InventoryRootSink : IRootSink
                     if (_containerTarget.MayHaveValidInventorySlot(item))
                         slot = _containerTarget.TryFindOneValidInventorySlot(item);
                     if (slot != null && IsValidItemSlot(slot) && IsDragSlotReady(slot, item, requested) &&
-                        (!_wholeRootOnly || AcceptsWhole(slot.numTransfer, requested)))
+                        AcceptsWhole(slot.numTransfer, requested))
                         moved = AcceptIntoSlot(slot, requested);
                 }
                 else
@@ -474,26 +485,26 @@ internal sealed class InventoryRootSink : IRootSink
                         (!_useNativeDragSearch || _exportUnitLimit.HasValue ||
                             IsTargetUsable() && IsDragSlotReady(slot, item, requested)))
                     {
-                        if (_exportUnitLimit is { } allowance)
+                        if (_topUpStacks)
                         {
                             if (!ReferenceEquals(slot.item, item) || item.parentInventory != null || item.unitCount != requested)
-                                throw new InvalidOperationException("The export root changed during slot search.");
+                                throw new InvalidOperationException("The root changed during slot search.");
 
                             mergeTarget = slot.targetItem;
                             if (mergeTarget != null)
                             {
-                                if (ReferenceEquals(mergeTarget, item) || !Owns(_destination, mergeTarget) ||
+                                if (ReferenceEquals(mergeTarget, item) || !Owns(slot.inventory, mergeTarget) ||
                                     mergeTarget.unitCount <= 0 || !NativeItemMove.IsSafe(mergeTarget))
-                                    throw new InvalidOperationException("The export merge target changed during slot search.");
+                                    throw new InvalidOperationException("The merge target changed during slot search.");
                                 targetUnitsBefore = mergeTarget.unitCount;
                             }
 
-                            var capped = ExportStackLimit.Request(requested, allowance, mergeTarget != null);
+                            var capped = ExportStackLimit.Request(requested, _exportUnitLimit ?? requested, mergeTarget != null);
                             limited = capped == 0;
                             if (capped > 0 && (mergeTarget != null || AcceptsWhole(slot.numTransfer, requested)))
                                 moved = AcceptIntoSlot(slot, capped);
                         }
-                        else if (!_wholeRootOnly || AcceptsWhole(slot.numTransfer, requested))
+                        else if (AcceptsWhole(slot.numTransfer, requested))
                         {
                             moved = AcceptIntoSlot(slot, requested);
                         }
@@ -517,12 +528,13 @@ internal sealed class InventoryRootSink : IRootSink
             NativeItemMove.Report(recovery, item, "extract", _operation);
         }
 
-        if (_exportUnitLimit.HasValue)
+        if (_topUpStacks)
         {
-            if (recovery.Error != null || recovery.Outcome == ItemMoveOutcome.Unowned) return TransferStep.Unowned;
+            if (recovery.Error != null && _exportUnitLimit.HasValue || recovery.Outcome == ItemMoveOutcome.Unowned)
+                return TransferStep.Unowned;
             if (mergeTarget != null)
             {
-                if (!Owns(_destination, mergeTarget) || !NativeItemMove.IsSafe(mergeTarget) ||
+                if (!Owns(slot!.inventory, mergeTarget) || !NativeItemMove.IsSafe(mergeTarget) ||
                     (long)mergeTarget.unitCount - targetUnitsBefore != moved)
                     return TransferStep.Unowned;
                 if (moved == requested && item.unitCount == 0 && item.parentInventory == null && !page.childItems.Contains(item))
@@ -534,12 +546,15 @@ internal sealed class InventoryRootSink : IRootSink
             else if (moved > 0)
             {
                 if (moved != requested || !ReferenceEquals(slot!.item, item) || item.unitCount != requested ||
-                    !Owns(_destination, item) || !NativeItemMove.IsSafe(item) || page.childItems.Contains(item))
+                    !Owns(slot.inventory, item) || !NativeItemMove.IsSafe(item) || page.childItems.Contains(item))
                     return TransferStep.Unowned;
                 MovedUnits += moved;
                 return TransferStep.Moved;
             }
 
+            // A refused root is whole and back on its page; a changed type is corrected before it next moves.
+            if (moved == 0 && !_exportUnitLimit.HasValue && item.unitCount == requested && Owns(page, item) && NativeItemMove.IsSafe(item))
+                return TransferStep.Rejected(StoreRejection.PhysicalLimit);
             if (!Owns(page, item) || !NativeItemMove.IsSafe(item) || item.unitCount != requested - moved ||
                 item.modifiedShape.minX != original.minX || item.modifiedShape.minY != original.minY ||
                 !root.Size.Equals(CellPages.SizeOf(item)) || !root.Key.Equals(StorageService.Identify(item)))
@@ -560,12 +575,7 @@ internal sealed class InventoryRootSink : IRootSink
         // A whole-root transfer must never turn a short native acceptance into a successful step. The pre-check
         // prevents this in the normal path; an unexpected native shortfall is still stopped after recovery.
         var home = Owns(page, item) && NativeItemMove.IsSafe(item);
-        if (_wholeRootOnly)
-            return moved == 0 && home ? TransferStep.Rejected(StoreRejection.PhysicalLimit) : TransferStep.Unowned;
-
-        if (targetOwnsAcceptedItem) MovedUnits += moved;
-        if (!home) return TransferStep.Unowned;
-        return moved == 0 ? TransferStep.Rejected(StoreRejection.PhysicalLimit) : TransferStep.Returned;
+        return moved == 0 && home ? TransferStep.Rejected(StoreRejection.PhysicalLimit) : TransferStep.Unowned;
     }
 
     private SlotMarker? FindUnanchoredSlot(GameItem item, int requested, GridShape shape)

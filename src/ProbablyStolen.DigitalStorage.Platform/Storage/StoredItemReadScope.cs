@@ -60,14 +60,14 @@ public static class StoredItemReadScope
     {
         internal static readonly IDisposable None = new Nothing();
         private readonly GameItem _cell;
-        private readonly CountedUnits _counted;
+        private readonly int _units;
         private readonly Dictionary<GameItem, ItemState> _kept = new(ReferenceEquality<GameItem>.Instance);
         private bool _disposed;
 
         internal Scope(GameItem cell, GameItem root, Scope? parent)
         {
             _cell = cell;
-            _counted = BasicCellHandler.Instance.Count(cell, root.unitCount);
+            _units = root.unitCount;
             Root = root;
             Parent = parent;
         }
@@ -110,9 +110,8 @@ public static class StoredItemReadScope
             }
 
             // A count is left as the read changed it: the root then holds what the game says it holds.
-            var countChanged = Root.unitCount != _counted.Units;
-            if (!Unrestorable && restored && !countChanged) return;
-            StoredItemChangePipeline.ReportAfterRead(_cell, Root, countChanged ? _counted : null);
+            if (!Unrestorable && restored && Root.unitCount == _units) return;
+            StoredItemChangePipeline.ReportAfterRead(_cell, Root);
         }
 
         private sealed class Nothing : IDisposable

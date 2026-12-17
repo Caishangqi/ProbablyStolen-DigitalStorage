@@ -355,8 +355,7 @@ public sealed class PlatformComposition : IDisposable
                 new DigitalLogisticsNetwork(identity.Id, text, goods, logs.Content), manualDistribution), networkSprites,
             customers, search, workbench, nativeWindows,
             contentApi, terminalRegistry,
-            new DigitalStorageRuntime(networkPower, networkScanner, logs.Comp.Sink(LogVerbosity.Warning, "public_api"),
-                () => eventBus.Post(new TransferRetry())), networkPower, coordinator, buses,
+            new DigitalStorageRuntime(networkPower, networkScanner, logs.Comp.Sink(LogVerbosity.Warning, "public_api")), networkPower, coordinator, buses,
             buttonIcons,
             slotMetrics, compatibility, decorations, inventoryPolicies, storedItems);
         composition._energyHooks = EnergyCycleHooks.Attach(networkPower.OnServicePricing, () =>

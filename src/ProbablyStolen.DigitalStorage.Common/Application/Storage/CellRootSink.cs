@@ -49,11 +49,11 @@ public sealed class CellRootSink : IRootSink
                 throw new InvalidOperationException("The appended page is not the planned page.");
         }
 
-        var step = _pages.MoveInto(root, plan.Page, plan.Slot);
+        var step = _pages.MoveInto(root, plan.Page, plan.Slot, out var stored);
         if (!step.IsMoved) return step;
 
         var recordMark = TransferProfile.Mark();
-        _view.RecordStored(plan.Page, plan.Slot, root.Key, root.Units, root.Size);
+        _view.RecordStored(plan.Page, plan.Slot, stored, root.Units, root.Size);
         TransferProfile.Add(TransferPart.ViewRecord, recordMark);
         return step;
     }

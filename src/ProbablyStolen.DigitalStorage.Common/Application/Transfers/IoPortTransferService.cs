@@ -95,9 +95,9 @@ public sealed class IoPortTransferService
                 }
             }
         }
-        catch (RootTransferNotStartedException)
+        catch (RootTransferNotStartedException error)
         {
-            return Fault(sink, IoPortTransferFault.PreflightFailed);
+            return Fault(sink, error.IsStoredRootChange ? IoPortTransferFault.StoredRootChanged : IoPortTransferFault.PreflightFailed);
         }
         catch (Exception)
         {

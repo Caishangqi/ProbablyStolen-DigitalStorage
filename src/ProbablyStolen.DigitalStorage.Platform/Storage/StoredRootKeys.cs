@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using ProbablyStolen.DigitalStorage.Common.Diagnostics;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
@@ -13,12 +14,21 @@ namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 /// <para>
 /// A kept type is used only while the root is still on the page it was read on and a few cheap fields (identifier,
 /// feature count, descriptions) are unchanged. It is dropped when the root leaves a page, when a change to it is
-/// noticed (<see cref="StoredItemChangePipeline"/>), and for every root of a cell whose live type did not match its record.
+/// noticed (<see cref="StoredItemChangePipeline"/>), and when its live type did not match its record.
+/// </para>
+/// <para>
+/// Roots of one type share one key instance, so counting and finding thousands of them compares references instead of
+/// kilobytes of state per root.
 /// </para>
 /// </summary>
 internal static class StoredRootKeys
 {
+    private const int FirstPrune = 1024;
     private static ConditionalWeakTable<GameItem, Entry> _entries = new();
+    // Weak, so a type no root, page or terminal entry uses any more is collected. Two types with one hash take turns,
+    // which only costs the sharing.
+    private static readonly Dictionary<int, WeakReference<ItemKey>> Shared = new();
+    private static int _pruneAt = FirstPrune;
 
     /// <summary>Gets a stored root's type, from what was kept when it still applies.</summary>
     internal static ItemKey? Identify(GameItem root)
@@ -37,7 +47,7 @@ internal static class StoredRootKeys
         {
             CellReadProfile.AddSaved();
             var keep = CellReadProfile.Mark();
-            Keep(root, page, saved);
+            saved = Keep(root, page, saved);
             CellReadProfile.AddKeep(keep);
             return saved;
         }
@@ -46,7 +56,7 @@ internal static class StoredRootKeys
         var key = StorageService.Identify(root, out var failure);
         CellReadProfile.AddFull(read);
         var kept = CellReadProfile.Mark();
-        if (key != null && failure == NativeItemIdentityFailure.None) Keep(root, page, key);
+        if (key != null && failure == NativeItemIdentityFailure.None) key = Keep(root, page, key);
         else _entries.Remove(root);
         CellReadProfile.AddKeep(kept);
         return key;
@@ -65,10 +75,19 @@ internal static class StoredRootKeys
         return false;
     }
 
-    /// <summary>Keeps the type of a root this mod just stored and confirmed.</summary>
-    internal static void Remember(GameItem root, ItemKey key)
+    /// <summary>Keeps the type of a root this mod just stored and confirmed, and returns its shared instance.</summary>
+    internal static ItemKey Remember(GameItem root, ItemKey key) =>
+        root.parentInventory is GameGridInventory page ? Keep(root, page, key) : Share(key);
+
+    /// <summary>Gets the one instance used for a type while anything still uses it.</summary>
+    internal static ItemKey Share(ItemKey key)
     {
-        if (root?.parentInventory is GameGridInventory page && key != null) Keep(root, page, key);
+        var hash = key.GetHashCode();
+        if (Shared.TryGetValue(hash, out var reference) && reference.TryGetTarget(out var shared) && shared.Equals(key))
+            return shared;
+        Shared[hash] = new WeakReference<ItemKey>(key);
+        if (Shared.Count >= _pruneAt) PruneShared();
+        return key;
     }
 
     // A read can reject an identity without observing a native mutation.
@@ -100,12 +119,28 @@ internal static class StoredRootKeys
     }
 
     /// <summary>Drops every kept type.</summary>
-    internal static void Clear() => _entries = new ConditionalWeakTable<GameItem, Entry>();
-
-    private static void Keep(GameItem root, GameGridInventory page, ItemKey key)
+    internal static void Clear()
     {
+        _entries = new ConditionalWeakTable<GameItem, Entry>();
+        Shared.Clear();
+        _pruneAt = FirstPrune;
+    }
+
+    private static ItemKey Keep(GameItem root, GameGridInventory page, ItemKey key)
+    {
+        var shared = Share(key);
         _entries.Remove(root);
-        _entries.Add(root, new Entry(key, page, root));
+        _entries.Add(root, new Entry(shared, page, root));
+        return shared;
+    }
+
+    private static void PruneShared()
+    {
+        var dead = new List<int>();
+        foreach (var pair in Shared)
+            if (!pair.Value.TryGetTarget(out _)) dead.Add(pair.Key);
+        foreach (var hash in dead) Shared.Remove(hash);
+        _pruneAt = Math.Max(FirstPrune, Shared.Count * 2);
     }
 
     private sealed class Entry

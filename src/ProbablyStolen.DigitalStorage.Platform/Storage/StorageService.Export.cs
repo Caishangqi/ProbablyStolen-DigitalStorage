@@ -75,7 +75,7 @@ internal sealed partial class StorageService
             {
                 if (!_owner.SameRun(_run)) return Fail(pieces, units);
                 if (configIsCurrent?.Invoke() == false) return new ExportStep(pieces, units, ExportStop.Offline);
-                var sink = new InventoryRootSink(target, wholeRootOnly: true, useNativeDragSearch: true, operation: _operation,
+                var sink = new InventoryRootSink(target, useNativeDragSearch: true, operation: _operation,
                     exportUnitLimit: maxUnits - units, inventoryPolicies: _owner.InventoryPolicies, exportConfigIsCurrent: configIsCurrent);
                 ExtractResult result;
                 try
@@ -84,8 +84,10 @@ internal sealed partial class StorageService
                 }
                 catch (Exception error)
                 {
+                    _failed = true;
+                    _owner.MarkExtractFailure(error);
                     _operation.Record(error);
-                    return Fail(pieces, units);
+                    return new ExportStep(pieces, units, ExportStop.Failed);
                 }
 
                 var stop = result.StoppedBy;
@@ -137,7 +139,7 @@ internal sealed partial class StorageService
             if (!_owner.SameRun(_run)) return;
             _owner.Settle(_mounted);
             foreach (var cell in _mounted.Cells) CellPages.Compact(cell, _owner._diagnostics);
-            if (_moved > 0) _owner.Extracted?.Invoke();
+            if (_moved > 0) _owner.NotifyExtracted();
         }
     }
 }

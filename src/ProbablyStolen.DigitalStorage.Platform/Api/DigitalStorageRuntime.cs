@@ -19,14 +19,12 @@ internal sealed class DigitalStorageRuntime : IDigitalStorageRuntime
     /// <param name="networkPower">Network scanning, power and terminal storage operations.</param>
     /// <param name="scanner">The network scanner.</param>
     /// <param name="log">Writes a warning.</param>
-    /// <param name="retryTransfers">Lets logistics retry after the API moves an item.</param>
     internal DigitalStorageRuntime(GridNetworkPowerCoordinator networkPower, NativeNetworkScanner scanner,
-        Action<string> log, Action retryTransfers)
+        Action<string> log)
     {
         if (networkPower == null) throw new ArgumentNullException(nameof(networkPower));
         if (scanner == null) throw new ArgumentNullException(nameof(scanner));
         if (log == null) throw new ArgumentNullException(nameof(log));
-        if (retryTransfers == null) throw new ArgumentNullException(nameof(retryTransfers));
 
         var thread = new ApiThread();
         _access = new ExternalAccessScope(root => CellPages.CellOfStored(root, out _), IsCellOnline, networkPower.Storage.Compact,
@@ -56,7 +54,7 @@ internal sealed class DigitalStorageRuntime : IDigitalStorageRuntime
             machine =>
             {
                 var run = _run;
-                return new NetworkStorageFacade(networkPower.Storage, machine, _access, thread, log, retryTransfers, () => _run == run);
+                return new NetworkStorageFacade(networkPower.Storage, machine, _access, thread, log, () => _run == run);
             });
     }
 

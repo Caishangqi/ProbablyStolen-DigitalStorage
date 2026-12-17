@@ -1,64 +1,53 @@
 using System;
+using System.Collections.Generic;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 
 /// <summary>
-/// Brings one cell's loaded contents up to date with its changed roots, slot by slot. Only when a slot cannot be
-/// updated safely are the cell's contents dropped; the kept types of its other roots stay, so the next read
-/// identifies only roots whose type is unknown.
+/// Brings one cell's loaded contents up to date with its changed roots, slot by slot. Only when the contents do not
+/// record a root where it is are they dropped; the kept types of the other roots stay, so the next read identifies
+/// only roots whose type is unknown.
 /// </summary>
 internal sealed class StoredRootReconciler
 {
-    private readonly Func<GameItem, CountedUnits, bool> _stillCounted;
-    private readonly Func<GameItem, GameItem, CountedUnits?, BasicCellHandler.RootUpdate> _updateRoot;
+    private readonly Func<GameItem, GameItem, BasicCellHandler.RootUpdate> _updateRoot;
     private readonly Action<GameItem> _dropContents;
 
-    /// <param name="stillCounted">Whether a cell's contents still hold a count taken from them.</param>
     /// <param name="updateRoot">Updates the slot of one root from the live root.</param>
     /// <param name="dropContents">Drops a cell's contents that could not be updated.</param>
-    internal StoredRootReconciler(Func<GameItem, CountedUnits, bool> stillCounted,
-        Func<GameItem, GameItem, CountedUnits?, BasicCellHandler.RootUpdate> updateRoot, Action<GameItem> dropContents)
+    internal StoredRootReconciler(Func<GameItem, GameItem, BasicCellHandler.RootUpdate> updateRoot, Action<GameItem> dropContents)
     {
-        _stillCounted = stillCounted ?? throw new ArgumentNullException(nameof(stillCounted));
         _updateRoot = updateRoot ?? throw new ArgumentNullException(nameof(updateRoot));
         _dropContents = dropContents ?? throw new ArgumentNullException(nameof(dropContents));
     }
 
     /// <summary>Binds the reconciler to the cells' loaded contents.</summary>
     internal static StoredRootReconciler ForCells() =>
-        new(BasicCellHandler.Instance.StillCounted, BasicCellHandler.Instance.UpdateRoot, BasicCellHandler.Instance.Invalidate);
+        new(BasicCellHandler.Instance.UpdateRoot, BasicCellHandler.Instance.Invalidate);
 
     /// <summary>Checks one cell's changed roots. Returns whether its contents changed or were dropped.</summary>
-    internal bool Reconcile(PendingCell pending)
+    internal bool Reconcile(GameItem cell, IReadOnlyCollection<GameItem> roots)
     {
         var changed = false;
         try
         {
-            // Every count is checked before any slot is updated: the updates change the usage the counts came from.
-            foreach (var pair in pending.Roots)
+            foreach (var root in roots)
             {
-                if (pair.Value is not { } counted || _stillCounted(pending.Cell, counted)) continue;
-                _dropContents(pending.Cell);
-                return true;
-            }
-
-            foreach (var pair in pending.Roots)
-            {
-                switch (_updateRoot(pending.Cell, pair.Key, pair.Value))
+                switch (_updateRoot(cell, root))
                 {
                     case BasicCellHandler.RootUpdate.Updated:
                         changed = true;
                         break;
                     case BasicCellHandler.RootUpdate.Failed:
-                        _dropContents(pending.Cell);
+                        _dropContents(cell);
                         return true;
                 }
             }
         }
         catch (Exception)
         {
-            // A root that cannot be read cannot confirm what the contents record for it.
-            _dropContents(pending.Cell);
+            // An update that stopped halfway leaves totals that cannot be trusted.
+            _dropContents(cell);
             return true;
         }
 

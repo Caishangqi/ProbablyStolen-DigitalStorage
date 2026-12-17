@@ -30,7 +30,7 @@ internal static class StorageOutcomes
         return new StorageResult(moved, moved >= requested ? StorageStatus.Done : StorageStatus.Partial);
     }
 
-    /// <summary>The result of extracting a whole root.</summary>
+    /// <summary>The result of extracting a chosen root; part of it may have topped up stacks at the destination.</summary>
     internal static StorageResult ExtractedRoot(long moved, int requested, bool rootWasMissing)
     {
         if (rootWasMissing) return StorageResult.None(StorageStatus.NotStored);
@@ -39,11 +39,11 @@ internal static class StorageOutcomes
     }
 
     /// <summary>
-    /// A performed move can unblock waiting logistics. Simulations and refusals do not request a retry.
+    /// The result of storing a root. Only an inventory whose owner hands items over one at a time can stop after some.
     /// </summary>
-    internal static bool ShouldRetryTransfers(bool simulated, long movedUnits) => !simulated && movedUnits > 0;
-
-    /// <summary>The result of storing a whole root: all of it or nothing.</summary>
-    internal static StorageResult Inserted(long inserted, int units) =>
-        inserted >= units ? new StorageResult(inserted, StorageStatus.Done) : StorageResult.None(StorageStatus.Rejected);
+    internal static StorageResult Inserted(long inserted, int units, bool unavailable)
+    {
+        if (inserted > 0) return new StorageResult(inserted, inserted >= units ? StorageStatus.Done : StorageStatus.Partial);
+        return StorageResult.None(unavailable ? StorageStatus.Unavailable : StorageStatus.Rejected);
+    }
 }

@@ -51,7 +51,7 @@ internal sealed class NativeItemMove : IItemMovePort
     public bool Detach()
     {
         using var quiet = StoredItemChangePipeline.Silence();
-        try { return Mutate(_source, () => _source == null || _source.Expel(_item)); }
+        try { return Mutate(_source, _item, () => _source == null || _source.Expel(_item)); }
         finally { _checks.ObserveDetach?.Invoke(); }
     }
 
@@ -64,7 +64,7 @@ internal sealed class NativeItemMove : IItemMovePort
         if (_target == null || _item.parentInventory != null || (_checkedShape ?? _targetShape) is not { } shape) return;
         using var quiet = StoredItemChangePipeline.Silence();
         _item.modifiedShape = shape;
-        Mutate(_target, () => _target.UncheckedAccept(_item));
+        Mutate(_target, _item, () => _target.UncheckedAccept(_item));
     }
 
     public bool IsAtTarget() => _target != null && IsOwnedBy(_item, _target);
@@ -101,7 +101,7 @@ internal sealed class NativeItemMove : IItemMovePort
             !NetworkStoreAdmission.HasValidParent(_item, _source)) return;
         using var quiet = StoredItemChangePipeline.Silence();
         _item.modifiedShape = shape;
-        Mutate(_source, () => _source.UncheckedAccept(_item));
+        Mutate(_source, _item, () => _source.UncheckedAccept(_item));
     }
 
     internal readonly struct Checks
@@ -116,20 +116,25 @@ internal sealed class NativeItemMove : IItemMovePort
         internal Func<bool>? ApproveReturn { get; }
     }
 
-    private static readonly Dictionary<GameItem, int> Moving = new();
+    private static readonly List<(GameItem Cell, GameItem Item)> Moving = new();
 
     /// <summary>
-    /// Gets whether one of this mod's own native moves is running on a page of <paramref name="cell"/>. That cell's
-    /// page callbacks raised meanwhile belong to a move whose operation updates the cell's view itself; callbacks of
-    /// any other cell are outside changes.
+    /// Gets whether one of this mod's own native moves is taking <paramref name="item"/> off or onto a page of
+    /// <paramref name="cell"/>. The operation updates the cell's view for that item itself. Callbacks raised meanwhile
+    /// for any other item or cell are outside changes, made by code that the move's native callbacks ran.
     /// </summary>
-    internal static bool IsMoving(GameItem cell) => Moving.ContainsKey(cell);
+    internal static bool IsMoving(GameItem cell, GameItem item)
+    {
+        foreach (var move in Moving)
+            if (ReferenceEquals(move.Cell, cell) && ReferenceEquals(move.Item, item)) return true;
+        return false;
+    }
 
-    internal static bool Mutate(GameInventory? inventory, Func<bool> move)
+    internal static bool Mutate(GameInventory? inventory, GameItem item, Func<bool> move)
     {
         var cell = CellPages.OwnerOfPage(inventory);
         if (cell == null) return move();
-        Moving[cell] = Moving.TryGetValue(cell, out var depth) ? depth + 1 : 1;
+        Moving.Add((cell, item));
         try { return move(); }
         catch (Exception)
         {
@@ -137,11 +142,7 @@ internal sealed class NativeItemMove : IItemMovePort
             CellPages.QueueInventoryChange(cell);
             throw;
         }
-        finally
-        {
-            if (Moving[cell] == 1) Moving.Remove(cell);
-            else Moving[cell]--;
-        }
+        finally { Moving.RemoveAt(Moving.Count - 1); }
     }
 
     /// <summary>Logs a move that did not end cleanly; identifiers and counts only.</summary>
