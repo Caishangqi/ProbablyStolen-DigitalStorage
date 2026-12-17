@@ -20,9 +20,7 @@ internal sealed class StorageGoods
     /// <summary>Puts one offer on the front counter for the current customer to sell; false when it is not placed.</summary>
     internal bool OfferOnCounter(StorageOffer offer)
     {
-        var counter = EmporiumEntry.Instance != null ? EmporiumEntry.Instance.frontInvinvElement : null;
-        // Checked first so a full counter does not cost a freshly rolled module.
-        if (counter != null && !counter.CanTakeAnything()) return false;
+        // A full counter is left to the game: some builds hold the overflow in stock pages, the others destroy it.
         var item = Create(offer);
         return item != null && PlayerStore.Instance.TryAddDirectSellingItemToTable(item);
     }
