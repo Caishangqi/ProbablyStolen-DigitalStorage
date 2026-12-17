@@ -1,7 +1,5 @@
-1.4.3
+1.4.4
 
-Hypertech Power Cells now keep the entire network powered, and the vendor and terminal fixes are included.
+Stop storage moves and item changes from rereading whole cells
 
-- A Hypertech Power Cell in the controller slot supplies standby power and IO Port transfer fees for a network of any size. It does not run down and keeps the controller's energy storage full.
-- When the front counter is full, merchant goods can flow into the game's stock pages.
-- Fixed terminal clicks that stopped extracting items after an inventory refresh.
+- Each slot now records its type and unit count, so a changed item updates only its own slot. Items of one type share one key, and keys compare their hash first.
