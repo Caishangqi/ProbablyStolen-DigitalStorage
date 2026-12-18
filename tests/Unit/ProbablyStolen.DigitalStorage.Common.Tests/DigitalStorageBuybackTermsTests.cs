@@ -1,3 +1,4 @@
+using System.Linq;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Common.Domain.Commerce;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
@@ -14,40 +15,10 @@ public sealed class DigitalStorageBuybackTermsTests
     }
 
     [Test]
-    public void CanAccept_RequiresWhitelistedIdAndPositiveValueWithinRemainingBudget()
+    public void BuyingIds_AreExactlyTheStandaloneStorageComponents()
     {
-        var component = StorageTier.All[0].ComponentId;
-
-        Assert.That(DigitalStorageBuybackTerms.CanAccept(component, 800, 800, 800), Is.True);
-        Assert.That(DigitalStorageBuybackTerms.CanAccept(component, 800, 800, 1), Is.True);
-        Assert.That(DigitalStorageBuybackTerms.CanAccept(component, 801, 800, 800), Is.False);
-        Assert.That(DigitalStorageBuybackTerms.CanAccept(component, 201, 200, 800), Is.False);
-        Assert.That(DigitalStorageBuybackTerms.CanAccept(component, 0, 800, 800), Is.False);
-        Assert.That(DigitalStorageBuybackTerms.CanAccept("digital_storage.io_port", 1, 800, 800), Is.False);
-        Assert.That(DigitalStorageBuybackTerms.CanAccept(component, 1, 0, 800), Is.False);
-        Assert.That(DigitalStorageBuybackTerms.CanAccept(component, 1, 800, 0), Is.False);
-    }
-
-    [TestCase(800, 300, 500)]
-    [TestCase(500, 800, 0)]
-    [TestCase(300, -10, 300)]
-    [TestCase(0, 10, 0)]
-    [TestCase(-1, 10, 0)]
-    public void RemainingAfterSale_ClampsPayoutToCurrentAllowance(int remaining, int payout, int expected)
-    {
-        Assert.That(DigitalStorageBuybackTerms.RemainingAfterSale(remaining, payout), Is.EqualTo(expected));
-    }
-
-    [Test]
-    public void Accepts_OnlyStandaloneStorageComponents()
-    {
-        foreach (var tier in StorageTier.All)
-            Assert.That(DigitalStorageBuybackTerms.Accepts(tier.ComponentId), Is.True, tier.ComponentId);
-
-        Assert.That(DigitalStorageBuybackTerms.Accepts("digital_storage.item_cell_housing"), Is.False);
-        Assert.That(DigitalStorageBuybackTerms.Accepts("digital_storage.item_storage_cell_64k"), Is.False);
-        Assert.That(DigitalStorageBuybackTerms.Accepts("digital_storage.io_port"), Is.False);
-        Assert.That(DigitalStorageBuybackTerms.Accepts("digital_storage.component_module"), Is.False);
-        Assert.That(DigitalStorageBuybackTerms.Accepts(null), Is.False);
+        Assert.That(DigitalStorageBuybackTerms.BuyingIds, Is.EquivalentTo(StorageTier.All.Select(tier => tier.ComponentId)));
+        Assert.That(DigitalStorageBuybackTerms.BuyingIds, Does.Not.Contain("digital_storage.item_cell_housing"));
+        Assert.That(DigitalStorageBuybackTerms.BuyingIds, Does.Not.Contain("digital_storage.item_storage_cell_64k"));
     }
 }

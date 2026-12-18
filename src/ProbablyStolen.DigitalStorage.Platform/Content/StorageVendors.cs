@@ -129,20 +129,11 @@ internal sealed class StorageVendors : IDisposable
             clientIntent = StoreClient.ClientIntent.SELLNBUY
         };
         StoreClientFactionSetup.InitUpperLevelCitizen(client);
-        client.SetBudget(DigitalStorageBuybackTerms.VisitBudget, 0);
-        client.OverrideBudget(DigitalStorageBuybackTerms.VisitBudget);
-        var remainingBudget = DigitalStorageBuybackTerms.VisitBudget;
-        client.willAcceptItem = item => DigitalStorageBuybackTerms.CanAccept(
-            item.identifier, item.GetNegociatedValue(), remainingBudget, client.GetBudget());
-        client.onItemBought += (item, payout) =>
-        {
-            if (!GeneralHelper.IsItemOwned(item)) return;
-            remainingBudget = DigitalStorageBuybackTerms.RemainingAfterSale(remainingBudget, payout);
-        };
+        client.SetBudget(DigitalStorageBuybackTerms.VisitBudget);
+        client.clientBuyingIdList.AddRange(DigitalStorageBuybackTerms.BuyingIds);
         client.onItemAddedToCounters += item =>
         {
-            if (GeneralHelper.IsItemOwned(item) && DigitalStorageBuybackTerms.Accepts(item.identifier))
-                item.AddItemFeature(ItemFeatureList.DiscountSell50());
+            if (GeneralHelper.IsItemOwned(item)) item.AddItemFeature(ItemFeatureList.DiscountSell50());
         };
         var name = client.displayName;
         client.mainDialogue.SetText(name, _text.Get("data_scientist_greet_1")).NextDialogue()
