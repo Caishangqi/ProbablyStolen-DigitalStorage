@@ -1,5 +1,5 @@
-1.4.4
+1.4.5
 
-Stop storage moves and item changes from rereading whole cells
+The Data Scientist now buys back storage components using the game's native trading rules.
 
-- Each slot now records its type and unit count, so a changed item updates only its own slot. Items of one type share one key, and keys compare their hash first.
+- Buyback remains limited to standalone storage components. The game handles the purchase budget and item eligibility.
