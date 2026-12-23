@@ -1,5 +1,7 @@
-1.4.5
+1.4.6
 
-The Data Scientist now buys back storage components using the game's native trading rules.
+Fixes the mod being refused by game version 1.0.2.
 
-- Buyback remains limited to standalone storage components. The game handles the purchase budget and item eligibility.
+- Adapted to the game's new mod scanning rules, so the mod can be enabled again.
+- The supported game version is now 1.0.2.
+- The Mods screen search no longer finds this mod by its translated name. Search for Digital Storage instead.
