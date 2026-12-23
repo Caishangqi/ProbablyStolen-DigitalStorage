@@ -17,7 +17,8 @@ namespace ProbablyStolen.DigitalStorage.GameBindingTests;
 
 /// <summary>
 /// Looks up every patch target and required member in the game build the tests were compiled against, and checks that
-/// Harmony can bind each patch parameter to it, without patching or running game code. Run once per supported build
+/// Harmony can bind each patch parameter to it, without patching or running game code. The game's own mod scanner is
+/// the one exception: it reads the built assemblies as the loader does. Run once per supported build
 /// (<c>mise run check-game-bindings</c>).
 /// </summary>
 [TestFixture]
@@ -43,6 +44,44 @@ internal sealed class GameBindingTests
         Assert.That(results.Where(result => result.State != GamePatchState.Applied).Select(result => result.Describe()),
             Is.Empty);
         Assert.That(applier.Unbound, Is.Empty);
+    }
+
+    [Test]
+    public void EveryAttributePatchBindsOnThisBuild()
+    {
+        // The game loader applies these with PatchAll before Init, and one failure there stops the whole mod.
+        var patches = typeof(GamePatchGroups).Assembly.GetTypes()
+            .Where(type => type.GetCustomAttributes<HarmonyPatch>().Any()).ToArray();
+        Assert.That(patches, Is.EqualTo(new[] { typeof(ModMenuDetailsPatch) }));
+
+        var info = patches.Single().GetCustomAttributes<HarmonyPatch>().Single().info;
+        var target = AccessTools.DeclaredMethod(info.declaringType, info.methodName);
+        Assert.That(target, Is.Not.Null);
+        var applier = new LookupOnly();
+        applier.Apply(target, new GamePatch("ModUIManager.ShowMod", () => target,
+            postfix: AccessTools.Method(typeof(ModMenuDetailsPatch), "Postfix")));
+        Assert.That(applier.Unbound, Is.Empty);
+        Assert.That(AccessTools.Field(typeof(ModUIManager), "handle")?.FieldType, Is.EqualTo(typeof(CustomUIWindow)));
+    }
+
+    [Test]
+    public void TheGameModScannerAcceptsEveryShippedAssembly()
+    {
+        // The loader collects these names from the Managed folder when the game starts; the scanner needs them.
+        var managed = typeof(GameBindingTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .Single(attribute => attribute.Key == "GameManagedDirectory").Value!;
+        var gameNames = (HashSet<string>)AccessTools.Field(typeof(ModLoader), "gameAssemblyNames").GetValue(null)!;
+        gameNames.UnionWith(System.IO.Directory.EnumerateFiles(managed, "*.dll")
+            .Select(path => System.IO.Path.GetFileNameWithoutExtension(path)));
+
+        var names = new[] { "Api.Core", "Api", "Common", "Client", "Platform", "Compat", "Mod" }
+            .Select(name => "ProbablyStolen.DigitalStorage." + name).ToArray();
+        var result = ModScanner.Scan(names.Select(name => System.IO.Path.Combine(AppContext.BaseDirectory, name + ".dll")), names);
+
+        Assert.That(result.Error, Is.Null.Or.Empty);
+        Assert.That(result.Refused, Is.False, result.FormatFindings(20));
+        // The manifest declares no capability, and the loader refuses an undeclared one.
+        Assert.That(result.Capabilities, Is.Empty, result.FormatFindings(20));
     }
 
     [Test]

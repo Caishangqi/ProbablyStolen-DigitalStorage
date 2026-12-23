@@ -75,7 +75,7 @@ public enum GameFeature
     /// <summary>Localizes the settings window and its integration switches.</summary>
     ModConfigWindow,
 
-    /// <summary>Localizes this mod's Mods screen row and details and filters by the translated name.</summary>
+    /// <summary>Localizes this mod's Mods screen row.</summary>
     ModMenuLocalization,
 
     /// <summary>Localizes this mod's native item source label in tooltips.</summary>

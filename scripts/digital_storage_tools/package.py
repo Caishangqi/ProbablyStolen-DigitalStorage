@@ -17,9 +17,9 @@ from typing import BinaryIO, Sequence
 EXPECTED_ID = "digital_storage"
 EXPECTED_NAME = "Digital Storage"
 EXPECTED_AUTHOR = "Caizii"
-# The mods menu compares only the leading digits and dots of Application.version, ignoring the letter suffix.
-# 0.46 keeps the public branch green; the 1.0 game ignores pre-1.0 entries and checks the dotted versions.
-EXPECTED_GAME_VERSIONS = ["0.46", "1.0.0", "1.0.1"]
+# The game matches an entry as a dotted prefix of its own version, so 1.0.2 covers every 1.0.2.x build. The public and
+# open_beta branches both run 1.0.2.2; add an entry when either branch moves to another line.
+EXPECTED_GAME_VERSIONS = ["1.0.2"]
 SOURCE_MANIFEST_PATH = Path(__file__).resolve().parents[2] / "packaging/manifest.xml"
 LAYOUT_PATH = Path(__file__).resolve().parents[2] / "packaging/package-files.json"
 INSTALLED_LAYOUT_PATH = Path(__file__).resolve().parents[2] / "packaging/installed-layouts.json"

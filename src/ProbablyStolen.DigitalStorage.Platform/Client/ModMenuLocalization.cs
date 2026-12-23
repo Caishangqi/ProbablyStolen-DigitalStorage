@@ -15,16 +15,6 @@ public static class ModMenuLocalization
         ScriptFontSwap.Apply(element.modNameTMP, localizedName);
     }
 
-    /// <summary>Matches the translated name for this mod in the native Mods screen filter.</summary>
-    public static bool MatchesLocalizedName(ModElement element, string filter)
-    {
-        if (element == null || !string.Equals(element.ModID, ModId, StringComparison.Ordinal) || string.IsNullOrEmpty(filter))
-            return false;
-
-        var displayedName = element.modNameTMP == null ? null : element.modNameTMP.text;
-        return !string.IsNullOrEmpty(displayedName) && displayedName.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0;
-    }
-
     /// <summary>Updates this mod's translated name and description in the Mods screen details.</summary>
     public static void LocalizeDetails(LoadedMod mod, CustomUIWindow window)
     {

@@ -24,5 +24,6 @@
     <GameAssembly Include="$(DigitalStorageManagedDirectory)\*.dll"
                   Exclude="$(DigitalStorageManagedDirectory)\mscorlib.dll;$(DigitalStorageManagedDirectory)\netstandard.dll;$(DigitalStorageManagedDirectory)\System*.dll;$(DigitalStorageManagedDirectory)\Microsoft*.dll;$(DigitalStorageManagedDirectory)\Mono*.dll" />
     <Reference Include="@(GameAssembly)" Private="true" />
+    <AssemblyMetadata Include="GameManagedDirectory" Value="$(DigitalStorageManagedDirectory)" />
   </ItemGroup>
 </Project>
