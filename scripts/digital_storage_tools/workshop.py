@@ -286,7 +286,9 @@ def _manifest_metadata(package_directory: Path, locale: str = "en-US") -> Worksh
         if not fields.get(name):
             raise WorkshopValidationError(f"Package manifest field {name} must not be empty.")
     version_text = fields["ModVersion"]
-    match = re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", version_text)
+    # A pre-release such as 1.5.0-beta.1 is publishable too.
+    match = re.fullmatch(
+        r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(?:alpha|beta|rc)\.[1-9][0-9]*)?", version_text)
     if match is None or tuple(map(int, match.groups())) < REQUIRED_RELEASE_VERSION:
         minimum = ".".join(map(str, REQUIRED_RELEASE_VERSION))
         raise WorkshopValidationError(f"Package manifest version must be at least {minimum} before publishing.")

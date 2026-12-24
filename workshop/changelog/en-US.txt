@@ -1,6 +1,12 @@
-1.4.7
+1.5.0-beta.1
 
-Fixes export buses being unable to link to the Industrial Chain Furnace's Quality Flux slot after the latest Probably Industrial update.
+This is a beta: import and export buses can now move liquids. Fluid buses are still being tested, and how they work and their settings may change at any time.
 
-- Export buses can link to the Quality Flux slot again and keep it stocked.
-- Improved Probably Industrial compatibility, so export buses are less likely to break when that mod changes its machine input slots.
+- Drag the target button onto a machine slot holding a liquid container, or onto a liquid container in a grid, to link it for liquid. Anything else is still linked for items.
+- A linked machine slot stays linked when you swap its container.
+- Drag a container of liquid into a connection slot to create a fluid rule from its contents.
+- Import buses mix liquids by default, and mixed liquids can't be separated. To keep them apart, set fluid rules on your cells first.
+- The Advanced Logistics Module can also limit liquids, with mL, L or µL chosen for each limit.
+- Buses, quantity limits and fluid partitions now save each entry separately, so one damaged entry no longer affects the rest.
+- Lists stay where you scrolled them when you edit a rule.
+- Your existing settings carry over. If you go back to 1.4.7, buses, quantity limits and fluid partitions return to how they were before this update, without any changes made since.

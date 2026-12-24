@@ -248,6 +248,20 @@ Second line.</Description>
                 self.assertEqual(prepared.metadata.change_note,
                                  "[h2]0.3.0[/h2]\n\n增加一项功能。\n\n[list]\n[*]修复 A。\n[/list]")
 
+    def test_metadata_accepts_pre_release_versions_only_in_canonical_form(self) -> None:
+        manifest = self.package_directory / "manifest.xml"
+        original = manifest.read_text(encoding="utf-8")
+        for version, accepted in (("1.5.0-beta.1", True), ("1.5.0-rc.2", True), ("1.5.0-beta", False),
+                                  ("1.5.0-beta.01", False), ("1.5.0beta", False)):
+            with self.subTest(version=version):
+                manifest.write_text(original.replace("0.3.0</ModVersion>", version + "</ModVersion>"), encoding="utf-8")
+                self.write_notes("Fix A.", version + "\n\n增加一项功能。\n\n- 修复 A。")
+                if accepted:
+                    self.assertEqual(workshop._manifest_metadata(self.package_directory).version, version)
+                else:
+                    with self.assertRaisesRegex(workshop.WorkshopValidationError, "at least"):
+                        workshop._manifest_metadata(self.package_directory)
+
     def test_note_requires_matching_version_summary_and_bullets(self) -> None:
         for note in (
             "0.2.9\n\n摘要。\n\n- 修改点",
