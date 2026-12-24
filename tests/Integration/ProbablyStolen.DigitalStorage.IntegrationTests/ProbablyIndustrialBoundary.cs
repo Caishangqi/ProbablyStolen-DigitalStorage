@@ -7,6 +7,7 @@ namespace ProbablyIndustrial
     internal static class ChainFurnace
     {
         internal sealed class FeedGrid : GameGridInventory { }
+        internal sealed class FutureInputGrid : GameGridInventory { }
         internal sealed class ManualStock : GameGridInventory { }
 
         private static readonly ConditionalWeakTable<GameInventory, GameGridInventory[]> portOwners = new();

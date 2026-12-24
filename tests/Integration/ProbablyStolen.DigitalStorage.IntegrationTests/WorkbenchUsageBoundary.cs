@@ -46,7 +46,6 @@ internal sealed class MachineryPanelRow : PixelElement
     internal GameSlotInventory? Component;
     internal MachineryPanel? Modules;
     internal MachineryPanel? Pages;
-    internal MachineryPanel? RepairMetal;
     internal int ModulePanelReads { get; private set; }
     internal int PagesPanelReads { get; private set; }
     internal int StorageReads { get; private set; }
@@ -74,7 +73,6 @@ internal sealed class MachineryPanelRow : PixelElement
             PagesPanelReads++;
             return Pages;
         }
-        if (role == "metal") return RepairMetal;
         if (role != CellUpgradeInventory.ModulesPanelRole) return null;
         ModulePanelReads++;
         return Modules;

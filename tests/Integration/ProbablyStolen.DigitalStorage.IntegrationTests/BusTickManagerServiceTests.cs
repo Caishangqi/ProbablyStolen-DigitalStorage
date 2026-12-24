@@ -327,10 +327,6 @@ public sealed class BusTickManagerServiceTests
         var repairGrid = new GameGridInventory { Owner = machine };
         machine.children.Add(repairGrid);
         targets.RegisterDecodedTree(machine);
-        machine.contentWindow = new PixelWindow
-        {
-            childElement = new MachineryPanelRow { RepairMetal = new MachineryPanel { content = new MachineryIntake { content = repairGrid } } }
-        };
         ProbablyIndustrial.FurnaceStacks.RegisterInput(repairGrid);
         var stack = new GameItem("metal_ingot") { unitCount = 5 };
         repairGrid.Place(stack);

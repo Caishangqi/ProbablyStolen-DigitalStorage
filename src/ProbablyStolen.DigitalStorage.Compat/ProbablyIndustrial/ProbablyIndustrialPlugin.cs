@@ -11,15 +11,14 @@ using ProbablyStolen.DigitalStorage.Api.Registries;
 
 namespace ProbablyStolen.DigitalStorage.Compat.ProbablyIndustrial;
 
-/// <summary>Connects Probably Industrial's native stock and furnace feed grid to digital storage.</summary>
+/// <summary>Connects Probably Industrial's native stock and machine input grids to digital storage.</summary>
 [IntegrationPlugin]
 public sealed class ProbablyIndustrialPlugin : IntegrationPlugin, IIntegrationVersionPolicy
 {
     private const string ModId = "taotie.probably_industrial";
     private const string ScopePath = "stock";
     private Func<IndustrialInventoryRules>? _bindRules;
-    internal const string RobotUnloaderId = ModId + ".robot_unloader";
-    internal const string StaticBaselineVersion = "0.1.219";
+    internal const string StaticBaselineVersion = "0.1.272";
 
     /// <inheritdoc />
     public override string PluginUid => "digital_storage:probably_industrial";
@@ -50,7 +49,7 @@ public sealed class ProbablyIndustrialPlugin : IntegrationPlugin, IIntegrationVe
         DeferredRegister<InventoryScope>.Create(batch.Registries, DigitalStorageRegistries.InventoryScope, ModId)
             .Register(ScopePath, () => new InventoryScope(PluginUid, owningItemIds: new[]
             {
-                ModId + ".chain_furnace", RobotUnloaderId
+                ModId + ".chain_furnace", ModId + ".robot_unloader"
             }, requiresLedger: true));
         DeferredRegister<InventoryTargetPolicy>.Create(batch.Registries, DigitalStorageRegistries.InventoryTargetPolicy, ModId)
             .Register(ScopePath, () => new InventoryTargetPolicy(CreateRules));
@@ -93,8 +92,7 @@ public sealed class ProbablyIndustrialPlugin : IntegrationPlugin, IIntegrationVe
             var portOwners = AccessTools.Field("ProbablyIndustrial.ChainFurnace:portOwners");
             if (stockGrid?.BaseType != typeof(GameGridInventory) || !stockGrid.IsSealed ||
                 manualStock?.BaseType != typeof(GameGridInventory) || !manualStock.IsSealed ||
-                feedGrid?.BaseType != typeof(GameGridInventory) || !feedGrid.IsSealed || input == null ||
-                region == null || pickup == null || create == null || held == null || protectedItem == null ||
+                input == null || region == null || pickup == null || create == null || held == null || protectedItem == null ||
                 offer == null || expel == null || !Exact(reserve, true, typeof(bool), typeof(GameItem)) ||
                 !Exact(withdraw, false, typeof(void), typeof(GameItem)) || !Exact(canWithdraw, false, typeof(bool), typeof(GameItem)) ||
                 !IsField(offerLinks, typeof(Dictionary<GameItem, GameItem>), canWithdraw) ||
@@ -105,6 +103,14 @@ public sealed class ProbablyIndustrialPlugin : IntegrationPlugin, IIntegrationVe
             {
                 ((IPatchBindingRegistration)registration).FailBinding("industrial_stock_signature_mismatch");
                 return;
+            }
+
+            // Only taking items back out of the main feed grid depends on this type; bus export uses the input registration.
+            if (feedGrid?.BaseType != typeof(GameGridInventory) || !feedGrid.IsSealed)
+            {
+                feedGrid = null;
+                registration.Log.Warning("industrial_feed_grid_unavailable",
+                    "The Probably Industrial furnace feed grid type is unavailable; importing from it is disabled.");
             }
 
             _bindRules = () => new IndustrialInventoryRules(stockGrid, manualStock, region, pickup, create, held,

@@ -52,39 +52,50 @@ public sealed class ProbablyIndustrialBusTests
         Assert.That(loss, Is.EqualTo(BusTargetLoss.TargetInaccessible));
     }
 
-    [Test]
-    public void RobotRepairMetal_OnlyExportsToItsRegisteredPanelInventory()
+    [TestCase("taotie.probably_industrial.chain_furnace", false)]
+    [TestCase("taotie.probably_industrial.chain_furnace", true)]
+    [TestCase("taotie.probably_industrial.robot_unloader", false)]
+    [TestCase("taotie.probably_industrial.robot_unloader", true)]
+    public void RegisteredInput_OnlyAcceptsBusExportWhateverItsGridType(string ownerId, bool derived)
     {
         var (plugin, sources) = ActivatePlugin();
         var resolver = new BusTargetResolver(new ModText(), () => 0, sources);
-        var unloader = new FurnaceItem(52, "taotie.probably_industrial.robot_unloader");
-        var repair = new GameGridInventory { Owner = unloader };
-        var otherInput = new GameGridInventory { Owner = unloader };
-        var stock = new RobotUnloader.StockGrid { Owner = unloader };
-        var panel = new MachineryPanel { content = new MachineryIntake { content = repair } };
-        unloader.contentWindow = new PixelWindow { childElement = new MachineryPanelRow { RepairMetal = panel } };
-        unloader.children.AddRange(new GameInventory[] { otherInput, repair, stock });
-        resolver.RegisterDecodedTree(unloader);
-
-        Assert.That(resolver.TryCreateKey(repair, IOBusKind.Export, out _, out _), Is.False);
-        FurnaceStacks.RegisterInput(repair);
-        FurnaceStacks.RegisterInput(otherInput);
+        var machine = new FurnaceItem(52, ownerId);
+        GameGridInventory input = derived ? new ChainFurnace.FutureInputGrid() : new GameGridInventory();
+        input.Owner = machine;
+        var unregistered = new ChainFurnace.FutureInputGrid { Owner = machine };
+        var stock = new RobotUnloader.StockGrid { Owner = machine };
+        machine.children.AddRange(new GameInventory[] { input, unregistered, stock });
+        resolver.RegisterDecodedTree(machine);
+        FurnaceStacks.RegisterInput(input);
         FurnaceStacks.RegisterStock(stock);
 
-        Assert.That(resolver.TryCreateKey(repair, IOBusKind.Export, out var key, out _), Is.True);
+        Assert.That(resolver.TryCreateKey(input, IOBusKind.Export, out var key, out _), Is.True);
         Assert.That(resolver.TryResolve(key, IOBusKind.Export, out var target, out _), Is.True);
-        Assert.That(target, Is.SameAs(repair));
-        Assert.That(BusInventoryEligibility.CanReceiveExport(repair, sources), Is.True);
-        repair.InsertLocked = true;
-        Assert.That(BusInventoryEligibility.CanReceiveExport(repair, sources), Is.False);
-        Assert.That(resolver.TryCreateKey(repair, IOBusKind.Import, out _, out _), Is.False);
-        Assert.That(sources.Classify(repair, InventoryUse.TerminalStore).Decision, Is.EqualTo(InventoryTargetDecision.Denied));
-        Assert.That(resolver.TryCreateKey(otherInput, IOBusKind.Export, out _, out _), Is.False);
+        Assert.That(target, Is.SameAs(input));
+        Assert.That(BusInventoryEligibility.CanReceiveExport(input, sources), Is.True);
+        input.InsertLocked = true;
+        Assert.That(BusInventoryEligibility.CanReceiveExport(input, sources), Is.False);
+        Assert.That(resolver.TryCreateKey(input, IOBusKind.Import, out _, out _), Is.False);
+        Assert.That(sources.Classify(input, InventoryUse.TerminalStore).Decision, Is.EqualTo(InventoryTargetDecision.Denied));
+        Assert.That(resolver.TryCreateKey(unregistered, IOBusKind.Export, out _, out _), Is.False);
         Assert.That(resolver.TryCreateKey(stock, IOBusKind.Import, out _, out _), Is.True);
         Assert.That(resolver.TryCreateKey(stock, IOBusKind.Export, out _, out _), Is.False);
         sources.Withdraw(plugin.PluginUid);
         Assert.That(resolver.TryResolve(key, IOBusKind.Export, out _, out var loss), Is.False);
         Assert.That(loss, Is.EqualTo(BusTargetLoss.TargetInaccessible));
+    }
+
+    [Test]
+    public void IndustrialRules_WithoutFeedGridTypeStillExportsToRegisteredInputs()
+    {
+        var feed = new ChainFurnace.FeedGrid();
+        var rules = new IndustrialInventoryRules(typeof(RobotUnloader.StockGrid), typeof(ChainFurnace.ManualStock),
+            _ => true, _ => false, root => root, _ => false, _ => false, _ => false, (_, _) => false,
+            new ConditionalWeakTable<GameInventory, GameGridInventory[]>(), feedGrid: null, inventory => ReferenceEquals(inventory, feed));
+
+        Assert.That(rules.Classify(feed, InventoryUse.BusExport), Is.EqualTo(InventoryTargetDecision.Managed));
+        Assert.That(rules.Classify(feed, InventoryUse.BusImport), Is.EqualTo(InventoryTargetDecision.Denied));
     }
 
     [Test]
@@ -146,7 +157,7 @@ public sealed class ProbablyIndustrialBusTests
     internal static (ProbablyIndustrialPlugin Plugin, InventoryPolicies Policies) ActivatePlugin(InventoryPolicies? policies = null)
     {
         var plugin = new ProbablyIndustrialPlugin();
-        var registration = new IntegrationRegistration("0.1.219", new Runtime(), plugin.PluginUid);
+        var registration = new IntegrationRegistration(ProbablyIndustrialPlugin.StaticBaselineVersion, new Runtime(), plugin.PluginUid);
         plugin.Register(registration);
         Assert.That(registration.Failure, Is.Null);
         policies ??= new InventoryPolicies();

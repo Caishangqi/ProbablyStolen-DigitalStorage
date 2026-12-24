@@ -11,7 +11,7 @@ internal sealed class IndustrialInventoryRules : IInventoryTargetPolicy, IInvent
     [ThreadStatic] private static OfferQuery? _offerQuery;
     private readonly Type _stockGrid;
     private readonly Type _manualStock;
-    private readonly Type _feedGrid;
+    private readonly Type? _feedGrid;
     private readonly Func<GameInventory, bool> _isInput;
     private readonly Func<GameInventory, bool> _region;
     private readonly Func<GameInventory, bool> _pickup;
@@ -25,7 +25,7 @@ internal sealed class IndustrialInventoryRules : IInventoryTargetPolicy, IInvent
     internal IndustrialInventoryRules(Type stockGrid, Type manualStock, Func<GameInventory, bool> region, Func<GameInventory, bool> pickup,
         Func<GameItem, GameItem> create, Func<GameItem, bool> held, Func<GameItem, bool> protectedItem,
         Func<GameItem, bool> offer, Func<GameInventory, GameItem, bool> canExpel,
-        ConditionalWeakTable<GameInventory, GameGridInventory[]> ports, Type feedGrid, Func<GameInventory, bool> isInput)
+        ConditionalWeakTable<GameInventory, GameGridInventory[]> ports, Type? feedGrid, Func<GameInventory, bool> isInput)
     {
         _stockGrid = stockGrid;
         _manualStock = manualStock;
@@ -46,20 +46,16 @@ internal sealed class IndustrialInventoryRules : IInventoryTargetPolicy, IInvent
         var type = inventory.GetType();
         if (_ports.TryGetValue(inventory, out _))
             return use == InventoryUse.BusExport ? InventoryTargetDecision.Denied : InventoryTargetDecision.Managed;
+        // Input registration, not the concrete grid type, is what the mod keeps stable across its furnace layouts.
+        if (use == InventoryUse.BusExport && inventory is GameGridInventory && _isInput(inventory))
+            return InventoryTargetDecision.Managed;
         if (type == _feedGrid)
             return _isInput(inventory) ? InventoryTargetDecision.Managed : InventoryTargetDecision.Denied;
-        if (IsRepairMetalGrid(inventory))
-            return use == InventoryUse.BusExport && _isInput(inventory) ? InventoryTargetDecision.Managed : InventoryTargetDecision.Denied;
         if (type == _stockGrid || type == _manualStock || _region(inventory))
             return use != InventoryUse.BusExport && _pickup(inventory) ? InventoryTargetDecision.Managed : InventoryTargetDecision.Denied;
         return type == typeof(GameGridInventory) || type == typeof(GameSlotInventory)
             ? InventoryTargetDecision.Native : InventoryTargetDecision.Denied;
     }
-
-    private static bool IsRepairMetalGrid(GameInventory inventory) => inventory is GameGridInventory &&
-        inventory.GetParentItem() is { identifier: ProbablyIndustrialPlugin.RobotUnloaderId } owner &&
-        owner.contentWindow?.childElement is MachineryPanelRow row &&
-        row.GetPanel("metal")?.content is MachineryIntake { content: var metal } && ReferenceEquals(inventory, metal);
 
     public InventoryTransferMode GetTransfer(GameItem root, bool automated)
     {
