@@ -1,7 +1,6 @@
-1.4.6
+1.4.7
 
-Fixes the mod being refused by game version 1.0.2.
+Fixes export buses being unable to link to the Industrial Chain Furnace's Quality Flux slot after the latest Probably Industrial update.
 
-- Adapted to the game's new mod scanning rules, so the mod can be enabled again.
-- The supported game version is now 1.0.2.
-- The Mods screen search no longer finds this mod by its translated name. Search for Digital Storage instead.
+- Export buses can link to the Quality Flux slot again and keep it stocked.
+- Improved Probably Industrial compatibility, so export buses are less likely to break when that mod changes its machine input slots.
