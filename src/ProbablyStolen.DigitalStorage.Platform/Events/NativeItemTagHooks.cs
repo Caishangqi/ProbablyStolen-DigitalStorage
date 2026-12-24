@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using ProbablyStolen.DigitalStorage.Common.Application.Events;
+using ProbablyStolen.DigitalStorage.Platform.Native;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Events;
@@ -31,6 +32,23 @@ internal sealed class NativeItemTagHooks : IDisposable
     {
         if (_current is { CanReport: true } hooks) hooks._events.Post(new ItemTagsChanged(item));
     }
+
+    /// <summary>
+    /// Reads the number of a liquid tag before a write, or null for any other tag. Every tag write in the game comes
+    /// through here, so other tags leave after two string checks.
+    /// </summary>
+    internal static int? FluidBefore(GameItem item, string? tag) =>
+        tag != null && NativeLiquidTags.IsVolume(tag) && _current is { CanReport: true } ? ReadNumber(item, tag) : null;
+
+    internal static void FluidAfter(GameItem item, string? tag, int? before)
+    {
+        if (before is { } previous && _current is { CanReport: true } hooks && ReadNumber(item, tag!) != previous)
+            hooks._events.Post(new FluidContentsChanged(item));
+    }
+
+    // GetTag creates absent entries, so reading goes through the state dictionary.
+    private static int ReadNumber(GameItem item, string tag) =>
+        item.state?.dict is { } tags && tags.TryGetValue(tag, out var state) && state != null ? state.GetInt() : 0;
 
     // Generic tag writes share this native lookup. Reads can also reach it, so wait for validation of the same state.
     internal static void EnumTagTouched(TagSystem tags)

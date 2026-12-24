@@ -34,7 +34,7 @@ internal sealed class IOBusDisplay
     internal IReadOnlyDictionary<int, BusTargetStatus> Targets { get; }
     internal IReadOnlyDictionary<int, BusRunResult> Results { get; }
 
-    /// <summary>Gets the slots that share their target with a slot of the other kind of bus that may pass items back.</summary>
+    /// <summary>Gets the slots that share their target with a slot of the other kind of bus that may pass items or liquid back.</summary>
     internal IReadOnlyCollection<int> LoopSlots { get; }
 }
 
@@ -88,6 +88,15 @@ internal sealed class IOBusDisplayReader
                 if (_service.Find(bus) is not { } peer || !SameGrid(snapshot, grid, bus)) continue;
                 var peerRead = peer.ReadConfig();
                 if (peerRead.State != BusConfigState.Readable || !peerRead.Config.TryGet(ordinal, out var peerSlot)) continue;
+                if (peerSlot.Content != slot.Content) continue;
+                if (slot.Content == BusSlotContent.Fluids)
+                {
+                    var (taken, sent) = part.Kind == IOBusKind.Import ? (slot, peerSlot) : (peerSlot, slot);
+                    if (!BusFluidFilter.MayLoop(new BusFluidFilter(IOBusKind.Import, taken), new BusFluidFilter(IOBusKind.Export, sent))) continue;
+                    loops.Add(slot.Ordinal);
+                    break;
+                }
+
                 var (import, export, exportSlot) = part.Kind == IOBusKind.Import
                     ? (part.FilterOf(slot), peer.FilterOf(peerSlot), peerSlot)
                     : (peer.FilterOf(peerSlot), part.FilterOf(slot), slot);

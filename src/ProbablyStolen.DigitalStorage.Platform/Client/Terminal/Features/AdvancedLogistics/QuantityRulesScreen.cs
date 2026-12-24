@@ -15,14 +15,16 @@ using UnityEngine;
 namespace ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.AdvancedLogistics;
 
 /// <summary>
-/// The quantity limits of one item rule. Adding, removing and entering a valid number store the limits at once; a field
-/// still focused is submitted when the page is left, covered or hidden. Limits that conflict are stored and marked, and
-/// the rule moves nothing until they are fixed. Limits that cannot be read are shown as a notice and never written.
+/// The quantity limits of one item or fluid rule. Every valid change is stored at once; a field still focused is
+/// submitted when the page is left, covered or hidden. Limits that conflict are stored, and the rule moves nothing until
+/// they are fixed. Limits that cannot be read stay stored until the player resets them.
 /// </summary>
 internal sealed class QuantityRulesScreen : SubScreen
 {
     private const float Gap = 3f;
     private const float FieldWidth = 64f;
+    private const float VolumeFieldWidth = 100f;
+    private const float UnitWidth = 64f;
     // The same height as the condition list of the rule page, so the two pages line up.
     private const int VisibleCards = 4;
     private const float CardHeight = RuleCardWidgets.ControlHeight + 2 * RuleCardWidgets.CardPadding;
@@ -31,15 +33,17 @@ internal sealed class QuantityRulesScreen : SubScreen
     private readonly IOBusWindow _owner;
     private readonly AdvancedLogisticsConfigStore _store;
     private readonly string _ruleId;
+    private readonly bool _fluid;
     private readonly Session _session;
     private readonly Dictionary<QuantityKind, UiInput> _fields = new();
     private PopupDropdown? _dropdown;
 
-    internal QuantityRulesScreen(IOBusWindow owner, AdvancedLogisticsConfigStore store, string ruleId) : base(owner)
+    internal QuantityRulesScreen(IOBusWindow owner, AdvancedLogisticsConfigStore store, string ruleId, bool fluid) : base(owner)
     {
         _owner = owner;
         _store = store;
         _ruleId = ruleId ?? throw new ArgumentNullException(nameof(ruleId));
+        _fluid = fluid;
         _session = new Session();
     }
 
@@ -48,12 +52,12 @@ internal sealed class QuantityRulesScreen : SubScreen
         _owner = source._owner;
         _store = source._store;
         _ruleId = source._ruleId;
+        _fluid = source._fluid;
         _session = source._session;
     }
 
     public override string ScreenId => AdvancedLogisticsFeature.ScreenId;
 
-    internal override float MinimumContentWidth => 468f;
     internal override bool FitsContentHeight => true;
 
     internal override bool HasTransientInteraction => _dropdown?.IsOpen == true;
@@ -72,14 +76,22 @@ internal sealed class QuantityRulesScreen : SubScreen
             .Initialize(() => _dropdown?.CloseOnOutsidePress(), hidden: Leave);
 
         var read = _store.Read(_owner.Bus);
-        if (read.Config == null) _session.Editor = null;
-        else _session.Editor ??= new QuantityRuleEditor(read.Config.NodeOf(_ruleId));
+        if (read.IsUnread(_ruleId)) _session.Editor = null;
+        else _session.Editor ??= new QuantityRuleEditor(NodeIn(read));
 
         var width = RuleDetailPanel.WidthFor(384f);
         MachinerySection.BeginPanel(builder, text.Get("bus_quantity_rules_title"), width);
         if (_session.Editor is not { } editor)
         {
-            builder.AddWarning(text.Get("bus_quantity_unreadable"));
+            TerminalControls.Wrap(builder.AddWarning(text.Get("bus_quantity_unreadable")), width);
+            if (Editable)
+            {
+                var reset = builder.AddPointerButton(text.Get("bus_quantity_reset"), ResetUnread);
+                TerminalControls.FitWidth(reset, RuleCardWidgets.ControlHeight, width);
+                TerminalTooltipPresenter.SetButtonText(reset, text.Get("bus_quantity_reset_tip"));
+            }
+
+            if (_session.Message is { } failure) Muted(builder.AddLabel(text.Get(failure)), width);
             builder.End();
             return true;
         }
@@ -105,7 +117,6 @@ internal sealed class QuantityRulesScreen : SubScreen
                 RuleCardWidgets.ControlHeight);
             TerminalTooltipPresenter.SetButtonText(add, text.Get("bus_quantity_add"));
             if (add.Button != null) add.Button.interactable = editor.Addable.Count > 0;
-            builder.AddFlexibleSpace();
             builder.End();
         }
 
@@ -143,7 +154,7 @@ internal sealed class QuantityRulesScreen : SubScreen
         var marked = editor.IsMarked(kind);
         RuleCardWidgets.BeginCard(builder, Gap, width);
         if (marked) RuleCardWidgets.Fill(builder.CurrentContainer.gameObject, MarkedFill);
-        var description = text.Get(QuantityRuleEditor.DescriptionKey(kind, _owner.Kind));
+        var description = text.Get(QuantityRuleEditor.DescriptionKey(kind, _owner.Kind, _fluid));
         var tooltip = marked && issueText != null ? description + "\n" + issueText : description;
 
         var name = builder.AddLabel(text.Get(QuantityRuleEditor.NameKey(kind)));
@@ -151,12 +162,21 @@ internal sealed class QuantityRulesScreen : SubScreen
         TerminalTooltipPresenter.SetText(name, tooltip);
         builder.AddFlexibleSpace();
 
-        var field = builder.AddInput(text.Get("bus_quantity_placeholder"), QuantityRuleEditor.TextOf(editor.Node.Get(kind)),
+        var unit = editor.Node.UnitOf(kind);
+        var field = builder.AddInput(unit is { } shown ? FluidVolumeText.Symbol(shown) : text.Get("bus_quantity_placeholder"),
+            editor.TextOf(kind),
             onChanged: typed => Submit(kind, typed));
-        RuleCardWidgets.SetSize(field, FieldWidth, RuleCardWidgets.ControlHeight);
+        RuleCardWidgets.SetSize(field, _fluid ? VolumeFieldWidth : FieldWidth, RuleCardWidgets.ControlHeight);
         field.Input.interactable = Editable;
         TerminalTooltipPresenter.SetText(field, tooltip);
         _fields[kind] = field;
+        if (unit is { } chosen)
+        {
+            UiButton? units = null;
+            units = PopupDropdown.AddField(builder, FluidVolumeText.Symbol(chosen), UnitWidth, () => OpenUnits(units!, kind, chosen));
+            units.SetInteractable(Editable);
+            TerminalTooltipPresenter.SetButtonText(units, text.Get("bus_quantity_unit_tip"));
+        }
 
         if (Editable)
         {
@@ -182,9 +202,30 @@ internal sealed class QuantityRulesScreen : SubScreen
         if (kinds.Count == 0) return;
         var names = kinds.Select(kind => text.Get(QuantityRuleEditor.NameKey(kind))).ToArray();
         var details = kinds.Select((kind, index) =>
-            (names[index], text.Get(QuantityRuleEditor.DescriptionKey(kind, _owner.Kind)), (string?)null)).ToArray();
+            (names[index], text.Get(QuantityRuleEditor.DescriptionKey(kind, _owner.Kind, _fluid)), (string?)null)).ToArray();
         _dropdown.Open(anchor, names.Select(name => new DropdownOption(name)).ToArray(), -1,
             choice => Edit(current => current.Add(kinds[choice])), hover: new PopupOptionTooltip(details));
+    }
+
+    private void OpenUnits(UiButton anchor, QuantityKind kind, FluidVolumeUnit current)
+    {
+        if (_dropdown == null || !Editable || !Window.IsTopScreen(this)) return;
+        if (_dropdown.IsOpenFor(anchor))
+        {
+            _dropdown.Close();
+            return;
+        }
+
+        var units = FluidVolumeText.Units;
+        _dropdown.Open(anchor, units.Select(unit => new DropdownOption(FluidVolumeText.Symbol(unit))).ToArray(), units.ToList().IndexOf(current),
+            choice => Edit(editor => ChangeUnit(editor, kind, units[choice])));
+    }
+
+    private bool ChangeUnit(QuantityRuleEditor editor, QuantityKind kind, FluidVolumeUnit unit)
+    {
+        var result = editor.SetUnit(kind, unit);
+        if (result == QuantitySubmit.Rejected) _session.Message = "bus_quantity_unit_refused";
+        return result == QuantitySubmit.Changed;
     }
 
     private void Submit(QuantityKind kind, string? typed)
@@ -196,9 +237,9 @@ internal sealed class QuantityRulesScreen : SubScreen
                 Store(editor);
                 break;
             case QuantitySubmit.Rejected:
-                _session.Message = "bus_quantity_invalid";
+                _session.Message = editor.InvalidKey;
                 if (_fields.TryGetValue(kind, out var field))
-                    field.Input.SetTextWithoutNotify(QuantityRuleEditor.TextOf(editor.Node.Get(kind)));
+                    field.Input.SetTextWithoutNotify(editor.TextOf(kind));
                 break;
             default:
                 return;
@@ -222,21 +263,38 @@ internal sealed class QuantityRulesScreen : SubScreen
         try
         {
             var bus = _owner.Bus;
-            var stored = _store.Read(bus).Config;
-            if (stored != null && _store.TryCommit(bus, stored.With(editor.Node)))
+            if (_store.TryCommit(bus, _store.Read(bus).With(editor.Node)))
             {
                 _session.Message = null;
                 return;
             }
 
-            _owner.Log.Warning("bus_quantity_save_failed", "Quantity limits were not saved.");
-            _session.Message = "bus_quantity_save_failed";
-            var reread = _store.Read(bus).Config;
-            if (reread == null) _session.Editor = null;
-            else editor.Reset(reread.NodeOf(_ruleId));
+            SaveFailed();
+            var reread = _store.Read(bus);
+            if (reread.IsUnread(_ruleId)) _session.Editor = null;
+            else editor.Reset(NodeIn(reread));
         }
         finally { _session.Storing = false; }
     }
+
+    private void ResetUnread()
+    {
+        if (!Editable || !Window.IsTopScreen(this)) return;
+        var bus = _owner.Bus;
+        _session.Message = null;
+        if (!_store.TryCommit(bus, _store.Read(bus).Reset(_ruleId, _owner.Draft.Config.LimitedRuleIds))) SaveFailed();
+        RefreshContent();
+    }
+
+    private void SaveFailed()
+    {
+        _owner.Log.Warning("bus_quantity_save_failed", "Quantity limits were not saved.");
+        _session.Message = "bus_quantity_save_failed";
+    }
+
+    private AdvancedLogisticsNode NodeIn(AdvancedLogisticsConfig config) =>
+        config.TryGet(_ruleId, out var node) ? node
+            : _fluid ? AdvancedLogisticsNode.ForFluid(_ruleId) : new AdvancedLogisticsNode(_ruleId);
 
     private void Leave()
     {

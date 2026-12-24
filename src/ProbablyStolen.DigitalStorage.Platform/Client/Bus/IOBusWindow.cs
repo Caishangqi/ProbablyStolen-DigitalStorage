@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Extensions;
@@ -9,7 +10,9 @@ using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Widgets;
 using ProbablyStolen.DigitalStorage.Common.Diagnostics;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
+using ProbablyStolen.DigitalStorage.Platform.Client.Rendering;
 using ProbablyStolen.DigitalStorage.Platform.Client.Rules;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
 using ProbablyStolen.DigitalStorage.Platform.Content;
@@ -17,6 +20,7 @@ using UnityEngine;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
 using ProbablyStolen.DigitalStorage.Platform.Logistics;
+using ProbablyStolen.DigitalStorage.Platform.Native;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client.Bus;
 
@@ -34,12 +38,13 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
     private readonly MemoryTerminalStore _currentView = new();
     private readonly Dictionary<ItemKey, ItemPicture> _pictureCache = new();
     private readonly Dictionary<BusSlotAppearance, ItemPicture> _appearancePictures = new();
+    private readonly Dictionary<int, ItemPicture> _fluidPictures = new();
     private readonly CategoryLog _log;
     private GameItem? _bus;
     private BusDraft? _draft;
     private BusTags _draftTags;
     private BusConfigState _draftState;
-    private int _draftDroppedRules;
+    private int _draftUnread;
     private bool _subscribed;
 
     private IOBusWindow(IOBusDefinition definition, TerminalRegistry registry, ModText text, ITerminalViewSettings settings, ButtonIcons icons,
@@ -97,7 +102,7 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
     {
         BusConfigState.RecoveryNeeded => Part.RecoverySaveFailed(_draftTags)
             ? "bus_status_config_recovery_failed" : "bus_status_config_recovery_pending",
-        BusConfigState.Readable when _draftDroppedRules > 0 => "bus_status_rules_dropped",
+        BusConfigState.Readable when _draftUnread > 0 => "bus_status_settings_unread",
         _ => null
     };
 
@@ -109,7 +114,6 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
 
     internal ListDockActions ListActions { get; }
 
-    /// <summary>Gets which way the bus moves items.</summary>
     internal IOBusKind Kind => _definition.Kind;
 
     internal Func<string, string?>? RuleBadges() => _ruleExtension?.RuleBadges(this);
@@ -160,10 +164,25 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
     {
         if (slot.Appearance is { } appearance) return IconPicture(appearance);
         if (slot.HasCustomAppearance) return new ItemPicture(null, Placeholder());
+        if (slot.Content == BusSlotContent.Fluids) return slot.FluidRules.Count == 0 ? null : FluidPicture(slot.FluidRules[0]);
         foreach (var rule in slot.ItemRules)
             if (RulePicture(rule) is { } picture) return picture;
         return null;
     }
+
+    /// <summary>
+    /// Draws a fluid rule as the terminal draws a bucket: the droplet in the sample's mixed color, or in the mix of the
+    /// liquids the rule names.
+    /// </summary>
+    internal ItemPicture FluidPicture(BusFluidRule rule)
+    {
+        var rgb = rule.SampleRgb ?? ColorOf(FluidMixture.Of(rule.ListedLiquids.Select(key => new KeyValuePair<FluidKey, long>(key, 1))));
+        if (!_fluidPictures.TryGetValue(rgb, out var picture))
+            _fluidPictures[rgb] = picture = FluidKeyRenderer.Picture(ButtonIcons.Overlay, rgb);
+        return picture;
+    }
+
+    internal static int ColorOf(FluidMixture liquid) => FluidColor.Mix(NativeLiquid.ColorParts(liquid));
 
     private ItemPicture IconPicture(BusSlotAppearance icon)
     {
@@ -181,16 +200,16 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
         draft = new BusDraft(Kind, read.Config, false, CurrentSlots, () => Guid.NewGuid().ToString("N"),
             (config, copies) => ReferenceEquals(_draft, draft) && Save(config, copies));
         draft.Changed += RefreshAfterSave;
-        if (read.DroppedRules > 0)
-            _log.Warning("bus_rules_dropped", $"{read.DroppedRules} stored bus rules could not be used and were left out.");
+        if (read.Config.UnreadCount > 0)
+            _log.Warning("bus_settings_unread", $"{read.Config.UnreadCount} saved bus settings could not be read; they are kept as they are.");
         return draft;
     }
 
-    // Rules that could not be used stay out of the draft, so the next save stores the list without them.
+    // Settings that could not be read travel with the draft and are written back unchanged until the player discards them.
     private BusReadResult Track(BusReadResult read)
     {
         _draftState = read.State;
-        _draftDroppedRules = read.DroppedRules;
+        _draftUnread = read.Config.UnreadCount;
         return read;
     }
 
@@ -221,6 +240,7 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
         _draft = null;
         _appearancePictures.Clear();
         _pictureCache.Clear();
+        _fluidPictures.Clear();
         SlotScreen = null;
     }
 
@@ -300,7 +320,9 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
             Overview?.Refresh();
     }
 
-    void IIOBusTerminalPlatform.AddGlobalRule(TerminalContext context) => SlotScreen?.AddGlobalRule();
+    bool IIOBusTerminalPlatform.EditsFluids(TerminalContext context) => _draft?.EditsFluids == true;
+
+    void IIOBusTerminalPlatform.AddRule(TerminalContext context) => SlotScreen?.AddRule();
 
     ISlotDockActions IIOBusTerminalPlatform.Overview => OverviewActions;
 
@@ -350,7 +372,8 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
         public void ToggleMode(TerminalContext context) => Bus.ToggleMode(context);
         public BusSchedulingMode? ReadScheduling(TerminalContext context) => Bus.ReadScheduling(context);
         public void CycleScheduling(TerminalContext context) => Bus.CycleScheduling(context);
-        public void AddGlobalRule(TerminalContext context) => Bus.AddGlobalRule(context);
+        public bool EditsFluids(TerminalContext context) => Bus.EditsFluids(context);
+        public void AddRule(TerminalContext context) => Bus.AddRule(context);
         public ISlotDockActions Overview => new Forward(() => Bus.Overview);
         public ISlotDockActions List => new Forward(() => Bus.List);
 

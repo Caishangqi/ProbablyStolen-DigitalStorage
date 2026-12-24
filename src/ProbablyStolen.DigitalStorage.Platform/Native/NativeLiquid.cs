@@ -40,7 +40,7 @@ internal enum NativeLiquidContainer
 internal static class NativeLiquid
 {
     private const string ContainerTag = "LIQUID_CONTAINER_TAG";
-    private const string CapacityTag = "LIQUID_CONTAINER_CAPACITY";
+    private const string CapacityTag = NativeLiquidTags.Capacity;
     private const string TemperatureTag = "CONTAINER_TEMP_TAG";
     private const string StripTestedTag = "STRIP_TESTED_TAG";
     private const string FilterTag = "FILTER_CONTAINER_TAG";
@@ -48,7 +48,7 @@ internal static class NativeLiquid
     private const string WineTag = "WINE_CONTAINER_TAG";
     private const string PipetteId = "pipette";
     // Liquid builds each part tag as this prefix and the upper-case liquid id.
-    private const string PartPrefix = "CURRENT_PART_";
+    private const string PartPrefix = NativeLiquidTags.PartPrefix;
     private static readonly ConditionalWeakTable<GameItem, FilterIdentity> FilterIdentities = new();
     private static long _nextFilterIdentity;
 

@@ -147,6 +147,14 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\BusWatchEvents.cs" Link="Logistics\BusWatchEvents.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\BusTransferScope.cs" Link="Logistics\BusTransferScope.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\BusLinkIndex.cs" Link="Logistics\BusLinkIndex.cs" />
+    <Compile Include="..\..\Unit\ProbablyStolen.DigitalStorage.Common.Tests\Bus\LegacyBusText.cs" Link="LegacyBusText.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\BusLinkPlan.cs" Link="Logistics\BusLinkPlan.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\BusContainerWatches.cs" Link="Logistics\BusContainerWatches.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\IFluidBusStrategy.cs" Link="Logistics\IFluidBusStrategy.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Events\FluidContentsChanged.cs" Link="Events\FluidContentsChanged.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Native\NativeLiquidTags.cs" Link="Native\NativeLiquidTags.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Behaviors\ContainerRefusal.cs" Link="Behaviors\ContainerRefusal.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Behaviors\IContainerItemStrategy.cs" Link="Behaviors\IContainerItemStrategy.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Content\IoPortNativeState.cs" Link="Content\IoPortNativeState.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\NativeGridSnapshot.cs" Link="NativeNetwork\NativeGridSnapshot.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\NativeCellResolver.cs" Link="NativeNetwork\NativeCellResolver.cs" />

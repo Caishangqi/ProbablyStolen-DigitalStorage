@@ -28,6 +28,9 @@ public enum FluidEditorOutcome
 
     /// <summary>The value is out of range for its operator.</summary>
     Invalid,
+
+    /// <summary>The rule cannot be read, so a copy would accept any liquid.</summary>
+    Damaged,
 }
 
 /// <summary>
@@ -115,6 +118,7 @@ public sealed class FluidPartitionEditor
     {
         position = -1;
         if (At(source) is not { } slot) return FluidEditorOutcome.NoSlot;
+        if (slot.IsDamaged) return FluidEditorOutcome.Damaged;
         return Insert(source, id => new FluidRuleSlot(id, slot.Conditions, slot.PartitionName,
             slot.TerminalName, slot.AutoNameEnabled, slot.AutoNameMax, slot.ColorMode, slot.CustomRgb), out position);
     }
@@ -158,13 +162,12 @@ public sealed class FluidPartitionEditor
     public IReadOnlyList<FluidRuleIssue> Issues() =>
         Selected is { } slot ? FluidRuleCheck.Issues(slot) : Array.Empty<FluidRuleIssue>();
 
-    /// <summary>Adds one presence condition per liquid.</summary>
-    public FluidEditorOutcome AddLiquids(IEnumerable<FluidKey> keys)
+    /// <summary>Adds conditions after the present ones.</summary>
+    public FluidEditorOutcome AddConditions(IEnumerable<FluidCondition> conditions)
     {
-        if (keys == null) throw new ArgumentNullException(nameof(keys));
-        var added = keys.ToArray();
-        if (added.Length == 0) return FluidEditorOutcome.Invalid;
-        return EditConditions(list => list.AddRange(added.Select(key => new FluidCondition(key, PartitionOperator.Contains))));
+        if (conditions == null) throw new ArgumentNullException(nameof(conditions));
+        var added = conditions.ToArray();
+        return added.Length == 0 ? FluidEditorOutcome.Invalid : EditConditions(list => list.AddRange(added));
     }
 
     /// <summary>
@@ -197,6 +200,13 @@ public sealed class FluidPartitionEditor
         if (index < 0 || index >= list.Count) throw new ArgumentOutOfRangeException(nameof(index));
         list.RemoveAt(index);
     });
+
+    /// <summary>
+    /// Gives the selected slot, whose saved rule could not be read, a new rule without conditions. It takes any liquid
+    /// until the player adds some.
+    /// </summary>
+    public FluidEditorOutcome ResetDamaged() => Selected is { IsDamaged: true } slot
+        ? Replace(slot.WithConditions(Array.Empty<FluidCondition>())) : FluidEditorOutcome.NoSlot;
 
     /// <summary>Renames the selected slot; an empty terminal name shows the partition name.</summary>
     public FluidEditorOutcome SetNames(string partitionName, string? terminalName)

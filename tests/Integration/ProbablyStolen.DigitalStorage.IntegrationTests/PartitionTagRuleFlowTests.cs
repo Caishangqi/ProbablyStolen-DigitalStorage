@@ -65,7 +65,7 @@ public sealed class PartitionTagRuleFlowTests
         var persisted = string.Empty;
         var bus = new BusDraft(kind, BusConfig.Empty, readOnly: false, () => new[] { (0, 0, 0) }, () => "rule", (config, _) =>
         {
-            persisted = kind == IOBusKind.Import ? ImportBusConfigCodec.Encode(config) : ExportBusConfigCodec.Encode(config);
+            persisted = BusConfigCodec.Encode(config, kind);
             return true;
         });
         bus.Open(0);
@@ -77,11 +77,8 @@ public sealed class PartitionTagRuleFlowTests
         if (global) Assert.That(bus.AddGlobal(detail.Complete()), Is.True);
         else bus.List!.Replace(detail.Complete());
 
-        var success = kind == IOBusKind.Import
-            ? ImportBusConfigCodec.TryDecode(persisted, out var decoded, out _, out var dropped)
-            : ExportBusConfigCodec.TryDecode(persisted, out decoded, out _, out dropped);
-        Assert.That(success, Is.True);
-        Assert.That(dropped, Is.Zero);
+        var decoded = BusConfigCodec.Decode(persisted, kind);
+        Assert.That(decoded.UnreadCount, Is.Zero);
         var filter = new BusFilter(kind, decoded.Slots.Single(), Attributes);
         Assert.That((global ? filter.GlobalRules : filter.ItemRules).Single().Conditions[1].Operator, Is.EqualTo(PartitionOperator.Ne));
         Assert.That(filter.Admits(Tagged(value: 13)), Is.True);

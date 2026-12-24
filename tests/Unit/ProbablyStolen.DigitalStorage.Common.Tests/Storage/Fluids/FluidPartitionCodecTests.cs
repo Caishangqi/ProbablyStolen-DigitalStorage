@@ -41,7 +41,7 @@ public sealed class FluidPartitionCodecTests
         Assert.That(water.AutoNameEnabled, Is.False);
         Assert.That(water.CustomRgb, Is.EqualTo(0x102030));
         Assert.That(water.Conditions, Is.EqualTo(config.Slots[1].Conditions));
-        Assert.That(FluidPartitionCodec.Format(config), Does.StartWith("v2;next=2\n"));
+        Assert.That(FluidPartitionCodec.Format(config), Does.StartWith("fluid_partition\ncell\tnext\t1\t2\nslot:0\tplace\t1\t0\nslot:0\trule\t1\t"));
         Assert.That(FluidPartitionCodec.Format(parsed), Is.EqualTo(FluidPartitionCodec.Format(config)));
     }
 
@@ -88,7 +88,47 @@ public sealed class FluidPartitionCodecTests
         Assert.That((brine.SlotId, brine.PartitionName, brine.TerminalName, brine.AutoNameEnabled, brine.AutoNameMax, brine.CustomRgb),
             Is.EqualTo((0, "Brine", "Sea", false, 2, (int?)0x102030)));
         Assert.That(config.Slots.All(slot => slot.Conditions.Count == 0), Is.True);
-        Assert.That(FluidPartitionCodec.Format(config), Does.StartWith("v2;"));
+        Assert.That(FluidPartitionCodec.Format(config), Does.StartWith("fluid_partition\n"));
+    }
+
+    [Test]
+    public void DamagedRule_StopsOnlyItsSlotAndStaysSaved()
+    {
+        var text = FluidPartitionCodec.Format(TwoSlots()).Replace("water:has", "water:zzz");
+
+        Assert.That(FluidPartitionCodec.TryParse(text, 9, out var config), Is.True);
+        var wine = config!.Find(0)!;
+        Assert.That((wine.IsDamaged, config.Find(1)!.IsDamaged, config.PositionOf(0)), Is.EqualTo((true, false, 0)));
+        Assert.That(FluidRuleMatcher.Accepts(wine, Mix((Water, 95), (Alcohol, 5))), Is.False);
+        Assert.That(FluidPartitionCodec.Format(config), Is.EqualTo(text));
+        Assert.That(wine.WithNames("New", null), Is.SameAs(wine));
+        config.TryReplace(wine.WithConditions(Array.Empty<FluidCondition>()), out var reset);
+        Assert.That(reset.Find(0)!.IsDamaged, Is.False);
+        Assert.That(FluidPartitionCodec.Format(reset), Does.Not.Contain("zzz"));
+    }
+
+    [Test]
+    public void DamagedPlaceOrNextId_IsRebuilt()
+    {
+        var text = FluidPartitionCodec.Format(TwoSlots()).Replace("slot:1\tplace\t1\t4", "slot:1\tplace\t1\tx").Replace("next\t1\t2", "next\t1\t?");
+
+        Assert.That(FluidPartitionCodec.TryParse(text, 9, out var config), Is.True);
+        Assert.That((config!.PositionOf(0), config.PositionOf(1), config.NextSlotId), Is.EqualTo((0, 1, 2)));
+        Assert.That(FluidPartitionCodec.TryParse(text.Replace("tx", "t").Replace("place\t1\t0", "place\t1\t9"), 9, out _), Is.False);
+    }
+
+    [Test]
+    public void LostLine_GivesASlotWithBucketsAStandIn()
+    {
+        var lines = FluidPartitionCodec.Format(TwoSlots()).Split('\n').Where(line => !line.StartsWith("slot:1\t"));
+        Assert.That(FluidPartitionCodec.TryParse(string.Join("\n", lines), 9, out var complete), Is.True);
+        Assert.That(complete!.WithBoundSlots(new[] { 0, 1 }), Is.SameAs(complete), "nothing was lost, so the missing slot is an error");
+        Assert.That(FluidPartitionCodec.TryParse(string.Join("\n", lines.Append("sl garbage")), 9, out var lost), Is.True);
+
+        var standIn = lost!.WithBoundSlots(new[] { 0, 1, 7 });
+
+        Assert.That((standIn.Find(1)!.IsDamaged, standIn.Find(7)!.IsDamaged, standIn.NextSlotId), Is.EqualTo((true, true, 8)));
+        Assert.That(FluidPartitionCodec.Format(standIn), Does.Contain("\nsl garbage"));
     }
 
     [Test]
@@ -120,8 +160,8 @@ public sealed class FluidPartitionCodecTests
         var outside = FluidPartitionConfig.Of(limit + 1, new[] { (limit, slot) }, 1);
         Assert.That(FluidPartitionCodec.TryFormat(outside, out var outsideText), Is.False);
         Assert.That(outsideText, Is.Null);
-        var large = FluidPartitionConfig.Of(limit, Enumerable.Range(0, 200).Select(position =>
-            (position, FluidRuleSlot.FromSample(position, Mix((Water, 1)), new string('液', 64)))), 200);
+        var large = FluidPartitionConfig.Of(limit, Enumerable.Range(0, 800).Select(position =>
+            (position, FluidRuleSlot.FromSample(position, Mix((Water, 1)), new string('液', 64)))), 800);
         Assert.That(FluidPartitionCodec.TryFormat(large, out var largeText), Is.False);
         Assert.That(largeText, Is.Null);
     }

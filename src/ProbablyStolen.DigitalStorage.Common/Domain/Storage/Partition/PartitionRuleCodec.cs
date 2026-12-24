@@ -52,19 +52,28 @@ public static class PartitionRuleCodec
         return builder.ToString();
     }
 
+    /// <summary>Encodes one bus rule as a single row, always with its picture field.</summary>
+    internal static string EncodeBusRule(PartitionRule rule) => EncodeBus(new[] { rule }).Split('\n')[1] +
+        (rule.Icon == null ? "\t" + Absent : string.Empty);
+
+    /// <summary>Decodes a row of <see cref="EncodeBusRule"/>; null when it cannot be read or used.</summary>
+    internal static PartitionRule? DecodeBusRule(string row) =>
+        DecodeLine(row, withIcons: true) is { } rule && rule.Validate() == null ? rule : null;
+
     /// <summary>
     /// Decodes the rules that can be used and counts the rest. A line that cannot be read, a rule that is invalid, or
     /// one that repeats an earlier rule's identifier or slot is dropped and the others stay; text of an unknown format
     /// version yields no rules and counts each of its lines.
     /// </summary>
     public static IReadOnlyList<PartitionRule> DecodeReadable(string text, out int dropped) =>
-        DecodeReadable(text, allowIcons: false, out dropped);
+        DecodeReadable(text, allowIcons: false, out dropped, null);
 
-    /// <summary>Decodes the usable rules of a bus list, which may carry slot pictures, as <see cref="DecodeReadable(string, out int)"/>.</summary>
-    internal static IReadOnlyList<PartitionRule> DecodeReadableBus(string text, out int dropped) =>
-        DecodeReadable(text, allowIcons: true, out dropped);
+    /// <summary>Decodes the usable rules of a bus list, which may carry slot pictures, and collects the other rows.</summary>
+    internal static IReadOnlyList<PartitionRule> DecodeReadableBus(string text, ICollection<string> droppedRows) =>
+        DecodeReadable(text, allowIcons: true, out _, droppedRows);
 
-    private static IReadOnlyList<PartitionRule> DecodeReadable(string text, bool allowIcons, out int dropped)
+    private static IReadOnlyList<PartitionRule> DecodeReadable(string text, bool allowIcons, out int dropped,
+        ICollection<string>? droppedRows)
     {
         if (text == null) throw new ArgumentNullException(nameof(text));
         var lines = text.Split('\n');
@@ -72,6 +81,7 @@ public static class PartitionRuleCodec
         if (!withIcons && lines[0] != WithoutIcons)
         {
             dropped = Math.Max(1, lines.Length - 1);
+            foreach (var line in lines.Length == 1 ? lines : lines.Skip(1)) droppedRows?.Add(line);
             return Array.Empty<PartitionRule>();
         }
 
@@ -82,7 +92,11 @@ public static class PartitionRuleCodec
         for (var index = 1; index < lines.Length; index++)
         {
             var rule = DecodeLine(lines[index], withIcons);
-            if (rule == null || rule.Validate() != null || !ids.Add(rule.RuleId) || !slots.Add(rule.Slot)) dropped++;
+            if (rule == null || rule.Validate() != null || !ids.Add(rule.RuleId) || !slots.Add(rule.Slot))
+            {
+                dropped++;
+                droppedRows?.Add(lines[index]);
+            }
             else result.Add(rule);
         }
 

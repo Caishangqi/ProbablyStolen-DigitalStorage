@@ -10,10 +10,10 @@ namespace ProbablyStolen.DigitalStorage.Client.Terminal.Features.AdvancedLogisti
 /// <summary>What a bus window provides to the quantity rules button.</summary>
 public interface IAdvancedLogisticsPlatform
 {
-    /// <summary>Checks whether the current page has a single item rule that can use quantity settings.</summary>
+    /// <summary>Checks whether the current page has a single rule that can use quantity settings.</summary>
     bool CanEditQuantities(TerminalContext context);
 
-    /// <summary>Opens the quantity settings of the selected or edited item rule.</summary>
+    /// <summary>Opens the quantity settings of the selected or edited rule.</summary>
     void OpenQuantityRules(TerminalContext context);
 }
 
@@ -27,6 +27,9 @@ public static class AdvancedLogisticsFeature
 
     /// <summary>The quantity rules shortcut on the slot page.</summary>
     public const string SlotActionId = ActionId + ".selected";
+
+    /// <summary>The quantity rules button id on the fluid rule page.</summary>
+    public const string FluidActionId = ActionId + ".fluid";
 
     /// <summary>The screen id of the quantity rules page.</summary>
     public const string ScreenId = "io_bus.quantity_rules";
@@ -44,6 +47,7 @@ public static class AdvancedLogisticsFeature
         if (platform == null) throw new ArgumentNullException(nameof(platform));
         var appearance = new UiActionAppearance(IconKey, "bus_quantity_rules_tip");
         AddAction(ActionId, IOBusTerminalFeature.RuleScreenId, 0);
+        AddAction(FluidActionId, IOBusTerminalFeature.FluidRuleScreenId, 0);
         AddAction(SlotActionId, IOBusTerminalFeature.SlotScreenId, 5);
         ScreenBackButton.Register(registry, ScreenId, StorageTerminalFeature.RightDockTitleKey);
 

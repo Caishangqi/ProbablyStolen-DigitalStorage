@@ -12,6 +12,8 @@ public sealed class AdvancedLogisticsQuantityTests
     private static AdvancedLogisticsNode Node(string id, int? floor = null, int? ceiling = null, int? threshold = null, int? chunk = null) =>
         new(id, Limit(floor), Limit(ceiling), Limit(threshold), Limit(chunk));
 
+    private static AdvancedLogisticsNode NodeOf(AdvancedLogisticsConfig config, string id) => config.Nodes.Single(node => node.RuleId == id);
+
     private static QuantityLimit Limit(int? value) => value.HasValue ? QuantityLimit.Of(value.Value) : QuantityLimit.Unset;
 
     private static BusQuantityPolicy Policy(int? floor = null, int? ceiling = null, int? threshold = null, int? chunk = null) =>
@@ -55,37 +57,84 @@ public sealed class AdvancedLogisticsQuantityTests
         var text = AdvancedLogisticsCodec.Encode(config);
         var read = AdvancedLogisticsCodec.Decode(text);
 
-        Assert.That(text, Is.EqualTo("v1\nrule\tYQ==\t0\t-\t?\t999\nrule\tYg==\t-\t6\t-\t-"));
-        Assert.That(read.Status, Is.EqualTo(AdvancedLogisticsReadStatus.Ok));
-        Assert.That(read.Config, Is.EqualTo(config));
-        Assert.That(AdvancedLogisticsCodec.Encode(read.Config!), Is.EqualTo(text));
+        Assert.That(text, Is.EqualTo("bus_limits\nYQ==\titem.limits\t1\t0\t-\t?\t999\nYg==\titem.limits\t1\t-\t6\t-\t-"));
+        Assert.That(read, Is.EqualTo(config));
+        Assert.That(AdvancedLogisticsCodec.Encode(read), Is.EqualTo(text));
+        Assert.That(AdvancedLogisticsCodec.DecodePrevious("v1\nrule\tYQ==\t0\t-\t?\t999\nrule\tYg==\t-\t6\t-\t-"), Is.EqualTo(config));
     }
 
     [Test]
-    public void Codec_EmptyConfigRemovesTheTagAndMissingTextIsNoLimits()
+    public void Codec_FluidLimitsKeepTheirVolumesAndUnits()
     {
-        Assert.That(AdvancedLogisticsCodec.Encode(AdvancedLogisticsConfig.Of(new[] { Node("a") })), Is.Null);
-        Assert.That(AdvancedLogisticsCodec.Decode(null).Status, Is.EqualTo(AdvancedLogisticsReadStatus.Missing));
-        Assert.That(AdvancedLogisticsCodec.Decode("").Config, Is.EqualTo(AdvancedLogisticsConfig.Empty));
+        var node = AdvancedLogisticsNode.ForFluid("a", QuantityLimit.OfVolume(1_500_000), restockThreshold: QuantityLimit.Pending)
+            .With(QuantityKind.SourceFloor, FluidVolumeUnit.Litre).With(QuantityKind.RestockThreshold, FluidVolumeUnit.Microlitre);
+        var text = AdvancedLogisticsCodec.Encode(AdvancedLogisticsConfig.Of(new[] { node }));
+
+        Assert.That(text, Is.EqualTo("bus_limits\nYQ==\tfluid.limits\t1\t1500000\t-\t?\tl,ml,ul"));
+        Assert.That(NodeOf(AdvancedLogisticsCodec.Decode(text), "a"), Is.EqualTo(node));
+        Assert.Throws<ArgumentOutOfRangeException>(new Action(() => new AdvancedLogisticsNode("a", QuantityLimit.OfVolume(1000))));
     }
 
-    [TestCase("v2\nrule\tYQ==\t1\t-\t-\t-", "unknown_version")]
-    [TestCase("v1", "no_rules")]
-    [TestCase("v1\nrule\tYQ==\t1\t-\t-", "malformed_line")]
-    [TestCase("v1\nitem\tYQ==\t1\t-\t-\t-", "malformed_line")]
-    [TestCase("v1\nrule\t!!\t1\t-\t-\t-", "malformed_line")]
-    [TestCase("v1\nrule\tYQ==\t01\t-\t-\t-", "bad_limit")]
-    [TestCase("v1\nrule\tYQ==\t1000\t-\t-\t-", "bad_limit")]
-    [TestCase("v1\nrule\tYQ==\t-\t-\t-\t-", "empty_node")]
-    [TestCase("v1\nrule\tYQ==\t1\t-\t-\t-\nrule\tYQ==\t2\t-\t-\t-", "duplicate_rule")]
-    [TestCase("v1\nrule\tYg==\t1\t-\t-\t-\nrule\tYQ==\t2\t-\t-\t-", "unordered_rules")]
-    public void Codec_RefusesDamagedText(string text, string reason)
+    [Test]
+    public void Codec_NoTextOrNoLimitsIsEmpty()
     {
-        var read = AdvancedLogisticsCodec.Decode(text);
+        Assert.That(AdvancedLogisticsCodec.Encode(AdvancedLogisticsConfig.Of(new[] { Node("a") })), Is.EqualTo("bus_limits"));
+        foreach (var text in new[] { null, "", "bus_limits" })
+            Assert.That(AdvancedLogisticsCodec.Decode(text), Is.EqualTo(AdvancedLogisticsConfig.Empty));
+        Assert.That(AdvancedLogisticsCodec.DecodePrevious("v1"), Is.EqualTo(AdvancedLogisticsConfig.Empty));
+    }
 
-        Assert.That(read.Status, Is.EqualTo(AdvancedLogisticsReadStatus.Unreadable));
-        Assert.That(read.Config, Is.Null);
-        Assert.That(read.Reason, Is.EqualTo(reason));
+    [TestCase("item.limits\t1\t1\t-\t-")]
+    [TestCase("item.limits\t2\t1\t-\t-\t-")]
+    [TestCase("item.limits\t1\t01\t-\t-\t-")]
+    [TestCase("item.limits\t1\t1000\t-\t-\t-")]
+    [TestCase("item.limits\t1\t-\t-\t-\t-")]
+    [TestCase("fluid.limits\t1\t1\t-\t-")]
+    [TestCase("fluid.limits\t1\t1\t-\t-\tpint")]
+    [TestCase("fluid.limits\t1\t1\t-\t-\tl")]
+    [TestCase("fluid.limits\t1\t1\t-\t-\tl,ml,pint")]
+    [TestCase("gas.limits\t1\t1\t-\t-\t-")]
+    public void Codec_DamagedRecordBlocksOnlyItsRule(string record)
+    {
+        var text = "bus_limits\nYQ==\t" + record + "\nYg==\titem.limits\t1\t-\t6\t-\t-";
+        var read = AdvancedLogisticsCodec.Decode(text);
+        var source = BusQuantityPolicySource.Of(read);
+
+        Assert.That((read.IsUnread("a"), read.IsUnread("b"), read.IsUnread("c")), Is.EqualTo((true, false, false)));
+        Assert.That(source.PolicyOf("a").IsBlocked, Is.True);
+        Assert.That(source.PolicyOf("b").TargetCeiling, Is.EqualTo(6));
+        Assert.That(source.PolicyOf("c").IsBlocked, Is.False);
+        Assert.That(AdvancedLogisticsCodec.Encode(read), Does.Contain("YQ==\t" + record), "kept as it was saved");
+        Assert.That(read.Reset("a", new[] { "a", "b", "c" }).IsUnread("a"), Is.False);
+        Assert.That(read.With(Node("a", ceiling: 1)).IsUnread("a"), Is.False);
+        Assert.That(read.CopyRules(new[] { ("a", "d") }).IsUnread("d"), Is.True);
+        Assert.That(read.Retain(id => id != "a").IsUnread("a"), Is.False);
+    }
+
+    [Test]
+    public void Codec_RepeatedRuleOrLineWithoutARuleBlocksWhatItCouldConcern()
+    {
+        var repeated = AdvancedLogisticsCodec.Decode("bus_limits\nYQ==\titem.limits\t1\t1\t-\t-\t-\nYQ==\titem.limits\t1\t2\t-\t-\t-");
+        Assert.That((repeated.IsUnread("a"), repeated.IsUnread("b")), Is.EqualTo((true, false)));
+
+        var lost = AdvancedLogisticsCodec.DecodePrevious("v1\nrule\t!!\t1\t-\t-\t-\nrule\tYg==\t-\t6\t-\t-");
+        Assert.That((lost.IsUnread("a"), lost.IsUnread("b")), Is.EqualTo((true, false)));
+
+        var reset = AdvancedLogisticsCodec.Decode(AdvancedLogisticsCodec.Encode(lost.Reset("a", new[] { "a", "b", "c" })));
+        Assert.That((reset.IsUnread("a"), reset.IsUnread("b"), reset.IsUnread("c")), Is.EqualTo((false, false, true)));
+        Assert.That(reset.Reset("c", new[] { "a", "b", "c" }).IsUnread("c"), Is.False);
+    }
+
+    [Test]
+    public void CopyRules_OfContradictoryLimitsStaysBlockedAfterSaving()
+    {
+        var repeated = AdvancedLogisticsCodec.Decode("bus_limits\nYQ==\titem.limits\t1\t1\t-\t-\t-\nYQ==\titem.limits\t1\t2\t-\t-\t-");
+
+        var copied = repeated.CopyRules(new[] { ("a", "b") });
+        var read = AdvancedLogisticsCodec.Decode(AdvancedLogisticsCodec.Encode(copied));
+
+        Assert.That(read, Is.EqualTo(copied));
+        Assert.That(read.IsUnread("b"), Is.True);
     }
 
     [Test]
@@ -96,7 +145,7 @@ public sealed class AdvancedLogisticsQuantityTests
         Assert.That(config.Count, Is.EqualTo(1));
         Assert.That(config.With(Node("a")).Count, Is.EqualTo(0));
         Assert.That(config.Retain(id => id != "a").Count, Is.EqualTo(0));
-        Assert.That(config.NodeOf("a").ForRule("b").Get(QuantityKind.TargetCeiling).Value, Is.EqualTo(2));
+        Assert.That(NodeOf(config, "a").ForRule("b").Get(QuantityKind.TargetCeiling).Value, Is.EqualTo(2));
     }
 
     [Test]
@@ -107,8 +156,8 @@ public sealed class AdvancedLogisticsQuantityTests
         var copied = config.CopyRules(new[] { ("a", "b"), ("a", "c"), ("missing", "d") });
 
         Assert.That(copied.Nodes.Select(node => node.RuleId), Is.EqualTo(new[] { "a", "b", "c" }));
-        Assert.That(copied.NodeOf("b").Get(QuantityKind.TargetCeiling).Value, Is.EqualTo(2));
-        Assert.That(copied.NodeOf("c").Get(QuantityKind.TargetCeiling).Value, Is.EqualTo(7));
+        Assert.That(NodeOf(copied, "b").Get(QuantityKind.TargetCeiling).Value, Is.EqualTo(2));
+        Assert.That(NodeOf(copied, "c").Get(QuantityKind.TargetCeiling).Value, Is.EqualTo(7));
         Assert.That(config.Count, Is.EqualTo(2), "the source configuration does not change");
     }
 

@@ -1,37 +1,18 @@
-using System;
-using System.Text;
-
 namespace ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 
-/// <summary>Import settings use v5. Earlier v4 settings load in sequential mode.</summary>
+/// <summary>
+/// Reads import settings saved before <see cref="BusConfigCodec"/>: v5, and v4 in sequential mode. Nothing writes these
+/// formats any more, so an older version of the mod still finds its own settings.
+/// </summary>
 public static class ImportBusConfigCodec
 {
-    internal const string Version = "v5";
+    private const string Version = "v5";
     private const string SequentialVersion = "v4";
 
-    /// <summary>Encodes a configuration in the current <c>v5</c> format.</summary>
-    public static string Encode(BusConfig config)
-    {
-        if (config == null) throw new ArgumentNullException(nameof(config));
-        var settings = config.Scheduling switch
-        {
-            BusSchedulingMode.Default => "S\tD",
-            BusSchedulingMode.RoundRobin => "S\tR",
-            _ => throw new ArgumentException("Import bus scheduling must be sequential or round-robin.", nameof(config)),
-        };
-        var builder = new StringBuilder(Version).Append('\n').Append(settings);
-        foreach (var slot in config.Slots) BusSlotLineCodec.Append(builder, slot);
-        return builder.ToString();
-    }
-
-    /// <summary>
-    /// Decodes the active format; a damaged slot line refuses the whole text, while rules that cannot be used are
-    /// dropped and counted in <paramref name="droppedRules"/>.
-    /// </summary>
-    public static bool TryDecode(string? text, out BusConfig config, out BusConfigFailure failure, out int droppedRules)
+    /// <summary>Decodes the text; a damaged slot line refuses all of it, while unusable rules stay with their slot unread.</summary>
+    public static bool TryDecode(string? text, out BusConfig config, out BusConfigFailure failure)
     {
         config = BusConfig.Empty;
-        droppedRules = 0;
         if (text == null)
         {
             failure = BusConfigFailure.MissingTag;
@@ -59,13 +40,9 @@ public static class ImportBusConfigCodec
             firstSlot++;
         }
 
-        failure = BusSlotLineCodec.DecodeSlots(lines, firstSlot, legacyKeep: false, out var slots, out droppedRules);
+        failure = BusSlotLineCodec.DecodeSlots(lines, firstSlot, legacyKeep: false, out var slots);
         if (failure != BusConfigFailure.None) return false;
         config = BusConfig.Of(slots, scheduling);
         return true;
     }
-
-    /// <summary>Gets whether two configurations encode to the same text.</summary>
-    public static bool SameAs(BusConfig left, BusConfig right) =>
-        string.Equals(Encode(left), Encode(right), StringComparison.Ordinal);
 }

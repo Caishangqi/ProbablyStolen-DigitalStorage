@@ -8,7 +8,7 @@ namespace ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
 public sealed class BusRunResult : IEquatable<BusRunResult>
 {
     /// <summary>Creates a result.</summary>
-    public BusRunResult(int movedUnits, int stuckUnits, string? reasonKey, BusWait wait = BusWait.None)
+    public BusRunResult(long movedUnits, long stuckUnits, string? reasonKey, BusWait wait = BusWait.None)
     {
         if (!Enum.IsDefined(typeof(BusWait), wait)) throw new ArgumentOutOfRangeException(nameof(wait));
         MovedUnits = movedUnits < 0 ? 0 : movedUnits;
@@ -20,11 +20,11 @@ public sealed class BusRunResult : IEquatable<BusRunResult>
     /// <summary>Gets a run that found nothing to move; the target stays connected.</summary>
     public static BusRunResult Nothing { get; } = new(0, 0, null);
 
-    /// <summary>Gets the units moved in this run.</summary>
-    public int MovedUnits { get; }
+    /// <summary>Gets the units moved in this run, or microlitres for a fluid slot.</summary>
+    public long MovedUnits { get; }
 
-    /// <summary>Gets the units that matched but could not be moved.</summary>
-    public int StuckUnits { get; }
+    /// <summary>Gets the units or microlitres that matched but could not be moved.</summary>
+    public long StuckUnits { get; }
 
     /// <summary>Gets the localization key of the first reason items stayed, or null.</summary>
     public string? ReasonKey { get; }

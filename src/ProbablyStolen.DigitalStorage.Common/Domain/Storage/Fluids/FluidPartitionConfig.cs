@@ -11,8 +11,10 @@ namespace ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
 /// </summary>
 public sealed class FluidPartitionConfig
 {
-    private FluidPartitionConfig(int capacity, IReadOnlyList<FluidRuleSlot> slots, IReadOnlyList<int> positions, int nextSlotId)
+    private FluidPartitionConfig(int capacity, IReadOnlyList<FluidRuleSlot> slots, IReadOnlyList<int> positions, int nextSlotId,
+        IReadOnlyList<string>? lostLines = null)
     {
+        LostLines = lostLines ?? Array.Empty<string>();
         Capacity = capacity;
         Slots = slots;
         Positions = positions;
@@ -58,6 +60,12 @@ public sealed class FluidPartitionConfig
 
     /// <summary>Gets the id the next new slot receives; ids are never reused.</summary>
     public int NextSlotId { get; }
+
+    /// <summary>Gets saved lines that belong to no known slot; they are written back unchanged.</summary>
+    internal IReadOnlyList<string> LostLines { get; }
+
+    /// <summary>Gets whether saved lines were lost, so rules may be missing.</summary>
+    public bool HasLostLines => LostLines.Count != 0;
 
     /// <summary>Gets whether no slot is configured.</summary>
     public bool IsEmpty => Slots.Count == 0;
@@ -123,7 +131,7 @@ public sealed class FluidPartitionConfig
         if (index < 0) return FluidPartitionEdit.UnknownSlot;
         var slots = Slots.ToArray();
         slots[index] = slot;
-        result = new FluidPartitionConfig(Capacity, slots, Positions, NextSlotId);
+        result = new FluidPartitionConfig(Capacity, slots, Positions, NextSlotId, LostLines);
         return FluidPartitionEdit.Done;
     }
 
@@ -137,13 +145,37 @@ public sealed class FluidPartitionConfig
         return FluidPartitionEdit.Done;
     }
 
+    internal FluidPartitionConfig WithLostLines(IReadOnlyList<string> lines) => new(Capacity, Slots, Positions, NextSlotId, lines);
+
+    /// <summary>
+    /// Adds an unreadable stand-in for every slot that owns buckets but has no readable record, so its liquid can still
+    /// be taken out. It applies only when saved lines were lost; otherwise a missing slot stays an error the cell audit
+    /// reports. Slots that find no free grid cell are left out.
+    /// </summary>
+    public FluidPartitionConfig WithBoundSlots(IEnumerable<int> boundSlotIds)
+    {
+        if (boundSlotIds == null) throw new ArgumentNullException(nameof(boundSlotIds));
+        if (LostLines.Count == 0) return this;
+        var result = this;
+        foreach (var id in boundSlotIds.Where(id => id >= 0 && id < int.MaxValue).Distinct().OrderBy(id => id))
+        {
+            if (result.Find(id) != null) continue;
+            var free = Enumerable.Range(0, Capacity).Cast<int?>().FirstOrDefault(cell => result.At(cell!.Value) == null);
+            if (free == null) break;
+            result = result.With(result.Placed().Append((free.Value, FluidRuleSlot.Damaged(id, Array.Empty<string>()))),
+                Math.Max(result.NextSlotId, id + 1));
+        }
+
+        return result;
+    }
+
     private IEnumerable<(int Position, FluidRuleSlot Slot)> Placed() => Positions.Zip(Slots, (position, slot) => (position, slot));
 
     private FluidPartitionConfig With(IEnumerable<(int Position, FluidRuleSlot Slot)> placed, int nextSlotId)
     {
         var list = placed.OrderBy(entry => entry.Position).ToArray();
         return new FluidPartitionConfig(Capacity, list.Select(entry => entry.Slot).ToArray(),
-            list.Select(entry => entry.Position).ToArray(), nextSlotId);
+            list.Select(entry => entry.Position).ToArray(), nextSlotId, LostLines);
     }
 
     private int IndexOf(int slotId)

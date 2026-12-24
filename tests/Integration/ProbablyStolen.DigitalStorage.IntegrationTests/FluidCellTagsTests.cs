@@ -67,6 +67,18 @@ public sealed class FluidCellTagsTests
     }
 
     [Test]
+    public void APartitionWithOnlyLostRulesStillCounts()
+    {
+        var cell = new GameItem(CellFamily.Fluids.CellId(StorageTier.All[0]));
+        FluidCellTags.TryWritePartition(cell, FluidPartitionConfig.Empty(9));
+        var text = cell.GetTagReadonly(FluidCellTags.PartitionTag).GetString();
+        cell.ModifyTag(FluidCellTags.PartitionTag, state => state.Enable().SetString(text + "\n!!\trule\t1\tx"));
+
+        Assert.That(FluidCellTags.TryReadPartition(cell, 9, out var config) && config!.IsEmpty, Is.True);
+        Assert.That(FluidCellTags.HasPartition(cell), Is.True);
+    }
+
+    [Test]
     public void BindingsRoundTrip()
     {
         var cell = new GameItem(CellFamily.Fluids.CellId(StorageTier.All[0]));
@@ -92,5 +104,23 @@ public sealed class FluidCellTagsTests
         Assert.That(component.parentInventory.Expel(component), Is.True);
         cell.identifier = CellFamily.Fluids.HousingId;
         Assert.That(BasicCellHandler.Instance.IsAssemblyConsistent(cell), Is.True);
+    }
+
+    [Test]
+    public void ThePartitionOfAnEarlierVersionIsReadUntilRecordsAreWrittenAndNeverChanged()
+    {
+        const string Previous = "next=0";
+        var cell = new GameItem(CellFamily.Fluids.CellId(StorageTier.All[0]));
+        FluidCellTags.WriteNew(cell);
+        cell.ModifyTag(FluidCellTags.PreviousPartitionTag, state => state.Enable().SetString(Previous));
+        Assert.That(FluidCellTags.TryReadPartition(cell, 9, out var read), Is.True);
+
+        var rule = new FluidRuleSlot(0, System.Array.Empty<FluidCondition>(), "any");
+        Assert.That(read!.TryAdd(0, _ => rule, out var edited, out _), Is.True);
+        Assert.That(FluidCellTags.TryWritePartition(cell, edited), Is.True);
+
+        Assert.That(cell.GetTagReadonly(FluidCellTags.PreviousPartitionTag).GetString(), Is.EqualTo(Previous));
+        Assert.That(FluidCellTags.TryReadPartition(cell, 9, out var current), Is.True);
+        Assert.That(current!.Slots, Has.Count.EqualTo(1));
     }
 }

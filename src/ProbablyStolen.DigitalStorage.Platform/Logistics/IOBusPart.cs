@@ -47,11 +47,17 @@ internal abstract class IOBusPart
     private readonly Dictionary<int, BusTargetStatus> _targets = new();
     private readonly Dictionary<int, BusTargetLoss> _losses = new();
 
+    private readonly HashSet<int> _fluidResults = new();
     private readonly HashSet<(BusTags Snapshot, BusTagWrite Result)> _reportedRecovery = new();
     private BusTags? _failedRecovery;
     private BusTags? _activeTags;
     private bool _configRegistered;
     private bool _interrupted;
+
+    /// <summary>The localization key of a slot paused because saved parts of it cannot be read.</summary>
+    internal const string PausedReason = "bus_slot_paused_unreadable";
+
+    private const BusWatchEvents FluidWatchEvents = BusWatchEvents.Add | BusWatchEvents.RemoveEnd | BusWatchEvents.Fluids;
 
     protected IOBusPart(GameItem bus, IOBusDefinition definition, BusTickManagerService service, BusConfigCache configs)
     {
@@ -73,7 +79,6 @@ internal abstract class IOBusPart
     /// <summary>Gets the bus definition.</summary>
     internal IOBusDefinition Definition { get; }
 
-    /// <summary>Gets which way the bus moves items.</summary>
     internal IOBusKind Kind => Definition.Kind;
 
     /// <summary>Gets how log lines name this kind of bus.</summary>
@@ -175,7 +180,7 @@ internal abstract class IOBusPart
             {
                 // GetUniqueID can allocate an ID, so only read the existing field here.
                 var instance = Bus.uniqueId == 0 ? "unassigned" : Bus.uniqueId.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                var detail = $"{LogName} instance {instance} ({read.Failure}), current format {Configs.Format.Version}.";
+                var detail = $"{LogName} instance {instance} ({read.Failure}).";
                 if (result == BusTagWrite.Saved) Service.Transfers.Warning("bus_config_recovered", "Saved empty settings for " + detail);
                 else Service.Transfers.Error("bus_config_recovery_failed", "Could not write or verify empty settings for " + detail);
             }
@@ -220,10 +225,11 @@ internal abstract class IOBusPart
     internal abstract bool RunNight(NightPass pass, IReadOnlyCollection<int> dirtySlots,
         IReadOnlyDictionary<int, BusCountWake>? countSources = null, long? countWakeCutoff = null);
 
-    /// <summary>Called after the network's contents changed outside this bus's own moves.</summary>
-    internal virtual void OnNetworkChanged()
-    {
-    }
+    /// <summary>
+    /// Called after the network's items (<see cref="BusSlotContent.Items"/>) or liquid changed, or both when
+    /// <paramref name="content"/> is null, outside this bus's own moves.
+    /// </summary>
+    internal abstract void OnNetworkChanged(BusSlotContent? content);
 
     /// <summary>Called after the installed slot expansion modules changed.</summary>
     internal virtual void OnLayoutChanged() => Latch.Clear();
@@ -278,9 +284,19 @@ internal abstract class IOBusPart
             return false;
         }
 
-        if (!Service.Resolver.TryResolve(key, Kind, out var resolved, out var loss) || resolved == null)
+        if (found.Fault != BusSlotFault.None)
         {
             Service.Subscriptions.Release(Bus, ordinal);
+            Record(ordinal, new BusRunResult(0, 0, PausedReason, BusWait.Fault), found.Content);
+            return false;
+        }
+
+        var container = Service.Resolver.FindContainerItem(key);
+        // Watched even while the target is lost: putting the container down again is what brings the slot back.
+        if (container != null && watchTarget) Service.Subscriptions.EnsureContainer(container, Bus, ordinal);
+        if (!Service.Resolver.TryResolve(key, Kind, out var resolved, out var loss) || resolved == null)
+        {
+            if (key.Kind != BusTargetKind.Container) Service.Subscriptions.Release(Bus, ordinal);
             SetLoss(ordinal, loss);
             if (SetTarget(ordinal, BusTargetStatus.Lost))
                 Service.Transfers.Info("bus_target_lost", $"{LogName} slot {ordinal} target lost ({loss}).");
@@ -289,7 +305,11 @@ internal abstract class IOBusPart
 
         SetLoss(ordinal, BusTargetLoss.None);
         SetTarget(ordinal, BusTargetStatus.Connected);
-        if (watchTarget) Service.Subscriptions.Ensure(resolved, Bus, ordinal, WatchEvents, Kind);
+        if (watchTarget)
+        {
+            if (container == null)
+                Service.Subscriptions.Ensure(resolved, Bus, ordinal, found.Content == BusSlotContent.Fluids ? FluidWatchEvents : WatchEvents, Kind);
+        }
         else Service.Subscriptions.Release(Bus, ordinal);
         if (countSource != null && !ReferenceEquals(resolved, countSource)) return false;
 
@@ -298,21 +318,30 @@ internal abstract class IOBusPart
         return true;
     }
 
+    /// <summary>Gets whether a slot's saved link still leads to the same grid and container.</summary>
+    protected bool LinksContainer(BusSlotConfig slot, GameItem container) => IsUnlocked(slot.Ordinal) && slot.Target is { } key &&
+        Service.Resolver.TryResolve(key, Kind, out var grid, out _) && grid != null &&
+        ReferenceEquals(Service.Resolver.FindContainer(key, grid), container);
+
     /// <summary>Records the latest result of a slot; an unchanged result does not redraw the window.</summary>
-    protected void Record(int ordinal, BusRunResult result)
+    protected void Record(int ordinal, BusRunResult result, BusSlotContent content = BusSlotContent.Items)
     {
+        if (content == BusSlotContent.Fluids) _fluidResults.Add(ordinal);
+        else _fluidResults.Remove(ordinal);
         if (_results.TryGetValue(ordinal, out var previous) && previous.Equals(result)) return;
         _results[ordinal] = result;
         Service.NotifyChanged(Bus);
     }
 
-    /// <summary>Gets the latest results, for parts that wake slots by what they wait for.</summary>
-    protected IEnumerable<KeyValuePair<int, BusRunResult>> LatestResults => _results;
+    /// <summary>Gets the latest results about one content, or all, for parts that wake slots by what they wait for.</summary>
+    protected IEnumerable<KeyValuePair<int, BusRunResult>> LatestResults(BusSlotContent? content) => content == null
+        ? _results : _results.Where(entry => _fluidResults.Contains(entry.Key) == (content == BusSlotContent.Fluids));
 
     private void ResetConfigWork(BusTags tags, bool resetLayout)
     {
         Release();
         _results.Clear();
+        _fluidResults.Clear();
         _targets.Clear();
         _losses.Clear();
         if (resetLayout) OnLayoutChanged();

@@ -18,16 +18,16 @@ public sealed class SubScreenMetricsTests
         => Assert.That(SubScreenMetrics.GetLength(454, 576, 32, fit), Is.EqualTo(608));
 
     [Test]
-    public void Width_UsesStableFloorAndIntrinsicGrowth()
+    public void Width_IsTheContentWithItsChrome()
     {
-        Assert.That(SubScreenMetrics.GetWidth(300, 32, 384), Is.EqualTo(416));
-        Assert.That(SubScreenMetrics.GetWidth(500, 32, 384), Is.EqualTo(532));
+        Assert.That(SubScreenMetrics.GetWidth(300, 32), Is.EqualTo(332));
+        Assert.That(SubScreenMetrics.GetWidth(500, 32), Is.EqualTo(532));
     }
 
     [Test]
     public void InvalidWidthMeasurement_IsRejected()
     {
-        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => SubScreenMetrics.GetWidth(100, 32, -1)));
+        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => SubScreenMetrics.GetWidth(-1, 32)));
     }
 
     [Test]

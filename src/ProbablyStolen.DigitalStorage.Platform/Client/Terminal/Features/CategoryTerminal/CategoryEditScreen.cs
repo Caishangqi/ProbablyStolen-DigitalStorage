@@ -66,7 +66,6 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
 
     public override string ScreenId => CategoryTerminalFeature.EditScreenId;
 
-    internal override float MinimumContentWidth => 468f;
     internal override bool FitsContentHeight => true;
 
     protected override bool BuildContent(UiComposition builder)

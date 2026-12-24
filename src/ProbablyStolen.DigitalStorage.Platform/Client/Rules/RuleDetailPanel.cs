@@ -59,14 +59,9 @@ internal sealed class RuleDetailPanel
 {
     private const float Gap = 3f;
     private const float ControlHeight = RuleCardWidgets.ControlHeight;
-    // The rule page header keeps the original slot size; only the overview grid follows the slot size setting.
-    private const float RulePicturePixels = UiMetricsSnapshot.BaseSlotPixels;
     private const float RangeSeparatorWidth = 10f;
     private const float UnitWidth = 32f;
     private const int VisibleCards = 4;
-    private const int SampleRowsBeforeScroll = 5;
-    private const float SampleRowHeight = 22f;
-    private const float SampleGap = 2f;
     private readonly RuleText _text;
     private readonly ButtonIcons _icons;
     private readonly ItemPictureCapture _pictures;
@@ -104,9 +99,7 @@ internal sealed class RuleDetailPanel
     internal bool ShowSample { get; set; }
 
     /// <summary>Gets how far the condition list is scrolled from its top, for keeping it across a redraw.</summary>
-    internal float ScrollOffset => _scroll != null && _scroll.content != null && _scroll.viewport != null
-        ? Mathf.Max(0f, _scroll.content.rect.height - _scroll.viewport.rect.height) * (1f - _scroll.verticalNormalizedPosition)
-        : 0f;
+    internal float ScrollOffset => ListScroll.Offset(_scroll);
 
     /// <summary>Forgets the controls of the last build; the redraw replaces them.</summary>
     internal void Reset()
@@ -192,68 +185,20 @@ internal sealed class RuleDetailPanel
     internal static float WidthFor(float bodyWidth) => Mathf.Max(bodyWidth, TerminalWindowMetrics.GetGridWidth(UiMetricsSnapshot.Default) + 36f);
 
     /// <summary>Scrolls the condition list back to an offset from its top after a redraw.</summary>
-    internal void RestoreScroll(float offset)
-    {
-        if (_scroll == null || _scroll.content == null || _scroll.viewport == null) return;
-        LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)_scroll.transform);
-        _scroll.StopMovement();
-        var content = _scroll.content;
-        var maxOffset = Mathf.Max(0f, content.rect.height - _scroll.viewport.rect.height);
-        var clampedOffset = PartitionViewRefreshCoordinator.ClampScrollOffset(offset, content.rect.height,
-            _scroll.viewport.rect.height);
-        _scroll.verticalNormalizedPosition = maxOffset <= 0f ? 1f : 1f - clampedOffset / maxOffset;
-    }
+    internal void RestoreScroll(float offset) => ListScroll.Restore(_scroll, offset);
 
     private void BuildHeader(UiComposition builder, RuleDraft rule, ItemPicture? picture)
     {
-        builder.BeginRow(6f, TextAnchor.MiddleLeft);
-        AddRulePicture(builder.CurrentContainer, picture);
-
-        var nameInput = builder.AddInput(_text.Get("partition_rule_name"), rule.Name ?? string.Empty, value =>
-        {
-            if (_host.IsRendering || !ReferenceEquals(_host.Detail, rule)) return;
-            rule.Name = value;
-            _host.Save();
-            // A failed save leaves the detail page; redraw so later edits never reach a discarded copy.
-            if (_host.Detail == null) _host.Rerender();
-        });
-        SetSize(nameInput, _bodyWidth - 6f - RulePicturePixels, ControlHeight);
-        InputEllipsis.Attach(nameInput);
-        builder.End();
-    }
-
-    private void AddRulePicture(Transform parent, ItemPicture? picture)
-    {
-        var slot = UiComponentFactory.CreateImage("partition_rule_picture").Image;
-        slot.transform.SetParent(parent, false);
-        slot.sprite = MachineryStyle.Cell;
-        slot.type = Image.Type.Sliced;
-        slot.pixelsPerUnitMultiplier = 0.5f;
-        slot.raycastTarget = false;
-        var layout = slot.gameObject.AddComponent<LayoutElement>();
-        layout.minWidth = layout.preferredWidth = layout.minHeight = layout.preferredHeight = RulePicturePixels;
-        var icon = UiComponentFactory.CreateImage("partition_rule_icon").Image;
-        icon.transform.SetParent(slot.transform, false);
-        icon.preserveAspect = true;
-        icon.raycastTarget = false;
-        Stretch(icon.rectTransform);
-        var view = UiComponentFactory.CreateRect("partition_rule_view");
-        view.SetParent(slot.transform, false);
-        Stretch(view);
         _layers.Clear();
-        _pictures.Show(view, _layers, icon, picture, true);
-
-        var highlight = UiComponentFactory.CreateImage("partition_rule_drop").Image;
-        highlight.transform.SetParent(slot.transform, false);
-        var rect = highlight.rectTransform;
-        rect.anchorMin = Vector2.zero;
-        rect.anchorMax = Vector2.one;
-        rect.offsetMin = new Vector2(-2f, -2f);
-        rect.offsetMax = new Vector2(2f, 2f);
-        highlight.type = Image.Type.Sliced;
-        highlight.raycastTarget = false;
-        highlight.enabled = false;
-        SampleHighlight = highlight;
+        SampleHighlight = RulePageParts.BuildHeader(builder, _pictures, _layers, picture, _text.Get("partition_rule_name"),
+            rule.Name, _bodyWidth, value =>
+            {
+                if (_host.IsRendering || !ReferenceEquals(_host.Detail, rule)) return;
+                rule.Name = value;
+                _host.Save();
+                // A failed save leaves the detail page; redraw so later edits never reach a discarded copy.
+                if (_host.Detail == null) _host.Rerender();
+            });
     }
 
     private void BuildCard(UiComposition builder, RuleDraft rule, int index, float width)
@@ -620,56 +565,9 @@ internal sealed class RuleDetailPanel
         label.Text.enableWordWrapping = true;
     }
 
-    /// <summary>
-    /// Lists the sample's attributes. A sample with many tags would make the window very tall, so beyond a few rows
-    /// the table scrolls with the mouse wheel.
-    /// </summary>
-    private void BuildSampleTable(UiComposition builder)
-    {
-        var fields = MenuFields(includeKnown: false).ToList();
-        // The attributes are a readout, so they sit in an intake like the condition list.
-        MachinerySection.BeginIntake(builder, _bodyWidth, SampleGap);
-        var width = MachinerySection.IntakeInner(_bodyWidth);
-        if (fields.Count > SampleRowsBeforeScroll)
-        {
-            var view = builder.BeginScroll(SampleRowsBeforeScroll * (SampleRowHeight + SampleGap) - SampleGap);
-            width = RuleCardWidgets.ConfigureListScroll(view, width, SampleGap);
-        }
-        else builder.BeginColumn(SampleGap);
-
-        var nameWidth = Mathf.Floor((width - 24f) * 0.56f);
-        var stripe = false;
-        foreach (var field in fields)
-        {
-            var name = TooltipLiteralText.ForRichText(_text.FieldName(field));
-            var value = _text.SampleText(field, _sample);
-            var shownValue = TooltipLiteralText.ForRichText(value.Length == 0 ? _text.Get("partition_unknown_value") : value);
-            builder.BeginRow(8f, TextAnchor.MiddleLeft);
-            var row = builder.CurrentContainer.gameObject;
-            FixWidth(row, width);
-            var height = row.GetComponent<LayoutElement>() ?? row.AddComponent<LayoutElement>();
-            height.minHeight = height.preferredHeight = SampleRowHeight;
-            height.flexibleHeight = 0f;
-            if (stripe) Fill(row, RuleCardWidgets.StripeFill);
-            stripe = !stripe;
-            if (builder.CurrentContainer.GetComponent<HorizontalLayoutGroup>() is { } line)
-                line.padding = new RectOffset(8, 8, 2, 2);
-            var nameLabel = builder.AddLabel(name);
-            SetWidth(nameLabel, nameWidth);
-            Ellipsis(nameLabel);
-            TerminalTooltipPresenter.SetText(nameLabel, name);
-            var valueLabel = builder.AddLabel(shownValue);
-            SetWidth(valueLabel, width - nameWidth - 24f);
-            Ellipsis(valueLabel);
-            TerminalTooltipPresenter.SetText(valueLabel, shownValue);
-            if (valueLabel.Text != null)
-                valueLabel.Text.color = value.Length == 0 ? MachineryStyle.BUTTON_TEXT_DISABLED : MachineryStyle.VALUE_TEXT;
-            builder.End();
-        }
-
-        builder.End();
-        builder.End();
-    }
+    private void BuildSampleTable(UiComposition builder) => RulePageParts.BuildSampleTable(builder, _bodyWidth,
+        MenuFields(includeKnown: false).Select(field => (_text.FieldName(field), _text.SampleText(field, _sample))).ToList(),
+        _text.Get("partition_unknown_value"));
 
     // The sample's fields, and with includeKnown also those of the page's known items, after the fixed fields.
     private IReadOnlyList<PartitionField> MenuFields(bool includeKnown)
@@ -686,14 +584,6 @@ internal sealed class RuleDetailPanel
         layout.layoutPriority = 2;
         layout.minWidth = layout.preferredWidth = width;
         layout.flexibleWidth = 0f;
-    }
-
-    private static void Stretch(RectTransform rect)
-    {
-        rect.anchorMin = Vector2.zero;
-        rect.anchorMax = Vector2.one;
-        rect.offsetMin = new Vector2(4f, 4f);
-        rect.offsetMax = new Vector2(-4f, -4f);
     }
 
     private static int IndexOf<T>(IReadOnlyList<T> list, T value)

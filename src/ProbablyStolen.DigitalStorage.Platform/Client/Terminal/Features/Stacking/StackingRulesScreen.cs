@@ -59,8 +59,8 @@ internal sealed class StackingRulesScreen : SubScreen
         (_editor, _storage, _platform) = (previous._editor, previous._storage, previous._platform);
         (_query, _globalQuery) = (previous._pendingQuery?.Query ?? previous._query,
             previous._revealGlobal ? string.Empty : previous._pendingGlobalQuery?.Query ?? previous._globalQuery);
-        _pendingScroll = (Offset(previous._rowScroll),
-            previous._revealGlobal ? float.MaxValue : Offset(previous._globalScroll));
+        _pendingScroll = (ListScroll.Offset(previous._rowScroll),
+            previous._revealGlobal ? float.MaxValue : ListScroll.Offset(previous._globalScroll));
     }
 
     /// <inheritdoc />
@@ -85,7 +85,7 @@ internal sealed class StackingRulesScreen : SubScreen
         _names = new StackingItemNames(Window, _storage);
         if (!_editor.IsEditable)
         {
-            builder.AddWarning(text.Get("stacking_config_unreadable"));
+            TerminalControls.Wrap(builder.AddWarning(text.Get("stacking_config_unreadable")), BodyWidth);
             return true;
         }
 
@@ -112,6 +112,7 @@ internal sealed class StackingRulesScreen : SubScreen
         builder.End();
         var label = builder.AddLabel(text.Get(_editor.LastError ?? "stacking_saved_immediately"));
         StackingPageText.Muted(label);
+        TerminalControls.Wrap(label, BodyWidth);
         return true;
     }
 
@@ -131,8 +132,9 @@ internal sealed class StackingRulesScreen : SubScreen
     internal override void FitPrepared()
     {
         if (_pendingScroll is not { } offsets) return;
-        RestoreScroll(_rowScroll, offsets.Rows);
-        RestoreScroll(_globalScroll, offsets.Globals);
+        _pendingScroll = null;
+        ListScroll.Restore(_rowScroll, offsets.Rows);
+        ListScroll.Restore(_globalScroll, offsets.Globals);
     }
 
     internal override void Dispose()
@@ -211,7 +213,7 @@ internal sealed class StackingRulesScreen : SubScreen
         if (_globalHost == null) return false;
         var previous = _globalList;
         var closePopup = previous != null && _dropdown?.IsAnchoredIn(previous) == true;
-        var offset = Offset(_globalScroll);
+        var offset = ListScroll.Offset(_globalScroll);
         ScrollRect? scroll = null;
         var replaced = UiStaging.TryReplace(_globalHost, previous, "stacking_global_rows", candidate =>
         {
@@ -232,7 +234,7 @@ internal sealed class StackingRulesScreen : SubScreen
         }, () =>
         {
             if (!opening) Window.FitSubScreenContent(this);
-            RestoreScroll(scroll, offset);
+            ListScroll.Restore(scroll, offset);
         }, candidate => (_globalList, _globalScroll, _globalQuery) = (candidate, scroll, query), Window.WriteWarning,
             opening ? null : Window.CaptureGeometry());
         if (replaced && closePopup) _dropdown?.Close();
@@ -344,7 +346,7 @@ internal sealed class StackingRulesScreen : SubScreen
     {
         if (_rowHost == null || _names is not { } names) return false;
         var previous = _rowList;
-        var offset = Offset(_rowScroll);
+        var offset = ListScroll.Offset(_rowScroll);
         ScrollRect? scroll = null;
         return UiStaging.TryReplace(_rowHost, previous, "stacking_item_rows", candidate =>
         {
@@ -363,7 +365,7 @@ internal sealed class StackingRulesScreen : SubScreen
         }, () =>
         {
             if (!opening) Window.FitSubScreenContent(this);
-            RestoreScroll(scroll, offset);
+            ListScroll.Restore(scroll, offset);
         }, candidate => (_rowList, _rowScroll, _query) = (candidate, scroll, query), Window.WriteWarning,
             opening ? null : Window.CaptureGeometry());
     }
@@ -458,8 +460,6 @@ internal sealed class StackingRulesScreen : SubScreen
     {
         _dropdown?.CloseOnOutsidePress();
         if (!Window.IsTopScreen(this)) return;
-        FitPrepared();
-        _pendingScroll = null;
         if (_pendingQuery is { } item && _rowList != null && !Window.IsContentPress(_rowList))
         {
             _pendingQuery = null;
@@ -471,16 +471,5 @@ internal sealed class StackingRulesScreen : SubScreen
             _pendingGlobalQuery = null;
             if (!_revealGlobal && !RebuildGlobals(global.Query)) global.Input.Input.SetTextWithoutNotify(_globalQuery);
         }
-    }
-
-    private static float Offset(ScrollRect? scroll) => scroll?.content?.anchoredPosition.y ?? 0f;
-
-    private static void RestoreScroll(ScrollRect? scroll, float offset)
-    {
-        if (scroll == null || scroll.content == null || scroll.viewport == null) return;
-        LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)scroll.transform);
-        scroll.StopMovement();
-        var maxOffset = Mathf.Max(0f, scroll.content.rect.height - scroll.viewport.rect.height);
-        scroll.verticalNormalizedPosition = maxOffset <= 0f ? 1f : 1f - Mathf.Clamp(offset, 0f, maxOffset) / maxOffset;
     }
 }

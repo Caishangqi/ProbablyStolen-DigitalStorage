@@ -319,7 +319,8 @@ public static class ImportBusTransferPlanner
         internal BusQuantityPolicy Policy { get; }
         internal long Network { get; }
         internal QuantityStop Stop { get; }
-        internal int Floor => Policy.SourceFloor ?? 0;
+        // An item limit never exceeds QuantityLimit.Max.
+        internal int Floor => (int)(Policy.SourceFloor ?? 0);
         internal bool Chunked => Policy.TransferChunk.HasValue;
         internal long Remaining { get; private set; }
         internal long Hard { get; }

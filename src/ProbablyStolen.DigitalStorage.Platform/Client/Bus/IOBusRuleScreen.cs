@@ -55,7 +55,6 @@ internal sealed class IOBusRuleScreen : SubScreen, IRuleDetailHost
 
     public override string ScreenId => IOBusTerminalFeature.RuleScreenId;
 
-    internal override float MinimumContentWidth => 468f;
     internal override bool FitsContentHeight => true;
 
     /// <summary>Gets the identifier of the item rule being edited, or null for a global rule.</summary>

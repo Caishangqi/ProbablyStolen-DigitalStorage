@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
@@ -22,13 +23,15 @@ public enum BusSlotState
     OutOfStage,
     /// <summary>An export slot linked to a target without a whitelist, so it sends nothing.</summary>
     WhitelistEmpty,
+    /// <summary>Paused because saved parts of the slot cannot be read.</summary>
+    Paused,
 }
 
 /// <summary>Everything the overview reads for one redraw; holds no game objects.</summary>
 public sealed class BusPanelSnapshot
 {
     /// <summary>Creates a snapshot.</summary>
-    /// <param name="kind">Which way the bus moves items.</param>
+    /// <param name="kind">Which way the bus moves items and liquid.</param>
     /// <param name="layout">The bus layout.</param>
     /// <param name="moduleCount">The installed slot expansion modules.</param>
     /// <param name="config">The configuration, empty when unreadable.</param>
@@ -53,7 +56,7 @@ public sealed class BusPanelSnapshot
         Results = results ?? throw new ArgumentNullException(nameof(results));
     }
 
-    /// <summary>Gets which way the bus moves items.</summary>
+    /// <summary>Gets which way the bus moves items and liquid.</summary>
     public IOBusKind Kind { get; }
 
     /// <summary>Gets the bus layout.</summary>
@@ -113,7 +116,7 @@ public sealed class BusSlotView
     /// <summary>Gets the configuration, or null for an empty slot.</summary>
     public BusSlotConfig? Config { get; }
 
-    /// <summary>Gets whether the slot has no rules and would move every item.</summary>
+    /// <summary>Gets whether the slot has no rules and would move everything.</summary>
     public bool AdmitsEverything { get; }
 
     /// <summary>Gets whether a slot of the other kind of bus on the same target may take its items straight back.</summary>
@@ -177,14 +180,14 @@ public sealed class BusPanelState
             var config = snapshot.Config.TryGet(ordinal, out var found) ? found : null;
             var beyond = ordinal >= current.SlotCount;
             if (beyond && config == null) continue;
-            var filter = config == null ? null : new BusFilter(snapshot.Kind, config, CanonicalAttributeSource.Instance);
             var state = config == null ? BusSlotState.Empty
                 : beyond ? BusSlotState.OutOfStage
+                : config.Fault != BusSlotFault.None ? BusSlotState.Paused
                 : config.Target == null ? BusSlotState.Unlinked
                 : snapshot.Targets.TryGetValue(ordinal, out var target) && target == BusTargetStatus.Lost ? BusSlotState.Lost
-                : snapshot.Kind == IOBusKind.Export && filter!.IsEmpty ? BusSlotState.WhitelistEmpty
+                : snapshot.Kind == IOBusKind.Export && config.HasNoRules ? BusSlotState.WhitelistEmpty
                 : BusSlotState.Connected;
-            var moves = filter?.AdmitsEverything == true;
+            var moves = snapshot.Kind == IOBusKind.Import && config is { HasNoRules: true, Fault: BusSlotFault.None };
             var loop = config != null && snapshot.LoopSlots.Contains(ordinal);
             var needed = beyond ? layout.LowestStageCovering(ordinal) : 0;
             snapshot.Results.TryGetValue(ordinal, out var result);
@@ -203,8 +206,19 @@ public sealed class BusPanelState
         if (snapshot.Results.Count == 0) info.Add(new PanelText("bus_info_no_run").Indent());
         else
         {
-            info.Add(new PanelText("bus_info_moved", snapshot.Results.Values.Sum(result => result.MovedUnits)).Indent());
-            info.Add(new PanelText("bus_info_stuck", snapshot.Results.Values.Sum(result => result.StuckUnits)).Indent());
+            var fluid = snapshot.Results.Where(entry => IsFluid(snapshot.Config, entry.Key)).Select(entry => entry.Value).ToArray();
+            var items = snapshot.Results.Where(entry => !IsFluid(snapshot.Config, entry.Key)).Select(entry => entry.Value).ToArray();
+            if (items.Length > 0)
+            {
+                info.Add(new PanelText("bus_info_moved", items.Sum(result => result.MovedUnits)).Indent());
+                info.Add(new PanelText("bus_info_stuck", items.Sum(result => result.StuckUnits)).Indent());
+            }
+
+            if (fluid.Length > 0)
+            {
+                info.Add(new PanelText("bus_info_moved_fluid", Volume(fluid.Sum(result => result.MovedUnits))).Indent());
+                info.Add(new PanelText("bus_info_stuck_fluid", Volume(fluid.Sum(result => result.StuckUnits))).Indent());
+            }
             var reason = snapshot.Results.Values.Select(result => result.ReasonKey).FirstOrDefault(key => key != null);
             if (reason != null) info.Add(new PanelText(PanelTone.Warning, reason).Indent());
         }
@@ -219,6 +233,21 @@ public sealed class BusPanelState
         BusSchedulingMode.Random => "bus_scheduling_random",
         _ => "bus_scheduling_default",
     };
+
+    /// <summary>Gets the localization key warning about a slot whose list is empty, or null when it needs no warning.</summary>
+    public static string? EmptyListKey(IOBusKind kind, BusSlotConfig slot)
+    {
+        if (slot == null) throw new ArgumentNullException(nameof(slot));
+        if (!slot.HasNoRules) return null;
+        var fluid = slot.Content == BusSlotContent.Fluids;
+        return kind == IOBusKind.Import ? fluid ? "bus_moves_all_fluid" : "bus_moves_everything"
+            : fluid ? "bus_fluid_whitelist_empty" : "bus_whitelist_empty";
+    }
+
+    private static bool IsFluid(BusConfig config, int ordinal) =>
+        config.TryGet(ordinal, out var slot) && slot.Content == BusSlotContent.Fluids;
+
+    private static string Volume(long microlitres) => KeyType.Fluids().FormatAmount(microlitres, AmountFormat.Full);
 
     private static IReadOnlyList<PanelText> Tooltip(IOBusKind kind, BusSlotState state, BusSlotConfig? config, bool moves,
         bool loop, int needed, BusRunResult? result, bool readable)
@@ -238,30 +267,37 @@ public sealed class BusPanelState
         lines.Add(config.Name == null ? new PanelText(PanelTone.Title, "bus_slot_unnamed", config.Ordinal + 1)
             : new PanelText(PanelTone.Title, "bus_slot_name", config.Name));
         var tone = state is BusSlotState.Lost or BusSlotState.OutOfStage or BusSlotState.WhitelistEmpty
-            ? PanelTone.Warning : PanelTone.Status;
+            or BusSlotState.Paused ? PanelTone.Warning : PanelTone.Status;
         lines.Add(new PanelText(tone, state switch
         {
             BusSlotState.Unlinked => "bus_state_unlinked",
             BusSlotState.Lost => "bus_state_lost",
             BusSlotState.OutOfStage => "bus_state_out_of_stage",
             BusSlotState.WhitelistEmpty => "bus_state_whitelist_empty",
+            BusSlotState.Paused => "bus_slot_paused_unreadable",
             _ => "bus_state_connected"
         }));
         if (state == BusSlotState.OutOfStage) lines.Add(new PanelText(PanelTone.Warning, "bus_slot_needs_modules", needed));
         if (config.LastPath != null && state is BusSlotState.Connected or BusSlotState.Lost or BusSlotState.OutOfStage
-                or BusSlotState.WhitelistEmpty)
+                or BusSlotState.WhitelistEmpty or BusSlotState.Paused)
             lines.Add(new PanelText(state == BusSlotState.Lost ? "bus_slot_last_path" : "bus_slot_path", config.LastPath));
-        lines.Add(new PanelText(kind == IOBusKind.Export ? "bus_slot_export_whitelist"
-                : config.Mode == PartitionMode.Whitelist ? "bus_slot_whitelist" : "bus_slot_blacklist",
-            config.ItemRules.Count, config.GlobalRules.Count));
-        if (moves) lines.Add(new PanelText(PanelTone.Warning, "bus_moves_everything"));
-        if (kind == IOBusKind.Export && config.ItemRules.Count == 0 && config.GlobalRules.Count == 0)
-            lines.Add(new PanelText(PanelTone.Warning, "bus_whitelist_empty"));
+        var fluid = config.Content == BusSlotContent.Fluids;
+        if (fluid)
+            lines.Add(new PanelText(kind == IOBusKind.Export ? "bus_slot_fluid_export_whitelist"
+                : config.Mode == PartitionMode.Whitelist ? "bus_slot_fluid_whitelist" : "bus_slot_fluid_blacklist", config.FluidRules.Count));
+        else
+            lines.Add(new PanelText(kind == IOBusKind.Export ? "bus_slot_export_whitelist"
+                    : config.Mode == PartitionMode.Whitelist ? "bus_slot_whitelist" : "bus_slot_blacklist",
+                config.ItemRules.Count, config.GlobalRules.Count));
+        if ((moves || kind == IOBusKind.Export) && EmptyListKey(kind, config) is { } empty) lines.Add(new PanelText(PanelTone.Warning, empty));
+        if (config.UnreadCount > 0 && state != BusSlotState.Paused)
+            lines.Add(new PanelText(PanelTone.Warning, "bus_slot_unread", config.UnreadCount));
         if (loop) lines.Add(new PanelText(PanelTone.Warning, "bus_loop_warning"));
         if (result != null)
         {
-            lines.Add(new PanelText("bus_slot_last_run", result.MovedUnits, result.StuckUnits));
-            if (result.ReasonKey != null) lines.Add(new PanelText(PanelTone.Warning, result.ReasonKey));
+            lines.Add(fluid ? new PanelText("bus_slot_last_run_fluid", Volume(result.MovedUnits), Volume(result.StuckUnits))
+                : new PanelText("bus_slot_last_run", result.MovedUnits, result.StuckUnits));
+            if (result.ReasonKey != null && state != BusSlotState.Paused) lines.Add(new PanelText(PanelTone.Warning, result.ReasonKey));
         }
 
         if (!readable) return lines;

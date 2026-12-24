@@ -48,15 +48,4 @@ internal static class CategoryPageLayout
     internal static void Enable(UiInput control, bool enabled) => control.Input.interactable = enabled;
 
     internal static void Enable(UiButton control, bool enabled) => control.Button.interactable = enabled;
-
-    internal static float Offset(ScrollRect? scroll) => scroll?.content?.anchoredPosition.y ?? 0f;
-
-    internal static void RestoreScroll(ScrollRect? scroll, float offset)
-    {
-        if (scroll == null || scroll.content == null || scroll.viewport == null) return;
-        LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)scroll.transform);
-        scroll.StopMovement();
-        var maxOffset = Mathf.Max(0f, scroll.content.rect.height - scroll.viewport.rect.height);
-        scroll.verticalNormalizedPosition = maxOffset <= 0f ? 1f : 1f - Mathf.Clamp(offset, 0f, maxOffset) / maxOffset;
-    }
 }

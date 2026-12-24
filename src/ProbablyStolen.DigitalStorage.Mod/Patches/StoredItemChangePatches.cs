@@ -29,7 +29,7 @@ internal static class StoredItemChangePatches
         new GamePatch("GameItem.ModifyTag",
             () => AccessTools.Method(typeof(GameItem), nameof(GameItem.ModifyTag),
                 new[] { typeof(string), typeof(System.Action<TagState>), typeof(bool) }),
-            postfix: Method(nameof(TagModified))),
+            prefix: Method(nameof(TagModifying)), postfix: Method(nameof(TagModified))),
         new GamePatch("GameItem.EnableTag",
             () => AccessTools.Method(typeof(GameItem), nameof(GameItem.EnableTag), new[] { typeof(string), typeof(bool) }),
             postfix: Method(nameof(TagToggled))),
@@ -79,9 +79,14 @@ internal static class StoredItemChangePatches
             StoredItemChangePipeline.Report(__instance, restorable: true);
     }
 
-    private static void TagModified(GameItem __instance, System.Action<TagState>? action)
+    private static void TagModifying(GameItem __instance, string? tagName, out int? __state) =>
+        __state = NativeItemTagHooks.FluidBefore(__instance, tagName);
+
+    private static void TagModified(GameItem __instance, string? tagName, System.Action<TagState>? action, int? __state)
     {
-        if (action != null) NativeItemTagHooks.TagWritten(__instance);
+        if (action == null) return;
+        NativeItemTagHooks.TagWritten(__instance);
+        NativeItemTagHooks.FluidAfter(__instance, tagName, __state);
     }
 
     private static void TagToggled(GameItem __instance, bool __result)

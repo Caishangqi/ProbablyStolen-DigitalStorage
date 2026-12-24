@@ -67,7 +67,7 @@ internal sealed class StackingItemEditorScreen : SubScreen
         _itemName = source._itemName;
         _ruleQuery = source._pendingQuery?.Query ?? source._ruleQuery;
         _revealedFieldId = source._pendingQuery == null || source._revealAfterEdit ? source._revealedFieldId : null;
-        _pendingScroll = source._ruleScroll?.content?.anchoredPosition.y ?? source._pendingScroll;
+        _pendingScroll = ListScroll.Offset(source._ruleScroll);
         _revealAfterEdit = source._revealAfterEdit;
     }
 
@@ -107,7 +107,7 @@ internal sealed class StackingItemEditorScreen : SubScreen
         StackingPageText.Muted(itemId);
         if (!_editor.IsEditable)
         {
-            builder.AddWarning(text.Get("stacking_config_unreadable"));
+            TerminalControls.Wrap(builder.AddWarning(text.Get("stacking_config_unreadable")), BodyWidth);
             builder.End();
             return true;
         }
@@ -135,6 +135,7 @@ internal sealed class StackingItemEditorScreen : SubScreen
         builder.End();
         _status = builder.AddLabel(text.Get(_editor.LastError ?? "stacking_draft_hint"));
         StackingPageText.Muted(_status);
+        TerminalControls.Wrap(_status, BodyWidth);
         return true;
     }
 
@@ -192,7 +193,7 @@ internal sealed class StackingItemEditorScreen : SubScreen
     {
         if (_cardHost == null) return false;
         var previous = _cardList;
-        var offset = _ruleScroll?.content?.anchoredPosition.y ?? 0f;
+        var offset = ListScroll.Offset(_ruleScroll);
         var advanced = _editor.Config.Advanced;
         var readInventory = _visibilityDirty && !advanced;
         StorageService.SupplierStorage? inventory = null;
@@ -437,19 +438,7 @@ internal sealed class StackingItemEditorScreen : SubScreen
 
     private static void RestoreRuleScroll(ScrollRect? scroll, float offset, int? reveal)
     {
-        if (scroll == null || scroll.content == null || scroll.viewport == null) return;
-        LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)scroll.transform);
-        scroll.StopMovement();
-        var viewportHeight = scroll.viewport.rect.height;
-        var maxOffset = Mathf.Max(0f, scroll.content.rect.height - viewportHeight);
-        if (reveal is { } position)
-        {
-            var rowTop = position * (CardHeight + Gap);
-            var rowBottom = rowTop + CardHeight;
-            if (offset > rowTop) offset = rowTop;
-            else if (offset + viewportHeight < rowBottom) offset = rowBottom - viewportHeight;
-        }
-
-        scroll.verticalNormalizedPosition = maxOffset <= 0f ? 1f : 1f - Mathf.Clamp(offset, 0f, maxOffset) / maxOffset;
+        if (reveal is { } position) ListScroll.Restore(scroll, offset, position * (CardHeight + Gap), CardHeight);
+        else ListScroll.Restore(scroll, offset);
     }
 }

@@ -47,7 +47,8 @@ internal static class FluidConditionText
             : text.Get("fluid_partition_issue_minimums")).ToArray();
 
     /// <summary>Gets a sample's liquids with their shares, largest first.</summary>
-    internal static string Sample(ModText text, FluidMixture sample) => text.Get("fluid_partition_sample", string.Join(", ",
-        FluidNaming.Leading(sample, int.MaxValue).Select(key => NativeLiquid.DisplayName(key) + " " +
-            (FluidCondition.PartsPerMillionOf(sample.Get(key), sample.Total) / 10_000m).ToString("0.#", CultureInfo.InvariantCulture) + "%")));
+    internal static IReadOnlyList<(string Name, string Share)> SampleShares(FluidMixture sample) =>
+        FluidNaming.Leading(sample, int.MaxValue).Select(key => (NativeLiquid.DisplayName(key),
+            (FluidCondition.PartsPerMillionOf(sample.Get(key), sample.Total) / 10_000m).ToString("0.##", CultureInfo.InvariantCulture) + "%"))
+        .ToArray();
 }

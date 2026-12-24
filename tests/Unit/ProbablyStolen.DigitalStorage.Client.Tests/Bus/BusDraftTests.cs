@@ -266,7 +266,7 @@ public sealed class BusDraftTests
         draft.List!.AddSample(new ItemKey("apple"), 0, detailed: false);
 
         Assert.That(draft.List.Rules, Is.Empty, "the list drops changes the bus cannot store");
-        Assert.That(ImportBusConfigCodec.SameAs(draft.Config, stored), Is.True);
+        Assert.That(BusConfigCodec.SameAs(draft.Config, stored, draft.Kind), Is.True);
         Assert.That(changes, Is.Zero);
     }
 }

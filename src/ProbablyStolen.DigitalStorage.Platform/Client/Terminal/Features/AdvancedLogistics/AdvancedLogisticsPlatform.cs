@@ -29,14 +29,14 @@ internal sealed class AdvancedLogisticsPlatform : IAdvancedLogisticsPlatform, IB
         if (context.Window is not IOBusWindow window || EditableRuleId(window) is not { } ruleId) return;
         var slotPage = window.CurrentScreen as IOBusSlotScreen;
         slotPage?.RememberSelectionOnReturn(ruleId);
-        if (!window.PushScreen(new QuantityRulesScreen(window, _store, ruleId))) slotPage?.RememberSelectionOnReturn(null);
+        if (!window.PushScreen(new QuantityRulesScreen(window, _store, ruleId, window.Draft.EditsFluids))) slotPage?.RememberSelectionOnReturn(null);
     }
 
     public Func<string, string?>? RuleBadges(IOBusWindow window)
     {
         if (!AppliesTo(window)) return null;
-        var config = _store.Read(window.Bus).Config;
-        return config == null ? null : ruleId => config.TryGet(ruleId, out var node) ? QuantityRuleEditor.BadgeOf(node) : null;
+        var config = _store.Read(window.Bus);
+        return ruleId => config.TryGet(ruleId, out var node) ? QuantityRuleEditor.BadgeOf(node) : config.IsUnread(ruleId) ? "!" : null;
     }
 
     public bool SaveCopies(IOBusPart part, BusTags expected, BusConfig config, IReadOnlyList<(string Source, string Copy)> copies) =>
@@ -49,7 +49,8 @@ internal sealed class AdvancedLogisticsPlatform : IAdvancedLogisticsPlatform, IB
         if (window.Draft is not { IsReadOnly: false, Editing: { } slot } || !AppliesTo(window)) return null;
         return window.CurrentScreen switch
         {
-            IOBusSlotScreen page => page.SelectedItemRuleId,
+            IOBusSlotScreen page => page.SelectedRuleId,
+            IOBusFluidRuleScreen page => page.StoredRuleId,
             IOBusRuleScreen { ItemRuleId: { } ruleId } when slot.ItemRules.Any(rule => rule.RuleId == ruleId) => ruleId,
             _ => null
         };

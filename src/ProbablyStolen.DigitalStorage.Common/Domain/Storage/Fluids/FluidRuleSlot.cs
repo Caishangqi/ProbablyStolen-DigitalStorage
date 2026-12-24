@@ -22,6 +22,8 @@ public sealed class FluidRuleSlot
     /// <summary>The most liquids an automatic name may list.</summary>
     public const int MaxAutoNameMax = 9;
 
+    private const string DamagedName = "?";
+
     /// <summary>Creates a slot.</summary>
     /// <exception cref="ArgumentException">A condition is missing or a value is out of range.</exception>
     public FluidRuleSlot(int slotId, IEnumerable<FluidCondition> conditions, string partitionName,
@@ -50,6 +52,15 @@ public sealed class FluidRuleSlot
         CustomRgb = customRgb;
     }
 
+    private FluidRuleSlot(int slotId, IReadOnlyList<string> damagedLines)
+        : this(slotId, Array.Empty<FluidCondition>(), DamagedName) => DamagedLines = damagedLines;
+
+    /// <summary>
+    /// Stands in for a slot whose saved rule cannot be read. It takes no liquid, its bucket can still be emptied, and
+    /// its saved lines are written back unchanged until the player gives it new conditions.
+    /// </summary>
+    internal static FluidRuleSlot Damaged(int slotId, IEnumerable<string> lines) => new(slotId, lines.ToArray());
+
     /// <summary>Creates a slot from a sample: one presence condition per liquid the sample holds.</summary>
     public static FluidRuleSlot FromSample(int slotId, FluidMixture sample, string partitionName)
     {
@@ -58,6 +69,12 @@ public sealed class FluidRuleSlot
         return new FluidRuleSlot(slotId, sample.Keys.Select(key => new FluidCondition(key, PartitionOperator.Contains)),
             partitionName);
     }
+
+    /// <summary>Gets whether the saved rule could not be read, so the slot takes no liquid.</summary>
+    public bool IsDamaged => DamagedLines != null;
+
+    /// <summary>Gets the unreadable saved lines of a damaged slot, or null.</summary>
+    internal IReadOnlyList<string>? DamagedLines { get; }
 
     /// <summary>Gets the stable slot id.</summary>
     public int SlotId { get; }
@@ -97,19 +114,19 @@ public sealed class FluidRuleSlot
     /// <summary>Gets the name to show when the bucket is empty or automatic names are off.</summary>
     public string ManualName => TerminalName ?? PartitionName;
 
-    /// <summary>Gets this slot with new conditions.</summary>
+    /// <summary>Gets this slot with new conditions, which also replaces a rule that could not be read.</summary>
     public FluidRuleSlot WithConditions(IEnumerable<FluidCondition> conditions) => new(SlotId, conditions, PartitionName,
         TerminalName, AutoNameEnabled, AutoNameMax, ColorMode, CustomRgb);
 
-    /// <summary>Gets this slot with new names.</summary>
-    public FluidRuleSlot WithNames(string partitionName, string? terminalName) => new(SlotId, Conditions,
+    /// <summary>Gets this slot with new names. A damaged slot changes only through new conditions.</summary>
+    public FluidRuleSlot WithNames(string partitionName, string? terminalName) => IsDamaged ? this : new(SlotId, Conditions,
         partitionName, terminalName, AutoNameEnabled, AutoNameMax, ColorMode, CustomRgb);
 
     /// <summary>Gets this slot with new automatic name settings.</summary>
-    public FluidRuleSlot WithAutoName(bool enabled, int max) => new(SlotId, Conditions, PartitionName,
+    public FluidRuleSlot WithAutoName(bool enabled, int max) => IsDamaged ? this : new(SlotId, Conditions, PartitionName,
         TerminalName, enabled, max, ColorMode, CustomRgb);
 
     /// <summary>Gets this slot with a new color setting.</summary>
-    public FluidRuleSlot WithColor(FluidColorMode mode, int? customRgb) => new(SlotId, Conditions,
+    public FluidRuleSlot WithColor(FluidColorMode mode, int? customRgb) => IsDamaged ? this : new(SlotId, Conditions,
         PartitionName, TerminalName, AutoNameEnabled, AutoNameMax, mode, mode == FluidColorMode.Custom ? customRgb : null);
 }

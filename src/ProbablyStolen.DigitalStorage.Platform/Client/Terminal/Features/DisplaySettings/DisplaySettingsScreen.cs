@@ -23,7 +23,6 @@ internal sealed class DisplaySettingsScreen : SubScreen
     /// <inheritdoc />
     public override string ScreenId => DisplaySettingsFeature.ScreenId;
 
-    internal override float MinimumContentWidth => 384f;
     internal override bool FitsContentHeight => true;
 
     internal override SubScreen CreateLayoutPage() => new DisplaySettingsScreen(Window);
@@ -32,7 +31,7 @@ internal sealed class DisplaySettingsScreen : SubScreen
     {
         var text = Window.Text;
         var slots = Window.Metrics;
-        var width = MinimumContentWidth;
+        const float width = 384f;
         var service = Window.UiMetricsService;
         MachinerySection.BeginPanel(builder, text.Get("display_settings_slot_size"), width);
         AddChoices(builder, DisplaySettingsFeature.Sizes, slots.RequestedTier, width,

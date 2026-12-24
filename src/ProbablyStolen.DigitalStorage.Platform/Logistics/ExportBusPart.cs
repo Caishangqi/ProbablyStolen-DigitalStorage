@@ -3,15 +3,17 @@ using System.Collections.Generic;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
+using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 using ProbablyStolen.DigitalStorage.Platform.Content;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Logistics;
 
 /// <summary>
-/// An export bus: each slot sends the network items its whitelist names into its target grid. A run spends at most one
-/// batch of root items over all its slots, visiting slots and list entries in the bus's scheduling order. A slot runs
-/// again when its target loses items or, if it was waiting for items, when the network's contents change.
+/// An export bus: each slot sends the items its whitelist names into its target grid, or the liquid its rules name into
+/// a linked container. A run spends at most one batch over all its slots, visiting slots and rules in the bus's
+/// scheduling order. A slot runs again when its target loses items or liquid or, if it was waiting for them, when the
+/// network's contents change.
 /// </summary>
 internal sealed class ExportBusPart : IOBusPart
 {
@@ -21,12 +23,18 @@ internal sealed class ExportBusPart : IOBusPart
     private const int NightBatchSize = 64;
 
     private readonly GridExportStrategy _strategy;
+    private readonly IFluidBusStrategy _fluids;
     private readonly BusScheduleCursor _cursor = new();
+    private readonly BusScheduleCursor _fluidCursor = new();
     private readonly Random _random = new();
 
-    internal ExportBusPart(GameItem bus, BusTickManagerService service, BusConfigCache configs, GridExportStrategy strategy)
-        : base(bus, IOBusDefinition.Export, service, configs) =>
+    internal ExportBusPart(GameItem bus, BusTickManagerService service, BusConfigCache configs, GridExportStrategy strategy,
+        IFluidBusStrategy fluids)
+        : base(bus, IOBusDefinition.Export, service, configs)
+    {
         _strategy = strategy ?? throw new ArgumentNullException(nameof(strategy));
+        _fluids = fluids ?? throw new ArgumentNullException(nameof(fluids));
+    }
 
     /// <summary>
     /// Gets the callbacks of items leaving the target or part of a stack being taken, which is how machines use up
@@ -38,8 +46,10 @@ internal sealed class ExportBusPart : IOBusPart
     internal override BusWorkOutcome DoBusWork(IReadOnlyList<int> slots, Func<bool> hasTime,
         IReadOnlyDictionary<int, BusCountWake>? countSources = null)
     {
-        var run = Run(slots, Service.GetExportBusDayBatchSize(), countSources);
-        return new BusWorkOutcome(run?.DidWork == true, run?.HasMore == true ? slots : Array.Empty<int>());
+        var faulted = new HashSet<int>();
+        var run = Run(slots, Service.GetExportBusDayBatchSize(), countSources, faulted);
+        return new BusWorkOutcome(run?.DidWork == true,
+            run?.HasMore == true ? slots.Where(slot => !faulted.Contains(slot)).ToArray() : Array.Empty<int>());
     }
 
     /// <inheritdoc />
@@ -56,7 +66,8 @@ internal sealed class ExportBusPart : IOBusPart
 
         // Each run sends at least one root or reports no work, so the loop ends.
         var moved = false;
-        while (Run(slots, NightBatchSize, countSources) is { } run)
+        var faulted = new HashSet<int>();
+        while (Run(slots, NightBatchSize, countSources, faulted) is { } run)
         {
             if (!run.DidWork)
             {
@@ -70,14 +81,14 @@ internal sealed class ExportBusPart : IOBusPart
     }
 
     /// <summary>Wakes the slots that were waiting for the network to have their items.</summary>
-    internal override void OnNetworkChanged() => WakeWaitingSlots(stockAdded: false);
+    internal override void OnNetworkChanged(BusSlotContent? content) => WakeWaitingSlots(content, stockAdded: false);
 
     /// <summary>New stock may contain a key that fits, even after a different key ran out of room.</summary>
-    internal void OnStockAdded() => WakeWaitingSlots(stockAdded: true);
+    internal void OnStockAdded() => WakeWaitingSlots(BusSlotContent.Items, stockAdded: true);
 
-    private void WakeWaitingSlots(bool stockAdded)
+    private void WakeWaitingSlots(BusSlotContent? content, bool stockAdded)
     {
-        foreach (var (ordinal, result) in LatestResults)
+        foreach (var (ordinal, result) in LatestResults(content))
             if (result.Wait == BusWait.Items || (stockAdded && result.Wait == BusWait.Room)) Service.MarkDirty(this, ordinal);
     }
 
@@ -86,17 +97,38 @@ internal sealed class ExportBusPart : IOBusPart
     {
         base.OnLayoutChanged();
         _cursor.Reset();
+        _fluidCursor.Reset();
     }
 
-    private ExportBusRun? Run(IReadOnlyList<int> ordinals, int budget, IReadOnlyDictionary<int, BusCountWake>? countSources)
+    // A fluid move that could not be confirmed must not repeat on its own, so its slot joins faulted and is left out of
+    // the following runs of the same frame or night window.
+    private ExportBusRun? Run(IReadOnlyList<int> ordinals, int budget,
+        IReadOnlyDictionary<int, BusCountWake>? countSources, ISet<int> faulted)
     {
         if (!TryReadWorkConfig(out var config, out var tags)) return null;
         var inputs = new List<ExportSlotInput>();
         var policies = QuantityPolicies;
         var targets = new Dictionary<int, GameInventory>();
+        var fluids = new List<FluidExportTarget>();
+        var fluidSlots = new Dictionary<int, (BusSlotConfig Slot, GameItem Container)>();
         foreach (var ordinal in ordinals.Distinct().OrderBy(ordinal => ordinal))
         {
-            if (!config.TryGet(ordinal, out var stored)) continue;
+            if (!config.TryGet(ordinal, out var stored) || faulted.Contains(ordinal)) continue;
+            if (stored.Content == BusSlotContent.Fluids)
+            {
+                var rules = new BusFluidFilter(Kind, stored);
+                if (!TryResolveSlot(ordinal, out var fluidSlot, out var target, watchTarget: !rules.IsEmpty) || rules.IsEmpty) continue;
+                if (Service.Resolver.FindContainer(fluidSlot.Target!.Value, target) is not { } container)
+                {
+                    Record(ordinal, BusRunResult.Nothing, BusSlotContent.Fluids);
+                    continue;
+                }
+
+                fluids.Add(new FluidExportTarget(ordinal, rules, container));
+                fluidSlots.Add(ordinal, (fluidSlot, container));
+                continue;
+            }
+
             var filter = Configs.Filter(Bus, stored);
             if (!TryResolveSlot(ordinal, out var slot, out var grid, watchTarget: !filter.IsEmpty,
                     countSource: countSources?.GetValueOrDefault(ordinal).Grid) || filter.IsEmpty) continue;
@@ -106,10 +138,37 @@ internal sealed class ExportBusPart : IOBusPart
 
         bool ConfigIsCurrent() => RunConfigIsCurrent(tags);
 
-        if (!ConfigIsCurrent() || inputs.Count == 0) return null;
-        var run = _strategy.Run(Bus, inputs, targets, config.Scheduling, _cursor, _random, Latch, budget, ConfigIsCurrent);
-        if (!ConfigIsCurrent()) return new ExportBusRun(run.Results, run.DidWork, false);
-        foreach (var (ordinal, result) in run.Results) Record(ordinal, result);
-        return run;
+        if (!ConfigIsCurrent() || inputs.Count == 0 && fluids.Count == 0) return null;
+        var results = new Dictionary<int, BusRunResult>();
+        var didWork = false;
+        var hasMore = false;
+        if (inputs.Count > 0)
+        {
+            var run = _strategy.Run(Bus, inputs, targets, config.Scheduling, _cursor, _random, Latch, budget, ConfigIsCurrent);
+            didWork = run.DidWork;
+            hasMore = run.HasMore;
+            foreach (var (ordinal, result) in run.Results)
+            {
+                results[ordinal] = result;
+                if (ConfigIsCurrent()) Record(ordinal, result);
+            }
+        }
+
+        if (fluids.Count > 0 && ConfigIsCurrent())
+        {
+            using var running = Service.Scope.Enter(Kind);
+            var run = _fluids.Export(Bus, fluids, policies, config.Scheduling, _fluidCursor, _random, Latch,
+                ordinal => ConfigIsCurrent() && LinksContainer(fluidSlots[ordinal].Slot, fluidSlots[ordinal].Container));
+            didWork |= run.DidWork;
+            hasMore |= run.HasMore;
+            foreach (var (ordinal, result) in run.Results)
+            {
+                results[ordinal] = result;
+                if (result.Wait == BusWait.Fault) faulted.Add(ordinal);
+                if (ConfigIsCurrent()) Record(ordinal, result, BusSlotContent.Fluids);
+            }
+        }
+
+        return new ExportBusRun(results, didWork, hasMore && ConfigIsCurrent());
     }
 }

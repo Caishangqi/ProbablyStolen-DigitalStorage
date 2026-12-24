@@ -11,6 +11,7 @@ using ProbablyStolen.DigitalStorage.Common.Application.Events;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Diagnostics;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
+using ProbablyStolen.DigitalStorage.Common.Tests.Bus;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus.Quantity;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 using ProbablyStolen.DigitalStorage.Platform.Content;
@@ -61,8 +62,8 @@ public sealed class BusTickManagerServiceTests
             var saved = part.ReadConfig().Config;
             Assert.That(saved.TryGet(copyRule ? 0 : 1, out var slot), Is.True);
             Assert.That(slot.ItemRules.Select(rule => rule.RuleId), Does.Contain("copy"));
-            Assert.That(quantities.Read(part.Bus).Config, Is.EqualTo(original.CopyRules(new[] { ("apple", "copy") })));
-            Assert.That(writes, Is.EqualTo(new[] { AdvancedLogisticsConfigStore.Tag, ImportBusTagFormat.Instance.DataTag }));
+            Assert.That(quantities.Read(part.Bus), Is.EqualTo(original.CopyRules(new[] { ("apple", "copy") })));
+            Assert.That(writes, Is.EqualTo(new[] { AdvancedLogisticsConfigStore.Tag, ImportBusTagFormat.Instance.RecordsTag }));
             return;
         }
 
@@ -71,9 +72,9 @@ public sealed class BusTickManagerServiceTests
         Assert.That(draft.List!.Rules.Select(rule => rule.RuleId), Is.EqualTo(new[] { "apple" }));
         part.ReadConfig(out var actual);
         Assert.That(actual, Is.EqualTo(tags));
-        Assert.That(quantities.Read(part.Bus).Config, Is.EqualTo(original));
+        Assert.That(quantities.Read(part.Bus), Is.EqualTo(original));
         Assert.That(writes, Is.EqualTo(failedWrite == 1 ? new[] { AdvancedLogisticsConfigStore.Tag } :
-            new[] { AdvancedLogisticsConfigStore.Tag, ImportBusTagFormat.Instance.DataTag, AdvancedLogisticsConfigStore.Tag }));
+            new[] { AdvancedLogisticsConfigStore.Tag, ImportBusTagFormat.Instance.RecordsTag, AdvancedLogisticsConfigStore.Tag }));
     }
 
     [TestCase(false)]
@@ -176,7 +177,7 @@ public sealed class BusTickManagerServiceTests
             })
         });
         var format = ImportBusTagFormat.Instance;
-        part.Bus.ModifyTag(format.DataTag, tag => tag.SetString(format.Encode(BusConfig.Of(new[] { slot }))).Enable());
+        part.Bus.ModifyTag(format.RecordsTag, tag => tag.SetString(format.Encode(BusConfig.Of(new[] { slot }))).Enable());
         var medicine = new GameItem("medicine") { uniqueId = 100, RemovalProbe = () => true, CanonicalIdentity = Identity(true) };
         source.Place(medicine);
         buses.MarkAll(part.Bus);
@@ -737,7 +738,8 @@ public sealed class BusTickManagerServiceTests
     }
 
     private static BusTickManagerService Create(IoPortTransferFixture fixture, BusTargetResolver targets,
-        List<string>? logs = null, LogVerbosity level = LogVerbosity.Warning, Func<int>? readExportBusDayBatchSize = null)
+        List<string>? logs = null, LogVerbosity level = LogVerbosity.Warning, Func<int>? readExportBusDayBatchSize = null,
+        IFluidBusStrategy? fluids = null)
     {
         var categories = new LogCategories();
         var category = categories.Register("log_bus_test", null, "bus test", LogVerbosity.Warning, true);
@@ -746,7 +748,7 @@ public sealed class BusTickManagerServiceTests
             _ => new LogCategorySettings(true, level), (_, line) => { if (logs == null) Assert.Fail(line); else logs.Add(line); });
         return new BusTickManagerService(new GridNetworkPowerCoordinator { Storage = fixture.Storage }, fixture.Scanner, targets,
             BuiltinBusLayouts.Create(), new CategoryLog(logger, category), fixture.NetworkEvents, fixture.Events,
-            TimeSpan.FromMinutes(1), readExportBusDayBatchSize);
+            fluids ?? new FakeFluidBusStrategy(), TimeSpan.FromMinutes(1), readExportBusDayBatchSize);
     }
 
     private static BusTargetResolver CreateTargets() => new(new ModText(), () => 0);
@@ -792,14 +794,14 @@ public sealed class BusTickManagerServiceTests
         Assert.That(native.Targets[0], Is.EqualTo(BusTargetStatus.Connected));
     }
 
-    [TestCase(IOBusKind.Import, "v1", "v5\nS\tD")]
-    [TestCase(IOBusKind.Import, "v2", "v5\nS\tD")]
-    [TestCase(IOBusKind.Import, "v3", "v5\nS\tD")]
-    [TestCase(IOBusKind.Import, null, "v5\nS\tD")]
-    [TestCase(IOBusKind.Import, "v5\nS\tX", "v5\nS\tD")]
-    [TestCase(IOBusKind.Export, "e9\nprivate content", "e2\nS\tD")]
-    [TestCase(IOBusKind.Export, "e2\nS\tD\nbroken", "e2\nS\tD")]
-    public void RecoveryClearsRuntimeStateAndWritesOnlyMainTagAfterDecoding(IOBusKind kind, string? invalid, string current)
+    [TestCase(IOBusKind.Import, "v1")]
+    [TestCase(IOBusKind.Import, "v2")]
+    [TestCase(IOBusKind.Import, "v3")]
+    [TestCase(IOBusKind.Import, null)]
+    [TestCase(IOBusKind.Import, "v5\nS\tX")]
+    [TestCase(IOBusKind.Export, "e9\nprivate content")]
+    [TestCase(IOBusKind.Export, "e2\nS\tD\nbroken")]
+    public void RecoveryClearsRuntimeStateAndWritesOnlyMainTagAfterDecoding(IOBusKind kind, string? invalid)
     {
         using var fixture = new IoPortTransferFixture();
         var targets = CreateTargets();
@@ -817,8 +819,9 @@ public sealed class BusTickManagerServiceTests
         Assert.That(buses.Links.LinkedTo(key, kind), Is.Not.Empty);
         var unrelated = part.Bus.state.GetTag("unrelated").SetString("preserved").Enable();
         if (format.SchemaTag is { } schema) part.Bus.state.GetTag(schema).SetInt(3).Enable();
-        if (invalid == null) part.Bus.state.dict.Remove(format.DataTag);
-        else part.Bus.state.GetTag(format.DataTag).SetString(invalid).Enable();
+        // Without its text the schema tag alone marks an import bus of an earlier version.
+        if (invalid == null) part.Bus.state.dict.Remove(format.RecordsTag);
+        else SetPrevious(part, format, invalid);
         var writes = new List<string>();
         part.Bus.BeforeTagWrite = writes.Add;
         var notifications = 0;
@@ -837,8 +840,10 @@ public sealed class BusTickManagerServiceTests
 
         buses.OnFrame();
 
-        Assert.That(writes, Is.EqualTo(new[] { format.DataTag }));
-        Assert.That(part.Bus.state.GetTag(format.DataTag).GetString(), Is.EqualTo(current));
+        Assert.That(writes, Is.EqualTo(new[] { format.RecordsTag }));
+        Assert.That(part.Bus.state.GetTag(format.RecordsTag).GetString(), Is.EqualTo(format.Encode(BusConfig.Empty)));
+        if (invalid != null)
+            Assert.That(part.Bus.state.GetTag(format.DataTag).GetString(), Is.EqualTo(invalid), "an earlier version's tag is never written");
         Assert.That(unrelated.GetString(), Is.EqualTo("preserved"));
         if (format.SchemaTag is { } legacy) Assert.That(part.Bus.state.GetTag(legacy).GetInt(), Is.EqualTo(3));
         Assert.That(part.Targets, Is.Empty);
@@ -847,7 +852,7 @@ public sealed class BusTickManagerServiceTests
         Assert.That(buses.Links.LinkedTo(key, kind), Is.Empty);
         Assert.That(notifications, Is.EqualTo(1));
         Assert.That(logs, Has.Exactly(1).Matches<string>(line => line.Contains("WARNING", StringComparison.OrdinalIgnoreCase) &&
-            line.Contains("bus_config_recovered") && line.Contains(current.Substring(0, 2)) && line.Contains("instance 50")));
+            line.Contains("bus_config_recovered") && line.Contains("instance 50")));
         Assert.That(logs.Single(), Does.Not.Contain("private content"));
 
         part.ReadConfig(out var tags);
@@ -867,7 +872,7 @@ public sealed class BusTickManagerServiceTests
         using var buses = Create(fixture, targets, logs);
         var format = ImportBusTagFormat.Instance;
         var part = Attach(buses, targets, fixture, IOBusDefinition.Import, 50, new GameGridInventory(), null);
-        part.Bus.state.GetTag(format.DataTag).SetString("private corrupt text");
+        SetPrevious(part, format, "private corrupt text");
         var attempts = 0;
         part.Bus.BeforeTagWrite = _ => { attempts++; throw new InvalidOperationException("private write exception"); };
         part.ReadConfig();
@@ -899,8 +904,8 @@ public sealed class BusTickManagerServiceTests
         var logs = new List<string>();
         using var buses = Create(fixture, targets, logs);
         var part = Attach(buses, targets, fixture, IOBusDefinition.Import, 50, new GameGridInventory(), null);
-        var tag = part.Bus.state.GetTag(ImportBusTagFormat.Instance.DataTag);
-        tag.SetString("v9");
+        var format = ImportBusTagFormat.Instance;
+        var tag = SetPrevious(part, format, "v9");
         part.ReadConfig();
         var latest = newerIsValid ? "v4" : "v5\nS\tX";
         tag.SetString(latest);
@@ -909,7 +914,8 @@ public sealed class BusTickManagerServiceTests
         buses.OnFrame();
 
         Assert.That(part.Bus.TagWrites - before, Is.EqualTo(newerIsValid ? 0 : 1));
-        Assert.That(tag.GetString(), Is.EqualTo(newerIsValid ? latest : "v5\nS\tD"));
+        Assert.That(tag.GetString(), Is.EqualTo(latest));
+        Assert.That(BusNativeState.ReadTags(part.Bus, format).HasRecords, Is.EqualTo(!newerIsValid));
         Assert.That(logs.Count, Is.EqualTo(newerIsValid ? 0 : 1));
         if (!newerIsValid) Assert.That(logs[0], Does.Contain(nameof(BusConfigFailure.MalformedLine)));
     }
@@ -924,8 +930,8 @@ public sealed class BusTickManagerServiceTests
         var part = Attach(buses, targets, fixture, IOBusDefinition.Import, 50, source, fixture.AddTerminal(), "apple");
         var format = ImportBusTagFormat.Instance;
         var slot = part.ReadConfig().Config.Slots.Single().With(ordinal: 7);
-        var latest = format.Encode(BusConfig.Of(new[] { slot }));
-        var tag = part.Bus.state.GetTag(format.DataTag).SetString("invalid");
+        var latest = LegacyBusText.Import(BusConfig.Of(new[] { slot }));
+        var tag = SetPrevious(part, format, "invalid");
         part.ReadConfig();
         var reads = 0;
         tag.ReadString = () =>
@@ -962,7 +968,7 @@ public sealed class BusTickManagerServiceTests
         var pending = Enumerable.Range(0, cap + 1).Select(index =>
         {
             var part = Attach(buses, targets, fixture, IOBusDefinition.Import, 50 + index, new GameGridInventory(), null);
-            var tag = part.Bus.state.GetTag(format.DataTag).SetString("invalid");
+            var tag = SetPrevious(part, format, "invalid");
             tag.ReadString = () => { reads[index]++; return tag.valueString; };
             part.Bus.BeforeTagWrite = _ => writes.Add(index);
             return part;
@@ -1019,7 +1025,7 @@ public sealed class BusTickManagerServiceTests
         Assert.That(part.Results, Is.Empty);
         Assert.That(grid.childItems.Contains(apple), Is.EqualTo(import));
 
-        WriteTags(tags.Data!);
+        WriteTags(tags.Records!);
         buses.OnFrame();
         Assert.That(part.Results[0].MovedUnits, Is.EqualTo(1));
         Assert.That(grid.childItems.Contains(apple), Is.EqualTo(!import));
@@ -1027,7 +1033,7 @@ public sealed class BusTickManagerServiceTests
 
         void WriteTags(string text)
         {
-            part.Bus.ModifyTag(format.DataTag, tag => tag.SetString(text).Enable());
+            part.Bus.ModifyTag(format.RecordsTag, tag => tag.SetString(text).Enable());
             NativeItemTagHooks.TagWritten(part.Bus);
         }
     }
@@ -1230,7 +1236,7 @@ public sealed class BusTickManagerServiceTests
         void Replace()
         {
             oldAttempts++;
-            part.Bus.ModifyTag(format.DataTag, tag => tag.SetString(replacement).Enable());
+            part.Bus.ModifyTag(format.RecordsTag, tag => tag.SetString(replacement).Enable());
             NativeItemTagHooks.TagWritten(part.Bus);
             NativeItemTagHooks.TagWritten(part.Bus);
         }
@@ -1301,8 +1307,8 @@ public sealed class BusTickManagerServiceTests
         var terminal = fixture.AddTerminal();
         var import = kind == IOBusKind.Import;
         var part = Attach(buses, targets, fixture, import ? IOBusDefinition.Import : IOBusDefinition.Export, 50, grid, terminal, "apple");
-        var tag = import ? ImportBusTagFormat.Instance.DataTag : ExportBusTagFormat.Instance.DataTag;
-        void Corrupt() => part.Bus.state.GetTag(tag).SetString("invalid");
+        IBusTagFormat format = import ? ImportBusTagFormat.Instance : ExportBusTagFormat.Instance;
+        void Corrupt() => SetPrevious(part, format, "invalid");
         GameItem first;
         GameItem second;
         if (import)
@@ -1332,6 +1338,13 @@ public sealed class BusTickManagerServiceTests
         Assert.That(part.Results, Is.Empty);
     }
 
+    // Leaves the bus as a version before the records tag saved it.
+    private static TagState SetPrevious(IOBusPart part, IBusTagFormat format, string text)
+    {
+        part.Bus.state.dict.Remove(format.RecordsTag);
+        return part.Bus.state.GetTag(format.DataTag).SetString(text).Enable();
+    }
+
     private sealed class ProtectedGrid : GameGridInventory { }
     private sealed class DerivedGrid : GameGridInventory { }
 
@@ -1352,7 +1365,7 @@ public sealed class BusTickManagerServiceTests
         var rules = itemIds.Select((item, position) => PartitionRule.ForSample(item, position, new ItemKey(item)));
         var slot = BusSlotConfig.New(0).With(target: target, itemRules: rules);
         var format = definition.Kind == IOBusKind.Import ? (IBusTagFormat)ImportBusTagFormat.Instance : ExportBusTagFormat.Instance;
-        bus.ModifyTag(format.DataTag, tag => tag.SetString(format.Encode(BusConfig.Of(new[] { slot }))).Enable());
+        bus.ModifyTag(format.RecordsTag, tag => tag.SetString(format.Encode(BusConfig.Of(new[] { slot }))).Enable());
         SaveManager.IsDecoding = true;
         try { buses.Attach(bus, definition); }
         finally { SaveManager.IsDecoding = false; }

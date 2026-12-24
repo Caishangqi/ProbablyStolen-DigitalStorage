@@ -30,7 +30,9 @@ namespace ProbablyStolen.DigitalStorage.Platform.Logistics
         }
 
         internal void RegisterInventory(GameInventory? grid) { }
-        internal int CountNamedOwnerless(string identifier) => throw new InvalidOperationException("unexpected named inventory scan");
+        internal Func<string, int>? NamedOwnerless { get; set; }
+        internal int CountNamedOwnerless(string identifier) =>
+            (NamedOwnerless ?? throw new InvalidOperationException("unexpected named inventory scan"))(identifier);
         internal BusTargetKey GetOrAssignSessionKey(GameInventory grid) => throw new InvalidOperationException("unexpected session key");
         internal bool TryResolveSession(string? token, long id, out GameInventory? grid, out BusTargetLoss loss) =>
             throw new InvalidOperationException("unexpected session key");

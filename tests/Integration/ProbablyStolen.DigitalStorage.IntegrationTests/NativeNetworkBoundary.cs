@@ -150,7 +150,7 @@ public class GameItem : GraphNodeStorage
     internal GameSlotInventory? BatterySlot = null;
     internal Action? AfterPowerDraw = null;
     internal Action<GameItem, GameInventory>? onOneSecondItemFunc = null;
-    internal Action<GameItem, GameInventory, object?>? onSlotAddItemFunc = (_, _, _) => { };
+    internal Action<GameItem, GameInventory, SlotMarker?>? onSlotAddItemFunc = (_, _, _) => { };
     internal Action<GameItem, GameInventory, object?>? onSlotRemoveItemFunc;
     internal string name = string.Empty;
     internal string identifierName = string.Empty;

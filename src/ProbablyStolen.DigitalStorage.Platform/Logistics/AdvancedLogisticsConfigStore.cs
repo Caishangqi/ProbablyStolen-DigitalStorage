@@ -6,12 +6,14 @@ namespace ProbablyStolen.DigitalStorage.Platform.Logistics;
 
 /// <summary>
 /// Reads and writes the quantity limits stored on a bus. The tag is part of the native <c>itemState</c>, so the save
-/// graph keeps it with the bus, including while the module is removed. A write is accepted only when the tag reads back
-/// as the requested limits; unreadable text is kept as it is and never overwritten.
+/// graph keeps it with the bus, including while the module is removed. Limits saved by versions up to 1.4.7 are read from
+/// their own tag until this version writes, and that tag is never changed. A write is accepted only when the tag reads
+/// back as the requested limits.
 /// </summary>
 internal sealed class AdvancedLogisticsConfigStore
 {
-    internal const string Tag = "digital_storage.advanced_logistics.data";
+    internal const string Tag = "digital_storage.advanced_logistics.records";
+    internal const string PreviousTag = "digital_storage.advanced_logistics.data";
 
     private readonly ConditionalWeakTable<GameItem, Cached> _cache = new();
     private readonly Action<GameItem> _changed;
@@ -21,15 +23,16 @@ internal sealed class AdvancedLogisticsConfigStore
         _changed = changed ?? throw new ArgumentNullException(nameof(changed));
 
     /// <summary>Reads a bus's limits; reading never rewrites the tag.</summary>
-    internal AdvancedLogisticsReadResult Read(GameItem bus)
+    internal AdvancedLogisticsConfig Read(GameItem bus)
     {
         if (bus == null) throw new ArgumentNullException(nameof(bus));
-        var text = ReadText(bus);
-        if (_cache.TryGetValue(bus, out var cached) && string.Equals(cached.Text, text, StringComparison.Ordinal))
-            return cached.Result;
-        var result = AdvancedLogisticsCodec.Decode(text);
-        _cache.AddOrUpdate(bus, new Cached(text, result));
-        return result;
+        var text = ReadText(bus, Tag);
+        var previous = text == null ? ReadText(bus, PreviousTag) : null;
+        if (_cache.TryGetValue(bus, out var cached) && string.Equals(cached.Text, text, StringComparison.Ordinal) &&
+            string.Equals(cached.Previous, previous, StringComparison.Ordinal)) return cached.Limits;
+        var limits = text != null ? AdvancedLogisticsCodec.Decode(text) : AdvancedLogisticsCodec.DecodePrevious(previous);
+        _cache.AddOrUpdate(bus, new Cached(text, previous, limits));
+        return limits;
     }
 
     /// <summary>Writes limits; false leaves the stored limits in effect.</summary>
@@ -38,42 +41,35 @@ internal sealed class AdvancedLogisticsConfigStore
         if (bus == null) throw new ArgumentNullException(nameof(bus));
         if (candidate == null) throw new ArgumentNullException(nameof(candidate));
         if (SaveManager.IsDecoding) return false;
-        var current = Read(bus);
-        if (current.Status == AdvancedLogisticsReadStatus.Unreadable) return false;
-        if (candidate.Equals(current.Config)) return true;
-
-        string? text;
-        try { text = AdvancedLogisticsCodec.Encode(candidate); }
-        catch (ArgumentException) { return false; }
+        if (candidate.Equals(Read(bus))) return true;
 
         try
         {
-            // Limits without any node remove the tag, so a bus that never used the module carries no extra state.
-            if (text == null) bus.DisableTag(Tag);
-            else bus.ModifyTag(Tag, tag => tag.SetString(text).Enable(), skipValidate: true);
+            // The tag stays even without limits; removing it would bring back the limits of an earlier version.
+            var text = AdvancedLogisticsCodec.Encode(candidate);
+            bus.ModifyTag(Tag, tag => tag.SetString(text).Enable(), skipValidate: true);
         }
         catch (Exception)
         {
             return false;
         }
 
-        var read = Read(bus);
-        var stored = text == null
-            ? read.Status == AdvancedLogisticsReadStatus.Missing
-            : read.Status == AdvancedLogisticsReadStatus.Ok && candidate.Equals(read.Config);
-        if (stored) _changed(bus);
-        return stored;
+        if (!candidate.Equals(Read(bus))) return false;
+        _changed(bus);
+        return true;
     }
 
     // GetTag creates absent entries, so reading goes through the state dictionary.
-    private static string? ReadText(GameItem bus) =>
-        bus.state?.dict is { } tags && tags.TryGetValue(Tag, out var tag) && tag.IsEnabled() ? tag.GetString() : null;
+    private static string? ReadText(GameItem bus, string name) =>
+        bus.state?.dict is { } tags && tags.TryGetValue(name, out var tag) && tag.IsEnabled() ? tag.GetString() : null;
 
     private sealed class Cached
     {
-        internal Cached(string? text, AdvancedLogisticsReadResult result) => (Text, Result) = (text, result);
+        internal Cached(string? text, string? previous, AdvancedLogisticsConfig limits) =>
+            (Text, Previous, Limits) = (text, previous, limits);
 
         internal string? Text { get; }
-        internal AdvancedLogisticsReadResult Result { get; }
+        internal string? Previous { get; }
+        internal AdvancedLogisticsConfig Limits { get; }
     }
 }

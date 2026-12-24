@@ -1,145 +1,157 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Text;
+using System.Linq;
+using ProbablyStolen.DigitalStorage.Common.Domain.Records;
 
 namespace ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus.Quantity;
 
-/// <summary>The outcome of reading the quantity limits stored on a bus.</summary>
-public enum AdvancedLogisticsReadStatus
+/// <summary>A saved line of quantity limits that cannot be read, and the rule it names if that much is readable.</summary>
+internal sealed class UnreadLimits
 {
-    /// <summary>The text was read.</summary>
-    Ok,
+    internal UnreadLimits(string line, string? ruleId) => (Line, RuleId) = (line, ruleId);
 
-    /// <summary>No limits are stored.</summary>
-    Missing,
+    internal string Line { get; }
 
-    /// <summary>The text cannot be read; it stays as it is and every rule with limits moves nothing.</summary>
-    Unreadable,
-}
+    internal string? RuleId { get; }
 
-/// <summary>Stored quantity limits, or why they could not be read.</summary>
-public sealed class AdvancedLogisticsReadResult
-{
-    private AdvancedLogisticsReadResult(AdvancedLogisticsReadStatus status, AdvancedLogisticsConfig? config, string? reason)
+    // Version 0 is never written for readable limits, so the record keeps its rule blocked.
+    internal static UnreadLimits Lost(string ruleId) =>
+        new(LeafRecord.Of(AdvancedLogisticsCodec.OwnerOf(ruleId), "lost.limits", 0, string.Empty).Line, ruleId);
+
+    internal UnreadLimits ForRule(string ruleId)
     {
-        Status = status;
-        Config = config;
-        Reason = reason;
+        var record = LeafRecord.Parse(Line);
+        return new UnreadLimits(LeafRecord.Of(AdvancedLogisticsCodec.OwnerOf(ruleId), record.Kind, record.Version, record.Payload).Line, ruleId);
     }
-
-    /// <summary>Gets the status.</summary>
-    public AdvancedLogisticsReadStatus Status { get; }
-
-    /// <summary>Gets the limits, empty when missing, or null when unreadable.</summary>
-    public AdvancedLogisticsConfig? Config { get; }
-
-    /// <summary>Gets a short, data-free reason for diagnostics when unreadable.</summary>
-    public string? Reason { get; }
-
-    internal static AdvancedLogisticsReadResult Ok(AdvancedLogisticsConfig config) => new(AdvancedLogisticsReadStatus.Ok, config, null);
-
-    internal static AdvancedLogisticsReadResult Missing() => new(AdvancedLogisticsReadStatus.Missing, AdvancedLogisticsConfig.Empty, null);
-
-    internal static AdvancedLogisticsReadResult Unreadable(string reason) => new(AdvancedLogisticsReadStatus.Unreadable, null, reason);
 }
 
 /// <summary>
-/// Encodes the quantity limits of a bus as text: <c>v1</c>, then one line per rule with limits,
-/// <c>rule TAB ruleId TAB sourceFloor TAB targetCeiling TAB restockThreshold TAB transferChunk</c>, in rule
-/// identifier order. The rule id is Base64 of UTF-8. Each limit is <c>-</c> when not set, <c>?</c> while it waits for
-/// a number, or a number from 0 to 999 without leading zeros, so every accepted text encodes back to itself.
+/// Saves the quantity limits of a bus as one record per rule, owned by the Base64 of its identifier: <c>item.limits</c>
+/// or <c>fluid.limits</c>. The payload is source floor, target ceiling, restock threshold and, for items, transfer chunk,
+/// each <c>-</c> when not set, <c>?</c> while it waits for a number, or a number without leading zeros; fluid limits are
+/// microlitres followed by the units they are shown in, one per limit joined by commas. Reading always succeeds, and a
+/// record that cannot be read concerns only its rule.
 /// </summary>
 public static class AdvancedLogisticsCodec
 {
-    /// <summary>The longest text accepted.</summary>
-    public const int MaxLength = 16384;
-
-    private const string Version = "v1";
-    private const string RulePrefix = "rule";
+    private const string Header = "bus_limits";
+    private const string ItemKind = "item.limits";
+    private const string FluidKind = "fluid.limits";
+    private const int Version = 1;
+    private const string PreviousHeader = "v1";
+    private const string PreviousRulePrefix = "rule";
     private const string UnsetToken = "-";
     private const string PendingToken = "?";
-    private const int FieldCount = 2 + AdvancedLogisticsNode.KindCount;
-    private static readonly UTF8Encoding Utf8 = new(false, true);
 
-    /// <summary>Encodes limits; returns null when there are none, so the caller removes the tag.</summary>
-    /// <exception cref="ArgumentException">The text would exceed <see cref="MaxLength"/>.</exception>
-    public static string? Encode(AdvancedLogisticsConfig config)
+    /// <summary>Encodes limits; without any limit only the header is left.</summary>
+    public static string Encode(AdvancedLogisticsConfig config)
     {
         if (config == null) throw new ArgumentNullException(nameof(config));
-        if (config.Count == 0) return null;
-        var builder = new StringBuilder(Version);
-        foreach (var node in config.Nodes)
+        return LeafRecord.Join(Header, config.Nodes.Select(node =>
         {
-            builder.Append('\n').Append(RulePrefix).Append('\t').Append(Convert.ToBase64String(Utf8.GetBytes(node.RuleId)));
-            for (var kind = 0; kind < AdvancedLogisticsNode.KindCount; kind++)
-                builder.Append('\t').Append(Token(node.Get((QuantityKind)kind)));
-        }
-
-        if (builder.Length > MaxLength) throw new ArgumentException("The limits exceed the stored text length.", nameof(config));
-        return builder.ToString();
+            var kinds = Enumerable.Range(0, node.IsFluid ? AdvancedLogisticsNode.FluidKindCount : AdvancedLogisticsNode.KindCount);
+            var tokens = kinds.Select(kind => Token(node.Get((QuantityKind)kind)));
+            if (node.IsFluid)
+                tokens = tokens.Append(string.Join(",", kinds.Select(kind => UnitToken(node.UnitOf((QuantityKind)kind)!.Value))));
+            return LeafRecord.Of(OwnerOf(node.RuleId), node.IsFluid ? FluidKind : ItemKind, Version, string.Join("\t", tokens)).Line;
+        }).Concat(config.Unread.Select(line => line.Line)));
     }
 
-    /// <summary>Reads stored text; null or empty text means no limits.</summary>
-    public static AdvancedLogisticsReadResult Decode(string? text)
+    /// <summary>Reads saved text; null or empty text means no limits.</summary>
+    public static AdvancedLogisticsConfig Decode(string? text) => string.IsNullOrEmpty(text)
+        ? AdvancedLogisticsConfig.Empty
+        : Read(LeafRecord.Split(Header, text!));
+
+    /// <summary>
+    /// Reads the whole-text form saved before limits had records: <c>v1</c>, then
+    /// <c>rule TAB ruleId TAB four limits</c> per rule. Each line becomes a record, so damage stays with its rule here too.
+    /// </summary>
+    public static AdvancedLogisticsConfig DecodePrevious(string? text)
     {
-        if (string.IsNullOrEmpty(text)) return AdvancedLogisticsReadResult.Missing();
-        if (text!.Length > MaxLength) return AdvancedLogisticsReadResult.Unreadable("too_long");
-        var lines = text.Split('\n');
-        if (lines[0] != Version) return AdvancedLogisticsReadResult.Unreadable("unknown_version");
-        var nodes = new List<AdvancedLogisticsNode>(lines.Length - 1);
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        string? previous = null;
-        for (var index = 1; index < lines.Length; index++)
+        if (string.IsNullOrEmpty(text)) return AdvancedLogisticsConfig.Empty;
+        return Read(LeafRecord.Split(PreviousHeader, text!).Select(record =>
         {
-            var fields = lines[index].Split('\t');
-            if (fields.Length != FieldCount || fields[0] != RulePrefix || DecodeText(fields[1]) is not { Length: > 0 } ruleId)
-                return AdvancedLogisticsReadResult.Unreadable("malformed_line");
-            if (!seen.Add(ruleId)) return AdvancedLogisticsReadResult.Unreadable("duplicate_rule");
-            if (previous != null && string.CompareOrdinal(previous, ruleId) > 0)
-                return AdvancedLogisticsReadResult.Unreadable("unordered_rules");
-            previous = ruleId;
-            var limits = new QuantityLimit[AdvancedLogisticsNode.KindCount];
-            for (var kind = 0; kind < limits.Length; kind++)
-                if (!TryLimit(fields[2 + kind], out limits[kind])) return AdvancedLogisticsReadResult.Unreadable("bad_limit");
-            var node = new AdvancedLogisticsNode(ruleId, limits[0], limits[1], limits[2], limits[3]);
-            if (node.IsEmpty) return AdvancedLogisticsReadResult.Unreadable("empty_node");
-            nodes.Add(node);
+            var fields = record.Line.Split(new[] { '\t' }, 3);
+            return fields.Length == 3 && fields[0] == PreviousRulePrefix && RuleOf(fields[1]) != null
+                ? LeafRecord.Of(fields[1], ItemKind, Version, fields[2]) : LeafRecord.Parse(record.Line);
+        }));
+    }
+
+    internal static string OwnerOf(string ruleId) => LeafRecord.EncodeText(ruleId);
+
+    private static AdvancedLogisticsConfig Read(IEnumerable<LeafRecord> records)
+    {
+        var nodes = new List<AdvancedLogisticsNode>();
+        var unread = new List<UnreadLimits>();
+        foreach (var group in records.GroupBy(record => record.Owner == null ? null : RuleOf(record.Owner)))
+        {
+            var lines = group.ToArray();
+            // Two records for one rule contradict each other, so neither is used.
+            if (group.Key != null && lines.Length == 1 && ReadNode(group.Key, lines[0]) is { } node) nodes.Add(node);
+            else unread.AddRange(lines.Select(record => new UnreadLimits(record.Line, group.Key)));
         }
 
-        return nodes.Count == 0
-            ? AdvancedLogisticsReadResult.Unreadable("no_rules")
-            : AdvancedLogisticsReadResult.Ok(AdvancedLogisticsConfig.Of(nodes));
+        return AdvancedLogisticsConfig.Of(nodes, unread);
+    }
+
+    private static AdvancedLogisticsNode? ReadNode(string ruleId, LeafRecord record)
+    {
+        if (record.Version != Version || record.Kind != ItemKind && record.Kind != FluidKind) return null;
+        var fluid = record.Kind == FluidKind;
+        var fields = record.Payload.Split('\t');
+        var limits = new QuantityLimit[fluid ? AdvancedLogisticsNode.FluidKindCount : AdvancedLogisticsNode.KindCount];
+        if (fields.Length != limits.Length + (fluid ? 1 : 0)) return null;
+        for (var kind = 0; kind < limits.Length; kind++)
+            if (!TryLimit(fields[kind], fluid ? QuantityLimit.MaxVolume : QuantityLimit.Max, out limits[kind])) return null;
+        var node = fluid ? AdvancedLogisticsNode.ForFluid(ruleId, limits[0], limits[1], limits[2])
+            : new AdvancedLogisticsNode(ruleId, limits[0], limits[1], limits[2], limits[3]);
+        if (fluid)
+        {
+            var units = fields[limits.Length].Split(',');
+            if (units.Length != limits.Length) return null;
+            for (var kind = 0; kind < limits.Length; kind++)
+            {
+                if (!TryUnit(units[kind], out var unit)) return null;
+                node = node.With((QuantityKind)kind, unit);
+            }
+        }
+
+        return node.IsEmpty ? null : node;
     }
 
     private static string Token(QuantityLimit limit) =>
         limit.Value is { } value ? value.ToString(CultureInfo.InvariantCulture) : limit.IsPending ? PendingToken : UnsetToken;
 
-    private static bool TryLimit(string token, out QuantityLimit limit)
+    private static bool TryLimit(string token, long maximum, out QuantityLimit limit)
     {
-        limit = QuantityLimit.Unset;
-        switch (token)
-        {
-            case UnsetToken:
-                return true;
-            case PendingToken:
-                limit = QuantityLimit.Pending;
-                return true;
-        }
-
-        if (token.Length > 1 && token[0] == '0') return false;
-        return QuantityLimit.TryParse(token, out limit) && token.Trim().Length == token.Length;
+        limit = token == PendingToken ? QuantityLimit.Pending : QuantityLimit.Unset;
+        if (token is PendingToken or UnsetToken) return true;
+        if (!long.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out var value) || value > maximum ||
+            value.ToString(CultureInfo.InvariantCulture) != token) return false;
+        limit = QuantityLimit.OfVolume(value);
+        return true;
     }
 
-    private static string? DecodeText(string token)
+    private static string UnitToken(FluidVolumeUnit unit) => unit switch
     {
-        try
+        FluidVolumeUnit.Millilitre => "ml",
+        FluidVolumeUnit.Litre => "l",
+        FluidVolumeUnit.Microlitre => "ul",
+        _ => throw new ArgumentOutOfRangeException(nameof(unit)),
+    };
+
+    private static bool TryUnit(string token, out FluidVolumeUnit unit)
+    {
+        unit = token switch
         {
-            return Utf8.GetString(Convert.FromBase64String(token));
-        }
-        catch (Exception error) when (error is FormatException or ArgumentException)
-        {
-            return null;
-        }
+            "l" => FluidVolumeUnit.Litre,
+            "ul" => FluidVolumeUnit.Microlitre,
+            _ => FluidVolumeUnit.Millilitre,
+        };
+        return token is "ml" or "l" or "ul";
     }
+
+    private static string? RuleOf(string owner) =>
+        owner != "-" && LeafRecord.TryDecodeText(owner, out var ruleId) && !string.IsNullOrEmpty(ruleId) ? ruleId : null;
 }

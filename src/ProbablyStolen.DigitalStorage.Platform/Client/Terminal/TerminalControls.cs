@@ -1,3 +1,4 @@
+using TMPro;
 using UnityEngine;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
@@ -25,6 +26,17 @@ internal static class TerminalControls
         var needed = label == null ? maxWidth
             : Mathf.Ceil(label.GetPreferredValues(label.text).x + label.margin.x + label.margin.z) + 2 * LabelPad;
         SetSize(button, Mathf.Min(maxWidth, needed), height);
+    }
+
+    /// <summary>
+    /// Wraps a line of text at <paramref name="width"/>. Text left at its own length widens the page it is on, which
+    /// takes its width from its widest child.
+    /// </summary>
+    internal static void Wrap(UiText label, float width)
+    {
+        label.Text.enableWordWrapping = true;
+        label.Text.overflowMode = TextOverflowModes.Overflow;
+        Widgets.RuleCardWidgets.FixWidth(label.Root, width);
     }
 
     /// <summary>

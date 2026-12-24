@@ -33,7 +33,7 @@ public sealed class QuantityRuleEditorTests
         Assert.That(editor.Node.Get(QuantityKind.TargetCeiling).IsPending, Is.True);
         Assert.That(editor.Issue, Is.EqualTo(QuantityIssue.Pending));
         Assert.That(editor.IsMarked(QuantityKind.TargetCeiling), Is.True);
-        Assert.That(QuantityRuleEditor.TextOf(editor.Node.Get(QuantityKind.TargetCeiling)), Is.Empty);
+        Assert.That(editor.TextOf(QuantityKind.TargetCeiling), Is.Empty);
     }
 
     [Test]

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
+using ProbablyStolen.DigitalStorage.Platform.Behaviors;
 using ProbablyStolen.DigitalStorage.Platform.Integration;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
 
@@ -19,11 +20,14 @@ internal sealed class BusTargetResolver
 
     private readonly ModText _text;
     private readonly InventoryPolicies? _sources;
+    private readonly IContainerItemStrategy? _containers;
 
-    internal BusTargetResolver(ModText text, Func<int> frame, InventoryPolicies? sources = null)
+    internal BusTargetResolver(ModText text, Func<int> frame, InventoryPolicies? sources = null,
+        IContainerItemStrategy? containers = null)
     {
         _text = text ?? throw new ArgumentNullException(nameof(text));
         _sources = sources;
+        _containers = containers;
         Registry = new LiveInventoryRegistry(frame ?? throw new ArgumentNullException(nameof(frame)));
     }
 
@@ -96,6 +100,59 @@ internal sealed class BusTargetResolver
         return true;
     }
 
+    /// <summary>
+    /// Decides what a drop links. A machine slot holding a usable liquid container moves liquid, and goes on with
+    /// whichever container is put there later; without one it moves items. A liquid container lying in an ordinary grid
+    /// is linked itself, and anything else links the whole grid for items.
+    /// </summary>
+    internal bool TryPlanLink(GameInventory? grid, GameItem? item, IOBusKind kind, out BusLinkPlan plan, out string? refusalKey)
+    {
+        plan = default;
+        if (grid is not GameSlotInventory && item != null)
+        {
+            var refusal = Judge(item);
+            if (refusal == ContainerRefusal.NotOwned)
+            {
+                refusalKey = "bus_refuse_not_owned";
+                return false;
+            }
+
+            if (refusal == ContainerRefusal.None)
+            {
+                if (!BusInventoryEligibility.TryValidate(item.parentInventory, kind, _sources, out refusalKey, out _)) return false;
+                if (item.GetUniqueID() is not (> 0 and var id))
+                {
+                    refusalKey = "bus_refuse_not_grid";
+                    return false;
+                }
+
+                plan = new BusLinkPlan(BusTargetKey.Container(id), BusSlotContent.Fluids, ContainerPath(item), item);
+                return true;
+            }
+        }
+
+        if (!TryCreateKey(grid, kind, out var key, out refusalKey)) return false;
+        var fluids = grid is GameSlotInventory { childItem: { } held } && Judge(held) == ContainerRefusal.None;
+        plan = new BusLinkPlan(key, fluids ? BusSlotContent.Fluids : BusSlotContent.Items, Path(grid!));
+        return true;
+    }
+
+    /// <summary>
+    /// Finds the liquid container of a resolved fluid target: the linked container itself, or whichever usable container
+    /// sits in the linked slot now. Null while a slot is empty or holds something else.
+    /// </summary>
+    internal GameItem? FindContainer(BusTargetKey key, GameInventory target)
+    {
+        var item = key.Kind == BusTargetKind.Container ? FindContainerItem(key) : (target as GameSlotInventory)?.childItem;
+        return item != null && Judge(item) == ContainerRefusal.None ? item : null;
+    }
+
+    private ContainerRefusal Judge(GameItem item) => _containers?.Judge(item) ?? ContainerRefusal.NotContainer;
+
+    /// <summary>Finds the item of a container key wherever it is, even while it cannot be used.</summary>
+    internal GameItem? FindContainerItem(BusTargetKey key) =>
+        key.Kind == BusTargetKind.Container && Registry.TryFindItem(key.UniqueId, out var item) ? item : null;
+
     /// <summary>Finds the grid of a key, or reports why it no longer resolves.</summary>
     internal bool TryResolve(BusTargetKey key, IOBusKind kind, out GameInventory? grid, out BusTargetLoss loss)
     {
@@ -135,6 +192,22 @@ internal sealed class BusTargetResolver
                 }
 
                 candidate = grids[key.GridOrdinal];
+                break;
+
+            case BusTargetKind.Container:
+                if (FindContainerItem(key) is not { } container)
+                {
+                    loss = BusTargetLoss.ItemMissing;
+                    return false;
+                }
+
+                if (Judge(container) != ContainerRefusal.None)
+                {
+                    loss = BusTargetLoss.TargetInaccessible;
+                    return false;
+                }
+
+                candidate = container.parentInventory;
                 break;
 
             case BusTargetKind.NamedInventory:
@@ -184,6 +257,13 @@ internal sealed class BusTargetResolver
         if (parts.Count == 0) parts.Add(_text.Get("bus_path_external_slot"));
         parts.Reverse();
         return string.Join(" / ", parts);
+    }
+
+    /// <summary>Describes where a linked container is and what it is called.</summary>
+    internal string ContainerPath(GameItem container)
+    {
+        var name = container.GetDisplayName(preferCustomName: true);
+        return container.parentInventory is { } grid ? Path(grid) + " / " + name : name;
     }
 
     /// <summary>

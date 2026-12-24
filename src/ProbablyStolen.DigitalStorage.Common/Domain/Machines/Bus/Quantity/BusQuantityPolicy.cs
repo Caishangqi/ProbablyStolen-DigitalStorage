@@ -6,13 +6,13 @@ using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 namespace ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus.Quantity;
 
 /// <summary>
-/// The quantity limits that apply to one item when a bus moves it, merged from every item rule of the slot that
-/// matches the item. A blocked policy moves nothing: a rule still waits for a number, its limits conflict, or the
-/// stored limits cannot be read.
+/// The quantity limits of one move: those of every item rule that matches the item, merged, or those of one fluid rule
+/// in microlitres. A blocked policy moves nothing: a rule still waits for a number, its limits conflict, or the stored
+/// limits cannot be read.
 /// </summary>
 public sealed class BusQuantityPolicy : IEquatable<BusQuantityPolicy>
 {
-    private BusQuantityPolicy(bool blocked, int? sourceFloor, int? targetCeiling, int? restockThreshold, int? transferChunk)
+    private BusQuantityPolicy(bool blocked, long? sourceFloor, long? targetCeiling, long? restockThreshold, long? transferChunk)
     {
         IsBlocked = blocked;
         SourceFloor = sourceFloor;
@@ -31,16 +31,16 @@ public sealed class BusQuantityPolicy : IEquatable<BusQuantityPolicy>
     public bool IsBlocked { get; }
 
     /// <summary>Gets the units the source keeps, or null.</summary>
-    public int? SourceFloor { get; }
+    public long? SourceFloor { get; }
 
     /// <summary>Gets the most units the target holds, or null.</summary>
-    public int? TargetCeiling { get; }
+    public long? TargetCeiling { get; }
 
     /// <summary>Gets the target level below which refilling starts, or null.</summary>
-    public int? RestockThreshold { get; }
+    public long? RestockThreshold { get; }
 
     /// <summary>Gets the most units one visit moves, or null.</summary>
-    public int? TransferChunk { get; }
+    public long? TransferChunk { get; }
 
     /// <summary>Gets whether the policy reads the target's units.</summary>
     public bool ReadsTarget => !IsBlocked && (TargetCeiling.HasValue || RestockThreshold.HasValue);
@@ -106,15 +106,15 @@ public sealed class BusQuantityPolicy : IEquatable<BusQuantityPolicy>
     /// <inheritdoc />
     public override int GetHashCode() => HashCode.Combine(IsBlocked, SourceFloor, TargetCeiling, RestockThreshold, TransferChunk);
 
-    private static int? Max(int? left, int? right) => left.HasValue && right.HasValue ? Math.Max(left.Value, right.Value) : left ?? right;
+    private static long? Max(long? left, long? right) => left.HasValue && right.HasValue ? Math.Max(left.Value, right.Value) : left ?? right;
 
-    private static int? Min(int? left, int? right) => left.HasValue && right.HasValue ? Math.Min(left.Value, right.Value) : left ?? right;
+    private static long? Min(long? left, long? right) => left.HasValue && right.HasValue ? Math.Min(left.Value, right.Value) : left ?? right;
 }
 
-/// <summary>The quantity policies of one bus's item rules, read once for a run.</summary>
+/// <summary>The quantity policies of one bus's rules, read once for a run.</summary>
 public interface IBusQuantityPolicySource
 {
-    /// <summary>Gets the policy of one item rule; a rule without limits is unlimited.</summary>
+    /// <summary>Gets the policy of one rule; a rule without limits is unlimited.</summary>
     BusQuantityPolicy PolicyOf(string ruleId);
 }
 
@@ -133,12 +133,12 @@ public sealed class BusQuantityPolicySource : IBusQuantityPolicySource
     /// <summary>Gets a source where no rule has limits.</summary>
     public static IBusQuantityPolicySource Unlimited { get; } = new BusQuantityPolicySource(null, false);
 
-    /// <summary>Gets a source over readable limits.</summary>
+    /// <summary>Gets a source over stored limits; a rule whose limits cannot be read is blocked.</summary>
     public static IBusQuantityPolicySource Of(AdvancedLogisticsConfig config) =>
         new BusQuantityPolicySource(config ?? throw new ArgumentNullException(nameof(config)), false);
 
     /// <summary>
-    /// Gets a source for limits that could not be read. Every rule is blocked: the text may hold limits for any of
+    /// Gets a source for a bus whose limits could not be fetched at all. Every rule is blocked: there may be limits for any of
     /// them, and moving without them could overfill a target or empty a source.
     /// </summary>
     public static IBusQuantityPolicySource Unreadable { get; } = new BusQuantityPolicySource(null, true);
@@ -146,7 +146,7 @@ public sealed class BusQuantityPolicySource : IBusQuantityPolicySource
     /// <inheritdoc />
     public BusQuantityPolicy PolicyOf(string ruleId)
     {
-        if (_unreadable) return BusQuantityPolicy.Blocked;
+        if (_unreadable || _config?.IsUnread(ruleId) == true) return BusQuantityPolicy.Blocked;
         return _config != null && _config.TryGet(ruleId, out var node) ? BusQuantityPolicy.From(node) : BusQuantityPolicy.Unlimited;
     }
 }

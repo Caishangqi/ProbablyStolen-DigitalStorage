@@ -316,7 +316,8 @@ public sealed class PlatformComposition : IDisposable
         var ioPort = new IoPortItem(appearance, windows,
             _ => new IoPortWindow(text, networkPowerSettings, buttonIcons, slotMetrics, coordinator, logs.Ui),
             coordinator, text);
-        var busTargets = new BusTargetResolver(text, () => UnityEngine.Time.frameCount, inventoryPolicies);
+        var busTargets = new BusTargetResolver(text, () => UnityEngine.Time.frameCount, inventoryPolicies,
+            FluidContainerItemStrategy.Instance);
         networkPower.Storage.InventorySourceTransferred += () =>
         {
             busTargets.Invalidate();
@@ -324,7 +325,8 @@ public sealed class PlatformComposition : IDisposable
             networkEvents.Post(NetworkChangeReason.ContentsChanged);
         };
         var buses = new BusTickManagerService(networkPower, networkScanner, busTargets, BuiltinBusLayouts.Create(),
-            logs.Transfer, networkEvents, eventBus, readExportBusDayBatchSize: networkPowerSettings.GetExportBusDayBatchSize);
+            logs.Transfer, networkEvents, eventBus, new FluidBusStrategy(networkPower.Storage, logs.Transfer),
+            readExportBusDayBatchSize: networkPowerSettings.GetExportBusDayBatchSize);
         var quantityRules = new AdvancedLogisticsConfigStore(buses.MarkAll);
         buses.RegisterQuantityPolicies(new AdvancedLogisticsPolicyProvider(quantityRules));
         var advancedLogistics = new AdvancedLogisticsPlatform(quantityRules,

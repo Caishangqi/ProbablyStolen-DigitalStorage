@@ -5,13 +5,11 @@ namespace ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 /// <summary>Calculates page frame dimensions from natural content and the window chrome.</summary>
 public static class SubScreenMetrics
 {
-    /// <summary>Fits measured width to content with an independent minimum content width.</summary>
-    public static float GetWidth(float preferredContent, float chrome, float minimumContent)
+    /// <summary>Fits a page exactly to the width its content needs.</summary>
+    public static float GetWidth(float preferredContent, float chrome)
     {
         ValidateLength(preferredContent, chrome);
-        if (float.IsNaN(minimumContent) || float.IsInfinity(minimumContent) || minimumContent < 0)
-            throw new ArgumentOutOfRangeException(nameof(minimumContent));
-        return Math.Max(1f, Math.Max(preferredContent, minimumContent) + chrome);
+        return Math.Max(1f, preferredContent + chrome);
     }
 
     /// <summary>Fits content exactly or keeps a baseline floor for page height.</summary>

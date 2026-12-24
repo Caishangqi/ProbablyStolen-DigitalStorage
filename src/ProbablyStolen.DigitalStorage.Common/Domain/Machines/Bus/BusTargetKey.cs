@@ -37,7 +37,8 @@ public enum StoreGrid
 
 /// <summary>
 /// Key of a bus target inventory: a shop-level grid, the n-th grid inside a persistent item or fixed native fixture,
-/// a named ownerless inventory, or an anonymous ownerless inventory bound to one loaded game session.
+/// a named ownerless inventory, an anonymous ownerless inventory bound to one loaded game session, or one liquid
+/// container.
 /// </summary>
 public readonly struct BusTargetKey : IEquatable<BusTargetKey>
 {
@@ -62,7 +63,7 @@ public readonly struct BusTargetKey : IEquatable<BusTargetKey>
     /// <summary>Gets the shop grid when <see cref="Kind"/> is <see cref="BusTargetKind.Store"/>; otherwise null.</summary>
     public StoreGrid? StoreGrid { get; }
 
-    /// <summary>Gets the owning item's unique id for item or fixture keys; otherwise zero.</summary>
+    /// <summary>Gets the unique id of the owning item, fixture or container; otherwise zero.</summary>
     public int UniqueId { get; }
 
     /// <summary>Gets the pre-order index among the owner's own grids for item or fixture keys; otherwise zero.</summary>
@@ -115,6 +116,13 @@ public readonly struct BusTargetKey : IEquatable<BusTargetKey>
         return new BusTargetKey(BusTargetKind.SessionInventory, null, 0, 0, null, sessionToken, runtimeId);
     }
 
+    /// <summary>Creates a key for one liquid container with a positive unique id.</summary>
+    public static BusTargetKey Container(int uniqueId)
+    {
+        if (uniqueId <= 0) throw new ArgumentOutOfRangeException(nameof(uniqueId));
+        return new BusTargetKey(BusTargetKind.Container, null, uniqueId, 0, null, null, 0);
+    }
+
     /// <summary>Encodes this key as canonical wire text.</summary>
     public string ToText() => Kind switch
     {
@@ -127,6 +135,7 @@ public readonly struct BusTargetKey : IEquatable<BusTargetKey>
             "inv:" + EncodeBase64Url(InventoryId!),
         BusTargetKind.SessionInventory when SessionToken != null && RuntimeId > 0 =>
             string.Format(CultureInfo.InvariantCulture, "session:{0}:{1}", SessionToken, RuntimeId),
+        BusTargetKind.Container when UniqueId > 0 => "container:" + UniqueId.ToString(CultureInfo.InvariantCulture),
         _ => throw new InvalidOperationException("Uninitialized BusTargetKey cannot be encoded."),
     };
 
@@ -166,6 +175,11 @@ public readonly struct BusTargetKey : IEquatable<BusTargetKey>
                 if (parts.Length != 3 || !IsValidSessionToken(parts[1]) ||
                     !TryStrictPositiveLong(parts[2], out var runtimeId)) return false;
                 key = SessionInventory(parts[1], runtimeId);
+                return true;
+
+            case "container":
+                if (parts.Length != 2 || !TryStrictPositiveInt(parts[1], out var containerId)) return false;
+                key = Container(containerId);
                 return true;
 
             default:

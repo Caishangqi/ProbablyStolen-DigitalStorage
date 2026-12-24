@@ -107,7 +107,8 @@ internal sealed class FluidPartitionBoard : IPartitionBoard
     {
         var rule = Editor?.At(slot) ?? throw new ArgumentException("No rule slot at this cell.", nameof(slot));
         var tip = new RichTextBuilder(40).Title(rule.PartitionName);
-        if (rule.IsPartitioned)
+        if (rule.IsDamaged) tip.Detail(_text.Get("fluid_partition_damaged"));
+        else if (rule.IsPartitioned)
             foreach (var condition in rule.Conditions) tip.Detail(FluidConditionText.Describe(_text, condition));
         else tip.Detail(_text.Get("fluid_partition_any"));
         if (Editor.HoldsLiquid(rule.SlotId))
@@ -298,6 +299,7 @@ internal sealed class FluidPartitionBoard : IPartitionBoard
         FluidEditorOutcome.EmptySample => "fluid_partition_empty_sample",
         FluidEditorOutcome.Full => "fluid_partition_full",
         FluidEditorOutcome.HoldsLiquid => "fluid_partition_holds_liquid",
+        FluidEditorOutcome.Damaged => "fluid_partition_damaged",
         _ => "fluid_partition_invalid",
     };
 

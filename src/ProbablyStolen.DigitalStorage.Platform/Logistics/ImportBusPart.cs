@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Common.Application.Transfers;
+using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Platform.Content;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
@@ -9,8 +10,9 @@ using ProbablyStolen.DigitalStorage.Platform.Storage;
 namespace ProbablyStolen.DigitalStorage.Platform.Logistics;
 
 /// <summary>
-/// An import bus: each slot moves the items its filter admits from its target grid into the network. During the day a
-/// slot hands at most one batch to storage per run; slots that left items behind run again when the network changes.
+/// An import bus: each slot moves what its filter admits from its target grid or linked container into the network.
+/// During the day a slot stores at most one batch per run; slots that left something behind run again when the network
+/// changes.
 /// </summary>
 internal sealed class ImportBusPart : IOBusPart
 {
@@ -18,12 +20,17 @@ internal sealed class ImportBusPart : IOBusPart
     internal const int BatchSize = 64;
 
     private readonly GridImportStrategy _strategy;
+    private readonly IFluidBusStrategy _fluids;
     private BusSchedulingMode _mode;
     private int _nextSlot;
 
-    internal ImportBusPart(GameItem bus, BusTickManagerService service, BusConfigCache configs, GridImportStrategy strategy)
-        : base(bus, IOBusDefinition.Import, service, configs) =>
+    internal ImportBusPart(GameItem bus, BusTickManagerService service, BusConfigCache configs, GridImportStrategy strategy,
+        IFluidBusStrategy fluids)
+        : base(bus, IOBusDefinition.Import, service, configs)
+    {
         _strategy = strategy ?? throw new ArgumentNullException(nameof(strategy));
+        _fluids = fluids ?? throw new ArgumentNullException(nameof(fluids));
+    }
 
     /// <summary>
     /// Gets the callbacks of items arriving in the target, including a stack merged into one already there, which
@@ -115,9 +122,9 @@ internal sealed class ImportBusPart : IOBusPart
     }
 
     /// <summary>Runs again the slots whose last run left items behind; the network may take them now.</summary>
-    internal override void OnNetworkChanged()
+    internal override void OnNetworkChanged(BusSlotContent? content)
     {
-        foreach (var (ordinal, result) in LatestResults)
+        foreach (var (ordinal, result) in LatestResults(content))
             if (result.HasStuck) Service.MarkDirty(this, ordinal);
     }
 
@@ -130,7 +137,7 @@ internal sealed class ImportBusPart : IOBusPart
         {
             if (ordinal >= AvailableSlots) return OverflowOutcome.PendingFallback;
             if (!TryReadWorkConfig(out var config, out var tags) || !config.TryGet(ordinal, out var slot) ||
-                !ImportBusOverflowRouter.LinksSource(slot, source,
+                slot.Content != BusSlotContent.Items || slot.Fault != BusSlotFault.None || !ImportBusOverflowRouter.LinksSource(slot, source,
                     key => Service.Resolver.TryResolve(key, Kind, out var target, out _) ? target : null))
                 return OverflowOutcome.PendingFallback;
 
@@ -152,6 +159,7 @@ internal sealed class ImportBusPart : IOBusPart
     private (bool Moved, bool More) RunSlot(int ordinal, int limit, BusTags tags, GameInventory? countSource = null)
     {
         if (!TryResolveSlot(ordinal, out var slot, out var grid, countSource: countSource)) return (false, false);
+        if (slot.Content == BusSlotContent.Fluids) return RunFluidSlot(slot, grid, tags);
         bool Links()
         {
             return IsUnlocked(ordinal) && RunConfigIsCurrent(tags) && slot.Target is { } key &&
@@ -160,6 +168,21 @@ internal sealed class ImportBusPart : IOBusPart
         var (result, more) = _strategy.Run(Bus, grid, slot, Configs.Filter(Bus, slot), QuantityPolicies, Latch,
             limit, Links);
         if (RunConfigIsCurrent(tags)) Record(ordinal, result);
+        return (result.MovedUnits > 0, more);
+    }
+
+    private (bool Moved, bool More) RunFluidSlot(BusSlotConfig slot, GameInventory grid, BusTags tags)
+    {
+        if (Service.Resolver.FindContainer(slot.Target!.Value, grid) is not { } container)
+        {
+            Record(slot.Ordinal, BusRunResult.Nothing, BusSlotContent.Fluids);
+            return (false, false);
+        }
+
+        using var running = Service.Scope.Enter(Kind);
+        var (result, more) = _fluids.Import(Bus, slot.Ordinal, container, new BusFluidFilter(Kind, slot), QuantityPolicies, Latch,
+            _ => RunConfigIsCurrent(tags) && LinksContainer(slot, container));
+        if (RunConfigIsCurrent(tags)) Record(slot.Ordinal, result, BusSlotContent.Fluids);
         return (result.MovedUnits > 0, more);
     }
 }

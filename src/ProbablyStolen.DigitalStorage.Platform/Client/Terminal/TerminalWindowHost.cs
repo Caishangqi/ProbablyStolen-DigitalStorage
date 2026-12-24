@@ -665,7 +665,7 @@ internal partial class TerminalWindowHost : ITerminalPagePresenter, ITerminalVie
         var content = _window.ContentRoot.rect.size;
         var needed = new Vector2(LayoutUtility.GetPreferredWidth(page.Container), LayoutUtility.GetPreferredHeight(page.Container));
         var chrome = Vector2.Max(Vector2.zero, _window.Rect.rect.size - content);
-        var width = SubScreenMetrics.GetWidth(needed.x, chrome.x, page.Screen.MinimumContentWidth);
+        var width = SubScreenMetrics.GetWidth(needed.x, chrome.x);
         var height = SubScreenMetrics.GetLength(baseline.y, needed.y, chrome.y, page.Screen.FitsContentHeight);
         _window.SetSize(width, height);
         LayoutRebuilder.ForceRebuildLayoutImmediate(_window.Rect);

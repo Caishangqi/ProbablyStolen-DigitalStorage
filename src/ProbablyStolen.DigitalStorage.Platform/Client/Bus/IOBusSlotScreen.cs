@@ -11,12 +11,14 @@ using ProbablyStolen.DigitalStorage.Client.Workbench;
 using ProbablyStolen.DigitalStorage.Common.Diagnostics;
 using ProbablyStolen.DigitalStorage.Common.Domain.Items;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
+using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 using ProbablyStolen.DigitalStorage.Common.Domain.Terminal.Stacking;
 using ProbablyStolen.DigitalStorage.Platform.Client.Drag;
 using ProbablyStolen.DigitalStorage.Platform.Client.Rules;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Widgets;
+using ProbablyStolen.DigitalStorage.Platform.Logistics;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
 using UnityEngine;
 using UnityEngine.UI;
@@ -25,10 +27,10 @@ namespace ProbablyStolen.DigitalStorage.Platform.Client.Bus;
 
 /// <summary>
 /// The connection page of one slot: icon, target button, color, name and keep amount, the slot's global rules, and
-/// the 9 by 2 item list that uses the same slot gestures as the partition panel. Every change saves at once through
-/// the bus draft.
+/// the 9 by 2 rule grid that uses the same slot gestures as the partition panel. A slot linked to a liquid container
+/// shows fluid rules in the grid and has no global rules. Every change saves at once through the bus draft.
 /// </summary>
-internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITerminalSampleSink
+internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITerminalSampleSink, ITerminalFluidSampleSink
 {
     private const float Gap = 4f;
     private const float Control = RuleCardWidgets.ControlHeight;
@@ -65,7 +67,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
     {
         _owner = owner;
         _back = new SlotPointerBackCoordinator(_pointer, _selection);
-        _drag = new BusTargetDragController(owner, (key, path) => Draft.SetTarget(key, path), ShowMessage);
+        _drag = new BusTargetDragController(owner, plan => Draft.SetTarget(plan.Key, plan.Path, plan.Content), ShowMessage);
         _highlighter = new BusTargetHighlighter(owner);
         _hint = new SlotHoverHintCoordinator(ShowLore, HideLore);
     }
@@ -77,20 +79,14 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
     private BusDraft Draft => _owner.Draft;
 
     // An import slot without rules takes everything; an export slot without a whitelist sends nothing.
-    private string? SlotWarning(BusSlotConfig slot)
-    {
-        var filter = new BusFilter(Draft.Kind, slot, CanonicalAttributeSource.Instance);
-        if (filter.AdmitsEverything) return "bus_moves_everything";
-        return Draft.Kind == IOBusKind.Export && filter.IsEmpty ? "bus_whitelist_empty" : null;
-    }
+    private string? SlotWarning(BusSlotConfig slot) => slot.Fault != BusSlotFault.None
+        ? IOBusPart.PausedReason : BusPanelState.EmptyListKey(Draft.Kind, slot);
 
     private BusSlotConfig Slot => Draft.Editing ?? BusSlotConfig.New(Math.Max(0, Draft.EditingOrdinal));
 
     internal int SelectedCount => _covered || Draft.IsReadOnly || _selection.IsMarqueeActive ? 0 : _selection.Count;
 
-    internal string? SelectedItemRuleId => SelectedCount == 1 && RuleDrawnAt(_selection.Single) is { } rule
-        ? rule.RuleId
-        : null;
+    internal string? SelectedRuleId => SelectedCount == 1 ? RuleDrawnAt(_selection.Single) : null;
 
     protected override bool BuildContent(UiComposition builder)
     {
@@ -122,11 +118,13 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
 
         BuildColor(builder, slot);
         builder.End();
-        BuildGlobalRules(builder, slot, body);
+        BuildUnread(builder, slot, body);
+        if (!Draft.EditsFluids) BuildGlobalRules(builder, slot, body);
 
         MachinerySection.BeginPanel(builder, text.Get(slot.Mode == PartitionMode.Whitelist
             ? "partition_mode_whitelist" : "partition_mode_blacklist"), body);
-        var listHint = text.Get(slot.Mode == PartitionMode.Whitelist ? "bus_list_whitelist" : "bus_list_blacklist");
+        var listHint = text.Get((Draft.EditsFluids ? "bus_fluid_list_" : "bus_list_") +
+            (slot.Mode == PartitionMode.Whitelist ? "whitelist" : "blacklist"));
         var hint = builder.AddLabel(listHint);
         RuleCardWidgets.FixWidth(hint.Root, body);
         RuleCardWidgets.Ellipsis(hint);
@@ -148,7 +146,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         FillList();
 
         _message = builder.AddLabel(string.Empty);
-        if (_message.Text != null) _message.Text.enableWordWrapping = true;
+        TerminalControls.Wrap(_message, body);
         RefreshConfigNotice();
 
         _drops = builder.CurrentContainer.gameObject.AddComponent<SampleDropHandler>();
@@ -218,6 +216,25 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         builder.End();
     }
 
+    // Unreadable settings are only dropped when the player asks; until then they are saved back as they are.
+    private void BuildUnread(UiComposition builder, BusSlotConfig slot, float body)
+    {
+        if (slot.UnreadCount == 0 && slot.Fault == BusSlotFault.None) return;
+        var text = _owner.Text;
+        MachinerySection.BeginPanel(builder, text.Get("bus_unread_title"), body);
+        var note = builder.AddLabel(slot.Fault == BusSlotFault.None ? text.Get("bus_slot_unread", slot.UnreadCount)
+            : text.Get(IOBusPart.PausedReason));
+        FluidConditionPanel.Note(note, body);
+        if (!Draft.IsReadOnly)
+        {
+            var discard = builder.AddPointerButton(text.Get("bus_unread_discard"), () => Edit(Draft.DiscardUnread));
+            TerminalControls.FitWidth(discard, Control, body);
+            TerminalTooltipPresenter.SetButtonText(discard, text.Get("bus_unread_discard_tip"));
+        }
+
+        builder.End();
+    }
+
     private void PaintIcon(BusSlotConfig slot)
     {
         if (_icon == null) return;
@@ -238,25 +255,26 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         var slot = Slot;
         var text = _owner.Text;
         var where = slot.Target == null ? text.Get("bus_state_unlinked") : slot.LastPath ?? text.Get("bus_state_connected");
+        if (slot.Target != null) where += "\n" + text.Get(slot.Content == BusSlotContent.Fluids ? "bus_target_moves_fluid" : "bus_target_moves_items");
         TerminalTooltipPresenter.SetButtonText(_targetButton, where + "\n" + text.Get("bus_target_tip"));
     }
 
     private void FillList()
     {
-        if (_list == null || Draft.List is not { } list) return;
+        if (_list == null || Draft.Editing == null) return;
         var badges = _owner.RuleBadges();
         for (var index = 0; index < ListCapacity; index++)
         {
-            var rule = list.At(index);
-            _drawnRuleIds[index] = rule?.RuleId;
-            if (rule == null)
+            var ruleId = Draft.RuleIdAt(index);
+            _drawnRuleIds[index] = ruleId;
+            if (ruleId == null)
             {
                 _list.SetEmpty(index, interactable: !Draft.IsReadOnly);
                 continue;
             }
 
-            var picture = _owner.RulePicture(rule);
-            _list.SetEntry(index, picture, showPicture: picture != null, interactable: true, badgeText: badges?.Invoke(rule.RuleId));
+            var picture = Draft.EditsFluids ? _owner.FluidPicture(Draft.FluidRuleAt(index)!) : _owner.RulePicture(Draft.List!.At(index)!);
+            _list.SetEntry(index, picture, showPicture: picture != null, interactable: true, badgeText: badges?.Invoke(ruleId));
         }
         _hint.Hide();
         ApplyTones();
@@ -275,21 +293,33 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         _icon?.SetTone(0, _iconLanding ? SlotTone.Target : SlotTone.Normal);
     }
 
-    private RichTextBuilder RuleLore(PartitionRule rule)
+    private RichTextBuilder Hints(RichTextBuilder lore)
     {
         var text = _owner.Text;
-        return new RichTextBuilder(40)
-            .Title(rule.Name ?? _owner.RuleText.Summary(rule))
-            .Section(text.Get("partition_hint_title"))
+        return lore.Section(text.Get("partition_hint_title"))
             .Hint(text.Get("partition_hint_left"))
             .Hint(text.Get("slot_hint_double"))
             .Hint(text.Get("partition_hint_right"))
             .Hint(text.Get("partition_hint_middle"));
     }
 
+    private RichTextBuilder FluidLore(BusFluidRule rule)
+    {
+        var text = _owner.Text;
+        var lines = rule.Conditions.Select(condition => FluidConditionText.Describe(text, condition)).ToArray();
+        var lore = new RichTextBuilder(40).Title(rule.Name ?? lines[0]);
+        foreach (var line in rule.Name == null ? lines.Skip(1) : lines) lore.Detail(line);
+        return lore;
+    }
+
     private void ShowLore(int index)
     {
-        if (Draft.List?.At(index) is { } rule) _lore.SetContent(RuleLore(rule));
+        if (Draft.EditsFluids)
+        {
+            if (Draft.FluidRuleAt(index) is { } fluid) _lore.SetContent(Hints(FluidLore(fluid)));
+        }
+        else if (Draft.List?.At(index) is { } rule)
+            _lore.SetContent(Hints(new RichTextBuilder(40).Title(rule.Name ?? _owner.RuleText.Summary(rule))));
     }
 
     private void HideLore()
@@ -335,6 +365,13 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         }
 
         var index = _list.IndexAt(point, Camera(), ListCapacity);
+        if (Draft.EditsFluids)
+        {
+            var cell = Draft.FluidLandingSlot(index);
+            SetPreview(cell, icon: false, refused: cell < 0 ? index : -1);
+            return;
+        }
+
         if (key == null || !FallbackItemKey.HasIdentifier(key))
         {
             SetPreview(-1, icon: false, refused: index);
@@ -362,6 +399,14 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         var list = Draft.List;
         ClearPreview();
         if (list == null || samples.Count == 0) return;
+        if (Draft.EditsFluids)
+        {
+            foreach (var sample in samples)
+                if (!AddFluid(index, sample.Item == null ? null : FluidPartitionBoard.ReadSample(sample.Item), samples.Count == 1)) break;
+            Redraw();
+            return;
+        }
+
         foreach (var sample in samples)
         {
             if (!FallbackItemKey.HasIdentifier(sample.Key))
@@ -381,6 +426,21 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
             if (result.Status == DraftAddStatus.Duplicate && samples.Count == 1) ShowMessage("partition_duplicate_found");
         }
         Redraw();
+    }
+
+    // False when the grid is full, so no further sample is tried.
+    private bool AddFluid(int index, FluidMixture? sample, bool single)
+    {
+        if (sample == null || sample.IsEmpty)
+        {
+            ShowMessage(sample == null ? "fluid_partition_not_container" : "fluid_partition_empty_sample");
+            return true;
+        }
+
+        var status = Draft.AddFluidSample(sample, index, IOBusWindow.ColorOf(sample)).Status;
+        if (status == DraftAddStatus.Duplicate && single) ShowMessage("partition_duplicate_found");
+        if (status == DraftAddStatus.Full) ShowMessage("bus_list_full");
+        return status is DraftAddStatus.Added or DraftAddStatus.Duplicate;
     }
 
     private void SetAppearance(ItemPicture? picture, Func<bool>? stillValid = null)
@@ -425,6 +485,33 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
             if (!ReferenceEquals(TerminalSampleSinks.Find<ITerminalSampleSink>(point), this) || !original.Matches(SampleTargetAt(position))) return;
             if (original.Position == IconTarget) SetAppearance(representative);
             else AddSamples(original.Position, samples, detailed);
+        };
+    }
+
+    void ITerminalFluidSampleSink.Hover(PointerPoint point)
+    {
+        _sinkHovering = true;
+        var position = new Vector2(point.X, point.Y);
+        if (OverIcon(position) || !Draft.EditsFluids) SetPreview(-1, icon: false, refused: OverList(position) ? _list!.IndexAt(position, Camera(), ListCapacity) : -1);
+        else PreviewSample(position, null, detailed: false);
+    }
+
+    Action? ITerminalFluidSampleSink.PrepareCommit(PointerPoint point, FluidMixture sample)
+    {
+        var position = new Vector2(point.X, point.Y);
+        if (SampleTargetAt(position) is not { } original || original.Position == IconTarget) return null;
+        return () =>
+        {
+            if (!ReferenceEquals(TerminalSampleSinks.Find<ITerminalFluidSampleSink>(point), this) || !original.Matches(SampleTargetAt(position))) return;
+            ClearPreview();
+            if (!Draft.EditsFluids)
+            {
+                ShowMessage("bus_fluid_sample_needs_container");
+                return;
+            }
+
+            AddFluid(original.Position, sample, single: true);
+            Redraw();
         };
     }
 
@@ -502,14 +589,13 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         // A double click can open the rule page in the call above.
         if (_covered) return;
         var canShow = !_back.HasActiveGesture && !Input.GetMouseButton(0) && !Input.GetMouseButton(1) && !Input.GetMouseButton(2);
-        _hint.Refresh(index, index >= 0 ? Draft.List?.At(index)?.RuleId : null, canShow);
+        _hint.Refresh(index, index >= 0 ? Draft.RuleIdAt(index) : null, canShow);
         _lore.FollowPointer();
     }
 
     private void TrackList(int index, Vector2 mouse, Camera? camera)
     {
-        var list = Draft.List;
-        if (Draft.IsReadOnly || list == null) return;
+        if (Draft.IsReadOnly || Draft.Editing == null) return;
 
         var down = new[] { Input.GetMouseButtonDown(0), Input.GetMouseButtonDown(1), Input.GetMouseButtonDown(2) };
         var count = down.Count(value => value);
@@ -530,8 +616,8 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
             }
 
             var button = (SlotPointerButton)Array.FindIndex(down, value => value);
-            var rule = index < 0 ? null : list.At(index);
-            if (index >= 0 && _drawnRuleIds[index] != rule?.RuleId) return;
+            var rule = index < 0 ? null : Draft.RuleIdAt(index);
+            if (index >= 0 && _drawnRuleIds[index] != rule) return;
             if (button == SlotPointerButton.Left && rule == null)
             {
                 _pointer.Cancel();
@@ -539,12 +625,12 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
                 _selection.BeginMarquee(_marqueeOrigin, _generation);
                 Window.RefreshButtons();
             }
-            else if (rule != null) _pointer.Press(button, index, rule.RuleId, _generation, gate);
+            else if (rule != null) _pointer.Press(button, index, rule, _generation, gate);
         }
 
         if (_selection.IsMarqueeActive)
         {
-            TrackMarquee(list, mouse, camera);
+            TrackMarquee(mouse, camera);
             return;
         }
 
@@ -559,8 +645,8 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
 
         if (!Input.GetMouseButtonUp((int)pressed)) return;
         var source = _pointer.SourceSlot;
-        var identity = list.At(_pointer.IsDragging ? source : index)?.RuleId;
-        if (_pointer.IsDragging && index >= 0 && _drawnRuleIds[index] != list.At(index)?.RuleId)
+        var identity = Draft.RuleIdAt(_pointer.IsDragging ? source : index);
+        if (_pointer.IsDragging && index >= 0 && _drawnRuleIds[index] != Draft.RuleIdAt(index))
         {
             EndListGesture();
             return;
@@ -576,7 +662,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
                 Window.RefreshButtons();
                 break;
             case SlotGesture.Configure:
-                OpenItemRule(index);
+                OpenRule(index);
                 break;
             case SlotGesture.Delete:
                 DeleteRules(_selection.IsMultiple && _selection.Contains(index) ? _selection.Selected : new[] { index });
@@ -585,7 +671,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
                 DuplicateRule(index);
                 break;
             case SlotGesture.Move when index >= 0 && index != source:
-                if (list.Move(source, index)) _selection.Clear();
+                if (Draft.MoveRule(source, index)) _selection.Clear();
                 Redraw();
                 break;
         }
@@ -593,7 +679,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
 
     private void DuplicateRule(int index)
     {
-        if (Draft.List == null) return;
+        if (Draft.RuleIdAt(index) == null) return;
         if (Draft.DuplicateRule(index).Status == DraftAddStatus.Full) ShowMessage("bus_list_full");
         _selection.Clear();
         Redraw();
@@ -604,12 +690,12 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         Input.GetMouseButton(1) && pressed != SlotPointerButton.Right ||
         Input.GetMouseButton(2) && pressed != SlotPointerButton.Middle;
 
-    private void TrackMarquee(PartitionDraft list, Vector2 mouse, Camera? camera)
+    private void TrackMarquee(Vector2 mouse, Camera? camera)
     {
         var current = new PointerPoint(mouse.x, mouse.y);
         var candidates = new List<DragSelectionCandidate<int>>();
         for (var index = 0; index < ListCapacity; index++)
-            if (list.At(index) != null && _list != null && _list.TryGetScreenBounds(index, camera, out var bounds) && bounds.HasArea)
+            if (Draft.RuleIdAt(index) != null && _list != null && _list.TryGetScreenBounds(index, camera, out var bounds) && bounds.HasArea)
                 candidates.Add(new DragSelectionCandidate<int>(index, bounds, index));
 
         if (Input.GetMouseButton(0))
@@ -662,6 +748,16 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
             SetAppearance(_owner.Pictures.Capture(item), stillValid);
             return;
         }
+        if (Draft.EditsFluids)
+        {
+            var sample = FluidPartitionBoard.ReadSample(item);
+            if (!stillValid()) return;
+            ClearPreview();
+            AddFluid(target.Position, sample, single: true);
+            Redraw();
+            return;
+        }
+
         var detailed = SampleDropModifier.Detailed;
         var key = SampleIdentity(item, readDetails: true);
         if (key == null)
@@ -673,15 +769,14 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         if (stillValid()) AddSamples(target.Position, new[] { new TerminalRuleSample(key, picture, item) }, detailed);
     }
 
-    private PartitionRule? RuleDrawnAt(int index) =>
-        index >= 0 && index < ListCapacity && Draft.List?.At(index) is { } rule && _drawnRuleIds[index] == rule.RuleId
-            ? rule
-            : null;
+    private string? RuleDrawnAt(int index) => index >= 0 && index < ListCapacity && Draft.RuleIdAt(index) is { } ruleId &&
+        _drawnRuleIds[index] == ruleId ? ruleId : null;
 
-    private void OpenItemRule(int index)
+    private void OpenRule(int index)
     {
-        if (RuleDrawnAt(index) is not { } rule) return;
-        Window.PushScreen(new IOBusRuleScreen(_owner, rule, isGlobal: false, isNew: false));
+        if (RuleDrawnAt(index) is not { } ruleId) return;
+        if (Draft.EditsFluids) Window.PushScreen(new IOBusFluidRuleScreen(_owner, ruleId));
+        else Window.PushScreen(new IOBusRuleScreen(_owner, Draft.List!.At(index)!, isGlobal: false, isNew: false));
     }
 
     private void OpenGlobal(string ruleId)
@@ -690,10 +785,17 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         if (rule != null) Window.PushScreen(new IOBusRuleScreen(_owner, rule, isGlobal: true, isNew: false));
     }
 
-    /// <summary>Opens a new global rule; it is stored once it is valid.</summary>
-    internal void AddGlobalRule()
+    /// <summary>Opens a new global rule, or a new fluid rule on a fluid slot; it is stored once it is valid.</summary>
+    internal void AddRule()
     {
         if (Draft.IsReadOnly || Draft.Editing == null) return;
+        if (Draft.EditsFluids)
+        {
+            if (Draft.FluidLandingSlot(0) < 0) ShowMessage("bus_list_full");
+            else Window.PushScreen(new IOBusFluidRuleScreen(_owner, Draft.NewRuleId()));
+            return;
+        }
+
         var field = PartitionFieldRegistry.All.First();
         var rule = new PartitionRule(Draft.NewRuleId(), Slot.GlobalRules.Count, null, null,
             new[] { new PartitionCondition(field.Id, field.Operators[0]) });
@@ -704,7 +806,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
 
     internal void ConfigureSelected()
     {
-        if (_selection.Single >= 0) OpenItemRule(_selection.Single);
+        if (_selection.Single >= 0) OpenRule(_selection.Single);
     }
 
     internal void DeleteSelected()
@@ -714,7 +816,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
 
     private void DeleteRules(IReadOnlyList<int> slots)
     {
-        if (Draft.IsReadOnly || Draft.List?.RemoveMany(slots) != true) return;
+        if (Draft.IsReadOnly || !Draft.RemoveRules(slots)) return;
         _selection.Clear();
         Redraw();
     }
@@ -771,9 +873,9 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
     internal override SubScreen CreateReturnPage()
     {
         var candidate = new IOBusSlotScreen(_owner);
-        if (_returnRuleId != null && !Draft.IsReadOnly && Draft.List?.Rules.FirstOrDefault(rule => rule.RuleId == _returnRuleId)
-            is { Slot: >= 0 and < ListCapacity } selected)
-            candidate._selection.Select(selected.Slot);
+        if (_returnRuleId != null && !Draft.IsReadOnly)
+            for (var index = 0; index < ListCapacity; index++)
+                if (Draft.RuleIdAt(index) == _returnRuleId) candidate._selection.Select(index);
         return candidate;
     }
 

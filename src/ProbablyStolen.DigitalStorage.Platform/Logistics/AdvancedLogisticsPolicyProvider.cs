@@ -26,13 +26,6 @@ internal sealed class AdvancedLogisticsPolicyProvider : IBusQuantityPolicyProvid
     public IBusQuantityPolicySource PoliciesOf(GameItem bus)
     {
         if (bus == null) throw new ArgumentNullException(nameof(bus));
-        if (!IsInstalled(bus)) return BusQuantityPolicySource.Unlimited;
-        var read = _store.Read(bus);
-        return read.Status switch
-        {
-            AdvancedLogisticsReadStatus.Ok => BusQuantityPolicySource.Of(read.Config!),
-            AdvancedLogisticsReadStatus.Missing => BusQuantityPolicySource.Unlimited,
-            _ => BusQuantityPolicySource.Unreadable,
-        };
+        return IsInstalled(bus) ? BusQuantityPolicySource.Of(_store.Read(bus)) : BusQuantityPolicySource.Unlimited;
     }
 }

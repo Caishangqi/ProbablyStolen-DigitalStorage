@@ -40,6 +40,12 @@ internal sealed class BusTargetHighlighter : IDisposable
         var color = (Color)new Color32(slot.Color.R, slot.Color.G, slot.Color.B, 255);
         if (IsVisible(grid))
         {
+            if (_owner.Resolver.FindContainerItem(key) is GameItemElement container)
+            {
+                _view.ShowTinted(container, color);
+                return;
+            }
+
             _view.ShowTinted(grid, color);
             return;
         }

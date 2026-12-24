@@ -20,4 +20,10 @@ internal enum BusWatchEvents
     /// adds nor removes a root, so the other two callbacks stay silent.
     /// </summary>
     ChangeAmount = 4,
+
+    /// <summary>
+    /// The liquid of a container in the target changed. The inventory has no callback for it; it arrives through
+    /// <see cref="Events.FluidContentsChanged"/>. A slot watching this moves liquid and ignores item tags and counts.
+    /// </summary>
+    Fluids = 8,
 }

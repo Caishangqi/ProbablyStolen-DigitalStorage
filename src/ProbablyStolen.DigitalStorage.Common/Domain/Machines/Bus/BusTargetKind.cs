@@ -17,4 +17,7 @@ public enum BusTargetKind
 
     /// <summary>An anonymous ownerless inventory valid only within one loaded game session.</summary>
     SessionInventory,
+
+    /// <summary>A liquid container identified by its positive unique id, wherever it lies.</summary>
+    Container,
 }

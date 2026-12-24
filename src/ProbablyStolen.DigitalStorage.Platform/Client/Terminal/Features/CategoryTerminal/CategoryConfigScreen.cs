@@ -29,12 +29,11 @@ internal sealed class CategoryConfigScreen : SubScreen
     private CategoryConfigScreen(CategoryConfigScreen previous) : base(previous.Window)
     {
         _editor = previous._editor;
-        _returnScroll = CategoryPageLayout.Offset(previous._scroll);
+        _returnScroll = ListScroll.Offset(previous._scroll);
     }
 
     public override string ScreenId => CategoryTerminalFeature.ConfigScreenId;
 
-    internal override float MinimumContentWidth => 468f;
     internal override bool FitsContentHeight => true;
 
     protected override bool BuildContent(UiComposition builder)
@@ -45,8 +44,8 @@ internal sealed class CategoryConfigScreen : SubScreen
         var categories = config?.Categories ?? Array.Empty<TerminalCategory>();
         CategoryPageLayout.BeginBox(builder, text.Get("category_config_title"),
             text.Get("category_config_count", categories.Count, TerminalCategoryConfig.MaxCategories));
-        if (!editable) builder.AddWarning(text.Get("category_config_unreadable"));
-        else if (_editor.DroppedRules > 0) builder.AddWarning(text.Get("category_config_rules_dropped"));
+        if (!editable) TerminalControls.Wrap(builder.AddWarning(text.Get("category_config_unreadable")), CategoryPageLayout.BodyWidth);
+        else if (_editor.DroppedRules > 0) TerminalControls.Wrap(builder.AddWarning(text.Get("category_config_rules_dropped")), CategoryPageLayout.BodyWidth);
 
         var width = CategoryPageLayout.BeginList(builder, categories.Count, out _scroll);
         foreach (var category in categories) BuildRow(builder, category, width, editable);
@@ -76,7 +75,7 @@ internal sealed class CategoryConfigScreen : SubScreen
 
     internal override void FitPrepared()
     {
-        if (_returnScroll is { } offset) CategoryPageLayout.RestoreScroll(_scroll, offset);
+        if (_returnScroll is { } offset) ListScroll.Restore(_scroll, offset);
     }
 
     private void BuildRow(UiComposition builder, TerminalCategory category, float width, bool editable)

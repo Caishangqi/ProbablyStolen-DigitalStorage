@@ -13,7 +13,9 @@ internal static class FluidCellTags
 {
     internal const string ContentTag = "digital_storage.content";
     internal const string SchemaTag = "digital_storage.fluid_schema";
-    internal const string PartitionTag = "digital_storage.fluid_partition";
+    internal const string PartitionTag = "digital_storage.fluid_partition.records";
+    // Written up to 1.4.7. It is read until the cell has the tag above and never changed.
+    internal const string PreviousPartitionTag = "digital_storage.fluid_partition";
     internal const string BindingsTag = "digital_storage.fluid_bindings";
 
     /// <summary>Gets whether the item carries the fluid content marker.</summary>
@@ -37,21 +39,25 @@ internal static class FluidCellTags
 
     /// <summary>
     /// Reads the partition for a cell with <paramref name="capacity"/> rule slots. A missing tag is an empty partition;
-    /// text that does not parse gives false.
+    /// text without any readable record gives false. When saved lines were lost, slots that still own buckets are
+    /// included as unreadable, so their liquid can be taken out.
     /// </summary>
     internal static bool TryReadPartition(GameItem cell, int capacity, out FluidPartitionConfig? config)
     {
-        if (!cell.IsTag(PartitionTag))
+        if (PartitionText(cell) is not { } text)
         {
             config = FluidPartitionConfig.Empty(capacity);
             return true;
         }
 
-        return FluidPartitionCodec.TryParse(cell.GetTagReadonly(PartitionTag).GetString(), capacity, out config);
+        if (!FluidPartitionCodec.TryParse(text, capacity, out config)) return false;
+        if (TryReadBindings(cell, out var binding)) config = config!.WithBoundSlots(binding!.SlotPages.Keys);
+        return true;
     }
 
     internal static string? PartitionText(GameItem cell) =>
-        cell.IsTag(PartitionTag) ? cell.GetTagReadonly(PartitionTag).GetString() : null;
+        cell.IsTag(PartitionTag) ? cell.GetTagReadonly(PartitionTag).GetString()
+        : cell.IsTag(PreviousPartitionTag) ? cell.GetTagReadonly(PreviousPartitionTag).GetString() : null;
 
     internal static bool TryWritePartition(GameItem cell, FluidPartitionConfig config)
     {
@@ -63,9 +69,9 @@ internal static class FluidCellTags
 
     /// <summary>Gets whether the cell has a partition tag with at least one rule slot, readable or not.</summary>
     internal static bool HasPartition(GameItem cell) =>
-        cell.IsTag(PartitionTag) &&
-        !(FluidPartitionCodec.TryParse(cell.GetTagReadonly(PartitionTag).GetString(), int.MaxValue, out var config) &&
-          config!.IsEmpty);
+        PartitionText(cell) is { } text &&
+        !(FluidPartitionCodec.TryParse(text, int.MaxValue, out var config) &&
+          config is { IsEmpty: true, HasLostLines: false });
 
     /// <summary>Reads the bucket bindings; a missing or malformed tag gives false.</summary>
     internal static bool TryReadBindings(GameItem cell, out FluidBucketBinding? binding)

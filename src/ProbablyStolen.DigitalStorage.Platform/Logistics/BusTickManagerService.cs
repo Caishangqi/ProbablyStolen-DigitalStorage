@@ -32,12 +32,16 @@ internal sealed class BusTickManagerService : IDisposable
     private readonly NativeNetworkScanner _scanner;
     private readonly GridImportStrategy _importStrategy;
     private readonly GridExportStrategy _exportStrategy;
+    private readonly IFluidBusStrategy _fluidStrategy;
     private readonly BusConfigCache _importConfigs = new(ImportBusTagFormat.Instance, IOBusKind.Import);
     private readonly BusConfigCache _exportConfigs = new(ExportBusTagFormat.Instance, IOBusKind.Export);
     private readonly StorageEvents _storage;
     private readonly IDisposable _networkEvents;
     private readonly IDisposable _transferRetry;
     private readonly IDisposable _itemTagsChanged;
+    private readonly IDisposable _fluidContentsChanged;
+    private readonly IDisposable _cellContentsChanged;
+    private readonly IDisposable _cellPartitionCommitted;
     private readonly long _budgetTicks;
     private readonly Func<int>? _readExportBusDayBatchSize;
     private readonly Dictionary<GameItem, IOBusPart> _parts = new();
@@ -51,11 +55,12 @@ internal sealed class BusTickManagerService : IDisposable
     private bool _recheckLost;
     private bool _recheckSourceTargets;
     private bool _running;
+    private IOBusPart? _runningPart;
     private bool _disposed;
 
     internal BusTickManagerService(GridNetworkPowerCoordinator power, NativeNetworkScanner scanner, BusTargetResolver resolver,
         BusLayoutRegistry layouts, CategoryLog transfers, NativeNetworkEvents events, StorageEventBus eventBus,
-        TimeSpan? frameBudget = null, Func<int>? readExportBusDayBatchSize = null)
+        IFluidBusStrategy fluids, TimeSpan? frameBudget = null, Func<int>? readExportBusDayBatchSize = null)
     {
         if (power == null) throw new ArgumentNullException(nameof(power));
         if (events == null) throw new ArgumentNullException(nameof(events));
@@ -69,6 +74,7 @@ internal sealed class BusTickManagerService : IDisposable
         Scope = new BusTransferScope();
         _importStrategy = new GridImportStrategy(power, resolver, events, transfers, Scope);
         _exportStrategy = new GridExportStrategy(power, resolver, events, transfers, Scope);
+        _fluidStrategy = fluids ?? throw new ArgumentNullException(nameof(fluids));
         _readExportBusDayBatchSize = readExportBusDayBatchSize;
         _budgetTicks = (long)((frameBudget ?? TimeSpan.FromMilliseconds(1)).TotalSeconds * Stopwatch.Frequency);
         Subscriptions = new BusTargetSubscriptions(MarkDirty, Scope);
@@ -77,6 +83,9 @@ internal sealed class BusTickManagerService : IDisposable
         _networkEvents = events.Subscribe(_ => RetryTransfers());
         _transferRetry = events.SubscribeTransferRetry(RetryTransfers);
         _itemTagsChanged = eventBus.Subscribe<ItemTagsChanged>(OnItemTagsChanged);
+        _fluidContentsChanged = eventBus.Subscribe<FluidContentsChanged>(OnFluidContentsChanged);
+        _cellContentsChanged = eventBus.Subscribe<CellContentsChanged>(change => OnFluidCellChanged(change.Cell));
+        _cellPartitionCommitted = eventBus.Subscribe<CellPartitionCommitted>(change => OnFluidCellChanged(change.Cell));
     }
 
     /// <summary>
@@ -109,8 +118,8 @@ internal sealed class BusTickManagerService : IDisposable
         if (_disposed || bus == null || definition == null || bus.identifier != definition.ItemId || _parts.ContainsKey(bus)) return;
         _parts.Add(bus, definition.Kind switch
         {
-            IOBusKind.Import => new ImportBusPart(bus, this, _importConfigs, _importStrategy),
-            IOBusKind.Export => new ExportBusPart(bus, this, _exportConfigs, _exportStrategy),
+            IOBusKind.Import => new ImportBusPart(bus, this, _importConfigs, _importStrategy, _fluidStrategy),
+            IOBusKind.Export => new ExportBusPart(bus, this, _exportConfigs, _exportStrategy, _fluidStrategy),
             _ => throw new ArgumentOutOfRangeException(nameof(definition), definition.Kind, "This kind of bus is not available."),
         });
         // Placing the bus runs every slot; picking it up stops watching its targets until it is placed again.
@@ -219,6 +228,9 @@ internal sealed class BusTickManagerService : IDisposable
         _networkEvents.Dispose();
         _transferRetry.Dispose();
         _itemTagsChanged.Dispose();
+        _fluidContentsChanged.Dispose();
+        _cellContentsChanged.Dispose();
+        _cellPartitionCommitted.Dispose();
         _storage.Dispose();
         Clear();
     }
@@ -315,7 +327,9 @@ internal sealed class BusTickManagerService : IDisposable
                     batches++;
                     slotsVisited += slots.Count;
                 }
+                _runningPart = part;
                 var outcome = part.DoBusWork(slots, HasTime, countSources);
+                _runningPart = null;
                 didWork |= outcome.DidWork;
                 if (outcome.DidWork && part.Kind == IOBusKind.Export) WakeOtherKind(part);
                 return outcome.Again;
@@ -363,18 +377,25 @@ internal sealed class BusTickManagerService : IDisposable
             var exports = live.Where(part => part.Kind == IOBusKind.Export).OrderBy(part => part.Bus.GetUniqueID()).ToArray();
             if (window == FirstNightWindow)
             {
-                foreach (var part in exports) part.RunNight(NightPass.Full, Array.Empty<int>(), countWakeCutoff: countWakeCutoff);
+                foreach (var part in exports)
+                {
+                    _runningPart = part;
+                    part.RunNight(NightPass.Full, Array.Empty<int>(), countWakeCutoff: countWakeCutoff);
+                }
+
                 return;
             }
 
             foreach (var part in live.Where(part => part.Kind == IOBusKind.Import))
             {
+                _runningPart = part;
                 part.RunNight(NightPass.Full, Array.Empty<int>());
                 _dirty.Remove(part);
             }
 
             foreach (var part in exports)
             {
+                _runningPart = part;
                 var dirty = _dirty.Take(part, out var countSources);
                 if (dirty.Count > 0) part.RunNight(NightPass.DirtyOnly, dirty, countSources);
             }
@@ -438,6 +459,7 @@ internal sealed class BusTickManagerService : IDisposable
     private void FinishWork()
     {
         _running = false;
+        _runningPart = null;
         Flush();
     }
 
@@ -471,16 +493,33 @@ internal sealed class BusTickManagerService : IDisposable
         if (!_running && change.Item.parentInventory is { } inventory) Subscriptions.MarkImports(inventory);
     }
 
+    private void OnFluidContentsChanged(FluidContentsChanged change)
+    {
+        if (_disposed || _running || SaveManager.IsDecoding) return;
+        Subscriptions.NotifyFluidChanged(change.Item);
+    }
+
+    // Queue only: a running bus wakes the others here, as when an export waits for what an import just delivered. The
+    // running part records its own results afterwards and never wakes itself.
+    private void OnFluidCellChanged(GameItem cell)
+    {
+        if (_disposed || SaveManager.IsDecoding || !FluidCellHandler.Instance.IsCell(cell)) return;
+        foreach (var part in _parts.Values.ToArray())
+            if (!ReferenceEquals(part, _runningPart)) part.OnNetworkChanged(BusSlotContent.Fluids);
+    }
+
     private void RetryTransfers()
     {
-        OnNetworkChanged();
+        WakeAll(null);
         NotifyTargetsMayRecover();
     }
 
-    private void OnNetworkChanged()
+    private void OnNetworkChanged() => WakeAll(BusSlotContent.Items);
+
+    private void WakeAll(BusSlotContent? content)
     {
         if (_running || SaveManager.IsDecoding) return;
-        foreach (var part in _parts.Values.ToArray()) part.OnNetworkChanged();
+        foreach (var part in _parts.Values.ToArray()) part.OnNetworkChanged(content);
     }
 
     // Export can free disk room. Imports use the store notification from the mounted component instead.
@@ -500,7 +539,7 @@ internal sealed class BusTickManagerService : IDisposable
         }
 
         foreach (var part in PartsIn(snapshot, grid))
-            if (part.Kind != moved.Kind) part.OnNetworkChanged();
+            if (part.Kind != moved.Kind) part.OnNetworkChanged(BusSlotContent.Items);
     }
 
     private IEnumerable<IOBusPart> PartsIn(NativeGridSnapshot snapshot, Grid grid)

@@ -42,7 +42,7 @@ public sealed class BusPanelStateTests
             new Dictionary<int, BusRunResult> { [2] = BusRunResult.Nothing });
 
         Assert.That(state.Slot(2)!.State, Is.EqualTo(BusSlotState.Connected));
-        Assert.That(state.Info.Any(line => line.Key == "bus_info_moved" && (int)line.Args[0] == 0), Is.True);
+        Assert.That(state.Info.Any(line => line.Key == "bus_info_moved" && (long)line.Args[0] == 0), Is.True);
         Assert.That(state.Info.Select(line => line.Key).First(), Is.EqualTo("bus_info_state"));
     }
 

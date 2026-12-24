@@ -19,7 +19,7 @@ public sealed class ExportBusConfigCodecTests
 
     private static BusConfigFailure Failure(string text)
     {
-        Assert.That(ExportBusConfigCodec.TryDecode(text, out var config, out var failure, out _), Is.False);
+        Assert.That(ExportBusConfigCodec.TryDecode(text, out var config, out var failure), Is.False);
         Assert.That(config.Count, Is.Zero);
         return failure;
     }
@@ -29,12 +29,12 @@ public sealed class ExportBusConfigCodecTests
     [TestCase(BusSchedulingMode.Random, "X")]
     public void Scheduling_RoundTrips(BusSchedulingMode mode, string code)
     {
-        var text = ExportBusConfigCodec.Encode(BusConfig.Of(new[] { Slot(0), Slot(5) }, mode));
+        var text = LegacyBusText.Export(BusConfig.Of(new[] { Slot(0), Slot(5) }, mode));
 
         Assert.That(text.Split('\n')[1], Is.EqualTo("S\t" + code));
-        Assert.That(ExportBusConfigCodec.TryDecode(text, out var config, out _, out _), Is.True);
+        Assert.That(ExportBusConfigCodec.TryDecode(text, out var config, out _), Is.True);
         Assert.That(config.Scheduling, Is.EqualTo(mode));
-        Assert.That(ExportBusConfigCodec.Encode(config), Is.EqualTo(text));
+        Assert.That(LegacyBusText.Export(config), Is.EqualTo(text));
     }
 
     [Test]
@@ -42,17 +42,17 @@ public sealed class ExportBusConfigCodecTests
     {
         var text = "e2\nS\tD\n" + SlotLine;
 
-        Assert.That(ExportBusConfigCodec.TryDecode(text, out var config, out _, out _), Is.True);
+        Assert.That(ExportBusConfigCodec.TryDecode(text, out var config, out _), Is.True);
         Assert.That(config.TryGet(3, out var slot), Is.True);
         Assert.That((slot.Name, slot.LastPath), Is.EqualTo(("水果", "店面")));
-        Assert.That(ExportBusConfigCodec.Encode(config), Is.EqualTo(text));
+        Assert.That(LegacyBusText.Export(config), Is.EqualTo(text));
     }
 
     [Test]
     public void SavedE1Text_DropsTheKeepFieldAndWritesE2()
     {
-        Assert.That(ExportBusConfigCodec.TryDecode("e1\nS\tD\n" + KeepSlotLine, out var config, out _, out _), Is.True);
-        Assert.That(ExportBusConfigCodec.Encode(config), Is.EqualTo("e2\nS\tD\n" + SlotLine));
+        Assert.That(ExportBusConfigCodec.TryDecode("e1\nS\tD\n" + KeepSlotLine, out var config, out _), Is.True);
+        Assert.That(LegacyBusText.Export(config), Is.EqualTo("e2\nS\tD\n" + SlotLine));
         Assert.That(Failure("e1\nS\tD\n" + KeepSlotLine.Replace("\tW\t5\t", "\tW\t21\t")), Is.EqualTo(BusConfigFailure.ValueOutOfRange));
         Assert.That(Failure("e2\nS\tD\n" + KeepSlotLine), Is.EqualTo(BusConfigFailure.MalformedLine), "e2 has no keep field");
     }
@@ -60,7 +60,7 @@ public sealed class ExportBusConfigCodecTests
     [Test]
     public void EmptyConfig_HasOnlyTheHeader()
     {
-        Assert.That(ExportBusConfigCodec.Encode(BusConfig.Empty), Is.EqualTo("e2\nS\tD"));
+        Assert.That(LegacyBusText.Export(BusConfig.Empty), Is.EqualTo("e2\nS\tD"));
     }
 
     [Test]
@@ -83,8 +83,8 @@ public sealed class ExportBusConfigCodecTests
         var text = "e2\nS\tD\n0\t-\t-\tW\t4FA3E0\t-\t-\t" +
             Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(PartitionRuleCodec.Encode(rules))) + "\tdjE=";
 
-        Assert.That(ExportBusConfigCodec.TryDecode(text, out var config, out _, out var dropped), Is.True);
-        Assert.That((config.Slots.Single().ItemRules.Count, dropped), Is.EqualTo((18, 1)));
+        Assert.That(ExportBusConfigCodec.TryDecode(text, out var config, out _), Is.True);
+        Assert.That((config.Slots.Single().ItemRules.Count, config.UnreadCount), Is.EqualTo((18, 1)));
     }
 
     [Test]
@@ -92,15 +92,8 @@ public sealed class ExportBusConfigCodecTests
     {
         var text = "e2\nS\tR\n0\t-\t-\tW\t4FA3E0\tnot-a-picture\t-\tdjE=\tdjE=";
 
-        Assert.That(ExportBusConfigCodec.TryDecode(text, out var config, out _, out _), Is.True);
+        Assert.That(ExportBusConfigCodec.TryDecode(text, out var config, out _), Is.True);
         Assert.That(config.TryGet(0, out var slot) && slot.HasCustomAppearance && slot.Appearance == null, Is.True);
-        Assert.That(ExportBusConfigCodec.Encode(config), Is.EqualTo(text));
-    }
-
-    [Test]
-    public void BlacklistSlot_CannotBeEncoded()
-    {
-        Assert.Throws<ArgumentException>(new Action(() =>
-            ExportBusConfigCodec.Encode(BusConfig.Of(new[] { BusSlotConfig.New(0).With(mode: PartitionMode.Blacklist) }))));
+        Assert.That(LegacyBusText.Export(config), Is.EqualTo(text));
     }
 }

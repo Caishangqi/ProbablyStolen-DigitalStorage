@@ -20,7 +20,6 @@ internal sealed class KeyTypeSelectionScreen : SubScreen
     /// <inheritdoc />
     public override string ScreenId => KeyTypeSelectionFeature.ScreenId;
 
-    internal override float MinimumContentWidth => 384f;
     internal override bool FitsContentHeight => true;
 
     internal override SubScreen CreateLayoutPage() => new KeyTypeSelectionScreen(Window, _hasFluidCells);

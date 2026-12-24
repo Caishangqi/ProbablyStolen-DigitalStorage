@@ -30,8 +30,11 @@ public interface IIOBusTerminalPlatform
     /// <summary>Moves the bus to the next scheduling mode.</summary>
     void CycleScheduling(TerminalContext context);
 
-    /// <summary>Opens a new global rule for the slot being edited.</summary>
-    void AddGlobalRule(TerminalContext context);
+    /// <summary>Gets whether the slot being edited moves liquid, so new rules are fluid rules.</summary>
+    bool EditsFluids(TerminalContext context);
+
+    /// <summary>Opens a new global rule, or a new fluid rule, for the slot being edited.</summary>
+    void AddRule(TerminalContext context);
 
     /// <summary>Gets the overview's slot actions.</summary>
     ISlotDockActions Overview { get; }
@@ -42,7 +45,7 @@ public interface IIOBusTerminalPlatform
 
 /// <summary>
 /// A bus window's registry: the overview with the module button on the left and slot actions on the right, the
-/// configuration page with its global rule button on the left and rule actions on the right, and the rule page. An
+/// configuration page with its new rule button on the left and rule actions on the right, and the rule page. An
 /// import bus adds a list mode button to the configuration page. Both buses have a scheduling button on the overview. Every page returns through the back button on the left dock.
 /// </summary>
 public static class IOBusTerminalFeature
@@ -55,6 +58,9 @@ public static class IOBusTerminalFeature
 
     /// <summary>The rule page id.</summary>
     public const string RuleScreenId = "import_bus.rule";
+
+    /// <summary>The fluid rule page id.</summary>
+    public const string FluidRuleScreenId = "import_bus.fluid_rule";
 
     /// <summary>The list mode button id on the configuration page.</summary>
     public const string ModeActionId = "import_bus.mode";
@@ -107,12 +113,14 @@ public static class IOBusTerminalFeature
                     "bus_mode_button", platform.ReadMode(context) == PartitionMode.Blacklist ? "bus_mode_blacklist" : "bus_mode_whitelist"),
                 platform.ToggleMode));
         var addGlobal = new UiActionAppearance("button_add_global", "bus_add_global_tip");
+        var addFluid = new UiActionAppearance("button_add_global", "bus_add_fluid_rule_tip");
         registry.AddAction(new UiDockAction(AddGlobalActionId, 2, UiActionPlacement.Rail(TerminalRailSide.Left), slotPage,
-            context => platform.ReadMode(context).HasValue, _ => addGlobal, platform.AddGlobalRule));
+            context => platform.ReadMode(context).HasValue, context => platform.EditsFluids(context) ? addFluid : addGlobal, platform.AddRule));
         SlotDockActions.Register(registry, ListActionPrefix, slotPage, platform.List, offersClearLink: false);
 
         ScreenBackButton.Register(registry, SlotScreenId, StorageTerminalFeature.RightDockTitleKey);
         ScreenBackButton.Register(registry, RuleScreenId, StorageTerminalFeature.RightDockTitleKey);
+        ScreenBackButton.Register(registry, FluidRuleScreenId, StorageTerminalFeature.RightDockTitleKey);
         extend(registry);
         registry.Freeze();
         return registry;

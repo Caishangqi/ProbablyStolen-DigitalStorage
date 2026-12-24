@@ -316,7 +316,7 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
             {
                 bar.enabled = view.Config != null;
                 if (view.Config != null)
-                    bar.color = view.State is BusSlotState.Lost ? Color.red :
+                    bar.color = view.State is BusSlotState.Lost or BusSlotState.Paused ? Color.red :
                         new Color32(view.Config.Color.R, view.Config.Color.G, view.Config.Color.B, 255);
             }
 

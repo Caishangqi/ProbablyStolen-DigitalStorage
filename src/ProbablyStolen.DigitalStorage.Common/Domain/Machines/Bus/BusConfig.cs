@@ -1,26 +1,32 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ProbablyStolen.DigitalStorage.Common.Domain.Records;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 
 namespace ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 
-/// <summary>Configuration of one bus slot. A slot without configuration is simply absent.</summary>
+/// <summary>
+/// Configuration of one bus slot. A slot without configuration is simply absent. Item and fluid rules are kept apart:
+/// linking the slot to the other kind of target leaves the rules of the first kind saved but unused.
+/// </summary>
 public sealed class BusSlotConfig
 {
-    /// <summary>The number of item rules a slot list holds, matching its 9 × 2 grid.</summary>
+    /// <summary>The number of rules a slot list holds, matching its 9 × 2 grid.</summary>
     public const int ItemRuleCapacity = 18;
 
     /// <summary>Creates a validated slot configuration.</summary>
     public BusSlotConfig(int ordinal, BusTargetKey? target, string? lastPath, PartitionMode mode,
         BusSlotColor color, BusSlotAppearance? appearance, string? name, IEnumerable<PartitionRule> itemRules, IEnumerable<PartitionRule> globalRules)
-        : this(ordinal, target, lastPath, mode, color, appearance, name, itemRules, globalRules, null)
+        : this(ordinal, target, lastPath, mode, color, appearance, name, itemRules, globalRules, null,
+            BusSlotContent.Items, Array.Empty<BusFluidRule>(), Array.Empty<LeafRecord>(), false)
     {
     }
 
     internal BusSlotConfig(int ordinal, BusTargetKey? target, string? lastPath, PartitionMode mode,
         BusSlotColor color, BusSlotAppearance? appearance, string? name, IEnumerable<PartitionRule> itemRules,
-        IEnumerable<PartitionRule> globalRules, string? opaqueAppearance)
+        IEnumerable<PartitionRule> globalRules, string? opaqueAppearance, BusSlotContent content,
+        IEnumerable<BusFluidRule> fluidRules, IEnumerable<LeafRecord> unread, bool rulesLost)
     {
         if (ordinal < 0) throw new ArgumentOutOfRangeException(nameof(ordinal));
         if (!Enum.IsDefined(typeof(PartitionMode), mode)) throw new ArgumentOutOfRangeException(nameof(mode));
@@ -32,6 +38,11 @@ public sealed class BusSlotConfig
             throw new ArgumentException("Item rules need distinct list positions inside the list.", nameof(itemRules));
         if (globals.Any(rule => rule == null) || globals.Where((rule, index) => rule.Slot != index).Any())
             throw new ArgumentException("Global rules are stored in list order.", nameof(globalRules));
+        if (!Enum.IsDefined(typeof(BusSlotContent), content)) throw new ArgumentOutOfRangeException(nameof(content));
+        var fluids = (fluidRules ?? throw new ArgumentNullException(nameof(fluidRules))).ToArray();
+        if (fluids.Select(rule => rule.Slot).Distinct().Count() != fluids.Length ||
+            fluids.Select(rule => rule.RuleId).Distinct(StringComparer.Ordinal).Count() != fluids.Length)
+            throw new ArgumentException("Fluid rules need distinct list positions and identifiers.", nameof(fluidRules));
 
         Ordinal = ordinal;
         Target = target;
@@ -43,6 +54,10 @@ public sealed class BusSlotConfig
         Name = string.IsNullOrEmpty(name) ? null : name;
         ItemRules = Array.AsReadOnly(items.OrderBy(rule => rule.Slot).ToArray());
         GlobalRules = Array.AsReadOnly(globals);
+        Content = content;
+        FluidRules = Array.AsReadOnly(fluids.OrderBy(rule => rule.Slot).ToArray());
+        Unread = unread.ToArray();
+        RulesLost = rulesLost;
     }
 
     /// <summary>Creates the configuration of a slot the player has just configured.</summary>
@@ -51,6 +66,9 @@ public sealed class BusSlotConfig
 
     /// <summary>Gets the slot ordinal.</summary>
     public int Ordinal { get; }
+
+    /// <summary>Gets what the slot moves, decided when it was linked.</summary>
+    public BusSlotContent Content { get; }
 
     /// <summary>Gets the target, or null when the slot is not linked.</summary>
     public BusTargetKey? Target { get; }
@@ -81,11 +99,83 @@ public sealed class BusSlotConfig
     /// <summary>Gets the rules that apply to every item in this slot.</summary>
     public IReadOnlyList<PartitionRule> GlobalRules { get; }
 
-    /// <summary>Returns a copy with selected fields replaced.</summary>
+    /// <summary>Gets the fluid rules ordered by list position.</summary>
+    public IReadOnlyList<BusFluidRule> FluidRules { get; }
+
+    /// <summary>Gets whether the rule list the slot uses is empty.</summary>
+    public bool HasNoRules => Content == BusSlotContent.Fluids ? FluidRules.Count == 0 : ItemRules.Count == 0 && GlobalRules.Count == 0;
+
+    /// <summary>Gets the saved records of this slot that could not be read. They are written back unchanged.</summary>
+    internal IReadOnlyList<LeafRecord> Unread { get; }
+
+    /// <summary>Gets whether a saved line that names no slot was found, which may have been a rule of this one.</summary>
+    internal bool RulesLost { get; }
+
+    /// <summary>Gets how many saved parts of the slot could not be read.</summary>
+    public int UnreadCount => Unread.Count;
+
+    /// <summary>
+    /// Gets why the slot is paused. A part that cannot be read never widens what moves: a whitelist goes on with the
+    /// rules it has left, while a blacklist with a rule missing or a list with none left stops.
+    /// </summary>
+    public BusSlotFault Fault
+    {
+        get
+        {
+            var fault = BusSlotFault.None;
+            // A container link is meaningless for items; following it would move the items around the container.
+            if (HasUnread(BusRecordKinds.Content) || Content == BusSlotContent.Items && Target?.Kind == BusTargetKind.Container) fault |= BusSlotFault.Content;
+            if (HasUnread(BusRecordKinds.Mode)) fault |= BusSlotFault.Mode;
+            var missing = RulesLost || Unread.Any(record => IsActiveRule(record.Kind));
+            if (missing && (Mode == PartitionMode.Blacklist || HasNoRules)) fault |= BusSlotFault.Rules;
+            return fault;
+        }
+    }
+
+    /// <summary>
+    /// Returns a copy without the parts that could not be read. A paused slot also loses its link, so what it moves next
+    /// is always something the player linked and saw.
+    /// </summary>
+    public BusSlotConfig DiscardUnread()
+    {
+        var paused = Fault != BusSlotFault.None;
+        return Copy(clearTarget: paused, clearLastPath: paused, clearAppearance: OpaqueAppearance != null,
+            unread: Array.Empty<LeafRecord>(), rulesLost: false);
+    }
+
+    /// <summary>Returns a copy that no longer counts lost lines as its own; one they had paused loses its link.</summary>
+    internal BusSlotConfig ForgetLostLines()
+    {
+        var released = Copy(rulesLost: false);
+        return Fault != BusSlotFault.None && released.Fault == BusSlotFault.None
+            ? released.Copy(clearTarget: true, clearLastPath: true, rulesLost: false) : released;
+    }
+
+    /// <summary>Returns a copy with selected fields replaced. Replacing a part drops its unreadable saved record.</summary>
     public BusSlotConfig With(int? ordinal = null, BusTargetKey? target = null, bool clearTarget = false,
         string? lastPath = null, bool clearLastPath = false, PartitionMode? mode = null,
         BusSlotColor? color = null, BusSlotAppearance? appearance = null, bool clearAppearance = false, string? name = null, bool clearName = false,
-        IEnumerable<PartitionRule>? itemRules = null, IEnumerable<PartitionRule>? globalRules = null) =>
+        IEnumerable<PartitionRule>? itemRules = null, IEnumerable<PartitionRule>? globalRules = null,
+        BusSlotContent? content = null, IEnumerable<BusFluidRule>? fluidRules = null)
+    {
+        var view = color != null || appearance != null || clearAppearance || name != null || clearName;
+        IEnumerable<LeafRecord> unread = Unread;
+        if (target != null || clearTarget) unread = unread.Where(record => record.Kind != BusRecordKinds.Link);
+        if (content != null) unread = unread.Where(record => record.Kind != BusRecordKinds.Content);
+        if (mode != null) unread = unread.Where(record => record.Kind != BusRecordKinds.Mode);
+        if (view) unread = unread.Where(record => record.Kind != BusRecordKinds.View);
+        if (ordinal is { } moved && moved != Ordinal)
+            unread = unread.Select(record => LeafRecord.Of(BusRecordKinds.SlotOwner(moved), record.Kind, record.Version, record.Payload));
+        return Copy(ordinal, target, clearTarget, lastPath, clearLastPath, mode, color, appearance, clearAppearance, name, clearName,
+            itemRules, globalRules, content, fluidRules, unread, RulesLost);
+    }
+
+    private BusSlotConfig Copy(int? ordinal = null, BusTargetKey? target = null, bool clearTarget = false,
+        string? lastPath = null, bool clearLastPath = false, PartitionMode? mode = null,
+        BusSlotColor? color = null, BusSlotAppearance? appearance = null, bool clearAppearance = false, string? name = null, bool clearName = false,
+        IEnumerable<PartitionRule>? itemRules = null, IEnumerable<PartitionRule>? globalRules = null,
+        BusSlotContent? content = null, IEnumerable<BusFluidRule>? fluidRules = null,
+        IEnumerable<LeafRecord>? unread = null, bool rulesLost = false) =>
         new(ordinal ?? Ordinal,
             clearTarget ? null : target ?? Target,
             clearLastPath ? null : lastPath ?? LastPath,
@@ -95,7 +185,17 @@ public sealed class BusSlotConfig
             clearName ? null : name ?? Name,
             itemRules ?? ItemRules,
             globalRules ?? GlobalRules,
-            clearAppearance || appearance != null ? null : OpaqueAppearance);
+            clearAppearance || appearance != null ? null : OpaqueAppearance,
+            content ?? Content,
+            fluidRules ?? FluidRules,
+            unread ?? Unread,
+            rulesLost);
+
+    private bool HasUnread(string kind) => Unread.Any(record => record.Kind == kind);
+
+    private bool IsActiveRule(string kind) => Content == BusSlotContent.Fluids
+        ? kind == BusRecordKinds.FluidRule
+        : kind is BusRecordKinds.ItemRule or BusRecordKinds.GlobalRule;
 }
 
 /// <summary>All slot configurations of one bus, keyed by ordinal, with the bus-wide scheduling mode.</summary>
@@ -103,8 +203,9 @@ public sealed class BusConfig
 {
     private readonly SortedDictionary<int, BusSlotConfig> _slots;
 
-    private BusConfig(SortedDictionary<int, BusSlotConfig> slots, BusSchedulingMode scheduling)
+    private BusConfig(SortedDictionary<int, BusSlotConfig> slots, BusSchedulingMode scheduling, IReadOnlyList<LeafRecord>? unread = null)
     {
+        Unread = unread ?? Array.Empty<LeafRecord>();
         _slots = slots;
         Scheduling = scheduling;
     }
@@ -128,6 +229,30 @@ public sealed class BusConfig
         return new BusConfig(map, scheduling);
     }
 
+    /// <summary>Gets saved records that belong to no slot and could not be read. They are written back unchanged.</summary>
+    internal IReadOnlyList<LeafRecord> Unread { get; }
+
+    /// <summary>Gets the identifiers of the rules that can have quantity limits, over all slots.</summary>
+    public IEnumerable<string> LimitedRuleIds => Slots.SelectMany(slot =>
+        slot.ItemRules.Select(rule => rule.RuleId).Concat(slot.FluidRules.Select(rule => rule.RuleId)));
+
+    /// <summary>Gets how many saved parts could not be read, over the bus and all its slots.</summary>
+    public int UnreadCount => Unread.Count + _slots.Values.Sum(slot => slot.UnreadCount);
+
+    /// <summary>
+    /// Returns a copy without the unreadable parts of one slot and of the bus itself. Other slots paused only because a
+    /// lost line might have been theirs lose their link as well, as nothing would hold them back any more.
+    /// </summary>
+    public BusConfig DiscardUnread(int ordinal)
+    {
+        var map = new SortedDictionary<int, BusSlotConfig>();
+        foreach (var slot in _slots.Values)
+            map.Add(slot.Ordinal, slot.Ordinal == ordinal ? slot.DiscardUnread() : slot.RulesLost ? slot.ForgetLostLines() : slot);
+        return new BusConfig(map, Scheduling);
+    }
+
+    internal BusConfig WithUnread(IReadOnlyList<LeafRecord> unread) => new(_slots, Scheduling, unread);
+
     /// <summary>Gets the order in which the bus works through its slots and list entries.</summary>
     public BusSchedulingMode Scheduling { get; }
 
@@ -145,14 +270,15 @@ public sealed class BusConfig
     {
         if (slot == null) throw new ArgumentNullException(nameof(slot));
         var map = new SortedDictionary<int, BusSlotConfig>(_slots) { [slot.Ordinal] = slot };
-        return new BusConfig(map, Scheduling);
+        return new BusConfig(map, Scheduling, Unread);
     }
 
     /// <summary>Returns a copy with another scheduling mode.</summary>
     public BusConfig With(BusSchedulingMode scheduling)
     {
         if (!Enum.IsDefined(typeof(BusSchedulingMode), scheduling)) throw new ArgumentOutOfRangeException(nameof(scheduling));
-        return scheduling == Scheduling ? this : new BusConfig(_slots, scheduling);
+        var unread = Unread.Where(record => record.Kind != BusRecordKinds.Scheduling).ToArray();
+        return scheduling == Scheduling && unread.Length == Unread.Count ? this : new BusConfig(_slots, scheduling, unread);
     }
 
     /// <summary>Returns a copy without the slot.</summary>
@@ -161,6 +287,6 @@ public sealed class BusConfig
         if (!_slots.ContainsKey(ordinal)) return this;
         var map = new SortedDictionary<int, BusSlotConfig>(_slots);
         map.Remove(ordinal);
-        return new BusConfig(map, Scheduling);
+        return new BusConfig(map, Scheduling, Unread);
     }
 }

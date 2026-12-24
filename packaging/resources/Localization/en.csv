@@ -404,7 +404,6 @@ partition_copy_details_confirm,Add {0} conditions
 partition_attribute_search_tip,Search by attribute name or tag key
 partition_condition_label,{0}: {1}
 partition_sample_attributes,Sample attributes
-partition_back,Back
 partition_not_saved,Not saved: {0}
 partition_op_yes,yes
 partition_op_no,no
@@ -643,7 +642,7 @@ stacking_rule_same_as_global,Same as the global rule
 stacking_item_overrides,Overrides global rules for {0} attributes
 stacking_global_overridden_by,{0} item rules override this rule
 import_bus_name,Import Bus
-import_bus_desc,Moves items from linked shop grids into the storage network. Double-click to open its connection slots; slot expansion modules add more. Remove all modules before destroying the machine.
+import_bus_desc,Moves items or liquids from linked shop grids and containers into the storage network. Double-click to open its connection slots; slot expansion modules add more. Remove all modules before destroying the machine.
 module_slot_expansion_name,Slot Expansion Module
 module_slot_expansion_desc,Adds slots to a Digital Storage device. Install it in the module bay of a device that supports it; each one adds a stage. The Import Bus uses it for connection slots.
 module_advanced_logistics_name,Advanced Logistics Module
@@ -651,7 +650,7 @@ module_advanced_logistics_desc,"Use this module to set quantity limits on bus it
 network_power_import_bus_name,Import Bus power draw
 network_power_import_bus_desc,Game power units used by each connected Import Bus each night. Default: 2.
 export_bus_name,Export Bus
-export_bus_desc,Restocks linked shop inventories with items that match each slot's whitelist. Double-click to configure links. Use Slot Expansion Modules to add slots. Remove all modules before destroying the bus.
+export_bus_desc,"Restocks linked shop inventories with items, or linked containers with liquids, that match each slot's whitelist. Double-click to configure links. Use Slot Expansion Modules to add slots. Remove all modules before destroying the bus."
 network_power_export_bus_name,Export Bus power draw
 network_power_export_bus_desc,Nightly power use per connected Export Bus. Default: 2.
 network_energy_controller_capacity_name,Controller energy capacity
@@ -700,7 +699,7 @@ bus_scheduling_random_desc,Start at a random entry each time.
 bus_info_scheduling,Mode: {0}
 bus_slot_export_whitelist,"Whitelist: {0} item rules, {1} global rules"
 bus_whitelist_empty,Add a whitelist rule to start exporting.
-bus_loop_warning,An Import Bus and an Export Bus on this network link to the same inventory. Items may move back and forth.
+bus_loop_warning,An Import Bus and an Export Bus on this network link to the same place. Items or liquids may move back and forth.
 bus_state_whitelist_empty,"Connected, empty whitelist"
 bus_export_target_full,No room at the destination. Items stay in the network.
 bus_list_blacklist,Blacklist: moves items not listed
@@ -742,7 +741,7 @@ bus_quantity_placeholder,0-999
 bus_quantity_remove_tip,Remove this quantity rule
 bus_quantity_invalid,Enter a whole number from 0 to 999. Invalid input leaves the last saved value in place.
 bus_quantity_save_failed,Could not save the quantity rules.
-bus_quantity_unreadable,"Saved quantity rules could not be read. They have been kept, and you cannot edit them."
+bus_quantity_unreadable,This rule's saved limits can't be read. The rule is paused until you reset them.
 bus_quantity_issue_pending,Enter a value for each limit before this rule can move items.
 bus_quantity_issue_restock_above_ceiling,"Restock below cannot exceed Destination limit. This rule is paused until corrected."
 bus_quantity_source_floor,Source minimum
@@ -774,14 +773,53 @@ bus_state_lost,Target lost
 bus_state_out_of_stage,Beyond the current stage
 bus_state_unlinked,Not linked
 bus_status_config_unreadable,Configuration unreadable: the bus is idle and the panel is read-only
-bus_status_rules_dropped,Some saved rules could not be read and were removed. The next change saves the list without them.
 bus_status_config_recovery_pending,Can't read the bus settings. The bus will try to save a blank configuration.
 bus_status_config_recovery_failed,Couldn't save the blank configuration. Reopen the panel to try again.
-bus_target_tip,Hold and drag onto a grid to link; right click: clear link
+bus_target_tip,"Hold and drag onto a grid to link items, or onto a liquid container to link liquid; right click: clear link"
 bus_info_state,State: {0}
 bus_info_history,History:
 bus_info_moved,{0} moved
 bus_info_stuck,{0} stuck
+bus_moves_all_fluid,Will move every liquid
+bus_fluid_whitelist_empty,Add a fluid rule to start filling containers.
+bus_slot_fluid_whitelist,Whitelist: {0} fluid rules
+bus_slot_fluid_blacklist,Blacklist: {0} fluid rules
+bus_slot_fluid_export_whitelist,Whitelist: {0} fluid rules
+bus_slot_last_run_fluid,"Last run: {0} moved, {1} stuck"
+bus_info_moved_fluid,{0} of liquid moved
+bus_info_stuck_fluid,{0} of liquid stuck
+bus_fluid_list_whitelist,Whitelist: moves only liquids that match a rule
+bus_fluid_list_blacklist,Blacklist: moves liquids that match no rule
+bus_add_fluid_rule_tip,Add a fluid rule. You can also drag in a container of liquid as a sample.
+bus_fluid_rule_title,Fluid rule
+bus_fluid_rule_empty,No conditions yet. The rule is saved once it has one.
+bus_fluid_rule_needs_condition,A fluid rule needs at least one condition. To remove this one, delete the whole rule.
+bus_fluid_sample_needs_container,This slot moves liquid. Drag in a container that holds liquid.
+bus_link_items,Link for items
+bus_link_container,Link this container for liquid
+bus_link_fluid_slot,Link the container slot for liquid
+bus_target_moves_fluid,Moves: liquid
+bus_target_moves_items,Moves: items
+bus_fluid_container_mismatch,The container holds liquid that doesn't match the rule. Empty it to continue.
+bus_fluid_filtered_out,"The container's filter removes all of this liquid, so the bus stopped."
+bus_fluid_uncertain,Couldn't confirm the last move. Check the container and cells. This slot waits until something changes.
+bus_slot_paused_unreadable,"Part of this slot's settings can't be read, so it is paused."
+bus_slot_unread,{0} saved settings of this slot can't be read. They are kept and ignored.
+bus_unread_title,Unreadable settings
+bus_unread_discard,Discard them
+bus_unread_discard_tip,Deletes only the unreadable parts of this slot. A paused slot also loses its link and must be linked again.
+bus_status_settings_unread,"Some saved bus settings can't be read. They are kept, and everything else still works."
+bus_quantity_volume_invalid,Enter a volume of 0 or more. Invalid input leaves the last saved value in place.
+bus_quantity_unit_tip,Choose the unit of this limit. The number stays and the volume changes with the unit.
+bus_quantity_unit_refused,"This number is not valid in that unit, so the unit was not changed. Volumes go from 1 µL to 1 million L."
+bus_quantity_reset,Reset limits
+bus_quantity_reset_tip,Deletes the unreadable limits of this rule so you can set new ones.
+bus_quantity_source_floor_fluid_import_desc,Keep at least this much liquid in the linked container.
+bus_quantity_source_floor_fluid_export_desc,Keep at least this much matching liquid in the network.
+bus_quantity_target_ceiling_fluid_import_desc,Set the maximum volume of matching liquid in the network.
+bus_quantity_target_ceiling_fluid_export_desc,Set the maximum volume in the linked container.
+bus_quantity_restock_threshold_fluid_import_desc,"Import when the network has less matching liquid than this. If a destination limit is set, continue until it is reached."
+bus_quantity_restock_threshold_fluid_export_desc,"Export when the linked container holds less than this. If a destination limit is set, continue until it is reached."
 digital_storage_manual_name,Digital Storage Manual
 digital_storage_manual_desc,A shopkeeper's guide to digital storage and logistics.
 digital_storage_manual_unavailable,The Digital Storage Manual is currently unavailable.
@@ -980,6 +1018,13 @@ manual_bus_rule_examples_heading,Examples
 manual_bus_rule_examples,To feed one machine a specific ingredient, use an item rule. To collect several types of output from one container, use a global rule for a tag they share. Use separate input and output targets to avoid a loop.
 manual_module_bus_slots_heading,Slot Expansion Module
 manual_module_bus_slots,Install in the module bay of an input or output bus. Each module unlocks the next stage.
+manual_bus_fluids,Buses and Liquids
+manual_bus_fluid_link_heading,Link a container
+manual_bus_fluid_link,"Put a liquid container in the machine slot first, then drag the target button onto that slot. The link stays with the slot, so you can swap containers. A container lying in a grid can be linked directly. Anything else is linked for items."
+manual_bus_fluid_rules_heading,Fluid rules
+manual_bus_fluid_rules,"Drag a container of liquid into the slot's rule grid to create a rule from it. The container is not used up. Double-click a rule to edit its conditions. An empty import list takes every liquid, and an empty export list sends nothing."
+manual_bus_fluid_limits_heading,Mixing and limits
+manual_bus_fluid_limits,"<color=#9C3738><b>An import bus may mix liquids if no separate bucket is free. Mixed liquids can't be separated.</b></color> Use cell rules to keep them apart. An export bus never adds to a container whose liquid doesn't match the rule. With the Advanced Logistics Module you can also set limits, each in mL, L or µL."
 manual_bus_slot_controls_heading,Connection shortcuts
 manual_bus_slot_controls,Double-click a slot to configure it. Hover a linked slot to locate its target. On the overview, you can copy or delete selected entries, drag to move them or use Shift + right-click to clear the link.
 manual_bay_kit_use_heading,Module Bay Expansion Kit
@@ -1148,6 +1193,9 @@ fluid_partition_title,Fluid rules
 fluid_partition_used,{0}/{1} rule slots
 fluid_partition_empty,No rule slots yet.
 fluid_partition_unreadable,Could not read this cell. Its rules are unavailable for editing.
+fluid_partition_damaged,"This rule can't be read, so it takes no new liquid. Other rules still work."
+fluid_partition_reset,Reset rule
+fluid_partition_reset_tip,Replaces the unreadable rule with an empty one. Liquid already stored stays.
 fluid_partition_not_container,This item holds no liquid to sample.
 fluid_partition_default_name,{0} mix
 fluid_partition_saved,Rules saved.
@@ -1159,15 +1207,14 @@ fluid_partition_full,All rule slots are in use.
 fluid_partition_holds_liquid,"This slot's bucket holds liquid, so it cannot be removed."
 fluid_partition_kept,Kept {0} rule slots whose buckets still hold liquid.
 fluid_partition_invalid,Not a valid value. Enter a share from 0 to 100.
-fluid_partition_conditions,Conditions
 fluid_partition_add_condition,Choose liquids to set conditions on. Each starts as a Contains condition that you can change.
 fluid_partition_add_liquids_confirm,Add {0} liquids
+fluid_partition_copy_shares_tip,"Choose which of the sample's liquid shares to add as conditions. Each allows 5 percentage points either way."
 fluid_partition_remove_condition,Remove condition
 fluid_partition_infeasible,No liquid can meet these conditions. The rule is still saved; hover for details.
 fluid_partition_any,No conditions: takes any liquid.
 fluid_partition_issue_conflict,The conditions on {0} contradict each other.
 fluid_partition_issue_minimums,The minimum shares add up to more than 100%.
-fluid_partition_sample,Sample: {0}
 fluid_partition_stored,Stored: {0}
 fluid_partition_locked,Empty the bucket before deleting this rule slot. Edits apply to future pours. You can still withdraw the liquid already stored.
 fluid_partition_names,Names

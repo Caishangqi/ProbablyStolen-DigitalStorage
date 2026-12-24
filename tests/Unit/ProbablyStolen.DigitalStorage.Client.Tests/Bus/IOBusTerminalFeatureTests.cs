@@ -250,7 +250,11 @@ public sealed class IOBusTerminalFeatureTests
         public BusSchedulingMode Scheduling { get; private set; }
         public BusSchedulingMode? ReadScheduling(TerminalContext context) => Editable ? Scheduling : null;
         public void CycleScheduling(TerminalContext context) => Scheduling = IOBusTerminalFeature.NextScheduling(Scheduling, Kind);
-        public void AddGlobalRule(TerminalContext context)
+        public bool EditsFluids(TerminalContext context) => Fluids;
+
+        public bool Fluids { get; set; }
+
+        public void AddRule(TerminalContext context)
         {
         }
     }

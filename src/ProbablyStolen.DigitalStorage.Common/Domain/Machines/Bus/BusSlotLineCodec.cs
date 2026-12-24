@@ -3,28 +3,15 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using ProbablyStolen.DigitalStorage.Common.Domain.Records;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 
 namespace ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 
-/// <summary>Why saved bus configuration cannot be read.</summary>
-public enum BusConfigFailure
-{
-    /// <summary>The configuration was read.</summary>
-    None,
-    /// <summary>The configuration data tag is absent or disabled.</summary>
-    MissingTag,
-    /// <summary>The data text starts with an unknown format version.</summary>
-    UnknownVersion,
-    /// <summary>A line does not have the expected fields or a field cannot be decoded.</summary>
-    MalformedLine,
-    /// <summary>Two lines name the same slot.</summary>
-    DuplicateOrdinal,
-    /// <summary>A value is outside its allowed range.</summary>
-    ValueOutOfRange,
-}
-
-/// <summary>Current slot lines omit Keep. Previous lines read and discard its value while preserving other settings.</summary>
+/// <summary>
+/// Reads the slot lines of the whole-text formats used before <see cref="BusConfigCodec"/>. The oldest export lines carry
+/// a Keep value, which is checked and discarded.
+/// </summary>
 internal static class BusSlotLineCodec
 {
     private const string Absent = "-";
@@ -33,36 +20,18 @@ internal static class BusSlotLineCodec
     private const int LegacyMaximumKeep = 20;
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
-    /// <summary>Appends a newline and the slot line.</summary>
-    internal static void Append(StringBuilder builder, BusSlotConfig slot)
-    {
-        builder.Append('\n')
-            .Append(slot.Ordinal.ToString(CultureInfo.InvariantCulture)).Append('\t')
-            .Append(slot.Target?.ToText() ?? Absent).Append('\t')
-            .Append(Optional(slot.LastPath)).Append('\t')
-            .Append(slot.Mode == PartitionMode.Whitelist ? 'W' : 'B').Append('\t')
-            .Append(slot.Color.ToHex()).Append('\t')
-            .Append(slot.Appearance?.Field ?? slot.OpaqueAppearance ?? Absent).Append('\t')
-            .Append(Optional(slot.Name)).Append('\t')
-            .Append(Text(PartitionRuleCodec.EncodeBus(slot.ItemRules))).Append('\t')
-            .Append(Text(PartitionRuleCodec.EncodeBus(slot.GlobalRules)));
-    }
-
     /// <summary>
     /// Decodes the slot lines from <paramref name="first"/> on; any bad line or repeated ordinal fails the whole text.
-    /// Rules that cannot be used are dropped from their slot and counted in <paramref name="droppedRules"/>.
+    /// Rules that cannot be used stay with their slot as unread records.
     /// </summary>
-    internal static BusConfigFailure DecodeSlots(string[] lines, int first, bool legacyKeep, out List<BusSlotConfig> slots,
-        out int droppedRules)
+    internal static BusConfigFailure DecodeSlots(string[] lines, int first, bool legacyKeep, out List<BusSlotConfig> slots)
     {
         slots = new List<BusSlotConfig>(Math.Max(0, lines.Length - first));
-        droppedRules = 0;
         var seen = new HashSet<int>();
         for (var index = first; index < lines.Length; index++)
         {
-            var failure = Decode(lines[index], legacyKeep, out var slot, out var dropped);
+            var failure = Decode(lines[index], legacyKeep, out var slot);
             if (failure != BusConfigFailure.None) return failure;
-            droppedRules += dropped;
             if (!seen.Add(slot!.Ordinal)) return BusConfigFailure.DuplicateOrdinal;
             slots.Add(slot);
         }
@@ -71,13 +40,12 @@ internal static class BusSlotLineCodec
     }
 
     /// <summary>
-    /// Decodes one slot line. A rule that cannot be read or used is dropped and counted; an item rule outside the list
-    /// is dropped too, and the global rules that remain are numbered again in list order.
+    /// Decodes one slot line. A rule that cannot be read or used, or an item rule outside the list, is kept as an unread
+    /// record; the global rules that remain are numbered again in list order.
     /// </summary>
-    internal static BusConfigFailure Decode(string line, bool legacyKeep, out BusSlotConfig? slot, out int droppedRules)
+    private static BusConfigFailure Decode(string line, bool legacyKeep, out BusSlotConfig? slot)
     {
         slot = null;
-        droppedRules = 0;
         var fields = line.Split('\t');
         if (legacyKeep)
         {
@@ -117,14 +85,22 @@ internal static class BusSlotLineCodec
             var name = DecodeOptional(fields[6]);
             var field = fields[5];
             var appearance = field != Absent ? BusSlotAppearance.Decode(field) : null;
-            var decodedItems = PartitionRuleCodec.DecodeReadableBus(DecodeText(fields[7]), out var droppedItems);
+            var itemRows = new List<string>();
+            var decodedItems = PartitionRuleCodec.DecodeReadableBus(DecodeText(fields[7]), itemRows);
             var itemRules = decodedItems.Where(rule => rule.Slot < BusSlotConfig.ItemRuleCapacity).ToArray();
-            var globalRules = PartitionRuleCodec.DecodeReadableBus(DecodeText(fields[8]), out var droppedGlobals)
+            itemRows.AddRange(decodedItems.Where(rule => rule.Slot >= BusSlotConfig.ItemRuleCapacity)
+                .Select(PartitionRuleCodec.EncodeBusRule));
+            var globalRows = new List<string>();
+            var globalRules = PartitionRuleCodec.DecodeReadableBus(DecodeText(fields[8]), globalRows)
                 .Select((rule, at) => rule.Slot == at ? rule : rule.With(slot: at)).ToArray();
-            droppedRules = droppedItems + decodedItems.Count - itemRules.Length + droppedGlobals;
+            // Version 0 marks a row carried over from the old text; no codec reads it.
+            var owner = BusRecordKinds.SlotOwner(ordinal);
+            var unread = itemRows.Select(row => LeafRecord.Of(owner, BusRecordKinds.ItemRule, 0, row))
+                .Concat(globalRows.Select(row => LeafRecord.Of(owner, BusRecordKinds.GlobalRule, 0, row)));
 
             slot = new BusSlotConfig(ordinal, target, path, mode, color, appearance, name, itemRules, globalRules,
-                field != Absent && appearance == null ? field : null);
+                field != Absent && appearance == null ? field : null, BusSlotContent.Items, Array.Empty<BusFluidRule>(),
+                unread, false);
             return BusConfigFailure.None;
         }
         catch (Exception error) when (error is FormatException or DecoderFallbackException)
@@ -137,8 +113,6 @@ internal static class BusSlotLineCodec
         }
     }
 
-    private static string Optional(string? value) => value == null ? Absent : Text(value);
-
     private static string? DecodeOptional(string token) => token == Absent ? null : DecodeText(token);
 
     // Rejects signs and leading zeros so every accepted line re-encodes to the same text.
@@ -150,8 +124,6 @@ internal static class BusSlotLineCodec
             if (ch < '0' || ch > '9') return false;
         return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value);
     }
-
-    private static string Text(string value) => Convert.ToBase64String(Utf8.GetBytes(value));
 
     private static string DecodeText(string token) => Utf8.GetString(Convert.FromBase64String(token));
 }

@@ -404,7 +404,6 @@ partition_copy_details_confirm,加入 {0} 条条件
 partition_attribute_search_tip,按属性名称或标签键搜索
 partition_condition_label,{0}: {1}
 partition_sample_attributes,样本属性
-partition_back,返回
 partition_not_saved,未保存: {0}
 partition_op_yes,是
 partition_op_no,否
@@ -643,7 +642,7 @@ stacking_rule_same_as_global,与全局规则相同
 stacking_item_overrides,覆盖了 {0} 个属性的全局规则
 stacking_global_overridden_by,有 {0} 个物品规则覆盖了此项
 import_bus_name,输入总线
-import_bus_desc,把连接的店内格区中的物品搬进存储网络。双击打开连接槽面板，装入槽位拓展模块可增加连接槽。销毁机器前请先取出所有模块。
+import_bus_desc,把连接的店内格区中的物品或容器中的液体搬进存储网络。双击打开连接槽面板，装入槽位拓展模块可增加连接槽。销毁机器前请先取出所有模块。
 module_slot_expansion_name,槽位拓展模块
 module_slot_expansion_desc,为本模组的设备增加槽位。装进支持它的设备的模块槽，每装一个升一阶；输入总线用它增加连接槽。
 module_advanced_logistics_name,高级物流模块
@@ -651,7 +650,7 @@ module_advanced_logistics_desc,用此模块为总线物品规则设置数量限�
 network_power_import_bus_name,输入总线耗电
 network_power_import_bus_desc,每晚结算时，每台接入网络的输入总线消耗的游戏功率单位。默认: 2。
 export_bus_name,输出总线
-export_bus_desc,按各槽的白名单，从网络向连接的店内库存补货。双击配置连接，装入槽位拓展模块可增加连接槽。销毁总线前请先取出所有模块。
+export_bus_desc,按各槽的白名单，从网络向连接的店内库存补充物品，或向连接的容器补充液体。双击配置连接，装入槽位拓展模块可增加连接槽。销毁总线前请先取出所有模块。
 network_power_export_bus_name,输出总线耗电
 network_power_export_bus_desc,每台已联网的输出总线每晚消耗的电力。默认 2。
 network_energy_controller_capacity_name,控制器储能容量
@@ -700,7 +699,7 @@ bus_scheduling_random_desc,每次随机选一项作为起点。
 bus_info_scheduling,模式：{0}
 bus_slot_export_whitelist,白名单：{0} 条物品规则、{1} 条全局规则
 bus_whitelist_empty,添加白名单规则后才会输出物品。
-bus_loop_warning,同一网络的输入和输出总线都连着这个库存，物品可能来回搬运。
+bus_loop_warning,同一网络的输入和输出总线都连着同一处，物品或液体可能来回搬运。
 bus_state_whitelist_empty,已连接，白名单为空
 bus_export_target_full,目标放不下，物品留在网络中。
 bus_list_blacklist,黑名单：搬运名单以外的物品
@@ -742,7 +741,7 @@ bus_quantity_placeholder,0-999
 bus_quantity_remove_tip,移除这条数量规则
 bus_quantity_invalid,请输入 0 到 999 的整数。无效输入不会覆盖上次保存的数值。
 bus_quantity_save_failed,数量规则保存失败。
-bus_quantity_unreadable,无法读取已保存的数量规则。设置仍会保留，且此时不能编辑。
+bus_quantity_unreadable,无法读取此规则已保存的数量限制。重置之前，此规则暂停搬运。
 bus_quantity_issue_pending,请为每项限制填写数值。填写完成前，此规则不会搬运物品。
 bus_quantity_issue_restock_above_ceiling,补货阈值不能高于目标上限。修正前，此规则暂停搬运。
 bus_quantity_source_floor,来源最低保留量
@@ -774,14 +773,53 @@ bus_state_lost,目标失效
 bus_state_out_of_stage,超出当前阶数
 bus_state_unlinked,未连接
 bus_status_config_unreadable,配置不可读：总线停止工作，面板只读
-bus_status_rules_dropped,部分已保存的规则无法读取，已被清除。下次修改设置时会保存清除后的列表。
 bus_status_config_recovery_pending,无法读取总线设置。总线将尝试保存空配置。
 bus_status_config_recovery_failed,无法保存空配置。请重新打开面板重试。
-bus_target_tip,按住拖到格区上连接、右键: 清除连接
+bus_target_tip,按住拖到格区上连接物品，拖到液体容器上连接液体、右键: 清除连接
 bus_info_state,状态: {0}
 bus_info_history,历史:
 bus_info_moved,搬入 {0} 件
 bus_info_stuck,卡住 {0} 件
+bus_moves_all_fluid,将搬入全部液体
+bus_fluid_whitelist_empty,添加流体规则后，才会向容器倒入液体。
+bus_slot_fluid_whitelist,白名单：{0} 条流体规则
+bus_slot_fluid_blacklist,黑名单：{0} 条流体规则
+bus_slot_fluid_export_whitelist,白名单：{0} 条流体规则
+bus_slot_last_run_fluid,最近搬运：移动 {0}，卡住 {1}
+bus_info_moved_fluid,移动液体 {0}
+bus_info_stuck_fluid,卡住液体 {0}
+bus_fluid_list_whitelist,白名单：只搬运符合规则的液体
+bus_fluid_list_blacklist,黑名单：搬运不符合任何规则的液体
+bus_add_fluid_rule_tip,添加流体规则，也可以把装有液体的容器拖进来作为样品
+bus_fluid_rule_title,流体规则
+bus_fluid_rule_empty,还没有条件。添加第一个条件后才会保存这条规则。
+bus_fluid_rule_needs_condition,流体规则至少要保留一个条件。不需要时请删除整条规则。
+bus_fluid_sample_needs_container,此槽搬运液体，请拖入装有液体的容器。
+bus_link_items,连接：搬运物品
+bus_link_container,连接此容器：搬运液体
+bus_link_fluid_slot,连接容器槽：搬运液体
+bus_target_moves_fluid,搬运：液体
+bus_target_moves_items,搬运：物品
+bus_fluid_container_mismatch,容器里的液体不符合规则。清空容器后才会继续。
+bus_fluid_filtered_out,容器的过滤器会滤掉全部这种液体，总线已停止搬运。
+bus_fluid_uncertain,无法确认上次搬运的结果。请检查容器和元件，情况变化前此槽不会再运行。
+bus_slot_paused_unreadable,此槽有部分设置无法读取，已暂停。
+bus_slot_unread,此槽有 {0} 项已保存的设置无法读取。数据已保留，暂不生效。
+bus_unread_title,无法读取的设置
+bus_unread_discard,清除这些设置
+bus_unread_discard_tip,只删除此槽无法读取的部分。已暂停的槽还会失去连接，需要重新连接。
+bus_status_settings_unread,部分总线设置无法读取。数据已保留，其余设置照常工作。
+bus_quantity_volume_invalid,请输入不小于 0 的容量。无效输入不会覆盖上次保存的数值。
+bus_quantity_unit_tip,选择这条限制的单位。数字不变，实际容量随单位改变。
+bus_quantity_unit_refused,这个数字换成所选单位后超出范围，单位没有更改。容量最小 1 µL，最大 100 万 L。
+bus_quantity_reset,重置限制
+bus_quantity_reset_tip,删除此规则无法读取的限制，之后可以重新设置。
+bus_quantity_source_floor_fluid_import_desc,连接的容器至少保留这么多液体。
+bus_quantity_source_floor_fluid_export_desc,网络中至少保留这么多符合规则的液体。
+bus_quantity_target_ceiling_fluid_import_desc,限制网络中符合规则的液体总量。
+bus_quantity_target_ceiling_fluid_export_desc,限制连接容器中的液体总量。
+bus_quantity_restock_threshold_fluid_import_desc,仅当网络中符合规则的液体少于此量时才开始搬入；若设有目标上限，则继续补至上限。
+bus_quantity_restock_threshold_fluid_export_desc,仅当连接容器中的液体少于此量时才开始倒入；若设有目标上限，则继续补至上限。
 digital_storage_manual_name,数字存储手册
 digital_storage_manual_desc,写给店主的数字存储与物流指南。
 digital_storage_manual_unavailable,暂时无法打开或领取数字存储手册。
@@ -980,6 +1018,13 @@ manual_bus_rule_examples_heading,示例
 manual_bus_rule_examples,只给一台机器补某种原料，用物品规则。要把同一个容器里带共同标签的几类产出都收走，用全局规则。进料和出料分别连接，避免来回搬运。
 manual_module_bus_slots_heading,槽位拓展模块
 manual_module_bus_slots,装进输入或输出总线的模块栏。每装一个，连接槽就增加到下一档。
+manual_bus_fluids,总线与液体
+manual_bus_fluid_link_heading,连接容器
+manual_bus_fluid_link,先把液体容器装进机器槽位，再将目标按钮拖到该槽位。连接跟随槽位，之后可以更换容器。放在格区里的容器也能直接连接。拖到其他位置时按物品连接。
+manual_bus_fluid_rules_heading,流体规则
+manual_bus_fluid_rules,把装有液体的容器拖进连接槽的规则网格，即可按其成分创建规则，容器不会消耗。双击规则可编辑条件。输入名单为空时搬入所有液体，输出名单为空时不搬运液体。
+manual_bus_fluid_limits_heading,混合与限量
+manual_bus_fluid_limits,<color=#9C3738><b>没有合适的空液桶时，输入总线可能把液体混在一起，混合后无法分离。</b></color>需要分开存放时，请设置元件的流体规则。容器里的液体不符合规则时，输出总线不会倒入。装上高级物流模块后，还可以设置数量限制，每条单独选择 mL、L 或 µL。
 manual_bus_slot_controls_heading,连接槽快捷操作
 manual_bus_slot_controls,双击进入配置，悬停已连的槽可定位目标。总览支持复制或删除选中的条目，也可拖动换位。Shift + 右键清除连接。
 manual_bay_kit_use_heading,模块栏拓展套件
@@ -1148,6 +1193,9 @@ fluid_partition_title,流体规则
 fluid_partition_used,{0}/{1} 个规则槽
 fluid_partition_empty,还没有规则槽。
 fluid_partition_unreadable,无法读取这个元件，不能编辑规则。
+fluid_partition_damaged,这条规则无法读取，不会接收新的液体。其他规则照常工作。
+fluid_partition_reset,重置规则
+fluid_partition_reset_tip,用空规则替换无法读取的规则，已存液体不受影响。
 fluid_partition_not_container,这件物品里没有液体，不能作为样品。
 fluid_partition_default_name,{0} 混合液
 fluid_partition_saved,规则已保存。
@@ -1159,15 +1207,14 @@ fluid_partition_full,规则槽已用完。
 fluid_partition_holds_liquid,这个规则槽的液桶里有液体，不能删除。
 fluid_partition_kept,{0} 个规则槽的液桶里还有液体，已保留。
 fluid_partition_invalid,输入的值无效。占比要在 0 到 100 之间。
-fluid_partition_conditions,条件
 fluid_partition_add_condition,选择要设条件的液体。每种液体先加一条「包含」条件，再按需改成别的比较方式。
 fluid_partition_add_liquids_confirm,加入 {0} 种液体
+fluid_partition_copy_shares_tip,选择样品中的液体占比作为条件，上下各放宽 5 个百分点。
 fluid_partition_remove_condition,删除条件
 fluid_partition_infeasible,没有液体能满足这些条件。规则照常保存，悬停查看原因。
 fluid_partition_any,没有条件：接收所有液体。
 fluid_partition_issue_conflict,{0} 的条件互相矛盾。
 fluid_partition_issue_minimums,各液体要求的最低占比加起来超过 100%。
-fluid_partition_sample,样品成分：{0}
 fluid_partition_stored,已存储: {0}
 fluid_partition_locked,清空液桶后才能删除这个规则槽。改动只影响之后倒入的液体，已存液体仍可取出。
 fluid_partition_names,名称

@@ -14,6 +14,9 @@ public sealed class AdvancedLogisticsStoreTests
     private static readonly AdvancedLogisticsConfig Ceiling =
         AdvancedLogisticsConfig.Of(new[] { new AdvancedLogisticsNode("r", targetCeiling: QuantityLimit.Of(5)) });
 
+    // The rule "r" with a target ceiling of 5, as versions up to 1.4.7 saved it.
+    private const string PreviousText = "v1\nrule\tcg==\t-\t5\t-\t-";
+
     private static (AdvancedLogisticsConfigStore Store, List<GameItem> Changed) NewStore()
     {
         var changed = new List<GameItem>();
@@ -37,8 +40,7 @@ public sealed class AdvancedLogisticsStoreTests
 
         var read = store.Read(Bus(installed: true));
 
-        Assert.That(read.Status, Is.EqualTo(AdvancedLogisticsReadStatus.Missing));
-        Assert.That(read.Config, Is.EqualTo(AdvancedLogisticsConfig.Empty));
+        Assert.That(read, Is.EqualTo(AdvancedLogisticsConfig.Empty));
     }
 
     [Test]
@@ -51,37 +53,44 @@ public sealed class AdvancedLogisticsStoreTests
         Assert.That(store.TryCommit(bus, Ceiling), Is.True, "Committing the stored limits again changes nothing.");
 
         Assert.That(bus.state.GetTag(AdvancedLogisticsConfigStore.Tag).GetString(), Is.EqualTo(AdvancedLogisticsCodec.Encode(Ceiling)));
-        Assert.That(store.Read(bus).Config, Is.EqualTo(Ceiling));
+        Assert.That(store.Read(bus), Is.EqualTo(Ceiling));
         Assert.That(changed, Is.EqualTo(new[] { bus }));
     }
 
     [Test]
-    public void EmptyLimits_RemoveTheTag()
+    public void EmptyLimits_KeepTheTagSoEarlierLimitsDoNotReturn()
     {
         var (store, changed) = NewStore();
         var bus = Bus(installed: true);
-        store.TryCommit(bus, Ceiling);
+        bus.ModifyTag(AdvancedLogisticsConfigStore.PreviousTag, tag => tag.SetString(PreviousText).Enable());
+        Assert.That(store.Read(bus).Count, Is.EqualTo(1), "limits of an earlier version are read");
 
         Assert.That(store.TryCommit(bus, AdvancedLogisticsConfig.Empty), Is.True);
 
-        Assert.That(bus.IsTag(AdvancedLogisticsConfigStore.Tag), Is.False);
-        Assert.That(store.Read(bus).Status, Is.EqualTo(AdvancedLogisticsReadStatus.Missing));
-        Assert.That(changed, Has.Count.EqualTo(2));
+        Assert.That(store.Read(bus), Is.EqualTo(AdvancedLogisticsConfig.Empty));
+        Assert.That(bus.GetTagReadonly(AdvancedLogisticsConfigStore.PreviousTag).GetString(), Is.EqualTo(PreviousText));
+        Assert.That(changed, Has.Count.EqualTo(1));
     }
 
     [Test]
-    public void UnreadableText_IsKeptAndRefusesWrites()
+    public void UnreadableRecord_IsKeptAndBlocksOnlyItsOwnRule()
     {
-        var (store, changed) = NewStore();
+        var (store, _) = NewStore();
         var bus = Bus(installed: true);
-        bus.ModifyTag(AdvancedLogisticsConfigStore.Tag, tag => tag.SetString("v9").Enable());
+        var both = Ceiling.With(new AdvancedLogisticsNode("other", sourceFloor: QuantityLimit.Of(2)));
+        var lines = AdvancedLogisticsCodec.Encode(both).Split('\n');
+        var damaged = System.Array.FindIndex(lines, line => line.StartsWith("cg==\t", System.StringComparison.Ordinal));
+        lines[damaged] = "cg==\titem.limits\t9\tfrom-a-later-version";
+        bus.ModifyTag(AdvancedLogisticsConfigStore.Tag, tag => tag.SetString(string.Join("\n", lines)).Enable());
 
-        Assert.That(store.Read(bus).Status, Is.EqualTo(AdvancedLogisticsReadStatus.Unreadable));
-        Assert.That(store.TryCommit(bus, Ceiling), Is.False);
-        Assert.That(store.TryCommit(bus, AdvancedLogisticsConfig.Empty), Is.False);
+        var read = store.Read(bus);
+        var policies = new AdvancedLogisticsPolicyProvider(store).PoliciesOf(bus);
+        Assert.That(read.IsUnread("r"), Is.True);
+        Assert.That(policies.PolicyOf("r").IsBlocked, Is.True);
+        Assert.That(policies.PolicyOf("other").IsBlocked, Is.False);
 
-        Assert.That(bus.GetTagReadonly(AdvancedLogisticsConfigStore.Tag).GetString(), Is.EqualTo("v9"));
-        Assert.That(changed, Is.Empty);
+        Assert.That(store.TryCommit(bus, read.With(new AdvancedLogisticsNode("other", targetCeiling: QuantityLimit.Of(9)))), Is.True);
+        Assert.That(bus.GetTagReadonly(AdvancedLogisticsConfigStore.Tag).GetString(), Does.Contain(lines[damaged]));
     }
 
     [Test]
@@ -96,17 +105,7 @@ public sealed class AdvancedLogisticsStoreTests
 
         Assert.That(provider.PoliciesOf(installed).PolicyOf("r").TargetCeiling, Is.EqualTo(5));
         Assert.That(provider.PoliciesOf(bare).PolicyOf("r"), Is.EqualTo(BusQuantityPolicy.Unlimited), "Stored limits stay but do not apply.");
-        Assert.That(store.Read(bare).Config, Is.EqualTo(Ceiling));
-    }
-
-    [Test]
-    public void Provider_BlocksEveryRuleOfUnreadableLimits()
-    {
-        var (store, _) = NewStore();
-        var bus = Bus(installed: true);
-        bus.ModifyTag(AdvancedLogisticsConfigStore.Tag, tag => tag.SetString("v1\nbroken").Enable());
-
-        Assert.That(new AdvancedLogisticsPolicyProvider(store).PoliciesOf(bus).PolicyOf("any").IsBlocked, Is.True);
+        Assert.That(store.Read(bare), Is.EqualTo(Ceiling));
     }
 
     [Test]

@@ -21,16 +21,30 @@ public sealed class FluidPartitionEditorTests
     public void Build() => _buckets = new Dictionary<int, FluidMixture>();
 
     [Test]
+    public void Duplicate_OfARuleThatCannotBeReadIsRefused()
+    {
+        var config = FluidPartitionConfig.Of(9, new[] { (0, FluidRuleSlot.FromSample(0, Mix((Water, 1)), "Water")) }, 1);
+        Assert.That(FluidPartitionCodec.TryParse(FluidPartitionCodec.Format(config).Replace("water:has", "water:zzz"), 9, out var damaged), Is.True);
+        Assert.That(damaged!.Slots.Single().IsDamaged, Is.True);
+        var editor = Editor(damaged);
+
+        Assert.That(editor.Duplicate(0, out _), Is.EqualTo(FluidEditorOutcome.Damaged));
+        Assert.That(editor.Config.Slots.Count, Is.EqualTo(1));
+    }
+
+    [Test]
     public void TryCommitEdit_EncodingRefusalRestoresPreviousConfigAndAllowsAnotherEdit()
     {
-        var name = new string('Һ', 30);
+        var name = new string('Һ', 60);
         var sample = Mix((Water, 1));
         var slots = new List<(int, FluidRuleSlot)>();
-        var previous = FluidPartitionConfig.Empty(400);
-        for (var id = 0; id < 400; id++)
+        var previous = FluidPartitionConfig.Empty(1000);
+        for (var id = 0; id < 1000; id++)
         {
             slots.Add((id, FluidRuleSlot.FromSample(id, sample, name)));
-            var candidate = FluidPartitionConfig.Of(400, slots, id + 1);
+            // Far below the limit the text is not worth encoding.
+            if (id < 400) continue;
+            var candidate = FluidPartitionConfig.Of(1000, slots, id + 1);
             if (!FluidPartitionCodec.TryFormat(candidate, out _)) break;
             previous = candidate;
         }
@@ -190,11 +204,11 @@ public sealed class FluidPartitionEditorTests
     {
         var editor = Sampled();
 
-        Assert.That(editor.AddLiquids(new[] { Salt, Water }), Is.EqualTo(FluidEditorOutcome.Done));
+        Assert.That(editor.AddConditions(new[] { Present(Salt), Present(Water) }), Is.EqualTo(FluidEditorOutcome.Done));
         Assert.That(editor.Selected!.Conditions, Has.Count.EqualTo(4), "A liquid that already has a condition gets another.");
         Assert.That(editor.Selected.Conditions.Skip(2).Select(condition => (condition.Key, condition.Operator)),
             Is.EqualTo(new[] { (Salt, PartitionOperator.Contains), (Water, PartitionOperator.Contains) }));
-        Assert.That(editor.AddLiquids(System.Array.Empty<FluidKey>()), Is.EqualTo(FluidEditorOutcome.Invalid));
+        Assert.That(editor.AddConditions(System.Array.Empty<FluidCondition>()), Is.EqualTo(FluidEditorOutcome.Invalid));
     }
 
     [Test]
@@ -208,7 +222,7 @@ public sealed class FluidPartitionEditorTests
         Assert.That(editor.Selected.IsPartitioned, Is.False);
         Assert.That(editor.Issues(), Is.Empty);
         editor.Select(null);
-        Assert.That(editor.AddLiquids(new[] { Salt }), Is.EqualTo(FluidEditorOutcome.NoSlot));
+        Assert.That(editor.AddConditions(new[] { Present(Salt) }), Is.EqualTo(FluidEditorOutcome.NoSlot));
     }
 
     [Test]
@@ -269,7 +283,7 @@ public sealed class FluidPartitionEditorTests
         _buckets[editor.SelectedSlotId!.Value] = Mix((Water, 10), (Alcohol, 1));
 
         Assert.That(editor.HoldsLiquid(editor.SelectedSlotId!.Value), Is.True);
-        Assert.That(editor.AddLiquids(new[] { Salt }), Is.EqualTo(FluidEditorOutcome.Done));
+        Assert.That(editor.AddConditions(new[] { Present(Salt) }), Is.EqualTo(FluidEditorOutcome.Done));
         Assert.That(editor.Selected!.ListedLiquids, Does.Contain(Salt));
         Assert.That(editor.RemoveCondition(editor.Selected.Conditions.Count - 1), Is.EqualTo(FluidEditorOutcome.Done));
         Assert.That(editor.Selected!.ListedLiquids, Does.Not.Contain(Salt));
@@ -335,4 +349,6 @@ public sealed class FluidPartitionEditorTests
 
     private static FluidMixture Mix(params (FluidKey Key, long Amount)[] parts) =>
         FluidMixture.Of(parts.Select(part => new KeyValuePair<FluidKey, long>(part.Key, part.Amount)));
+
+    private static FluidCondition Present(FluidKey key) => new(key, PartitionOperator.Contains);
 }

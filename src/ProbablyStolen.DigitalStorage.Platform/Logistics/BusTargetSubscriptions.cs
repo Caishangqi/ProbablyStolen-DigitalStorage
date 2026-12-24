@@ -15,6 +15,7 @@ internal sealed class BusTargetSubscriptions
 {
     private readonly Action<GameItem, int, GameInventory?> _markDirty;
     private readonly BusTransferScope _scope;
+    private readonly BusContainerWatches _containers;
     private readonly int _mainThread = Environment.CurrentManagedThreadId;
     private readonly Dictionary<GameInventory, Watch> _grids = new(ReferenceEquality<GameInventory>.Instance);
     private readonly Dictionary<(GameItem Bus, int Slot), GameInventory> _slots = new();
@@ -23,6 +24,10 @@ internal sealed class BusTargetSubscriptions
     {
         _markDirty = markDirty ?? throw new ArgumentNullException(nameof(markDirty));
         _scope = scope ?? throw new ArgumentNullException(nameof(scope));
+        _containers = new BusContainerWatches((bus, slot) =>
+        {
+            if (!_scope.Running) _markDirty(bus, slot, null);
+        });
     }
 
     /// <summary>Watches a grid for one bus slot, moving the slot's watch when it now links elsewhere.</summary>
@@ -31,6 +36,7 @@ internal sealed class BusTargetSubscriptions
         if (grid == null) throw new ArgumentNullException(nameof(grid));
         if (bus == null) throw new ArgumentNullException(nameof(bus));
         if (events == BusWatchEvents.None) throw new ArgumentOutOfRangeException(nameof(events));
+        _containers.Release(bus, slot);
         var owner = (bus, slot);
         if (_slots.TryGetValue(owner, out var current))
         {
@@ -50,8 +56,21 @@ internal sealed class BusTargetSubscriptions
         _slots[owner] = grid;
     }
 
+    /// <summary>Watches a linked liquid container for one bus slot instead of a grid.</summary>
+    internal void EnsureContainer(GameItem container, GameItem bus, int slot)
+    {
+        ReleaseGrid(bus, slot);
+        _containers.Ensure(container, bus, slot);
+    }
+
     /// <summary>Stops watching for one bus slot; a grid's delegates go when no slot needs them.</summary>
     internal void Release(GameItem bus, int slot)
+    {
+        _containers.Release(bus, slot);
+        ReleaseGrid(bus, slot);
+    }
+
+    private void ReleaseGrid(GameItem bus, int slot)
     {
         var owner = (bus, slot);
         if (!_slots.TryGetValue(owner, out var grid)) return;
@@ -65,6 +84,7 @@ internal sealed class BusTargetSubscriptions
     /// <summary>Stops watching for every slot of a bus.</summary>
     internal void ReleaseBus(GameItem bus)
     {
+        _containers.ReleaseBus(bus);
         foreach (var owner in _slots.Keys.Where(owner => ReferenceEquals(owner.Bus, bus)).ToList()) Release(owner.Bus, owner.Slot);
     }
 
@@ -78,13 +98,24 @@ internal sealed class BusTargetSubscriptions
         }
         _grids.Clear();
         _slots.Clear();
+        _containers.Clear();
+    }
+
+    /// <summary>Marks the fluid slots linked to a container or to the slot it sits in.</summary>
+    internal void NotifyFluidChanged(GameItem container)
+    {
+        if (_scope.Running) return;
+        _containers.Notify(container);
+        if (container.parentInventory is not { } grid || !_grids.TryGetValue(grid, out var watch)) return;
+        foreach (var (owner, subscription) in watch.Owners)
+            if ((subscription.Events & BusWatchEvents.Fluids) != 0) _markDirty(owner.Bus, owner.Slot, null);
     }
 
     internal void MarkImports(GameInventory grid)
     {
         if (_scope.Running || !_grids.TryGetValue(grid, out var watch)) return;
         foreach (var (owner, subscription) in watch.Owners)
-            if (subscription.Kind == IOBusKind.Import) _markDirty(owner.Bus, owner.Slot, null);
+            if (subscription.Kind == IOBusKind.Import && (subscription.Events & BusWatchEvents.Fluids) == 0) _markDirty(owner.Bus, owner.Slot, null);
     }
 
     internal IOBusHooks.UnitCountChange CaptureUnitCount(GameItem item) => LiveRootWatch(item) is { } watch
@@ -98,7 +129,7 @@ internal sealed class BusTargetSubscriptions
 
         var kind = item.unitCount > before.Units ? IOBusKind.Import : IOBusKind.Export;
         foreach (var (owner, subscription) in watch.Owners)
-            if (subscription.Kind == kind) _markDirty(owner.Bus, owner.Slot, watch.Grid);
+            if (subscription.Kind == kind && (subscription.Events & BusWatchEvents.Fluids) == 0) _markDirty(owner.Bus, owner.Slot, watch.Grid);
     }
 
     private Watch? LiveRootWatch(GameItem item) =>
