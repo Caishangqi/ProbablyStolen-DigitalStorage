@@ -533,7 +533,7 @@ internal sealed class ShopAssistStockingTests
                 Network.Owner = native.DriveCell!.parentInventory.GetParentItem();
                 var terminal = native.AddTerminal();
                 var access = new ExternalAccessScope(item => CellPages.CellOfStored(item, out _), _ => true,
-                    native.Storage.Compact, () => 0, () => true, _ => { });
+                    native.Storage.QueuePageCleanup, () => 0, () => true, _ => { });
                 Network.Facade = new NetworkStorageFacade(native.Storage, terminal, access, new ApiThread(), _ => { }, () => true);
             }
             Counter.SlotSearch = item => new SlotMarker(Counter, item, capacity: item.unitCount);

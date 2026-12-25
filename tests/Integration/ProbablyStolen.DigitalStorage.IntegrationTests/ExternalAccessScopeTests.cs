@@ -14,7 +14,7 @@ public sealed class ExternalAccessScopeTests
     private readonly GameItem _onlineRoot = new("item.apple");
     private readonly GameItem _offlineRoot = new("item.pear");
     private readonly GameItem _looseItem = new("item.plum");
-    private readonly List<GameItem> _compacted = new();
+    private readonly List<GameItem> _queued = new();
     private readonly List<string> _logs = new();
     private int _onlineChecks;
     private int _frame = 1;
@@ -27,7 +27,7 @@ public sealed class ExternalAccessScopeTests
             _onlineChecks++;
             return cell == _onlineCell;
         },
-        cell => _compacted.Add(cell),
+        cell => _queued.Add(cell),
         () => _frame,
         () => _mainThread,
         message => _logs.Add(message));
@@ -38,7 +38,7 @@ public sealed class ExternalAccessScopeTests
     public void ResetState()
     {
         // NUnit reuses one fixture instance, and scopes keep a static active instance: start every test clean.
-        _compacted.Clear();
+        _queued.Clear();
         _logs.Clear();
         _onlineChecks = 0;
         _mainThread = true;
@@ -47,7 +47,7 @@ public sealed class ExternalAccessScopeTests
         {
         }
 
-        _compacted.Clear();
+        _queued.Clear();
         _logs.Clear();
         _onlineChecks = 0;
     }
@@ -94,7 +94,7 @@ public sealed class ExternalAccessScopeTests
     }
 
     [Test]
-    public void NestedScopes_CloseWithTheOutermost_AndCompactTouchedCellsOnce()
+    public void NestedScopes_CloseWithTheOutermost_AndQueueTouchedCellsOnce()
     {
         var scope = NewScope();
         var outer = scope.Open(Source);
@@ -105,21 +105,21 @@ public sealed class ExternalAccessScopeTests
         inner.Dispose();
         inner.Dispose();
         Assert.That(scope.IsOpen, Is.True, "A repeated inner dispose must not close the outer scope.");
-        Assert.That(_compacted, Is.Empty, "Compaction waits for the scope to close.");
+        Assert.That(_queued, Is.Empty, "Page cleanup waits for the scope to close.");
 
         outer.Dispose();
         Assert.That(scope.IsOpen, Is.False);
-        Assert.That(_compacted, Is.EqualTo(new[] { _onlineCell }));
+        Assert.That(_queued, Is.EqualTo(new[] { _onlineCell }));
     }
 
     [Test]
-    public void Touched_OutsideAScope_CompactsAtOnce()
+    public void Touched_OutsideAScope_QueuesAtOnce()
     {
         var scope = NewScope();
 
         scope.Touched(_offlineCell);
 
-        Assert.That(_compacted, Is.EqualTo(new[] { _offlineCell }));
+        Assert.That(_queued, Is.EqualTo(new[] { _offlineCell }));
     }
 
     [Test]
@@ -134,7 +134,7 @@ public sealed class ExternalAccessScopeTests
         leaked.Dispose();
 
         Assert.That(scope.IsOpen, Is.True, "The leaked handle belongs to an older scope.");
-        Assert.That(_compacted, Is.EqualTo(new[] { _onlineCell }), "Resetting closes the leaked scope.");
+        Assert.That(_queued, Is.EqualTo(new[] { _onlineCell }), "Resetting closes the leaked scope.");
         Assert.That(_logs, Has.Some.Contains("never closed"));
         fresh.Dispose();
         Assert.That(scope.IsOpen, Is.False);
@@ -155,23 +155,23 @@ public sealed class ExternalAccessScopeTests
     }
 
     [Test]
-    public void CellsOfAPassivelyClosedScope_AreCompactedWhenTheNextScopeOpens()
+    public void CellsOfAPassivelyClosedScope_AreQueuedWhenTheNextScopeOpens()
     {
         var scope = NewScope();
         scope.Open(Source);
         scope.Touched(_onlineCell);
         _frame++;
         ExternalAccessScope.AllowsRemoval(_onlineRoot);
-        Assert.That(_compacted, Is.Empty, "No compaction inside a native removal check.");
+        Assert.That(_queued, Is.Empty, "No cleanup is queued inside a native removal check.");
 
         using (scope.Open(Source))
         {
-            Assert.That(_compacted, Is.EqualTo(new[] { _onlineCell }));
+            Assert.That(_queued, Is.EqualTo(new[] { _onlineCell }));
         }
     }
 
     [Test]
-    public void Batch_DefersCompactionAcrossFrames_WithoutGrantingRemoval()
+    public void Batch_DefersPageCleanupAcrossFrames_WithoutGrantingRemoval()
     {
         var scope = NewScope();
         var batch = scope.Batch(Source);
@@ -183,16 +183,16 @@ public sealed class ExternalAccessScopeTests
 
         Assert.That(scope.IsBatching, Is.True);
         Assert.That(ExternalAccessScope.AllowsRemoval(_onlineRoot), Is.False, "A batch is not a scope.");
-        Assert.That(_compacted, Is.Empty);
+        Assert.That(_queued, Is.Empty);
 
         batch.Dispose();
         batch.Dispose();
         Assert.That(scope.IsBatching, Is.False);
-        Assert.That(_compacted, Is.EqualTo(new[] { _onlineCell, _offlineCell }));
+        Assert.That(_queued, Is.EqualTo(new[] { _onlineCell, _offlineCell }));
     }
 
     [Test]
-    public void ScopeInsideABatch_LeavesCompactionToTheBatch()
+    public void ScopeInsideABatch_LeavesPageCleanupToTheBatch()
     {
         var scope = NewScope();
         var batch = scope.Batch(Source);
@@ -202,9 +202,9 @@ public sealed class ExternalAccessScopeTests
             scope.Touched(_onlineCell);
         }
 
-        Assert.That(_compacted, Is.Empty, "The scope closed while the batch still runs.");
+        Assert.That(_queued, Is.Empty, "The scope closed while the batch still runs.");
         batch.Dispose();
-        Assert.That(_compacted, Is.EqualTo(new[] { _onlineCell }));
+        Assert.That(_queued, Is.EqualTo(new[] { _onlineCell }));
     }
 
     [Test]
@@ -215,7 +215,7 @@ public sealed class ExternalAccessScopeTests
         scope.Touched(_onlineCell);
 
         var fresh = scope.Batch(Source);
-        Assert.That(_compacted, Is.EqualTo(new[] { _onlineCell }), "Ending the leaked batch compacts its cells.");
+        Assert.That(_queued, Is.EqualTo(new[] { _onlineCell }), "Ending the leaked batch queues its cells.");
         Assert.That(_logs, Has.Some.Contains("never ended"));
 
         leaked.Dispose();
@@ -234,7 +234,7 @@ public sealed class ExternalAccessScopeTests
         scope.DiscardPending();
         batch.Dispose();
 
-        Assert.That(_compacted, Is.Empty);
+        Assert.That(_queued, Is.Empty);
         Assert.That(scope.IsBatching, Is.False);
     }
 
@@ -250,28 +250,6 @@ public sealed class ExternalAccessScopeTests
         }
 
         Assert.That(_logs, Has.Some.Contains("network check"));
-    }
-
-    [Test]
-    public void FailingCompaction_IsLoggedAndOtherCellsStillCompact()
-    {
-        var compacted = new List<GameItem>();
-        var scope = new ExternalAccessScope(_ => null, _ => true,
-            cell =>
-            {
-                if (cell == _onlineCell) throw new InvalidOperationException("boom");
-                compacted.Add(cell);
-            },
-            () => _frame, () => true, message => _logs.Add(message));
-
-        using (scope.Open(Source))
-        {
-            scope.Touched(_onlineCell);
-            scope.Touched(_offlineCell);
-        }
-
-        Assert.That(compacted, Is.EqualTo(new[] { _offlineCell }));
-        Assert.That(_logs, Has.Some.Contains("compaction"));
     }
 
     [Test]

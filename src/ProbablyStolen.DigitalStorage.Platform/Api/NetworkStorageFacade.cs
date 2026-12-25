@@ -17,7 +17,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Api;
 /// <summary>
 /// The public <see cref="IStorage"/> of one network, addressed by one of its machines. Items are stored and taken out
 /// by the same <see cref="StorageService"/> operations the terminal uses; this class only checks that the call may run
-/// and translates results. Compaction waits for the caller's scope (<see cref="ExternalAccessScope"/>).
+/// and translates results. Page cleanup is queued when the caller's scope closes (<see cref="ExternalAccessScope"/>).
 /// </summary>
 internal sealed class NetworkStorageFacade : IStorage, IWholeRootExtraction, IDirectWholeRootExtraction
 {

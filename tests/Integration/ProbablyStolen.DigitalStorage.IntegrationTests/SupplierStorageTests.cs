@@ -286,7 +286,7 @@ public sealed class SupplierStorageTests
         var stored = 0;
         fixture.Storage.Stored += (_, _) => stored++;
         var access = new ExternalAccessScope(item => CellPages.CellOfStored(item, out _), _ => true,
-            fixture.Storage.Compact, () => 0, () => true, _ => { });
+            fixture.Storage.QueuePageCleanup, () => 0, () => true, _ => { });
         var api = new NetworkStorageFacade(fixture.Storage, terminal, access, new ApiThread(), _ => { }, () => true);
         var fromApi = new GameItem("carrot") { unitCount = 5 };
         new GameGridInventory().Place(fromApi);

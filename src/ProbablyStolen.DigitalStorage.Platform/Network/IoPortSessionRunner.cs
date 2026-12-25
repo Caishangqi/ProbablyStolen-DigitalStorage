@@ -356,10 +356,10 @@ internal sealed class IoPortSessionRunner
     {
         if (only != null)
         {
-            if (_pendingCompaction.Remove(only)) _storage.Compact(only);
+            if (_pendingCompaction.Remove(only)) _storage.RemoveEmptyPages(only);
             return;
         }
-        foreach (var cell in _pendingCompaction.ToArray()) _storage.Compact(cell);
+        foreach (var cell in _pendingCompaction.ToArray()) _storage.RemoveEmptyPages(cell);
         _pendingCompaction.Clear();
     }
 

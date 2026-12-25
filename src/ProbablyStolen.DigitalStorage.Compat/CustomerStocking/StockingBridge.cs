@@ -12,7 +12,7 @@ namespace ProbablyStolen.DigitalStorage.Compat.CustomerStocking;
 
 /// <summary>
 /// The Customer Stocking side of the public API. A stocking run (one coroutine, several frames) is one external access
-/// batch, so cell pages are compacted only when the run completes. Its synchronous candidate scan runs inside an
+/// batch, so cells are queued for page cleanup only when the run completes. Its synchronous candidate scan runs inside an
 /// external access scope, so Customer Stocking's own scan and filters see roots of online networks. Its two moves are
 /// redirected here while the run is active:
 /// <list type="bullet">
@@ -67,7 +67,7 @@ public static class StockingBridge
         if (ReferenceEquals(iterator, _run)) EndRun();
     }
 
-    /// <summary>Ends the run: forgets source pages and ends the batch, which compacts the cells that changed.</summary>
+    /// <summary>Ends the run: forgets source pages and ends the batch, which queues the cells that changed for page cleanup.</summary>
     internal static void EndRun()
     {
         _run = null;

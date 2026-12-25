@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
@@ -489,17 +491,13 @@ internal static partial class CellPages
     }
 
     /// <summary>
-    /// Removes empty pages after items left the cell; does nothing while compaction is blocked. Failures never
+    /// Removes empty pages after items left the cell; does nothing while compaction is blocked. The cost grows with
+    /// the square of the page count, so it must not run after every move. Failures never
     /// propagate: they are recorded in <see cref="CellHealth"/> (blocked after a rollback, unavailable when the
     /// rollback failed too) and logged with the exception type.
     /// </summary>
-    internal static void Compact(GameItem cell, CellDiagnostics diagnostics) => _ = RemoveEmptyPages(cell, diagnostics);
-
-    /// <summary>
-    /// Runs <see cref="Compact"/> and returns the plan when it removed pages, so callers that record page indices can
-    /// move them with the pages; null when nothing was removed.
-    /// </summary>
-    internal static PageCompaction? RemoveEmptyPages(GameItem cell, CellDiagnostics diagnostics)
+    /// <returns>The plan, for callers that record page indices, or null when nothing was removed.</returns>
+    internal static PageCompaction? RemoveEmptyPages(GameItem cell, CellDiagnostics diagnostics, bool onlyWhenDue = false)
     {
         var swap = SwapOf(cell);
         var status = CellHealth.Get(cell).Status;
@@ -509,9 +507,15 @@ internal static partial class CellPages
             var port = new NativeSwapPort(cell);
             if (!port.CanOperate || port.RecordedLayout is not { } layout) return null;
             var plan = PageCompactionPlanner.Plan(layout, port.RootCounts());
-            if (!plan.HasWork && !swap.Pending) return null;
+            if (!swap.Pending && !(onlyWhenDue ? plan.IsDue : plan.HasWork)) return null;
+            var started = Stopwatch.GetTimestamp();
             Swap(cell, swap, port, plan, diagnostics);
-            return plan.HasWork && CellTags.HasLayout(cell, plan.After) ? plan : null;
+            if (!plan.HasWork || !CellTags.HasLayout(cell, plan.After)) return null;
+            var elapsed = Stopwatch.GetTimestamp() - started;
+            diagnostics.Write(LogVerbosity.Info, "cell_pages_removed", "Empty pages were removed.",
+                () => CellLogFields.For(cell, LogField.Of("removed", plan.Removed.Count),
+                    LogField.Of("elapsed_ms", (elapsed * 1000d / Stopwatch.Frequency).ToString("0.###", CultureInfo.InvariantCulture))));
+            return plan;
         }
         catch (Exception error)
         {
@@ -669,6 +673,7 @@ internal static partial class CellPages
         private readonly MachineryPanel _panel;
         private readonly bool _housing;
         private readonly Dictionary<GameGridInventory, GameItem[]> _keptRoots = new();
+        private IReadOnlyList<int>? _keptPages;
 
         internal NativeSwapPort(GameItem cell, bool housing = false)
         {
@@ -708,6 +713,7 @@ internal static partial class CellPages
                 if (original.GetTabInventory(index) is GameGridInventory page) _keptRoots[page] = page.childItems.ToArray();
                 replacement.AddTab((replacement.count + 1).ToString(), element);
             }
+            _keptPages = keep;
         }
 
         public void Attach(MachineryTabs pages) => _panel.SetContent(pages);
@@ -725,12 +731,15 @@ internal static partial class CellPages
             return true;
         }
 
-        public void WriteLayout(LayoutDescriptor layout) => CellTags.WriteLayout(_cell, layout);
+        // Only empty pages leave, so the cell does not have to be read again.
+        public void WriteLayout(LayoutDescriptor layout) => CellTags.WriteLayout(_cell, layout,
+            contentsFollow: !_housing && _keptPages != null && BasicCellHandler.Instance.KeepPages(_cell, _keptPages));
 
         public void SelectFirst(MachineryTabs pages) => pages.Select(0);
 
         public void ReturnPages(MachineryTabs original)
         {
+            _keptPages = null;
             for (var index = 0; index < original.count; index++)
             {
                 var element = original.GetPage(index);

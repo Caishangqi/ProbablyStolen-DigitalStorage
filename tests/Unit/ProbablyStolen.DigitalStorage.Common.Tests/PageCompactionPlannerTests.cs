@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 
@@ -7,6 +8,25 @@ namespace ProbablyStolen.DigitalStorage.Common.Tests;
 [TestFixture]
 public sealed class PageCompactionPlannerTests
 {
+    [TestCase(20, 15, false)]
+    [TestCase(20, 16, true)]
+    [TestCase(32, 15, false, Description = "A small cell only counts its empty pages.")]
+    [TestCase(33, 8, false)]
+    [TestCase(33, 9, true)]
+    [TestCase(40, 10, true)]
+    [TestCase(300, 15, false)]
+    [TestCase(300, 16, true)]
+    public void IsDue_NeedsManyEmptyPagesOrAQuarterOfALargerCell(int pages, int empty, bool due)
+    {
+        // Page 0 is the anchor, which holds nothing and never counts as an empty page.
+        var counts = Enumerable.Range(0, pages).Select(page => page <= empty ? 0 : 1).ToArray();
+
+        var plan = PageCompactionPlanner.Plan(Parse($"A;S1x1x16*{pages - 1}"), counts);
+
+        Assert.That(plan.Removed, Has.Count.EqualTo(empty));
+        Assert.That(plan.IsDue, Is.EqualTo(due));
+    }
+
     private static LayoutDescriptor Parse(string text)
     {
         Assert.That(LayoutDescriptor.TryParse(text, out var descriptor), Is.True);

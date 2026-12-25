@@ -364,7 +364,11 @@ public sealed class PlatformComposition : IDisposable
         {
             coordinator.SuspendForNight();
             networkPower.BeginNight();
-        }, networkPower.EndNight, networkPower.ReportHookFailure);
+        }, () =>
+        {
+            networkPower.EndNight();
+            networkPower.Storage.CleanUpPages();
+        }, networkPower.ReportHookFailure);
         composition._chargeHooks = EnergyChargeHooks.Attach(networkPower.OnSlotChargeChanged, networkPower.ReportHookFailure);
         log.Log(statusPresenter.Present(ModuleStartupPhase.Initialized));
         return composition;

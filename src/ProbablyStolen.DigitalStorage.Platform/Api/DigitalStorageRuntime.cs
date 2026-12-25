@@ -14,6 +14,7 @@ internal sealed class DigitalStorageRuntime : IDigitalStorageRuntime
 {
     private readonly ExternalAccessScope _access;
     private readonly GridHelper _grids;
+    private readonly StorageService _storage;
     private long _run;
 
     /// <param name="networkPower">Network scanning, power and terminal storage operations.</param>
@@ -26,8 +27,9 @@ internal sealed class DigitalStorageRuntime : IDigitalStorageRuntime
         if (scanner == null) throw new ArgumentNullException(nameof(scanner));
         if (log == null) throw new ArgumentNullException(nameof(log));
 
+        _storage = networkPower.Storage;
         var thread = new ApiThread();
-        _access = new ExternalAccessScope(root => CellPages.CellOfStored(root, out _), IsCellOnline, networkPower.Storage.Compact,
+        _access = new ExternalAccessScope(root => CellPages.CellOfStored(root, out _), IsCellOnline, networkPower.Storage.QueuePageCleanup,
             () => UnityEngine.Time.frameCount, () => thread.IsMain, log);
         _grids = new GridHelper(scanner,
             (snapshot, grid) =>
@@ -69,6 +71,7 @@ internal sealed class DigitalStorageRuntime : IDigitalStorageRuntime
     {
         _run++;
         _access.DiscardPending();
+        _storage.DiscardPageCleanup();
     }
 
     // A cell is reachable when it sits in a drive bay of an online network and its pages can be read.

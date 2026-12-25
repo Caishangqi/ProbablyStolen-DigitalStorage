@@ -9,8 +9,8 @@ namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 /// The scoped external access of the public API. Cell page removal callbacks (<see cref="CellPages"/>) ask
 /// <see cref="AllowsRemoval"/>; it answers true only while a scope is open and only for roots of cells in online
 /// networks, so another mod's scan that respects <c>GameItem.MayRemove</c>/<c>MaxNumRemove</c> finds them. Moving the
-/// roots stays with <see cref="IStorage.ExtractRoot"/>. Cells changed during a scope are compacted when it closes, or
-/// when the running batch ends; outside both they are compacted at once.
+/// roots stays with <see cref="IStorage.ExtractRoot"/>. Cells changed during a scope are queued for page cleanup when it
+/// closes, or when the running batch ends; outside both they are queued at once.
 /// </summary>
 /// <remarks>
 /// Page callbacks are plain delegates on each page, so the open scope is held in a static field. Scopes are main
@@ -23,13 +23,13 @@ internal sealed class ExternalAccessScope : IExternalAccess
 
     private readonly Func<GameItem, GameItem?> _cellOfStored;
     private readonly Func<GameItem, bool> _isCellOnline;
-    private readonly Action<GameItem> _compact;
+    private readonly Action<GameItem> _queueCleanup;
     private readonly Func<int> _frame;
     private readonly Func<bool> _isMainThread;
     private readonly Action<string> _log;
     private readonly Dictionary<GameItem, bool> _online = new();
     private readonly List<GameItem> _touched = new();
-    private readonly List<GameItem> _pendingCompaction = new();
+    private readonly List<GameItem> _pendingCleanup = new();
     private int _depth;
     private int _openedFrame;
     private int _generation;
@@ -40,16 +40,16 @@ internal sealed class ExternalAccessScope : IExternalAccess
     /// <summary>Creates the scope service.</summary>
     /// <param name="cellOfStored">The cell whose page holds a root, or null when the root is not on a cell page.</param>
     /// <param name="isCellOnline">Whether a cell sits in a drive of an online network.</param>
-    /// <param name="compact">Removes empty pages of a cell; must not throw.</param>
+    /// <param name="queueCleanup">Queues a cell to have its empty pages removed.</param>
     /// <param name="frame">The current frame number.</param>
     /// <param name="isMainThread">Whether the caller runs on the main thread.</param>
     /// <param name="log">Writes a warning.</param>
     internal ExternalAccessScope(Func<GameItem, GameItem?> cellOfStored, Func<GameItem, bool> isCellOnline,
-        Action<GameItem> compact, Func<int> frame, Func<bool> isMainThread, Action<string> log)
+        Action<GameItem> queueCleanup, Func<int> frame, Func<bool> isMainThread, Action<string> log)
     {
         _cellOfStored = cellOfStored ?? throw new ArgumentNullException(nameof(cellOfStored));
         _isCellOnline = isCellOnline ?? throw new ArgumentNullException(nameof(isCellOnline));
-        _compact = compact ?? throw new ArgumentNullException(nameof(compact));
+        _queueCleanup = queueCleanup ?? throw new ArgumentNullException(nameof(queueCleanup));
         _frame = frame ?? throw new ArgumentNullException(nameof(frame));
         _isMainThread = isMainThread ?? throw new ArgumentNullException(nameof(isMainThread));
         _log = log ?? throw new ArgumentNullException(nameof(log));
@@ -93,12 +93,12 @@ internal sealed class ExternalAccessScope : IExternalAccess
         if (_depth > 0 && _frame() != _openedFrame)
         {
             _log($"Digital Storage: an external access scope of {Describe(Source)} was never closed; resetting it.");
-            Close(compact: true);
+            Close(queue: true);
         }
 
         if (_depth == 0)
         {
-            if (!_batching) CompactPending();
+            if (!_batching) QueuePending();
             _online.Clear();
             _touched.Clear();
             _openedFrame = _frame();
@@ -117,8 +117,7 @@ internal sealed class ExternalAccessScope : IExternalAccess
     internal static bool AllowsRemoval(GameItem item) => _active is { } scope && scope.Allows(item);
 
     /// <summary>
-    /// Records a cell changed by an API call. Inside a scope its compaction waits for the scope to close, inside a
-    /// batch for the batch to end; outside both it runs now.
+    /// Records a cell changed by an API call. Its page cleanup is queued once no scope or batch is open.
     /// </summary>
     internal void Touched(GameItem cell)
     {
@@ -133,11 +132,11 @@ internal sealed class ExternalAccessScope : IExternalAccess
 
         if (_batching)
         {
-            if (!_pendingCompaction.Contains(cell)) _pendingCompaction.Add(cell);
+            if (!_pendingCleanup.Contains(cell)) _pendingCleanup.Add(cell);
             return;
         }
 
-        _compact(cell);
+        _queueCleanup(cell);
     }
 
     private bool Allows(GameItem item)
@@ -145,10 +144,10 @@ internal sealed class ExternalAccessScope : IExternalAccess
         if (!IsOpen || item == null) return false;
         if (_frame() != _openedFrame)
         {
-            // The closing call never ran. Deny instead of leaving cell pages removable; compaction waits for the next
-            // scope because this runs inside a native removal check.
+            // The closing call never ran. Deny instead of leaving cell pages removable; the touched cells wait for
+            // the next scope because this runs inside a native removal check.
             _log($"Digital Storage: an external access scope of {Describe(Source)} outlived its frame; closing it.");
-            Close(compact: false);
+            Close(queue: false);
             return false;
         }
 
@@ -177,10 +176,10 @@ internal sealed class ExternalAccessScope : IExternalAccess
         // Handles of a scope that was reset as leaked belong to an older generation and must not close a newer one.
         if (generation != _generation || _depth == 0) return;
         _depth--;
-        if (_depth == 0) Close(compact: true);
+        if (_depth == 0) Close(queue: true);
     }
 
-    private void Close(bool compact)
+    private void Close(bool queue)
     {
         _depth = 0;
         _generation++;
@@ -191,19 +190,19 @@ internal sealed class ExternalAccessScope : IExternalAccess
         _online.Clear();
         foreach (var cell in touched)
         {
-            if (!_pendingCompaction.Contains(cell)) _pendingCompaction.Add(cell);
+            if (!_pendingCleanup.Contains(cell)) _pendingCleanup.Add(cell);
         }
 
-        if (compact && !_batching) CompactPending();
+        if (queue && !_batching) QueuePending();
     }
 
     /// <summary>
-    /// Forgets cells waiting for compaction; called when a game loads, because those cells belong to the previous game.
+    /// Forgets cells waiting to be queued; called when a game loads, because those cells belong to the previous game.
     /// Open scopes and the running batch are left to their callers.
     /// </summary>
     internal void DiscardPending()
     {
-        _pendingCompaction.Clear();
+        _pendingCleanup.Clear();
         _touched.Clear();
         _online.Clear();
     }
@@ -214,24 +213,14 @@ internal sealed class ExternalAccessScope : IExternalAccess
         if (generation != _batchGeneration || !_batching) return;
         _batching = false;
         _batchSource = null;
-        if (!IsOpen) CompactPending();
+        if (!IsOpen) QueuePending();
     }
 
-    private void CompactPending()
+    private void QueuePending()
     {
-        var cells = _pendingCompaction.ToArray();
-        _pendingCompaction.Clear();
-        foreach (var cell in cells)
-        {
-            try
-            {
-                _compact(cell);
-            }
-            catch (Exception error)
-            {
-                _log($"Digital Storage: compaction after external access failed ({error.GetType().Name}).");
-            }
-        }
+        var cells = _pendingCleanup.ToArray();
+        _pendingCleanup.Clear();
+        foreach (var cell in cells) _queueCleanup(cell);
     }
 
     private static string Describe(IActionSource? source) =>

@@ -28,7 +28,7 @@ internal sealed class NetworkStorageFacadeTests
         _fixture = new IoPortTransferFixture();
         _cell = _fixture.DriveCell!;
         var access = new ExternalAccessScope(item => CellPages.CellOfStored(item, out _), _ => true,
-            _fixture.Storage.Compact, () => 0, () => true, _ => { });
+            _fixture.Storage.QueuePageCleanup, () => 0, () => true, _ => { });
         _api = new NetworkStorageFacade(_fixture.Storage, _fixture.AddTerminal(), access, new ApiThread(), _ => { }, () => true);
     }
 

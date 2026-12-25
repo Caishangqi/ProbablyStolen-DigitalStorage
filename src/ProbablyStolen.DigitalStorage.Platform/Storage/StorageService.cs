@@ -45,6 +45,7 @@ internal sealed partial class StorageService
     private const string NoSpaceKey = "terminal_storage_reject_no_space";
     private static readonly IActionSource Player = new PlayerSource("player");
     private readonly List<ITerminalEntrySource> _entrySources = new();
+    private readonly HashSet<GameItem> _pageCleanup = new(ReferenceEquality<GameItem>.Instance);
     // Set when a move ended without being accounted for: a failed native move or an exception during an operation.
     private bool _contentsUncertain;
     // Name, picture and search text per type. They follow from the stored state, which the key encodes, and from the
@@ -279,8 +280,8 @@ internal sealed partial class StorageService
 
     /// <summary>
     /// Ends an operation on mounted cells. When every move was accounted for, the cells keep the contents their views
-    /// ended with; otherwise their contents are dropped and loaded again on next use. Call before
-    /// <see cref="CellPages.Compact"/>, whose layout write drops the compacted cell's contents.
+    /// ended with; otherwise their contents are dropped and loaded again on next use. Call before removing empty
+    /// pages, after which the views are no longer current.
     /// </summary>
     internal void Settle(MountedNetwork mounted)
     {
@@ -350,7 +351,39 @@ internal sealed partial class StorageService
         Settle(mounted);
     }
 
-    internal void Compact(GameItem cell) => CellPages.Compact(cell, _diagnostics);
+    /// <summary>
+    /// Removes a cell's empty pages now, for work that is over, such as an IO Port job.
+    /// </summary>
+    internal void RemoveEmptyPages(GameItem cell) => CellPages.RemoveEmptyPages(cell, _diagnostics);
+
+    /// <summary>
+    /// Leaves a cell's empty pages to the next night. Until then they take new items of their size, so taking the last
+    /// item of a page and storing it again rebuilds nothing.
+    /// </summary>
+    internal void QueuePageCleanup(GameItem cell) => _pageCleanup.Add(cell);
+
+    /// <summary>
+    /// Removes empty pages from the queued cells that gathered enough of them. Runs when a night ends, where the wait is
+    /// not noticed.
+    /// </summary>
+    internal void CleanUpPages()
+    {
+        if (_pageCleanup.Count == 0 || SaveManager.IsDecoding) return;
+        var cells = _pageCleanup.ToArray();
+        _pageCleanup.Clear();
+        foreach (var cell in cells)
+            if (cell is not GameItemElement element || !element.IsDestroyed())
+                CellPages.RemoveEmptyPages(cell, _diagnostics, onlyWhenDue: true);
+    }
+
+    /// <summary>Forgets the cells of the previous game.</summary>
+    internal void DiscardPageCleanup() => _pageCleanup.Clear();
+
+    // All cells, so empty pages from an earlier save count as well.
+    private void QueueMountedPages(MountedNetwork mounted)
+    {
+        foreach (var cell in mounted.Cells) QueuePageCleanup(cell);
+    }
 
     /// <summary>Records that a move ended without being accounted for, so the operation's cells are read again.</summary>
     internal void MarkUncertain() => _contentsUncertain = true;
@@ -542,7 +575,7 @@ internal sealed partial class StorageService
         var destination = new PieceLimitSink(ClickDestinations(preference, operation), pieces);
         var completed = Extract(mounted, Actionable.Modulate,
             () => mounted.Storage.Extract(key, long.MaxValue, destination, Actionable.Modulate, Player).StoppedBy, operation.Record);
-        foreach (var cell in mounted.Cells) Compact(cell);
+        QueueMountedPages(mounted);
 
         var moved = destination.Accepted;
         if (moved > 0) NotifyExtracted();
@@ -629,7 +662,7 @@ internal sealed partial class StorageService
             return TransferStep.Moved;
         }, operation.Record);
         if (!completed) status = TerminalExtractionStatus.Failed;
-        foreach (var cell in mounted.Cells) Compact(cell);
+        QueueMountedPages(mounted);
 
         // Earlier successful roots can remain moved, but unknown ownership or an unexpected
         // recovery failure must stay Failed rather than looking like an ordinary partial transfer.
@@ -650,8 +683,8 @@ internal sealed partial class StorageService
 
     /// <summary>
     /// Takes roots out of a mounted network and ends the operation; the terminal and the public API both extract
-    /// through it. The cells keep their contents unless a move was not accounted for. The caller then compacts the
-    /// cells and, when items left, calls <see cref="NotifyExtracted"/>.
+    /// through it. The cells keep their contents unless a move was not accounted for. The caller then queues the cells
+    /// for page cleanup and, when items left, calls <see cref="NotifyExtracted"/>.
     /// </summary>
     /// <param name="mounted">The mounted network.</param>
     /// <param name="mode">Whether items move.</param>

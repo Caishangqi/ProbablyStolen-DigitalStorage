@@ -14,7 +14,8 @@ namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 /// the contents are used (<see cref="StoredItemChangePipeline"/>).
 /// <para>
 /// The native pages stay the saved form. Contents are dropped when the pages change in a way the contents did not
-/// follow: an item entering or leaving a page outside this mod's own moves, a layout write other than appending a page,
+/// follow: an item entering or leaving a page outside this mod's own moves, a layout write other than appending a page
+/// or removing empty ones,
 /// or an operation whose moves were not all accounted for. The next use then loads the cell again.
 /// </para>
 /// </summary>
@@ -129,6 +130,26 @@ internal sealed partial class BasicCellHandler
     {
         if (Loaded.TryGetValue(cell, out var contents) && ReferenceEquals(contents.Usage, view.Usage))
             contents.Pages = view.Pages.ToArray();
+    }
+
+    /// <summary>
+    /// Drops empty pages from the loaded contents. The contents become a new copy because page indices move: a view
+    /// made before must stop being current.
+    /// </summary>
+    internal bool KeepPages(GameItem cell, IReadOnlyList<int> kept)
+    {
+        if (!Loaded.TryGetValue(cell, out var contents)) return false;
+        var stays = new HashSet<int>(kept);
+        if (stays.Any(index => index < 0 || index >= contents.Pages.Count)) return false;
+        for (var index = 0; index < contents.Pages.Count; index++)
+            if (!stays.Contains(index) && !contents.Pages[index].IsEmpty) return false;
+        Loaded.Remove(cell);
+        Loaded.Add(cell, new Contents(kept.Select(index => contents.Pages[index].Clone()).ToArray(), contents.Usage.Clone())
+        {
+            RecordTracked = contents.RecordTracked
+        });
+        NoteChange(cell);
+        return true;
     }
 
     /// <summary>Drops a cell's contents; the next use loads the cell again, reading only roots without a kept type.</summary>

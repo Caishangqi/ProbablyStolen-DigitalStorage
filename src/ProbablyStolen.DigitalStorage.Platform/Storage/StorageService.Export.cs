@@ -15,7 +15,7 @@ internal sealed partial class StorageService
 {
     /// <summary>
     /// Mounts the network of a bus once for a whole export run. Reading the stock and every extraction of the run share
-    /// the mounted cells, so the cells are read once; disposing the session settles and compacts them.
+    /// the mounted cells, so the cells are read once; disposing the session settles them.
     /// </summary>
     internal ExportSession BeginExport(GameItem bus, TransferOperation operation)
     {
@@ -138,7 +138,7 @@ internal sealed partial class StorageService
             _disposed = true;
             if (!_owner.SameRun(_run)) return;
             _owner.Settle(_mounted);
-            foreach (var cell in _mounted.Cells) CellPages.Compact(cell, _owner._diagnostics);
+            _owner.QueueMountedPages(_mounted);
             if (_moved > 0) _owner.NotifyExtracted();
         }
     }

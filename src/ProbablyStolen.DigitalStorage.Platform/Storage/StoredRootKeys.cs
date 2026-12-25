@@ -8,7 +8,7 @@ using ProbablyStolen.DigitalStorage.Platform.Identity;
 namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 
 /// <summary>
-/// Keeps each stored root's type while it stays on its page, so reading a cell's pages again (after compaction, an
+/// Keeps each stored root's type while it stays on its page, so reading a cell's pages again (after an
 /// unaccounted move or any other reason the cell's loaded contents were dropped) reads only roots that are new or
 /// changed. Only cell page reads use it; every check before or after a move reads the live item.
 /// <para>

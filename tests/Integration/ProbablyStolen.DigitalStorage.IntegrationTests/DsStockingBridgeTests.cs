@@ -435,7 +435,7 @@ public sealed class DsStockingBridgeTests
         using var foreignBatch = borrowBatch ? _runtime.Access.Batch(ActionSource.OfMod("other")) : null;
         var item = Stored("item.apple", 1);
         var candidates = new List<global::DsStocking.Found>();
-        DsStockingBridge.BeginRun(deferCompaction: true);
+        DsStockingBridge.BeginRun(deferCleanup: true);
         DsStockingPatches.WaterPreparationPrefix(out var beforeScan);
         Assert.That(beforeScan, Is.False);
         DsStockingPatches.WaterPreparationFinalizer(beforeScan, null);

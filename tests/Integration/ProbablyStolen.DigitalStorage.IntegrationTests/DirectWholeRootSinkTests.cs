@@ -113,7 +113,7 @@ internal sealed class DirectWholeRootSinkTests
     {
         var terminal = fixture.AddTerminal();
         var access = new ExternalAccessScope(item => CellPages.CellOfStored(item, out _), _ => true,
-            fixture.Storage.Compact, () => 0, () => true, _ => { });
+            fixture.Storage.QueuePageCleanup, () => 0, () => true, _ => { });
         return new NetworkStorageFacade(fixture.Storage, terminal, access, new ApiThread(), _ => { }, () => true);
     }
 

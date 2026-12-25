@@ -24,6 +24,23 @@ public sealed class PageCompaction
 
     /// <summary>Gets whether any page would be removed.</summary>
     public bool HasWork => Removed.Count > 0;
+
+    internal const int DueEmptyPages = 16;
+
+    internal const int SmallCellPages = 32;
+
+    /// <summary>
+    /// Gets whether enough pages are empty to be worth removing. A few are reused by later items; many slow down loading
+    /// a save and adding pages. In a small cell only the number counts, in a larger one also a quarter of its pages.
+    /// </summary>
+    public bool IsDue
+    {
+        get
+        {
+            var pages = Kept.Count + Removed.Count;
+            return Removed.Count >= DueEmptyPages || pages > SmallCellPages && Removed.Count * 4 >= pages;
+        }
+    }
 }
 
 /// <summary>Plans removing empty pages: the anchor stays, only pages without roots go, order is kept.</summary>
