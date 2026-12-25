@@ -1,12 +1,8 @@
-1.5.0-beta.1
+1.5.0-beta.2
 
-This is a beta: import and export buses can now move liquids. Fluid buses are still being tested, and how they work and their settings may change at any time.
+Fixes weapons with mod slots showing as "Unverified" in storage. Fluid buses are still being tested, and how they work and their settings may change at any time.
 
-- Drag the target button onto a machine slot holding a liquid container, or onto a liquid container in a grid, to link it for liquid. Anything else is still linked for items.
-- A linked machine slot stays linked when you swap its container.
-- Drag a container of liquid into a connection slot to create a fluid rule from its contents.
-- Import buses mix liquids by default, and mixed liquids can't be separated. To keep them apart, set fluid rules on your cells first.
-- The Advanced Logistics Module can also limit liquids, with mL, L or µL chosen for each limit.
-- Buses, quantity limits and fluid partitions now save each entry separately, so one damaged entry no longer affects the rest.
-- Lists stay where you scrolled them when you edit a rule.
-- Your existing settings carry over. If you go back to 1.4.7, buses, quantity limits and fluid partitions return to how they were before this update, without any changes made since.
+- Guns with a mod window are now read in full, including the parts fitted to them. This also covers the knives and revolvers that the NightRun mod adds slots to, and any box holding one of these weapons.
+- Weapons with different parts are listed separately and no longer merged by item ID.
+- Items sitting in another mod's custom container are now recognized the same way as items anywhere else.
+- Some players can't take certain items out because the item changed while it was stored. This isn't fixed yet, but the log now records what changed. If it happens to you, please send us your game log.
