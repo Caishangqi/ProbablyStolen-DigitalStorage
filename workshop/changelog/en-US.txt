@@ -1,8 +1,8 @@
-1.5.0-beta.2
+1.5.0-beta.3
 
-Fixes weapons with mod slots showing as "Unverified" in storage. Fluid buses are still being tested, and how they work and their settings may change at any time.
+Rule and category pages now update only the rows you change instead of redrawing the whole page. Fluid buses are still being tested, and how they work and their settings may change at any time.
 
-- Guns with a mod window are now read in full, including the parts fitted to them. This also covers the knives and revolvers that the NightRun mod adds slots to, and any box holding one of these weapons.
-- Weapons with different parts are listed separately and no longer merged by item ID.
-- Items sitting in another mod's custom container are now recognized the same way as items anywhere else.
-- Some players can't take certain items out because the item changed while it was stored. This isn't fixed yet, but the log now records what changed. If it happens to you, please send us your game log.
+- This covers item and fluid rules on cells and buses, custom categories, and stacking rules.
+- Lists stay where you scrolled them while you edit, delete or search. A category or global stacking rule you just added scrolls into view.
+- If a change to an item or fluid rule can't be saved, its conditions go back to how they were and the page tells you.
+- The menu for adding an item stacking rule now shows the names of items stored after you opened the page, not just their IDs.
