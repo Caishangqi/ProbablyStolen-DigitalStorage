@@ -1,8 +1,8 @@
-1.5.0-beta.3
+1.5.0-beta.4
 
-Rule and category pages now update only the rows you change instead of redrawing the whole page. Fluid buses are still being tested, and how they work and their settings may change at any time.
+Fixes the terminal stuttering when you take out certain items. Fluid buses are still being tested, and how they work and their settings may change at any time.
 
-- This covers item and fluid rules on cells and buses, custom categories, and stacking rules.
-- Lists stay where you scrolled them while you edit, delete or search. A category or global stacking rule you just added scrolls into view.
-- If a change to an item or fluid rule can't be saved, its conditions go back to how they were and the page tells you.
-- The menu for adding an item stacking rule now shows the names of items stored after you opened the page, not just their IDs.
+- Cells keep items on pages sorted by item size. Taking the last item off a page used to rebuild every page in the cell, and putting it back added a new page, so moving the same item in and out stuttered every time.
+- An empty page now stays and takes the next item of the same size. This applies to the terminal, export buses and other mods that take items from the network.
+- Once a cell has gathered many empty pages, they are removed together when the night ends.
+- Storing an item still adds a page when the cell has no free slot of that size, which can cause a short pause in cells with many pages.
