@@ -2,6 +2,7 @@ using System;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Widgets;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
 
@@ -86,7 +87,49 @@ internal abstract class SubScreen : ITerminalBackHandler, ITerminalScreen
     {
     }
 
+    /// <summary>Gets the native window the page is shown in.</summary>
+    internal CustomUIWindow? CustomWindow => Window.CustomWindow;
+
     internal void RefreshContent() => Window.RefreshScreenContent(this);
+
+    /// <summary>Changes controls of the shown page; when that fails halfway, the whole page is rebuilt.</summary>
+    internal void Update(string name, Action change)
+    {
+        try
+        {
+            change();
+        }
+        catch (Exception error)
+        {
+            Window.WriteWarning($"{name} update failed ({error.GetType().Name}): {error.Message}");
+            RefreshContent();
+        }
+    }
+
+    /// <summary>Gets whether a part of the page can be redrawn now without disturbing typing, a press or an open list.</summary>
+    internal bool CanRedrawRegion => _container != null && Window.IsTopScreen(this) && Window.CustomWindow.IsVisible &&
+        !HasTransientInteraction && !UiPointerPress.HasFocusedInput(_container) && !Window.IsContentPress(_container);
+
+    /// <summary>Replaces one part of the page, fitting the window only when the part changed its size.</summary>
+    internal bool TryReplaceRegion(RectTransform host, RectTransform previous, string name, Action<UiComposition> draw,
+        Action<RectTransform> publish)
+    {
+        var size = PreferredSize(previous);
+        RectTransform? next = null;
+        return UiStaging.TryReplace(host, previous, name, candidate =>
+        {
+            next = candidate;
+            draw(new UiComposition(Window.CustomWindow, candidate));
+        }, () =>
+        {
+            var measured = PreferredSize(next!);
+            if (!Mathf.Approximately(size.x, measured.x) || !Mathf.Approximately(size.y, measured.y)) Window.FitSubScreenContent(this);
+        }, publish, Window.WriteWarning, Window.CaptureGeometry());
+    }
+
+    private static Vector2 PreferredSize(RectTransform root) => root.gameObject.activeSelf
+        ? new Vector2(LayoutUtility.GetPreferredWidth(root), LayoutUtility.GetPreferredHeight(root))
+        : Vector2.zero;
 
     /// <summary>Releases a failed candidate without applying effects of a user returning from the page.</summary>
     internal virtual void DiscardCandidate() => Dispose();

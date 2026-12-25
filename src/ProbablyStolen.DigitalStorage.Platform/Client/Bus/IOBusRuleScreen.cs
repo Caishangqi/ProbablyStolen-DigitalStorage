@@ -22,7 +22,6 @@ internal sealed class IOBusRuleScreen : SubScreen, IRuleDetailHost
     private RuleDraft? _rule;
     private PopupDropdown? _dropdown;
     private bool _new;
-    private bool _rendering;
     private readonly float? _scroll;
 
     internal IOBusRuleScreen(IOBusWindow owner, PartitionRule rule, bool isGlobal, bool isNew) : base(owner)
@@ -34,7 +33,7 @@ internal sealed class IOBusRuleScreen : SubScreen, IRuleDetailHost
         _rule = new RuleDraft(rule, sample);
         Sample = sample;
         Stored = rule;
-        _panel = new RuleDetailPanel(owner.RuleText, owner.ButtonIcons, owner.Pictures, this);
+        _panel = new RuleDetailPanel(this, owner.RuleText, owner.ButtonIcons, owner.Pictures, this);
     }
 
     private IOBusRuleScreen(IOBusRuleScreen source) : this(source._owner, source.Stored, source._global, source._new)
@@ -67,63 +66,49 @@ internal sealed class IOBusRuleScreen : SubScreen, IRuleDetailHost
     protected override bool BuildContent(UiComposition builder)
     {
         if (_rule == null || _owner.Draft.Editing == null) return false;
-        _rendering = true;
-        try
-        {
-            _dropdown = new PopupDropdown(Window.CustomWindow, Window.Text,
-                (text, query) => text.IndexOf(query, StringComparison.CurrentCultureIgnoreCase) >= 0);
-            var width = RuleDetailPanel.WidthFor(384f);
-            MachinerySection.BeginPanel(builder, Window.Text.Get("partition_rule_title"), width);
-            _panel.Build(builder, _rule, Sample, Stored.DisplayKey, _owner.RulePicture(Stored), width);
-            builder.End();
-        }
-        finally { _rendering = false; }
+        _dropdown = new PopupDropdown(Window.CustomWindow, Window.Text,
+            (text, query) => text.IndexOf(query, StringComparison.CurrentCultureIgnoreCase) >= 0);
+        var width = RuleDetailPanel.WidthFor(384f);
+        MachinerySection.BeginPanel(builder, Window.Text.Get("partition_rule_title"), width);
+        _panel.Build(builder, _rule, Sample, Stored.DisplayKey, _owner.RulePicture(Stored), width);
+        builder.End();
         return true;
     }
 
-    RuleDraft? IRuleDetailHost.Detail => _rule;
+    RuleDraft? IRuleDetailModel.Detail => _rule;
 
-    bool IRuleDetailHost.IsActive => !_owner.Draft.IsReadOnly && _owner.Draft.Editing != null;
-
-    bool IRuleDetailHost.IsRendering => _rendering || !Window.IsTopScreen(this);
-
-    CustomUIWindow? IRuleDetailHost.Window => Window.CustomWindow;
+    bool IRuleDetailModel.CanEdit => Window.IsTopScreen(this) && !_owner.Draft.IsReadOnly && _owner.Draft.Editing != null;
 
     PopupDropdown? IRuleDetailHost.Dropdown => _dropdown;
 
-    void IRuleDetailHost.Save()
+    RuleSaveResult IRuleDetailModel.Save()
     {
-        if (_rule == null || _owner.Draft.IsReadOnly || _rule.Validate() != null) return;
+        if (_rule == null) return RuleSaveResult.Unchanged;
+        if (_rule.Validate() != null) return RuleSaveResult.Incomplete;
         var edited = _rule.Complete();
-        var positionAdjusted = edited.With(slot: Stored.Slot);
-        if (PartitionRuleCodec.EncodeBus(new[] { positionAdjusted }) == PartitionRuleCodec.EncodeBus(new[] { Stored })) return;
+        if (Same(edited.With(slot: Stored.Slot), Stored)) return RuleSaveResult.Unchanged;
         var draft = _owner.Draft;
-        bool saved;
-        if (!_global) saved = Replace(edited);
-        else if (_new) saved = draft.AddGlobal(edited);
-        else saved = draft.ReplaceGlobal(edited);
-        if (!saved) return;
+        var before = StoredRule();
+        if (!_global) draft.List?.Replace(edited);
+        else if (_new) draft.AddGlobal(edited);
+        else draft.ReplaceGlobal(edited);
+        // A refused save puts the slot back as it was.
+        if (StoredRule() is not { } stored || (before != null && Same(stored, before))) return RuleSaveResult.Failed("bus_save_failed");
         _new = false;
-        Stored = (_global ? draft.Editing?.GlobalRules.FirstOrDefault(rule => rule.RuleId == edited.RuleId) : draft.List?.Rules.FirstOrDefault(rule => rule.RuleId == edited.RuleId)) ?? edited;
+        Stored = stored;
+        return RuleSaveResult.Saved;
     }
 
-    private bool Replace(PartitionRule edited)
+    void IRuleDetailHost.RebuildPage() => RefreshContent();
+
+    private PartitionRule? StoredRule()
     {
-        var list = _owner.Draft.List;
-        if (list == null || list.Rules.All(rule => rule.RuleId != edited.RuleId)) return false;
-        list.Replace(edited);
-        return true;
+        var draft = _owner.Draft;
+        return (_global ? draft.Editing?.GlobalRules : draft.List?.Rules)?.FirstOrDefault(rule => rule.RuleId == Stored.RuleId);
     }
 
-    void IRuleDetailHost.Refresh() => RefreshContent();
-
-    void IRuleDetailHost.Rerender() => RefreshContent();
-
-    Action IRuleDetailHost.CaptureGeometry() => Window.CaptureGeometry();
-
-    void IRuleDetailHost.WarnRedraw(string warning) => Window.WriteWarning(warning);
-
-    void IRuleDetailHost.FitContent() => Window.FitSubScreenContent(this);
+    private static bool Same(PartitionRule left, PartitionRule right) =>
+        PartitionRuleCodec.EncodeBus(new[] { left }) == PartitionRuleCodec.EncodeBus(new[] { right });
 
     public override bool HandleBack()
     {

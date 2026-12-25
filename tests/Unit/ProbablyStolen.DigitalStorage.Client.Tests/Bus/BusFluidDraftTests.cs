@@ -95,12 +95,16 @@ public sealed class BusFluidDraftTests
 
         Assert.That(page.AddConditions(new[] { Present(Water), Present(Alcohol) }), Is.Null);
         Assert.That((page.Rule!.Slot, page.Rule.Name), Is.EqualTo((3, "early")), "the name typed first is stored with the rule");
-        Assert.That(page.Remove(0), Is.Null);
-        Assert.That(page.Remove(0), Is.EqualTo("bus_fluid_rule_needs_condition"));
+        Assert.That(page.Remove(page.Rows[0].Id), Is.Null);
+        Assert.That(page.Remove(page.Rows[0].Id), Is.EqualTo("bus_fluid_rule_needs_condition"));
         Assert.That(page.Conditions.Single().Key, Is.EqualTo(Alcohol));
 
         Assert.That(page.SetName("  Spirits "), Is.True);
         Assert.That(page.Rule!.Name, Is.EqualTo("Spirits"));
+        _refuse = true;
+        Assert.That(page.SetName("Spirits"), Is.True, "leaving the field unchanged saves nothing and is no failure");
+        Assert.That(page.SetName("Other"), Is.False);
+        Assert.That(page.Name, Is.EqualTo("Spirits"));
     }
 
     [Test]

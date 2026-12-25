@@ -1,14 +1,12 @@
-using System;
 using System.Collections.Generic;
-using System.Linq;
 using ProbablyStolen.DigitalStorage.Client.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.IOBus;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
+using ProbablyStolen.DigitalStorage.Client.Workbench;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
 using ProbablyStolen.DigitalStorage.Platform.Client.Rules;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Widgets;
-using UnityEngine.UI;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client.Bus;
 
@@ -21,7 +19,9 @@ internal sealed class IOBusFluidRuleScreen : SubScreen, IFluidConditionHost
     private readonly BusFluidRuleEditor _editor;
     private readonly FluidConditionPanel _panel;
     private string? _message;
-    private IReadOnlyList<FluidCondition> _displayed = Array.Empty<FluidCondition>();
+    private RuleHeader? _header;
+    private UiText? _count;
+    private UiRegion? _messageRegion;
 
     internal IOBusFluidRuleScreen(IOBusWindow owner, string ruleId, int origin = 0)
         : this(owner, new BusFluidRuleEditor(owner.Draft, ruleId, origin), null)
@@ -33,7 +33,7 @@ internal sealed class IOBusFluidRuleScreen : SubScreen, IFluidConditionHost
         _owner = owner;
         _editor = editor;
         _message = message;
-        _panel = new FluidConditionPanel(owner, this);
+        _panel = new FluidConditionPanel(owner, this, this);
     }
 
     public override string ScreenId => IOBusTerminalFeature.FluidRuleScreenId;
@@ -59,42 +59,67 @@ internal sealed class IOBusFluidRuleScreen : SubScreen, IFluidConditionHost
         if (!_owner.Draft.EditsFluids) return false;
         var text = Window.Text;
         var width = RuleDetailPanel.WidthFor(384f);
-        _displayed = _editor.Conditions;
         MachinerySection.BeginPanel(builder, text.Get("bus_fluid_rule_title"), width);
-        RulePageParts.BuildHeader(builder, _owner.Pictures, new List<Image>(), _editor.Rule is { } rule ? _owner.FluidPicture(rule) : null,
-            text.Get("partition_rule_name"), _editor.Name, width, value =>
+        _header = RulePageParts.BuildHeader(builder, _owner.Pictures, Picture(), text.Get("partition_rule_name"), _editor.Name, width,
+            value =>
             {
                 if (!Window.IsTopScreen(this) || _owner.Draft.IsReadOnly) return;
-                if (!_editor.SetName(value) && (value?.Trim().Length ?? 0) > FluidRuleSlot.MaxNameLength) Show("fluid_partition_invalid");
+                if (_editor.SetName(value))
+                {
+                    Show(null);
+                    return;
+                }
+
+                _header?.ShowName(_editor.Name);
+                Show((value?.Trim().Length ?? 0) > FluidRuleSlot.MaxNameLength ? "fluid_partition_invalid" : "bus_save_failed");
             });
-        PageTitle.Add(builder, text.Get("partition_all_conditions"), width, text.Get("partition_condition_count", _displayed.Count));
-        _panel.Build(builder, width, text.Get("bus_fluid_rule_empty"), _editor.Issues);
-        if (_message != null) FluidConditionPanel.Note(builder.AddLabel(text.Get(_message)), width);
+        _count = PageTitle.Add(builder, text.Get("partition_all_conditions"), width, CountText(_editor.Conditions.Count));
+        _panel.Build(builder, width, text.Get("bus_fluid_rule_empty"));
+        _messageRegion = UiRegion.Add(builder, this, "bus_fluid_rule_message", region =>
+        {
+            if (_message != null) FluidConditionPanel.Note(region.AddLabel(Window.Text.Get(_message)), width);
+        });
         builder.End();
         return true;
     }
 
-    IReadOnlyList<FluidCondition> IFluidConditionHost.Conditions => _editor.Conditions;
+    IReadOnlyList<FluidConditionRow> IFluidConditionModel.Rows => _editor.Rows;
 
-    bool IFluidConditionHost.CanEdit => Window.IsTopScreen(this) && !_owner.Draft.IsReadOnly && _owner.Draft.EditsFluids &&
-        _displayed.SequenceEqual(_editor.Conditions);
+    FluidMixture? IFluidConditionModel.Sample => _editor.Rule?.Sample;
 
-    FluidMixture? IFluidConditionHost.Sample => _editor.Rule?.Sample;
+    IReadOnlyList<FluidRuleIssue> IFluidConditionModel.Issues => _editor.Issues;
 
-    void IFluidConditionHost.AddConditions(IReadOnlyList<FluidCondition> conditions) => Show(_editor.AddConditions(conditions));
+    bool IFluidConditionModel.CanEdit => Window.IsTopScreen(this) && !_owner.Draft.IsReadOnly && _owner.Draft.EditsFluids;
 
-    void IFluidConditionHost.ReplaceCondition(int index, FluidCondition condition) => Show(_editor.Replace(index, condition));
+    bool IFluidConditionModel.Add(IReadOnlyList<FluidCondition> conditions) => Stored(_editor.AddConditions(conditions));
 
-    void IFluidConditionHost.RemoveCondition(int index) => Show(_editor.Remove(index));
+    bool IFluidConditionModel.Replace(RowId id, FluidCondition condition) => Stored(_editor.Replace(id, condition));
 
-    void IFluidConditionHost.RefuseCondition(string messageKey) => Show(messageKey);
+    bool IFluidConditionModel.Remove(RowId id) => Stored(_editor.Remove(id));
 
-    void IFluidConditionHost.RefreshPage() => RefreshContent();
+    void IFluidConditionModel.Refuse(string messageKey) => Show(messageKey);
+
+    void IFluidConditionHost.ShowAround(FluidConditionState state)
+    {
+        _count?.SetText(CountText(state.Rows.Count));
+        _header?.ShowPicture(Picture());
+    }
+
+    private string CountText(int count) => Window.Text.Get("partition_condition_count", count);
+
+    private ItemPicture? Picture() => _editor.Rule is { } rule ? _owner.FluidPicture(rule) : null;
+
+    private bool Stored(string? refusal)
+    {
+        Show(refusal);
+        return refusal == null;
+    }
 
     private void Show(string? message)
     {
+        if (_message == message) return;
         _message = message;
-        RefreshContent();
+        _messageRegion?.Request();
     }
 
     public override bool HandleBack() => _panel.Close();

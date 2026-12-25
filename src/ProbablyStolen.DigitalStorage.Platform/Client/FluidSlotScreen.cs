@@ -1,12 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Linq;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Partition;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Client.Workbench;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
-using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 using ProbablyStolen.DigitalStorage.Common.Domain.Terminal.Stacking;
 using ProbablyStolen.DigitalStorage.Platform.Client.Rules;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
@@ -14,7 +12,6 @@ using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Fluids;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Widgets;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
 using ProbablyStolen.DigitalStorage.Platform.Native;
-using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -32,11 +29,13 @@ internal sealed class FluidSlotScreen : SubScreen, IFluidConditionHost
     private readonly FluidPartitionBoard _owner;
     private readonly FluidConditionPanel _panel;
     private FluidPartitionConfig? _displayedConfig;
+    private UiText? _count;
+    private UiRegion? _message;
 
     internal FluidSlotScreen(FluidPartitionBoard owner) : base(owner.Window)
     {
         _owner = owner;
-        _panel = new FluidConditionPanel(owner.Window, this);
+        _panel = new FluidConditionPanel(owner.Window, this, this);
     }
 
     /// <inheritdoc />
@@ -71,15 +70,18 @@ internal sealed class FluidSlotScreen : SubScreen, IFluidConditionHost
         BuildColor(builder, text, slot, width);
         if (slot.IsDamaged) BuildDamaged(builder, text, width);
         MachinerySection.BeginPanel(builder, text.Get("partition_all_conditions"), width,
-            text.Get("partition_condition_count", slot.Conditions.Count));
-        _panel.Build(builder, width, text.Get(slot.IsDamaged ? "fluid_partition_damaged" : "fluid_partition_any"), editor.Issues());
+            CountText(slot.Conditions.Count), out _count);
+        _panel.Build(builder, width, text.Get(slot.IsDamaged ? "fluid_partition_damaged" : "fluid_partition_any"));
         FluidConditionPanel.Note(builder.AddLabel(text.Get("fluid_partition_stored", FluidDropHint.Format(editor.Stored().Total))), width);
         builder.End();
         var remove = builder.AddPointerButton(text.Get("fluid_partition_remove"), Remove);
         TerminalControls.FitWidth(remove, RuleCardWidgets.ControlHeight, width);
         remove.SetInteractable(!holdsLiquid);
         if (holdsLiquid) FluidConditionPanel.Note(builder.AddLabel(text.Get("fluid_partition_locked")), width);
-        if (_owner.MessageKey is { } message) FluidConditionPanel.Note(builder.AddLabel(text.Get(message)), width);
+        _message = UiRegion.Add(builder, this, "fluid_slot_message", region =>
+        {
+            if (_owner.MessageKey is { } message) FluidConditionPanel.Note(region.AddLabel(Window.Text.Get(message)), width);
+        });
         return true;
     }
 
@@ -101,34 +103,55 @@ internal sealed class FluidSlotScreen : SubScreen, IFluidConditionHost
         base.Dispose();
     }
 
-    IReadOnlyList<FluidCondition> IFluidConditionHost.Conditions =>
-        _owner.Editor?.Selected?.Conditions ?? Array.Empty<FluidCondition>();
+    IReadOnlyList<FluidConditionRow> IFluidConditionModel.Rows => _owner.Editor?.Rows ?? Array.Empty<FluidConditionRow>();
 
-    bool IFluidConditionHost.CanEdit => CanApply();
-
-    FluidMixture? IFluidConditionHost.Sample =>
+    FluidMixture? IFluidConditionModel.Sample =>
         _owner.Editor is { Selected: { } slot } editor ? editor.SampleOf(slot.SlotId) : null;
 
-    void IFluidConditionHost.AddConditions(IReadOnlyList<FluidCondition> conditions) => Edit(current => current.AddConditions(conditions));
+    IReadOnlyList<FluidRuleIssue> IFluidConditionModel.Issues => _owner.Editor?.Issues() ?? Array.Empty<FluidRuleIssue>();
 
-    void IFluidConditionHost.ReplaceCondition(int index, FluidCondition condition) => Edit(current =>
-        current.ReplaceCondition(index, condition.Key, condition.Operator, condition.PartsPerMillion, condition.UpperPartsPerMillion));
+    bool IFluidConditionModel.CanEdit => CanApply();
 
-    void IFluidConditionHost.RemoveCondition(int index) => Edit(current => current.RemoveCondition(index));
+    bool IFluidConditionModel.Add(IReadOnlyList<FluidCondition> conditions) => EditConditions(current => current.AddConditions(conditions));
 
-    void IFluidConditionHost.RefuseCondition(string messageKey)
+    bool IFluidConditionModel.Replace(RowId id, FluidCondition condition) =>
+        EditConditions(current => current.ReplaceCondition(id, condition));
+
+    bool IFluidConditionModel.Remove(RowId id) => EditConditions(current => current.RemoveCondition(id));
+
+    void IFluidConditionModel.Refuse(string messageKey) => _owner.Refuse(messageKey);
+
+    void IFluidConditionHost.ShowAround(FluidConditionState state)
     {
-        _owner.Refuse(messageKey);
-        RefreshContent();
+        _count?.SetText(CountText(state.Rows.Count));
+        _message?.Request();
     }
 
-    void IFluidConditionHost.RefreshPage() => RefreshContent();
+    private string CountText(int count) => Window.Text.Get("partition_condition_count", count);
+
+    private bool EditConditions(Func<FluidPartitionEditor, FluidEditorOutcome> edit)
+    {
+        if (!CanApply()) return false;
+        var wasDamaged = _owner.Editor?.Selected?.IsDamaged == true;
+        var saved = Apply(edit);
+        // New conditions replace a damaged rule, whose notice and reset button go with it.
+        if (saved && wasDamaged) RefreshContent();
+        return saved;
+    }
+
+    // The page shows its own edits, so only a change from elsewhere makes it outdated.
+    private bool Apply(Func<FluidPartitionEditor, FluidEditorOutcome> edit)
+    {
+        var saved = _owner.Apply(edit);
+        _displayedConfig = _owner.Editor?.Config;
+        return saved;
+    }
 
     // The bucket stays readable and its liquid can be taken out; only the rule that decided what enters is gone.
     private void BuildDamaged(UiComposition builder, ModText text, float width)
     {
         TerminalControls.Wrap(builder.AddWarning(text.Get("fluid_partition_damaged")), width);
-        var reset = builder.AddPointerButton(text.Get("fluid_partition_reset"), () => Edit(current => current.ResetDamaged()));
+        var reset = builder.AddPointerButton(text.Get("fluid_partition_reset"), () => Edit((current, _) => current.ResetDamaged()));
         TerminalControls.FitWidth(reset, RuleCardWidgets.ControlHeight, width);
         TerminalTooltipPresenter.SetButtonText(reset, text.Get("fluid_partition_reset_tip"));
     }
@@ -137,21 +160,21 @@ internal sealed class FluidSlotScreen : SubScreen, IFluidConditionHost
     {
         MachinerySection.BeginPanel(builder, text.Get("fluid_partition_names"), width);
         var partition = builder.AddInput(text.Get("fluid_partition_name"), slot.PartitionName,
-            onChanged: typed => Edit(current => current.SetNames(typed ?? string.Empty, slot.TerminalName)));
+            onChanged: typed => Edit((current, now) => current.SetNames(typed ?? string.Empty, now.TerminalName)));
         RuleCardWidgets.SetSize(partition, width, RuleCardWidgets.ControlHeight);
         var terminal = builder.AddInput(text.Get("fluid_partition_terminal_name"), slot.TerminalName ?? string.Empty,
-            onChanged: typed => Edit(current =>
-                current.SetNames(slot.PartitionName, string.IsNullOrWhiteSpace(typed) ? null : typed)));
+            onChanged: typed => Edit((current, now) =>
+                current.SetNames(now.PartitionName, string.IsNullOrWhiteSpace(typed) ? null : typed)));
         RuleCardWidgets.SetSize(terminal, width, RuleCardWidgets.ControlHeight);
         builder.AddToggle(text.Get("fluid_partition_auto_name"), slot.AutoNameEnabled,
-            on => Edit(current => current.SetAutoName(on, slot.AutoNameMax)));
+            on => Edit((current, now) => current.SetAutoName(on, now.AutoNameMax)));
         builder.BeginRow(Gap, TextAnchor.MiddleLeft);
         var label = builder.AddLabel(text.Get("fluid_partition_auto_name_max"));
         RuleCardWidgets.Ellipsis(label);
         var max = builder.AddInput("3", slot.AutoNameMax.ToString(CultureInfo.InvariantCulture), onChanged: typed =>
         {
             if (int.TryParse(typed, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
-                Edit(current => current.SetAutoName(slot.AutoNameEnabled, value));
+                Edit((current, now) => current.SetAutoName(now.AutoNameEnabled, value));
             else
             {
                 _owner.Refuse("fluid_partition_invalid");
@@ -168,11 +191,11 @@ internal sealed class FluidSlotScreen : SubScreen, IFluidConditionHost
         MachinerySection.BeginPanel(builder, text.Get("fluid_partition_color"), width);
         builder.BeginRow(Gap, TextAnchor.MiddleLeft);
         var auto = builder.AddPointerButton(text.Get("fluid_partition_color_auto"),
-            () => Edit(current => current.SetColor(FluidColorMode.Auto, slot.CustomRgb)));
+            () => Edit((current, now) => current.SetColor(FluidColorMode.Auto, now.CustomRgb)));
         RuleCardWidgets.SetSize(auto, (width - Gap) / 2f, RuleCardWidgets.ControlHeight);
         TabChoice.Style(auto, slot.ColorMode == FluidColorMode.Auto);
         var custom = builder.AddPointerButton(text.Get("fluid_partition_color_custom"),
-            () => Edit(current => current.SetColor(FluidColorMode.Custom, slot.CustomRgb ?? StackingMarker.Presets[0].Rgb)));
+            () => Edit((current, now) => current.SetColor(FluidColorMode.Custom, now.CustomRgb ?? StackingMarker.Presets[0].Rgb)));
         RuleCardWidgets.SetSize(custom, (width - Gap) / 2f, RuleCardWidgets.ControlHeight);
         TabChoice.Style(custom, slot.ColorMode == FluidColorMode.Custom);
         builder.End();
@@ -181,12 +204,12 @@ internal sealed class FluidSlotScreen : SubScreen, IFluidConditionHost
             builder.BeginRow(Gap, TextAnchor.MiddleLeft);
             ColorSwatches.AddPreview(builder, ColorOf(rgb), SwatchSize);
             ColorSwatches.AddPresets(builder, rgb, SwatchSize, marker => ColorOf(marker.Rgb),
-                marker => Edit(current => current.SetColor(FluidColorMode.Custom, marker.Rgb)));
+                marker => Edit((current, _) => current.SetColor(FluidColorMode.Custom, marker.Rgb)));
             builder.End();
             var hex = builder.AddInput("#RRGGBB", "#" + rgb.ToString("X6", CultureInfo.InvariantCulture), onChanged: typed =>
             {
                 if (StackingMarker.TryParse(typed, out var marker))
-                    Edit(current => current.SetColor(FluidColorMode.Custom, marker.Rgb));
+                    Edit((current, _) => current.SetColor(FluidColorMode.Custom, marker.Rgb));
                 else
                 {
                     _owner.Refuse("fluid_partition_invalid");
@@ -199,10 +222,11 @@ internal sealed class FluidSlotScreen : SubScreen, IFluidConditionHost
         builder.End();
     }
 
-    private void Edit(Func<FluidPartitionEditor, FluidEditorOutcome> edit)
+    // Reads the slot as it is now: another field may have been saved since the page was built.
+    private void Edit(Func<FluidPartitionEditor, FluidRuleSlot, FluidEditorOutcome> edit)
     {
-        if (!CanApply()) return;
-        _owner.Apply(edit);
+        if (!CanApply() || _owner.Editor?.Selected is not { } now) return;
+        Apply(current => edit(current, now));
         RefreshContent();
     }
 

@@ -119,7 +119,7 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
                 context => ((PartitionWindow)context.Window).ClearSlots(),
                 owner => new DisplaySettingsScreen((PartitionWindow)owner), PartitionSlotActions.Instance);
             window = new PartitionWindow(registry, text, cell, view, search, log, icons, slotMetrics,
-                owner => new ItemPartitionBoard(owner, text, cell, icons, log));
+                owner => new ItemPartitionBoard(owner, text, cell, log));
         }
         _current = window;
         window.Open();
@@ -182,12 +182,6 @@ internal sealed partial class PartitionWindow : TerminalWindowHost, ISlotDockAct
 
     /// <summary>Gets the width of the grid with its scrollbar, which slot pages use too.</summary>
     internal float BodyWidth => GridWidth + TerminalWindowMetrics.ScrollbarGap + TerminalWindowMetrics.ScrollbarWidth;
-
-    /// <summary>Gets the shown window, or null while it is closed.</summary>
-    internal CustomUIWindow? ShownWindow => _window;
-
-    /// <summary>Gets whether the grid is being redrawn.</summary>
-    internal bool IsRendering => _rendering;
 
     private bool EditingSlot => _board.SlotScreen != null;
 

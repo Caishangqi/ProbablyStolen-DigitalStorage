@@ -232,7 +232,7 @@ public sealed class WorkbenchDraftTests
         }, hasHiddenFeatures: false);
         var rule = new RuleDraft(PartitionRule.ForSample("r0", 0, Apple), sample) { Name = "unfinished" };
         var heat = rule.AddCondition("heat");
-        rule.SetTarget(1, PartitionValue.Of(35));
+        rule.SetTarget(rule.Rows[1].Id, PartitionValue.Of(35));
         var legality = rule.AddCondition("legality");
 
         rule.ClearSample();
@@ -261,17 +261,17 @@ public sealed class WorkbenchDraftTests
     {
         var rule = new RuleDraft(PartitionRule.ForSample("r0", 0, Apple), null);
         rule.AddCondition("heat");
-        rule.SetOperator(1, PartitionOperator.Range);
-        rule.SetTarget(1, PartitionValue.Of(10));
-        rule.SetUpper(1, PartitionValue.Of(20));
+        rule.SetOperator(rule.Rows[1].Id, PartitionOperator.Range);
+        rule.SetTarget(rule.Rows[1].Id, PartitionValue.Of(10));
+        rule.SetUpper(rule.Rows[1].Id, PartitionValue.Of(20));
         Assert.That(rule.Validate(), Is.Null);
 
-        rule.SetOperator(1, PartitionOperator.Lt);
+        rule.SetOperator(rule.Rows[1].Id, PartitionOperator.Lt);
         Assert.That(rule.Rows[1].Upper, Is.Null);
-        Assert.Throws<InvalidOperationException>(new Action(() => rule.SetUpper(1, PartitionValue.Of(1))));
-        Assert.Throws<ArgumentException>(new Action(() => rule.SetOperator(1, PartitionOperator.Contains)));
+        Assert.Throws<InvalidOperationException>(new Action(() => rule.SetUpper(rule.Rows[1].Id, PartitionValue.Of(1))));
+        Assert.Throws<ArgumentException>(new Action(() => rule.SetOperator(rule.Rows[1].Id, PartitionOperator.Contains)));
 
-        rule.ChangeField(1, "legality");
+        rule.ChangeField(rule.Rows[1].Id, "legality");
         Assert.That((rule.Rows[1].Field.Id, rule.Rows[1].Operator, rule.Rows[1].Target),
             Is.EqualTo(("legality", PartitionOperator.Is, (PartitionValue?)null)));
     }
@@ -281,14 +281,14 @@ public sealed class WorkbenchDraftTests
     {
         var original = new RuleDraft(PartitionRule.ForSample("r0", 4, Apple), null) { Name = "Pending" };
         original.AddCondition("heat");
-        original.SetOperator(1, PartitionOperator.Range);
-        original.SetTarget(1, PartitionValue.Of(10));
+        original.SetOperator(original.Rows[1].Id, PartitionOperator.Range);
+        original.SetTarget(original.Rows[1].Id, PartitionValue.Of(10));
 
         var candidate = original.Copy();
         Assert.That(candidate.Validate(), Is.EqualTo(original.Validate()));
         Assert.That(candidate.Rows[1], Is.Not.SameAs(original.Rows[1]));
         candidate.Name = "Candidate";
-        candidate.SetUpper(1, PartitionValue.Of(20));
+        candidate.SetUpper(candidate.Rows[1].Id, PartitionValue.Of(20));
 
         Assert.That(candidate.Complete().RuleId, Is.EqualTo("r0"));
         Assert.That(original.Name, Is.EqualTo("Pending"));
@@ -302,15 +302,15 @@ public sealed class WorkbenchDraftTests
         var original = PartitionRule.ForSample("r0", 4, Apple);
         var rule = new RuleDraft(original, null) { Name = "  apples  " };
         rule.AddCondition("stolen");
-        rule.SetOperator(1, PartitionOperator.IsNot);
+        rule.SetOperator(rule.Rows[1].Id, PartitionOperator.IsNot);
 
         var done = rule.Complete();
 
         Assert.That((done.RuleId, done.Slot, done.Name, done.Conditions.Count), Is.EqualTo(("r0", 4, "apples", 2)));
         Assert.That(original.Conditions.Count, Is.EqualTo(1), "The stored rule is untouched until the overview applies.");
 
-        rule.Remove(1);
-        rule.Remove(0);
+        rule.Remove(rule.Rows[1].Id);
+        rule.Remove(rule.Rows[0].Id);
         Assert.That(rule.Validate(), Is.EqualTo(PartitionIssue.NoConditions));
         Assert.Throws<InvalidOperationException>(new Action(() => rule.Complete()));
     }
@@ -321,7 +321,7 @@ public sealed class WorkbenchDraftTests
         var rule = new RuleDraft(PartitionRule.ForSample("r0", 0, Apple), null);
         rule.AddCondition("stolen");
         rule.AddCondition("stolen");
-        rule.SetOperator(2, PartitionOperator.IsNot);
+        rule.SetOperator(rule.Rows[2].Id, PartitionOperator.IsNot);
 
         Assert.That(rule.Lint().Single().Kind, Is.EqualTo(PartitionWarningKind.NeverMatches));
     }

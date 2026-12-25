@@ -19,15 +19,15 @@ public sealed class ConditionRowTests
         var draft = Draft(textOp, PartitionValue.Of("0012"));
         var row = draft.Rows.Single();
         draft.Name = "Rename only";
-        draft.ChangeField(0, Tag);
-        Assert.That(draft.EditInput(0, "0012"), Is.False);
+        draft.ChangeField(draft.Rows[0].Id, Tag);
+        Assert.That(draft.EditInput(draft.Rows[0].Id, "0012"), Is.False);
         Assert.That(draft.Copy().Complete().Conditions[0], Is.EqualTo(new PartitionCondition(Tag, textOp, PartitionValue.Of("0012"))));
 
-        draft.EditInput(0, "  +0013  ");
+        draft.EditInput(draft.Rows[0].Id, "  +0013  ");
         Assert.That((row.Operator, row.Target), Is.EqualTo((numberOp, PartitionValue.Of(13))));
         Assert.That(row.OperatorChoices(), Does.Contain(PartitionOperator.Range));
 
-        draft.EditInput(0, " coffee ");
+        draft.EditInput(draft.Rows[0].Id, " coffee ");
         Assert.That((row.Operator, row.Target), Is.EqualTo((textOp, PartitionValue.Of("coffee"))));
         Assert.That(row.InputText(), Is.EqualTo(draft.Complete().Conditions[0].Target!.Text));
         Assert.That(draft.Copy().Rows[0].InputText(), Is.EqualTo("coffee"));
@@ -41,10 +41,10 @@ public sealed class ConditionRowTests
     {
         var draft = Draft(PartitionOperator.Is, PartitionValue.Of(text));
         var original = draft.Complete().Conditions[0];
-        draft.ChangeField(0, Tag);
-        Assert.That(draft.EditInput(0, text), Is.False);
+        draft.ChangeField(draft.Rows[0].Id, Tag);
+        Assert.That(draft.EditInput(draft.Rows[0].Id, text), Is.False);
         draft.AddCondition(PartitionFieldRegistry.Heat);
-        draft.EditInput(1, "8");
+        draft.EditInput(draft.Rows[1].Id, "8");
 
         var copy = draft.Copy();
         Assert.That(copy.Rows[0].InputText(), Is.EqualTo(text));
@@ -56,10 +56,10 @@ public sealed class ConditionRowTests
     public void EditInput_MalformedNumericTagKeepsOperatorAndCanReturnToEquality(PartitionOperator ordered)
     {
         var draft = Draft(PartitionOperator.Eq, PartitionValue.Of(12));
-        draft.SetOperator(0, ordered);
-        if (ordered == PartitionOperator.Range) draft.EditInput(0, "16", upper: true);
+        draft.SetOperator(draft.Rows[0].Id, ordered);
+        if (ordered == PartitionOperator.Range) draft.EditInput(draft.Rows[0].Id, "16", upper: true);
         var lastValid = draft.Complete();
-        draft.EditInput(0, " 12 mL ");
+        draft.EditInput(draft.Rows[0].Id, " 12 mL ");
         var copy = draft.Copy();
         var row = copy.Rows.Single();
 
@@ -71,7 +71,7 @@ public sealed class ConditionRowTests
         Assert.Throws<InvalidOperationException>(new Action(() => copy.Complete()));
         Assert.That(lastValid.Conditions[0].Target, Is.EqualTo(PartitionValue.Of(12)));
 
-        copy.SetOperator(0, PartitionOperator.IsNot);
+        copy.SetOperator(copy.Rows[0].Id, PartitionOperator.IsNot);
         Assert.That(copy.Complete().Conditions[0], Is.EqualTo(new PartitionCondition(Tag, PartitionOperator.IsNot, PartitionValue.Of("12 mL"))));
         Assert.That(row.InputText(), Is.EqualTo("12 mL"));
         Assert.That(row.InputText(upper: true), Is.Empty);
@@ -84,16 +84,16 @@ public sealed class ConditionRowTests
     public void EditInput_RangeErrorsClearWhenBothBoundsBecomeValid(string field)
     {
         var draft = Draft(PartitionOperator.Eq, PartitionValue.Of(12), field);
-        draft.SetOperator(0, PartitionOperator.Range);
+        draft.SetOperator(draft.Rows[0].Id, PartitionOperator.Range);
         var row = draft.Rows[0];
         Assert.That(row.NumericInputError("12", "", upper: true), Is.EqualTo("partition_input_number_required"));
         Assert.That(row.NumericInputError("12", "1.5", upper: true), Is.EqualTo("partition_input_number_invalid"));
         Assert.That(draft.Validate(), Is.EqualTo(PartitionIssue.MissingValue));
 
-        draft.EditInput(0, "11", upper: true);
+        draft.EditInput(draft.Rows[0].Id, "11", upper: true);
         Assert.That(row.NumericInputError("12", "11"), Is.EqualTo("partition_input_range_reversed"));
         Assert.That(draft.Validate(), Is.EqualTo(PartitionIssue.InvalidValue));
-        draft.EditInput(0, " 0012 ", upper: true);
+        draft.EditInput(draft.Rows[0].Id, " 0012 ", upper: true);
         Assert.That(row.NumericInputError("12", " 0012 ", upper: true), Is.Null);
         Assert.That(draft.Complete().Conditions.Single().Upper, Is.EqualTo(PartitionValue.Of(12)));
     }
@@ -109,7 +109,7 @@ public sealed class ConditionRowTests
 
         Assert.That(sampleCondition, Is.EqualTo(new PartitionCondition(Tag, PartitionOperator.Eq, PartitionValue.Of(0))));
         Assert.That(draft.AddCondition(Tag).ToCondition(), Is.EqualTo(sampleCondition));
-        draft.ChangeField(0, Tag);
+        draft.ChangeField(draft.Rows[0].Id, Tag);
         Assert.That(draft.Rows[0].ToCondition(), Is.EqualTo(sampleCondition));
         Assert.That(draft.AddConditions(new[] { sampleCondition }), Is.Zero);
     }
@@ -118,8 +118,8 @@ public sealed class ConditionRowTests
     public void Summary_FormatsTheTagKeyAndItsNumericBounds()
     {
         var draft = Draft(PartitionOperator.Eq, PartitionValue.Of(12));
-        draft.SetOperator(0, PartitionOperator.Range);
-        draft.EditInput(0, "14", upper: true);
+        draft.SetOperator(draft.Rows[0].Id, PartitionOperator.Range);
+        draft.EditInput(draft.Rows[0].Id, "14", upper: true);
         var summary = RuleSummary.Describe(draft.Complete(), (key, args) => $"{key}({string.Join(",", args)})", (_, value) => value.ToString());
 
         Assert.That(summary, Is.EqualTo("partition_summary_range(partition_field_tag(CURRENT_PART_CAFFEINE),12,14)"));

@@ -9,6 +9,27 @@ using UnityEngine.UI;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client.Rules;
 
+/// <summary>The picture and name row of a rule page.</summary>
+internal sealed class RuleHeader
+{
+    private readonly UiInput _name;
+    private readonly Action<ItemPicture?> _showPicture;
+
+    internal RuleHeader(Image highlight, UiInput name, Action<ItemPicture?> showPicture) =>
+        (Highlight, _name, _showPicture) = (highlight, name, showPicture);
+
+    /// <summary>Gets the hidden border around the picture that pages taking samples show while one is dragged.</summary>
+    internal Image Highlight { get; }
+
+    /// <summary>Shows the stored name unless the player is typing one.</summary>
+    internal void ShowName(string? name)
+    {
+        if (!_name.Input.isFocused) _name.Input.SetTextWithoutNotify(name ?? string.Empty);
+    }
+
+    internal void ShowPicture(ItemPicture? picture) => _showPicture(picture);
+}
+
 /// <summary>The parts item and fluid rule pages share: the picture and name row, and the sample attribute table.</summary>
 internal static class RulePageParts
 {
@@ -19,20 +40,18 @@ internal static class RulePageParts
     private const float SampleRowHeight = 22f;
     private const float SampleGap = 2f;
 
-    /// <summary>
-    /// Adds the rule's picture and name input, together <paramref name="width"/> wide. Returns the hidden border around
-    /// the picture that pages taking samples show while one is dragged.
-    /// </summary>
-    internal static Image BuildHeader(UiComposition builder, ItemPictureCapture pictures, List<Image> layers, ItemPicture? picture,
-        string placeholder, string? name, float width, Action<string> rename)
+    /// <summary>Adds the rule's picture and name input, together <paramref name="width"/> wide.</summary>
+    internal static RuleHeader BuildHeader(UiComposition builder, ItemPictureCapture pictures, ItemPicture? picture, string placeholder,
+        string? name, float width, Action<string> rename)
     {
         builder.BeginRow(HeaderGap, TextAnchor.MiddleLeft);
-        var highlight = AddPicture(builder.CurrentContainer, pictures, layers, picture);
+        var (highlight, showPicture) = AddPicture(builder.CurrentContainer, pictures);
+        showPicture(picture);
         var input = builder.AddInput(placeholder, name ?? string.Empty, rename);
         RuleCardWidgets.SetSize(input, width - HeaderGap - PicturePixels, RuleCardWidgets.ControlHeight);
         InputEllipsis.Attach(input);
         builder.End();
-        return highlight;
+        return new RuleHeader(highlight, input, showPicture);
     }
 
     /// <summary>
@@ -83,7 +102,7 @@ internal static class RulePageParts
         return label;
     }
 
-    private static Image AddPicture(Transform parent, ItemPictureCapture pictures, List<Image> layers, ItemPicture? picture)
+    private static (Image Highlight, Action<ItemPicture?> Show) AddPicture(Transform parent, ItemPictureCapture pictures)
     {
         var slot = UiComponentFactory.CreateImage("partition_rule_picture").Image;
         slot.transform.SetParent(parent, false);
@@ -101,7 +120,7 @@ internal static class RulePageParts
         var view = UiComponentFactory.CreateRect("partition_rule_view");
         view.SetParent(slot.transform, false);
         Stretch(view);
-        pictures.Show(view, layers, icon, picture, true);
+        var layers = new List<Image>();
 
         var highlight = UiComponentFactory.CreateImage("partition_rule_drop").Image;
         highlight.transform.SetParent(slot.transform, false);
@@ -113,7 +132,7 @@ internal static class RulePageParts
         highlight.type = Image.Type.Sliced;
         highlight.raycastTarget = false;
         highlight.enabled = false;
-        return highlight;
+        return (highlight, picture => pictures.Show(view, layers, icon, picture, true));
     }
 
     private static void Stretch(RectTransform rect)

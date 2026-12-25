@@ -314,18 +314,17 @@ internal sealed class PartitionTerminalView : ITerminalView, ITerminalBackHandle
 }
 
 /// <summary>The page that configures one item partition rule.</summary>
-internal sealed class PartitionRuleScreen : SubScreen, ITerminalBackHandler
+internal sealed class PartitionRuleScreen : SubScreen, IRuleDetailHost
 {
     private readonly ItemPartitionBoard _owner;
-
     private readonly RuleDetailPanel _panel;
     private readonly float? _scroll;
-    internal PopupDropdown? Dropdown { get; private set; }
+    private PopupDropdown? _dropdown;
 
     internal PartitionRuleScreen(ItemPartitionBoard owner) : base(owner.Window)
     {
         _owner = owner;
-        _panel = owner.CreateRulePanel();
+        _panel = owner.CreateRulePanel(this);
     }
 
     private PartitionRuleScreen(PartitionRuleScreen source) : this(source._owner)
@@ -341,11 +340,11 @@ internal sealed class PartitionRuleScreen : SubScreen, ITerminalBackHandler
 
     protected override bool BuildContent(UiComposition builder)
     {
-        Dropdown ??= _owner.CreateRuleDropdown();
-        return _owner.BuildRuleScreen(builder, this, _panel);
+        _dropdown ??= _owner.CreateRuleDropdown();
+        return _owner.BuildRuleScreen(builder, _panel);
     }
 
-    internal override bool HasTransientInteraction => Dropdown?.IsOpen == true;
+    internal override bool HasTransientInteraction => _dropdown?.IsOpen == true;
 
     internal override SubScreen CreateLayoutPage() => new PartitionRuleScreen(this);
 
@@ -354,16 +353,30 @@ internal sealed class PartitionRuleScreen : SubScreen, ITerminalBackHandler
         if (_scroll is { } offset) _panel.RestoreScroll(offset);
     }
 
-    internal override void Publish() => _owner.PublishRuleScreen(this, _panel);
+    internal override void Publish() => _owner.PublishRuleScreen(this);
 
-    internal override void OnCovered() => Dropdown?.Close();
+    internal override void OnCovered() => _dropdown?.Close();
 
-    public override bool HandleBack() => _owner.HandleRuleScreenBack();
+    public override bool HandleBack()
+    {
+        if (_dropdown?.IsOpen == true) _dropdown.Close();
+        else Window.PopScreen();
+        return true;
+    }
+
+    RuleDraft? IRuleDetailModel.Detail => _owner.Detail;
+
+    bool IRuleDetailModel.CanEdit => _owner.Window.SessionActive && Window.IsTopScreen(this);
+
+    PopupDropdown? IRuleDetailHost.Dropdown => _dropdown;
+
+    RuleSaveResult IRuleDetailModel.Save() => _owner.SaveDetail();
+
+    void IRuleDetailHost.RebuildPage() => _owner.Window.Render();
 
     internal override void DiscardCandidate()
     {
-        Dropdown?.Close();
-        _panel.Reset();
+        _dropdown?.Close();
         base.Dispose();
     }
 

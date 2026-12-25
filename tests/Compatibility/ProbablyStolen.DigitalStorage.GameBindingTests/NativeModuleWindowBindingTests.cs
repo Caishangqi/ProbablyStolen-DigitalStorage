@@ -155,7 +155,7 @@ internal sealed class NativeModuleWindowBindingTests
     [TestCase("Terminal.Features.Stacking.StackingItemEditorScreen", "RebuildCards")]
     [TestCase("Bus.IOBusOverviewView", "BuildSlots")]
     [TestCase("PartitionWindow", "RenderBody")]
-    [TestCase("Rules.RuleDetailPanel", "Tick")]
+    [TestCase("Terminal.SubScreen", "TryReplaceRegion")]
     public void LocalRedraw_UsesTheRollbackCapableSubtreeSwap(string path, string method)
     {
         var platform = typeof(WorkbenchModuleBand).Assembly;
@@ -170,7 +170,7 @@ internal sealed class NativeModuleWindowBindingTests
     [TestCase("Terminal.Features.Stacking.StackingRulesScreen", "Edit")]
     [TestCase("Terminal.Features.Stacking.StackingItemEditorScreen", "Edit")]
     [TestCase("Bus.IOBusSlotScreen", "Redraw")]
-    [TestCase("Bus.IOBusRuleScreen", "ProbablyStolen.DigitalStorage.Platform.Client.Rules.IRuleDetailHost.Refresh")]
+    [TestCase("Bus.IOBusRuleScreen", "ProbablyStolen.DigitalStorage.Platform.Client.Rules.IRuleDetailHost.RebuildPage")]
     public void ScreenRedraw_RequestsAHostCandidate(string path, string method)
     {
         var platform = typeof(WorkbenchModuleBand).Assembly;

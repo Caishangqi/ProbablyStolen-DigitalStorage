@@ -77,9 +77,8 @@ internal static class RuleCardWidgets
 
     /// <summary>
     /// Lets the list box provide the fill and, when <paramref name="overflows"/>, reserves a separate gutter for the native
-    /// scroll bar. A list that fits uses the full width, so its rows line up with the controls above and below; it is
-    /// rebuilt whenever its rows change, so the width only changes when the row count crosses the visible rows.
-    /// Returns the row width.
+    /// scroll bar. A list that fits uses the full width, so its rows line up with the controls above and below. A list
+    /// that keeps its rows calls <see cref="SetListGutter"/> when the row count changes. Returns the row width.
     /// </summary>
     internal static float ConfigureListScroll(UiScrollView view, float width, float gap, bool overflows = true)
     {
@@ -114,6 +113,7 @@ internal static class RuleCardWidgets
         return width - gutter;
     }
 
+    /// <summary>Reserves or frees the gutter beside the rows and returns its width.</summary>
     internal static float SetListGutter(ScrollRect scroll, RectTransform viewport, bool overflows)
     {
         var gutter = overflows ? ScrollbarSpace(scroll) + 8f : 0f;

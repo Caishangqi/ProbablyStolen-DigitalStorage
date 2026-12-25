@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ProbablyStolen.DigitalStorage.Client.Workbench;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
 
@@ -15,6 +16,7 @@ public sealed class BusFluidRuleEditor
     private readonly BusDraft _draft;
     private readonly string _ruleId;
     private readonly int _origin;
+    private readonly FluidConditionRows _rows = new();
     private string? _newName;
 
     /// <summary>Opens a rule of the slot being edited, or a new one when no rule has this identifier.</summary>
@@ -40,16 +42,23 @@ public sealed class BusFluidRuleEditor
     /// <summary>Gets the conditions as stored.</summary>
     public IReadOnlyList<FluidCondition> Conditions => Rule?.Conditions ?? Array.Empty<FluidCondition>();
 
+    /// <summary>Gets the stored conditions with their identifiers in this editor.</summary>
+    public IReadOnlyList<FluidConditionRow> Rows => _rows.Read(Conditions);
+
     /// <summary>Gets why no batch can meet the conditions; empty when one can.</summary>
     public IReadOnlyList<FluidRuleIssue> Issues =>
         Conditions.Count == 0 ? Array.Empty<FluidRuleIssue>() : FluidRuleCheck.Issues(Conditions);
 
-    /// <summary>
-    /// Applies new conditions and stores them. Returns the key of the reason when nothing was stored, or null.
-    /// </summary>
-    public string? SetConditions(IEnumerable<FluidCondition> conditions)
+    // Stores the conditions of new rows. Returns the key of the reason when nothing was stored, or null.
+    private string? Store(IReadOnlyList<FluidConditionRow> rows)
     {
-        var list = (conditions ?? throw new ArgumentNullException(nameof(conditions))).ToArray();
+        var refusal = Store(rows.Select(row => row.Condition).ToArray());
+        if (refusal == null) _rows.Accept(rows);
+        return refusal;
+    }
+
+    private string? Store(FluidCondition[] list)
+    {
         if (list.Length == 0) return Rule == null ? null : "bus_fluid_rule_needs_condition";
         if (Rule is { } rule)
         {
@@ -59,29 +68,42 @@ public sealed class BusFluidRuleEditor
 
         return _draft.AddFluidRule(new BusFluidRule(_ruleId, 0, list, _newName), _origin).Status switch
         {
-            Workbench.DraftAddStatus.Added => null,
-            Workbench.DraftAddStatus.Full => "bus_list_full",
+            DraftAddStatus.Added => null,
+            DraftAddStatus.Full => "bus_list_full",
             _ => "bus_save_failed",
         };
     }
 
-    /// <summary>Adds conditions after the present ones.</summary>
-    public string? AddConditions(IEnumerable<FluidCondition> added) =>
-        SetConditions(Conditions.Concat(added ?? throw new ArgumentNullException(nameof(added))));
+    /// <summary>Adds conditions after the present ones. Returns the key of the reason when nothing was stored, or null.</summary>
+    public string? AddConditions(IEnumerable<FluidCondition> added)
+    {
+        if (added == null) throw new ArgumentNullException(nameof(added));
+        _rows.Read(Conditions);
+        return Store(_rows.Adding(added));
+    }
 
     /// <summary>Replaces one condition.</summary>
-    public string? Replace(int index, FluidCondition condition)
+    /// <exception cref="ArgumentOutOfRangeException">No condition has this identifier.</exception>
+    public string? Replace(RowId id, FluidCondition condition)
     {
         if (condition == null) throw new ArgumentNullException(nameof(condition));
-        return SetConditions(Conditions.Select((current, at) => at == index ? condition : current));
+        _rows.Read(Conditions);
+        return Store(_rows.Replacing(id, condition) ?? throw NoRow(id));
     }
 
     /// <summary>Removes one condition; the last one stays.</summary>
-    public string? Remove(int index) => SetConditions(Conditions.Where((_, at) => at != index));
+    /// <exception cref="ArgumentOutOfRangeException">No condition has this identifier.</exception>
+    public string? Remove(RowId id)
+    {
+        _rows.Read(Conditions);
+        return Store(_rows.Removing(id) ?? throw NoRow(id));
+    }
+
+    private static ArgumentOutOfRangeException NoRow(RowId id) => new(nameof(id), id, "No condition has this identifier.");
 
     /// <summary>
     /// Sets the rule's name; an empty name clears it. A new rule keeps the name until its first condition stores both.
-    /// Returns whether the name was taken.
+    /// Returns whether the rule has that name now.
     /// </summary>
     public bool SetName(string? name)
     {
@@ -93,6 +115,7 @@ public sealed class BusFluidRuleEditor
             return true;
         }
 
-        return _draft.ReplaceFluidRule(rule.WithName(trimmed));
+        var renamed = rule.WithName(trimmed);
+        return rule.Equals(renamed) || _draft.ReplaceFluidRule(renamed);
     }
 }

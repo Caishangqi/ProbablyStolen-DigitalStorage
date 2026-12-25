@@ -13,6 +13,7 @@ public sealed class RuleDraft
     private readonly PartitionRule _original;
     private ItemAttributeSet? _sample;
     private readonly List<ConditionRow> _rows;
+    private int _nextId;
 
     /// <summary>Opens a rule; the sample, when known, supplies initial values of added conditions.</summary>
     public RuleDraft(PartitionRule rule, ItemAttributeSet? sample)
@@ -24,7 +25,7 @@ public sealed class RuleDraft
         {
             var field = PartitionFieldRegistry.Find(condition.FieldId)
                 ?? throw new ArgumentException($"Unknown field '{condition.FieldId}'.", nameof(rule));
-            return new ConditionRow(field, condition.Operator, condition.Target, condition.Upper);
+            return new ConditionRow(NewId(), field, condition.Operator, condition.Target, condition.Upper);
         }).ToList();
     }
 
@@ -34,10 +35,20 @@ public sealed class RuleDraft
         _sample = source._sample;
         Name = source.Name;
         _rows = source._rows.Select(row => row.Copy()).ToList();
+        _nextId = source._nextId;
     }
 
     /// <summary>Copies the draft, including unfinished rows, for a candidate editor.</summary>
     public RuleDraft Copy() => new(this);
+
+    /// <summary>Puts back the name and rows of an earlier copy, as after an edit that could not be saved.</summary>
+    public void Restore(RuleDraft earlier)
+    {
+        if (earlier == null) throw new ArgumentNullException(nameof(earlier));
+        Name = earlier.Name;
+        _rows.Clear();
+        _rows.AddRange(earlier._rows.Select(row => row.Copy()));
+    }
 
     /// <summary>Gets the rows in order.</summary>
     public IReadOnlyList<ConditionRow> Rows => _rows;
@@ -51,7 +62,7 @@ public sealed class RuleDraft
     /// </summary>
     public ConditionRow AddCondition(string fieldId)
     {
-        var row = NewRow(fieldId);
+        var row = NewRow(NewId(), fieldId);
         _rows.Add(row);
         return row;
     }
@@ -66,7 +77,7 @@ public sealed class RuleDraft
         {
             if (condition == null || condition.Validate() != null || Contains(condition)) continue;
             var field = PartitionFieldRegistry.Find(condition.FieldId)!;
-            _rows.Add(new ConditionRow(field, condition.Operator, condition.Target, condition.Upper));
+            _rows.Add(new ConditionRow(NewId(), field, condition.Operator, condition.Target, condition.Upper));
             added++;
         }
 
@@ -78,29 +89,29 @@ public sealed class RuleDraft
         condition != null && _rows.Any(row => row.ToCondition().Equals(condition));
 
     /// <summary>Switches a row to another field, resetting its operator and value so no hidden old condition remains.</summary>
-    public void ChangeField(int index, string fieldId)
+    public void ChangeField(RowId id, string fieldId)
     {
-        if (Row(index).Field.Id != fieldId) _rows[index] = NewRow(fieldId);
+        var index = IndexOf(id);
+        if (_rows[index].Field.Id != fieldId) _rows[index] = NewRow(id, fieldId);
     }
 
     /// <summary>Sets a row's operator; entering or leaving a range adds or drops the upper bound.</summary>
-    public void SetOperator(int index, PartitionOperator op) => Row(index).SetOperator(op);
+    public void SetOperator(RowId id, PartitionOperator op) => Row(id).SetOperator(op);
 
     /// <summary>Sets a row's target or lower bound; null clears it.</summary>
-    public void SetTarget(int index, PartitionValue? value) => Row(index).SetValue(value, upper: false);
+    public void SetTarget(RowId id, PartitionValue? value) => Row(id).SetValue(value, upper: false);
 
     /// <summary>Sets a range's upper bound; null clears it.</summary>
-    public void SetUpper(int index, PartitionValue? value) => Row(index).SetValue(value, upper: true);
+    public void SetUpper(RowId id, PartitionValue? value) => Row(id).SetValue(value, upper: true);
 
     /// <summary>Commits an edited input; a Tag equality follows the entered value's type.</summary>
-    public bool EditInput(int index, string text, bool upper = false) => Row(index).EditInput(text, upper);
+    public bool EditInput(RowId id, string text, bool upper = false) => Row(id).EditInput(text, upper);
 
     /// <summary>Removes a row.</summary>
-    public void Remove(int index)
-    {
-        Row(index);
-        _rows.RemoveAt(index);
-    }
+    public void Remove(RowId id) => _rows.RemoveAt(IndexOf(id));
+
+    /// <summary>Gets a row, or null when it is gone.</summary>
+    public ConditionRow? Find(RowId id) => _rows.Find(row => row.Id == id);
 
     /// <summary>Clears the sample used to seed future rows without changing rows already being edited.</summary>
     public void ClearSample() => _sample = null;
@@ -131,15 +142,21 @@ public sealed class RuleDraft
         return PartitionLint.Check(new[] { Complete() });
     }
 
-    private ConditionRow Row(int index) => index >= 0 && index < _rows.Count
-        ? _rows[index]
-        : throw new ArgumentOutOfRangeException(nameof(index), index, "No condition at this row.");
+    private ConditionRow Row(RowId id) => _rows[IndexOf(id)];
 
-    private ConditionRow NewRow(string fieldId)
+    private int IndexOf(RowId id)
+    {
+        var index = _rows.FindIndex(row => row.Id == id);
+        return index >= 0 ? index : throw new ArgumentOutOfRangeException(nameof(id), id, "No condition has this identifier.");
+    }
+
+    private RowId NewId() => new(_nextId++);
+
+    private ConditionRow NewRow(RowId id, string fieldId)
     {
         var field = PartitionFieldRegistry.Find(fieldId) ?? throw new ArgumentException($"Unknown field '{fieldId}'.", nameof(fieldId));
         var op = field.Operators[0];
-        if (!field.HasTarget) return new ConditionRow(field, op, null, null);
+        if (!field.HasTarget) return new ConditionRow(id, field, op, null, null);
         var sample = _sample?.Get(field.Id);
         PartitionValue? target = null;
         if (sample is { IsKnown: true })
@@ -154,6 +171,6 @@ public sealed class RuleDraft
         }
 
         if (field.Kind == PartitionFieldKind.Tag && target?.Kind == PartitionValueKind.Number) op = PartitionOperator.Eq;
-        return new ConditionRow(field, op, target, null);
+        return new ConditionRow(id, field, op, target, null);
     }
 }

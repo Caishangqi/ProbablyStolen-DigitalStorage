@@ -3,8 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Client.Interaction.Slots;
+using ProbablyStolen.DigitalStorage.Client.Workbench;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
-using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 
 namespace ProbablyStolen.DigitalStorage.Client.Terminal.Features.Partition;
 
@@ -44,6 +44,7 @@ public sealed class FluidPartitionEditor
     private readonly Func<FluidKey, string> _defaultName;
     private readonly int _columns;
     private readonly Dictionary<int, FluidMixture> _samples = new();
+    private FluidConditionRows _rows = new();
 
     /// <summary>Creates an editor.</summary>
     /// <param name="config">The cell's rule slots.</param>
@@ -68,6 +69,9 @@ public sealed class FluidPartitionEditor
 
     /// <summary>Gets the selected slot, or null.</summary>
     public FluidRuleSlot? Selected => SelectedSlotId is { } id ? Config.Find(id) : null;
+
+    /// <summary>Gets the selected slot's conditions with their identifiers while it stays selected.</summary>
+    public IReadOnlyList<FluidConditionRow> Rows => _rows.Read(Selected?.Conditions ?? Array.Empty<FluidCondition>());
 
     /// <summary>Gets the number of slots in use.</summary>
     public int Used => Config.Slots.Count;
@@ -147,7 +151,12 @@ public sealed class FluidPartitionEditor
     public int Clear(out int removed) => RemoveIds(Config.Slots.Select(slot => slot.SlotId).ToArray(), out removed);
 
     /// <summary>Selects a slot, or null to make the next sample create one.</summary>
-    public void Select(int? slotId) => SelectedSlotId = slotId is { } id && Config.Find(id) == null ? null : slotId;
+    public void Select(int? slotId)
+    {
+        var selected = slotId is { } id && Config.Find(id) == null ? null : slotId;
+        if (selected != SelectedSlotId) _rows = new FluidConditionRows();
+        SelectedSlotId = selected;
+    }
 
     /// <summary>Gets whether a slot's bucket holds liquid, which keeps the slot from being removed.</summary>
     public bool HoldsLiquid(int slotId) => !_bucketOf(slotId).IsEmpty;
@@ -167,39 +176,20 @@ public sealed class FluidPartitionEditor
     {
         if (conditions == null) throw new ArgumentNullException(nameof(conditions));
         var added = conditions.ToArray();
-        return added.Length == 0 ? FluidEditorOutcome.Invalid : EditConditions(list => list.AddRange(added));
+        return added.Length == 0 ? FluidEditorOutcome.Invalid : EditConditions(rows => rows.Adding(added));
     }
 
-    /// <summary>
-    /// Replaces the condition at <paramref name="index"/>. Conditions no batch can meet are kept; only a bound that does
-    /// not fit its operator is refused.
-    /// </summary>
-    public FluidEditorOutcome ReplaceCondition(int index, FluidKey key, PartitionOperator op, int partsPerMillion,
-        int upperPartsPerMillion = 0)
+    /// <summary>Replaces a condition of the selected slot. Conditions no batch can meet are kept.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">No condition has this identifier.</exception>
+    public FluidEditorOutcome ReplaceCondition(RowId id, FluidCondition condition)
     {
-        FluidCondition condition;
-        try
-        {
-            condition = new FluidCondition(key, op, partsPerMillion, upperPartsPerMillion);
-        }
-        catch (ArgumentException)
-        {
-            return FluidEditorOutcome.Invalid;
-        }
-
-        return EditConditions(list =>
-        {
-            if (index < 0 || index >= list.Count) throw new ArgumentOutOfRangeException(nameof(index));
-            list[index] = condition;
-        });
+        if (condition == null) throw new ArgumentNullException(nameof(condition));
+        return EditConditions(rows => rows.Replacing(id, condition) ?? throw NoRow(id));
     }
 
-    /// <summary>Removes the condition at <paramref name="index"/>; a slot left without conditions takes any liquid.</summary>
-    public FluidEditorOutcome RemoveCondition(int index) => EditConditions(list =>
-    {
-        if (index < 0 || index >= list.Count) throw new ArgumentOutOfRangeException(nameof(index));
-        list.RemoveAt(index);
-    });
+    /// <summary>Removes a condition of the selected slot; a slot left without conditions takes any liquid.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">No condition has this identifier.</exception>
+    public FluidEditorOutcome RemoveCondition(RowId id) => EditConditions(rows => rows.Removing(id) ?? throw NoRow(id));
 
     /// <summary>
     /// Gives the selected slot, whose saved rule could not be read, a new rule without conditions. It takes any liquid
@@ -247,6 +237,7 @@ public sealed class FluidPartitionEditor
     {
         var previous = Config;
         var selection = SelectedSlotId;
+        var rows = _rows.Current;
         var committed = false;
         try
         {
@@ -259,6 +250,7 @@ public sealed class FluidPartitionEditor
             {
                 Config = previous;
                 SelectedSlotId = selection;
+                _rows.Accept(rows);
             }
         }
     }
@@ -297,13 +289,17 @@ public sealed class FluidPartitionEditor
         return kept;
     }
 
-    private FluidEditorOutcome EditConditions(Action<List<FluidCondition>> edit)
+    private FluidEditorOutcome EditConditions(Func<FluidConditionRows, IReadOnlyList<FluidConditionRow>> edit)
     {
         if (Selected is not { } slot) return FluidEditorOutcome.NoSlot;
-        var list = slot.Conditions.ToList();
-        edit(list);
-        return Replace(slot.WithConditions(list));
+        _rows.Read(slot.Conditions);
+        var rows = edit(_rows);
+        var outcome = Replace(slot.WithConditions(rows.Select(row => row.Condition)));
+        if (outcome == FluidEditorOutcome.Done) _rows.Accept(rows);
+        return outcome;
     }
+
+    private static ArgumentOutOfRangeException NoRow(RowId id) => new(nameof(id), id, "No condition has this identifier.");
 
     private FluidEditorOutcome Replace(FluidRuleSlot slot)
     {

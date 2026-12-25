@@ -43,11 +43,11 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
     private bool _new;
     private PopupDropdown? _dropdown;
     private SampleDropHandler? _drops;
+    private UiRegion? _status;
     private ItemKey? _sampleKey;
     private ItemAttributeSet? _sample;
     private ItemPicture? _picture;
     private string? _noticeKey;
-    private bool _rendering;
     private bool _covered;
     private IDisposable? _sinkRegistration;
     private bool _sinkHovering;
@@ -61,7 +61,7 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
         _categoryId = categoryId ?? throw new ArgumentNullException(nameof(categoryId));
         // Pictures come only from items dropped on the page, never from stored entries.
         _pictures = new ItemPictureCapture(new PictureSourceChain<GameItem>(_ => null), window.WriteWarning, "category_rule");
-        _panel = new RuleDetailPanel(new RuleText(window.Text), window.ButtonIcons, _pictures, this);
+        _panel = new RuleDetailPanel(this, new RuleText(window.Text), window.ButtonIcons, _pictures, this);
     }
 
     public override string ScreenId => CategoryTerminalFeature.EditScreenId;
@@ -75,27 +75,20 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
         var text = Window.Text;
         var editable = _editor.IsEditable;
         if (!SelectCard(category)) return false;
-        _rendering = true;
-        try
-        {
-            _dropdown = new PopupDropdown(Window.CustomWindow, text,
-                (label, query) => label.IndexOf(query, StringComparison.CurrentCultureIgnoreCase) >= 0);
-            CategoryPageLayout.BeginBox(builder, TooltipLiteral(category.Name ?? _categoryId),
-                text.Get("category_rule_count", category.Rules.Count));
-            BuildName(builder, category, editable);
-            BuildColor(builder, category, editable);
-            builder.End();
-            CategoryPageLayout.BeginBox(builder, text.Get("category_cards_title"));
-            BuildCards(builder, category, editable);
-            _panel.Build(builder, _rule!, _sample, _sampleKey, _picture, CategoryPageLayout.BodyWidth, StoredKeys);
-            WatchDrags();
-            builder.End();
-            CategoryPageLayout.Status(builder, text, _noticeKey ?? _editor.MessageKey, SampleHintKey);
-        }
-        finally
-        {
-            _rendering = false;
-        }
+        _dropdown = new PopupDropdown(Window.CustomWindow, text,
+            (label, query) => label.IndexOf(query, StringComparison.CurrentCultureIgnoreCase) >= 0);
+        CategoryPageLayout.BeginBox(builder, TooltipLiteral(category.Name ?? _categoryId),
+            text.Get("category_rule_count", category.Rules.Count));
+        BuildName(builder, category, editable);
+        BuildColor(builder, category, editable);
+        builder.End();
+        CategoryPageLayout.BeginBox(builder, text.Get("category_cards_title"));
+        BuildCards(builder, category, editable);
+        _panel.Build(builder, _rule!, _sample, _sampleKey, _picture, CategoryPageLayout.BodyWidth, StoredKeys);
+        WatchDrags();
+        builder.End();
+        _status = UiRegion.Add(builder, this, "category_status",
+            region => CategoryPageLayout.Status(region, Window.Text, _noticeKey ?? _editor.MessageKey, SampleHintKey));
 
         _drops = builder.CurrentContainer.gameObject.AddComponent<SampleDropHandler>();
         _drops.Initialize(Window.CustomWindow, Window.InputShield, OnSample, SampleTargetAt, report: Window.WriteWarning,
@@ -133,36 +126,30 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
         };
     }
 
-    RuleDraft? IRuleDetailHost.Detail => _rule;
+    RuleDraft? IRuleDetailModel.Detail => _rule;
 
-    bool IRuleDetailHost.IsActive => _editor.IsEditable && _editor.Find(_categoryId) != null;
-
-    bool IRuleDetailHost.IsRendering => _rendering || !Window.IsTopScreen(this);
-
-    CustomUIWindow? IRuleDetailHost.Window => Window.CustomWindow;
+    bool IRuleDetailModel.CanEdit => Window.IsTopScreen(this) && _editor.IsEditable && _editor.Find(_categoryId) != null;
 
     PopupDropdown? IRuleDetailHost.Dropdown => _dropdown;
 
-    void IRuleDetailHost.Save()
+    RuleSaveResult IRuleDetailModel.Save()
     {
-        if (_rule == null || _stored == null || !Window.IsTopScreen(this) || !_editor.IsEditable || _rule.Validate() != null) return;
+        if (_rule == null || _stored == null) return RuleSaveResult.Unchanged;
+        if (_rule.Validate() != null) return RuleSaveResult.Incomplete;
         var edited = _rule.Complete();
-        if (!_new && PartitionRuleCodec.Encode(new[] { edited }) == PartitionRuleCodec.Encode(new[] { _stored })) return;
+        if (!_new && PartitionRuleCodec.Encode(new[] { edited }) == PartitionRuleCodec.Encode(new[] { _stored })) return RuleSaveResult.Unchanged;
         _noticeKey = null;
-        if (!_editor.SaveRule(_categoryId, edited)) return;
+        _status?.Request();
+        // The status line names the reason of a failure.
+        if (!_editor.SaveRule(_categoryId, edited)) return RuleSaveResult.Failed(null);
+        // The first save of a card and a renamed one change the card tabs and buttons above the rule.
+        if (_new || edited.Name != _stored.Name) Redraw();
         _new = false;
         _stored = edited;
+        return RuleSaveResult.Saved;
     }
 
-    void IRuleDetailHost.Refresh() => Redraw();
-
-    void IRuleDetailHost.Rerender() => Redraw();
-
-    Action IRuleDetailHost.CaptureGeometry() => Window.CaptureGeometry();
-
-    void IRuleDetailHost.WarnRedraw(string warning) => Window.WriteWarning(warning);
-
-    void IRuleDetailHost.FitContent() => Window.FitSubScreenContent(this);
+    void IRuleDetailHost.RebuildPage() => Redraw();
 
     public override bool HandleBack()
     {
@@ -246,7 +233,7 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
         BeginField(builder, text.Get("category_name_label"));
         var nameInput = builder.AddInput(text.Get("category_name_placeholder"), category.Name ?? string.Empty, name =>
         {
-            if (_rendering || !Window.IsTopScreen(this)) return;
+            if (!Window.IsTopScreen(this)) return;
             _noticeKey = null;
             _editor.Rename(_categoryId, name);
             Redraw();
@@ -267,7 +254,7 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
         BeginField(builder, text.Get("category_color_label"));
         var colorInput = builder.AddInput(text.Get("stacking_marker_placeholder"), current.Format(), value =>
         {
-            if (_rendering || !Window.IsTopScreen(this)) return;
+            if (!Window.IsTopScreen(this)) return;
             _noticeKey = null;
             _editor.SetColor(_categoryId, value);
             Redraw();
@@ -391,7 +378,7 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
 
     // The whole page takes samples while it is the shown, editable page.
     private SampleDropTarget? SampleTargetAt(Vector2 pointer) =>
-        _covered || !Window.IsTopScreen(this) || _rule == null || _stored == null || !((IRuleDetailHost)this).IsActive
+        _covered || !Window.IsTopScreen(this) || _rule == null || _stored == null || !((IRuleDetailModel)this).CanEdit
             ? null
             : new SampleDropTarget(this, _stored, 0);
 

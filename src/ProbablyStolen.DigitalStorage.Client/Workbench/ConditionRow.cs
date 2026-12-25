@@ -11,13 +11,17 @@ public sealed class ConditionRow
     private string? _targetInput;
     private string? _upperInput;
 
-    internal ConditionRow(PartitionField field, PartitionOperator op, PartitionValue? target, PartitionValue? upper)
+    internal ConditionRow(RowId id, PartitionField field, PartitionOperator op, PartitionValue? target, PartitionValue? upper)
     {
+        Id = id;
         Field = field;
         Operator = op;
         Target = target;
         Upper = upper;
     }
+
+    /// <summary>Gets the row's identifier, which a copy and a switch of field keep.</summary>
+    public RowId Id { get; }
 
     /// <summary>Gets the field.</summary>
     public PartitionField Field { get; }
@@ -70,7 +74,7 @@ public sealed class ConditionRow
         return ToCondition().Validate();
     }
 
-    internal ConditionRow Copy() => new(Field, Operator, Target, Upper) { _targetInput = _targetInput, _upperInput = _upperInput };
+    internal ConditionRow Copy() => new(Id, Field, Operator, Target, Upper) { _targetInput = _targetInput, _upperInput = _upperInput };
 
     internal void SetOperator(PartitionOperator op)
     {

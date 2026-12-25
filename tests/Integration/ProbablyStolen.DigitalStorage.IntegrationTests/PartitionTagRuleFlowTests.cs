@@ -32,13 +32,13 @@ public sealed class PartitionTagRuleFlowTests
 
         Assert.That(Autosave(), Is.True);
         var baseline = stored.Capture();
-        detail.SetOperator(1, PartitionOperator.Range);
-        detail.EditInput(1, "overflow", upper: true);
+        detail.SetOperator(detail.Rows[1].Id, PartitionOperator.Range);
+        detail.EditInput(detail.Rows[1].Id, "overflow", upper: true);
         Assert.That(Autosave(), Is.False);
         Assert.That(stored.Capture(), Is.EqualTo(baseline));
         Assert.That(ReadPartition().Rejection(Tagged(value: 14)), Is.Not.Null);
 
-        detail.EditInput(1, "0014", upper: true);
+        detail.EditInput(detail.Rows[1].Id, "0014", upper: true);
         Assert.That(Autosave(), Is.True);
         Assert.That(ReadPartition().Rejection(Tagged(value: 14)), Is.Null);
         Assert.That(ReadPartition().Rejection(Tagged(enabled: false, value: 12)), Is.Not.Null);
@@ -73,7 +73,7 @@ public sealed class PartitionTagRuleFlowTests
         var detail = new RuleDraft(rule, Attributes.Read(item));
         var offered = SampleConditions.For(item, Attributes).Single(entry => entry.Condition.FieldId == PartitionFieldRegistry.TagField(Tag));
         detail.AddConditions(new[] { offered.Condition });
-        detail.SetOperator(1, PartitionOperator.Ne);
+        detail.SetOperator(detail.Rows[1].Id, PartitionOperator.Ne);
         if (global) Assert.That(bus.AddGlobal(detail.Complete()), Is.True);
         else bus.List!.Replace(detail.Complete());
 
@@ -94,8 +94,8 @@ public sealed class PartitionTagRuleFlowTests
         var categoryId = editor.Add(_ => "Extracts")!;
         var detail = new RuleDraft(editor.NewRule(categoryId)!, null);
         detail.AddCondition(PartitionFieldRegistry.TagField(Tag));
-        detail.EditInput(0, "0012");
-        detail.SetOperator(0, PartitionOperator.Ge);
+        detail.EditInput(detail.Rows[0].Id, "0012");
+        detail.SetOperator(detail.Rows[0].Id, PartitionOperator.Ge);
 
         Assert.That(editor.SaveRule(categoryId, detail.Complete()), Is.True);
         var read = new CategoryConfigStore(data).Read();
@@ -114,16 +114,16 @@ public sealed class PartitionTagRuleFlowTests
         var categoryId = editor.Add(_ => "Extracts")!;
         var detail = new RuleDraft(editor.NewRule(categoryId)!, null);
         var row = detail.AddCondition(PartitionFieldRegistry.TagField(Tag));
-        detail.EditInput(0, "12");
+        detail.EditInput(detail.Rows[0].Id, "12");
         Assert.That(editor.SaveRule(categoryId, detail.Complete()), Is.True);
 
         data.RefuseNextWrite = true;
-        Assert.That(detail.EditInput(0, "0014"), Is.True);
+        Assert.That(detail.EditInput(detail.Rows[0].Id, "0014"), Is.True);
         Assert.That(editor.SaveRule(categoryId, detail.Complete()), Is.False);
         Assert.That(editor.MessageKey, Is.EqualTo(CategoryConfigEditor.WriteFailedKey));
         Assert.That(editor.Find(categoryId)!.Rules.Single().Conditions[0].Target, Is.EqualTo(PartitionValue.Of(12)));
 
-        Assert.That(detail.EditInput(0, row.InputText()), Is.False);
+        Assert.That(detail.EditInput(detail.Rows[0].Id, row.InputText()), Is.False);
         Assert.That(editor.SaveRule(categoryId, detail.Complete()), Is.True);
         Assert.That(editor.Find(categoryId)!.Rules.Single().Conditions[0].Target, Is.EqualTo(PartitionValue.Of(14)));
     }

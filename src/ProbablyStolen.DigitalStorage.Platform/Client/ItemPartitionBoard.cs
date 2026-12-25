@@ -23,7 +23,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Client;
 /// The partition grid of an item cell. Grid changes save immediately; rule page edits save when valid. The rule limit
 /// follows module changes while the editor is open.
 /// </summary>
-internal sealed class ItemPartitionBoard : IPartitionBoard, IRuleDetailHost
+internal sealed class ItemPartitionBoard : IPartitionBoard
 {
     private const int Columns = TerminalWindowMetrics.Columns;
     private readonly PartitionWindow _window;
@@ -35,16 +35,15 @@ internal sealed class ItemPartitionBoard : IPartitionBoard, IRuleDetailHost
     private readonly PartitionReadResult _opened;
     private readonly Dictionary<ItemKey, ItemPicture> _pictureCache = new();
     private readonly RuleText _ruleText;
-    private RuleDetailPanel _rulePanel;
     private (PartitionConfig Baseline, ILookup<string, PartitionWarning> Warnings)? _warnings;
     private PartitionRuleScreen? _ruleScreen;
-    private PartitionRuleScreen? _buildingRuleScreen;
-    private RuleDraft? _detail;
     private ItemAttributeSet? _detailSample;
     private int _detailSlot = -1;
+    private bool _savingDetail;
+    private string? _detailFailure;
     private IDisposable? _moduleSubscription;
 
-    internal ItemPartitionBoard(PartitionWindow window, ModText text, GameItem cell, ButtonIcons icons, CategoryLog log)
+    internal ItemPartitionBoard(PartitionWindow window, ModText text, GameItem cell, CategoryLog log)
     {
         _window = window;
         _text = text;
@@ -63,7 +62,6 @@ internal sealed class ItemPartitionBoard : IPartitionBoard, IRuleDetailHost
             () => Guid.NewGuid().ToString("N"));
         Pictures = new ItemPictureCapture(new PictureSourceChain<GameItem>(FindInCell), _log, "partition");
         _ruleText = new RuleText(text);
-        _rulePanel = new RuleDetailPanel(_ruleText, icons, Pictures, this);
         _draft.Changed += Save;
     }
 
@@ -82,12 +80,15 @@ internal sealed class ItemPartitionBoard : IPartitionBoard, IRuleDetailHost
 
     public object Revision => _draft.Baseline;
 
-    public SubScreen? SlotScreen => _detail != null ? _ruleScreen : null;
+    public SubScreen? SlotScreen => Detail != null ? _ruleScreen : null;
 
     public (string Key, object[] Args)? OpeningMessage =>
         _opened.Repaired ? ("partition_repaired", new object[] { _opened.DroppedRules }) : null;
 
     internal PartitionMode Mode => _draft.Mode;
+
+    /// <summary>Gets the rule the rule page edits, or null when none is open.</summary>
+    internal RuleDraft? Detail { get; private set; }
 
     internal void ToggleMode()
     {
@@ -166,18 +167,18 @@ internal sealed class ItemPartitionBoard : IPartitionBoard, IRuleDetailHost
     {
         var rule = _draft.At(slot);
         if (rule == null) return;
-        var previous = (_detailSlot, _detailSample, _detail, _ruleScreen);
+        var previous = (_detailSlot, _detailSample, Detail, _ruleScreen);
         _detailSlot = slot;
         _detailSample = rule.DisplayKey == null ? null : CanonicalAttributeSource.Instance.Read(rule.DisplayKey);
-        _detail = new RuleDraft(rule, _detailSample);
+        Detail = new RuleDraft(rule, _detailSample);
         _ruleScreen = new PartitionRuleScreen(this);
         if (!_window.PushScreen(_ruleScreen))
-            (_detailSlot, _detailSample, _detail, _ruleScreen) = previous;
+            (_detailSlot, _detailSample, Detail, _ruleScreen) = previous;
     }
 
     public void Reopen()
     {
-        if (_detail == null) return;
+        if (Detail == null) return;
         _ruleScreen = new PartitionRuleScreen(this);
         _window.PushScreen(_ruleScreen);
     }
@@ -192,7 +193,7 @@ internal sealed class ItemPartitionBoard : IPartitionBoard, IRuleDetailHost
         _moduleSubscription?.Dispose();
         _moduleSubscription = null;
         _ruleScreen = null;
-        _detail = null;
+        Detail = null;
     }
 
     /// <summary>Keeps the rule page's rows and values but drops sample data that may be stale.</summary>
@@ -201,7 +202,7 @@ internal sealed class ItemPartitionBoard : IPartitionBoard, IRuleDetailHost
         // The open RuleDraft may contain invalid or incomplete edits that have not been applied to the cell. Keep those
         // rows and values, while ensuring any future row uses no stale sample data.
         _detailSample = null;
-        _detail?.ClearSample();
+        Detail?.ClearSample();
     }
 
     /// <summary>
@@ -231,10 +232,19 @@ internal sealed class ItemPartitionBoard : IPartitionBoard, IRuleDetailHost
         }
     }
 
-    /// <summary>Shows the stored partition again after a failed save; the previous configuration is still in force.</summary>
+    /// <summary>
+    /// Shows the stored partition again after a failed save; the previous configuration is still in force. An edit of
+    /// the rule page is undone there, and the page stays open.
+    /// </summary>
     private void Revert(string messageKey)
     {
         _draft.Rebase(_draft.Baseline);
+        if (_savingDetail)
+        {
+            _detailFailure = messageKey;
+            return;
+        }
+
         LeaveDetail();
         _window.Message(messageKey);
     }
@@ -249,14 +259,14 @@ internal sealed class ItemPartitionBoard : IPartitionBoard, IRuleDetailHost
 
     private void LeaveDetail()
     {
-        var wasInDetail = _detail != null && _ruleScreen != null && _window.IsTopScreen(_ruleScreen);
+        var wasInDetail = Detail != null && _ruleScreen != null && _window.IsTopScreen(_ruleScreen);
         ResetDetail();
         if (wasInDetail) _window.PopScreen();
     }
 
     private void ResetDetail()
     {
-        _detail = null;
+        Detail = null;
         _detailSample = null;
     }
 
@@ -268,7 +278,7 @@ internal sealed class ItemPartitionBoard : IPartitionBoard, IRuleDetailHost
         catch (ArgumentException) { return; }
         if (limit == _draft.RuleLimit || limit < 1) return;
         _draft.SetRuleLimit(limit);
-        if (_detail == null) _window.Render();
+        if (Detail == null) _window.Render();
         else _window.RefreshStatus();
     }
 
@@ -276,58 +286,44 @@ internal sealed class ItemPartitionBoard : IPartitionBoard, IRuleDetailHost
     /// Saves the edited rule when it is valid and differs from the stored one; an invalid rule keeps the last valid
     /// version on the cell until it is fixed.
     /// </summary>
-    private void SaveDetail()
+    internal RuleSaveResult SaveDetail()
     {
-        if (_detail == null || !_window.SessionActive || _detail.Validate() != null) return;
-        var edited = _detail.Complete();
+        if (Detail == null) return RuleSaveResult.Unchanged;
+        if (Detail.Validate() != null) return RuleSaveResult.Incomplete;
+        var edited = Detail.Complete();
         var stored = _draft.Rules.FirstOrDefault(rule => rule.RuleId == edited.RuleId);
-        if (stored == null) return;
-        if (PartitionRuleCodec.Encode(new[] { edited.With(slot: stored.Slot) }) == PartitionRuleCodec.Encode(new[] { stored })) return;
-        _draft.Replace(edited);
+        if (stored == null) return RuleSaveResult.Failed("partition_failed");
+        if (PartitionRuleCodec.Encode(new[] { edited.With(slot: stored.Slot) }) == PartitionRuleCodec.Encode(new[] { stored }))
+            return RuleSaveResult.Unchanged;
+        _detailFailure = null;
+        _savingDetail = true;
+        try { _draft.Replace(edited); }
+        finally { _savingDetail = false; }
+        return _detailFailure == null ? RuleSaveResult.Saved : RuleSaveResult.Failed(_detailFailure);
     }
 
     internal void ReturnFromRuleScreen()
     {
         _ruleScreen = null;
         ResetDetail();
-        _rulePanel.Reset();
     }
 
-    internal bool HandleRuleScreenBack()
-    {
-        if (Dropdown?.IsOpen == true)
-        {
-            Dropdown.Close();
-            return true;
-        }
-
-        _window.PopScreen();
-        return true;
-    }
-
-    internal RuleDetailPanel CreateRulePanel() => new(_ruleText, _window.ButtonIcons, Pictures, this);
+    internal RuleDetailPanel CreateRulePanel(PartitionRuleScreen screen) => new(screen, _ruleText, _window.ButtonIcons, Pictures, screen);
 
     internal PopupDropdown CreateRuleDropdown() => new(_window.CustomWindow, _text, _window.Search.MatchesText);
 
-    internal void PublishRuleScreen(PartitionRuleScreen screen, RuleDetailPanel panel) => (_ruleScreen, _rulePanel) = (screen, panel);
+    internal void PublishRuleScreen(PartitionRuleScreen screen) => _ruleScreen = screen;
 
-    internal bool BuildRuleScreen(UiComposition builder, PartitionRuleScreen screen, RuleDetailPanel panel)
+    internal bool BuildRuleScreen(UiComposition builder, RuleDetailPanel panel)
     {
-        if (_detail == null) return false;
-        _buildingRuleScreen = screen;
-        try
-        {
-            var width = RuleDetailPanel.WidthFor(384f);
-            var key = _draft.At(_detailSlot)?.DisplayKey;
-            MachinerySection.BeginPanel(builder, _text.Get("partition_rule_title"), width);
-            panel.Build(builder, _detail, _detailSample, key, Picture(key), width);
-            builder.End();
-            return true;
-        }
-        finally { _buildingRuleScreen = null; }
+        if (Detail == null) return false;
+        var width = RuleDetailPanel.WidthFor(384f);
+        var key = _draft.At(_detailSlot)?.DisplayKey;
+        MachinerySection.BeginPanel(builder, _text.Get("partition_rule_title"), width);
+        panel.Build(builder, Detail, _detailSample, key, Picture(key), width);
+        builder.End();
+        return true;
     }
-
-    private PopupDropdown? Dropdown => _buildingRuleScreen?.Dropdown ?? _ruleScreen?.Dropdown ?? _window.OverviewDropdown;
 
     private ItemPicture? Picture(ItemKey? key)
     {
@@ -360,30 +356,5 @@ internal sealed class ItemPartitionBoard : IPartitionBoard, IRuleDetailHost
         }
 
         return null;
-    }
-
-    RuleDraft? IRuleDetailHost.Detail => _detail;
-
-    bool IRuleDetailHost.IsActive => _window.SessionActive;
-
-    bool IRuleDetailHost.IsRendering => _window.IsRendering || _ruleScreen == null || !_window.IsTopScreen(_ruleScreen);
-
-    CustomUIWindow? IRuleDetailHost.Window => _window.ShownWindow;
-
-    PopupDropdown? IRuleDetailHost.Dropdown => Dropdown;
-
-    void IRuleDetailHost.Save() => SaveDetail();
-
-    void IRuleDetailHost.Refresh() => _window.Render();
-
-    void IRuleDetailHost.Rerender() => _window.Render();
-
-    Action IRuleDetailHost.CaptureGeometry() => _window.CaptureGeometry();
-
-    void IRuleDetailHost.WarnRedraw(string warning) => _window.WriteWarning(warning);
-
-    void IRuleDetailHost.FitContent()
-    {
-        if (_ruleScreen is { } screen) _window.FitSubScreenContent(screen);
     }
 }
