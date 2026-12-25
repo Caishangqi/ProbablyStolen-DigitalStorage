@@ -100,7 +100,7 @@ internal static class BusSlotLineCodec
 
             slot = new BusSlotConfig(ordinal, target, path, mode, color, appearance, name, itemRules, globalRules,
                 field != Absent && appearance == null ? field : null, BusSlotContent.Items, Array.Empty<BusFluidRule>(),
-                unread, false);
+                unread, rulesLost: false, enabled: true);
             return BusConfigFailure.None;
         }
         catch (Exception error) when (error is FormatException or DecoderFallbackException)

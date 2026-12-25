@@ -60,6 +60,7 @@ internal sealed class IOBusFluidRuleScreen : SubScreen, IFluidConditionHost
         var text = Window.Text;
         var width = RuleDetailPanel.WidthFor(384f);
         MachinerySection.BeginPanel(builder, text.Get("bus_fluid_rule_title"), width);
+        BusSlotOffNote.Add(builder, _owner, width);
         _header = RulePageParts.BuildHeader(builder, _owner.Pictures, Picture(), text.Get("partition_rule_name"), _editor.Name, width,
             value =>
             {

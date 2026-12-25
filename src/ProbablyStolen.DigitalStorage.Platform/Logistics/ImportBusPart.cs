@@ -137,7 +137,7 @@ internal sealed class ImportBusPart : IOBusPart
         {
             if (ordinal >= AvailableSlots) return OverflowOutcome.PendingFallback;
             if (!TryReadWorkConfig(out var config, out var tags) || !config.TryGet(ordinal, out var slot) ||
-                slot.Content != BusSlotContent.Items || slot.Fault != BusSlotFault.None || !ImportBusOverflowRouter.LinksSource(slot, source,
+                !slot.Enabled || slot.Content != BusSlotContent.Items || slot.Fault != BusSlotFault.None || !ImportBusOverflowRouter.LinksSource(slot, source,
                     key => Service.Resolver.TryResolve(key, Kind, out var target, out _) ? target : null))
                 return OverflowOutcome.PendingFallback;
 

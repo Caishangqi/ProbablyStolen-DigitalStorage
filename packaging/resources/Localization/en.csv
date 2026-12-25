@@ -804,6 +804,16 @@ bus_fluid_container_mismatch,The container holds liquid that doesn't match the r
 bus_fluid_filtered_out,"The container's filter removes all of this liquid, so the bus stopped."
 bus_fluid_uncertain,Couldn't confirm the last move. Check the container and cells. This slot waits until something changes.
 bus_slot_paused_unreadable,"Part of this slot's settings can't be read, so it is paused."
+bus_switch_button,Slot switch: {0}
+bus_switch_on,On
+bus_switch_off,Off
+bus_switch_mixed,Some on
+bus_switch_turn_off,Click to turn this slot off
+bus_switch_turn_on,Click to turn this slot on
+bus_switch_turn_off_many,Click to turn all selected slots off
+bus_switch_turn_on_many,Click to turn all selected slots on
+bus_slot_disabled,This slot is off and moves nothing.
+bus_slot_off_rule_note,"This slot is off. You can still edit its rules, and they apply once you turn it on."
 bus_slot_unread,{0} saved settings of this slot can't be read. They are kept and ignored.
 bus_unread_title,Unreadable settings
 bus_unread_discard,Discard them
@@ -1026,7 +1036,7 @@ manual_bus_fluid_rules,"Drag a container of liquid into the slot's rule grid to 
 manual_bus_fluid_limits_heading,Mixing and limits
 manual_bus_fluid_limits,"<color=#9C3738><b>An import bus may mix liquids if no separate bucket is free. Mixed liquids can't be separated.</b></color> Use cell rules to keep them apart. An export bus never adds to a container whose liquid doesn't match the rule. With the Advanced Logistics Module you can also set limits, each in mL, L or µL."
 manual_bus_slot_controls_heading,Connection shortcuts
-manual_bus_slot_controls,Double-click a slot to configure it. Hover a linked slot to locate its target. On the overview, you can copy or delete selected entries, drag to move them or use Shift + right-click to clear the link.
+manual_bus_slot_controls,"Double-click a slot to configure it. Hover a linked slot to locate its target. Drag to move it, or Shift + right-click to clear the link. Select slots to copy, delete or turn them off from the right rail. A slot that is off keeps its settings."
 manual_bay_kit_use_heading,Module Bay Expansion Kit
 manual_bay_kit_use,Drag a kit you own onto a compatible machine or cell you own. The targeting hint shows whether it can expand. Applying the kit unlocks the next module bay layout.
 manual_bay_kit_stages_heading,Machine and cell limits

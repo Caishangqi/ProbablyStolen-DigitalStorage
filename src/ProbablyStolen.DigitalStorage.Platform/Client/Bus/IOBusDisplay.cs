@@ -82,7 +82,7 @@ internal sealed class IOBusDisplayReader
 
         foreach (var slot in read.Config.Slots)
         {
-            if (slot.Target is not { } target) continue;
+            if (!slot.Enabled || slot.Target is not { } target) continue;
             foreach (var (bus, ordinal) in _service.Links.LinkedTo(target, other))
             {
                 if (_service.Find(bus) is not { } peer || !SameGrid(snapshot, grid, bus)) continue;

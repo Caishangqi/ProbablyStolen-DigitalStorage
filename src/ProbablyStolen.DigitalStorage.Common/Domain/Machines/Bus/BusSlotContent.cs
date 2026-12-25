@@ -30,4 +30,7 @@ public enum BusSlotFault
 
     /// <summary>Rules are missing from a blacklist, or no rule of a list is left.</summary>
     Rules = 4,
+
+    /// <summary>Whether the player turned the slot off is not known.</summary>
+    Switch = 8,
 }

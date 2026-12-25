@@ -81,6 +81,7 @@ internal sealed class QuantityRulesScreen : SubScreen
 
         var width = RuleDetailPanel.WidthFor(384f);
         MachinerySection.BeginPanel(builder, text.Get("bus_quantity_rules_title"), width);
+        BusSlotOffNote.Add(builder, _owner, width);
         if (_session.Editor is not { } editor)
         {
             TerminalControls.Wrap(builder.AddWarning(text.Get("bus_quantity_unreadable")), width);

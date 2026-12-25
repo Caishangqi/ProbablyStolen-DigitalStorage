@@ -804,6 +804,16 @@ bus_fluid_container_mismatch,容器里的液体不符合规则。清空容器后
 bus_fluid_filtered_out,容器的过滤器会滤掉全部这种液体，总线已停止搬运。
 bus_fluid_uncertain,无法确认上次搬运的结果。请检查容器和元件，情况变化前此槽不会再运行。
 bus_slot_paused_unreadable,此槽有部分设置无法读取，已暂停。
+bus_switch_button,连接槽开关: {0}
+bus_switch_on,已启用
+bus_switch_off,已停用
+bus_switch_mixed,部分启用
+bus_switch_turn_off,点击停用此连接槽
+bus_switch_turn_on,点击启用此连接槽
+bus_switch_turn_off_many,点击停用全部选中的连接槽
+bus_switch_turn_on_many,点击启用全部选中的连接槽
+bus_slot_disabled,此连接槽已停用，不会搬运。
+bus_slot_off_rule_note,此连接槽已停用。规则仍会保存，启用后生效。
 bus_slot_unread,此槽有 {0} 项已保存的设置无法读取。数据已保留，暂不生效。
 bus_unread_title,无法读取的设置
 bus_unread_discard,清除这些设置
@@ -1026,7 +1036,7 @@ manual_bus_fluid_rules,把装有液体的容器拖进连接槽的规则网格，
 manual_bus_fluid_limits_heading,混合与限量
 manual_bus_fluid_limits,<color=#9C3738><b>没有合适的空液桶时，输入总线可能把液体混在一起，混合后无法分离。</b></color>需要分开存放时，请设置元件的流体规则。容器里的液体不符合规则时，输出总线不会倒入。装上高级物流模块后，还可以设置数量限制，每条单独选择 mL、L 或 µL。
 manual_bus_slot_controls_heading,连接槽快捷操作
-manual_bus_slot_controls,双击进入配置，悬停已连的槽可定位目标。总览支持复制或删除选中的条目，也可拖动换位。Shift + 右键清除连接。
+manual_bus_slot_controls,双击进入配置，悬停已连的槽可定位目标。拖动可换位，Shift + 右键清除连接。选中槽后，可用右栏复制、删除或停用。停用的槽不会搬运，设置仍保留。
 manual_bay_kit_use_heading,模块栏拓展套件
 manual_bay_kit_use,把归你所有的套件拖到你拥有的兼容机器或元件上。拖动提示会说明能否扩展。使用成功后，模块栏会切换到下一阶布局。
 manual_bay_kit_stages_heading,终端和元件的拓展上限

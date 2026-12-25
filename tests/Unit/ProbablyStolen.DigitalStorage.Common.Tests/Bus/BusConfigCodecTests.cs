@@ -166,6 +166,36 @@ public sealed class BusConfigCodecTests
         Assert.That((replaced.Fault, replaced.UnreadCount), Is.EqualTo((BusSlotFault.None, 0)));
     }
 
+    [Test]
+    public void Switch_IsSavedOnlyWhileTheSlotIsOff()
+    {
+        var on = Text(Items(0));
+        var off = Text(Items(0).With(enabled: false));
+
+        Assert.That(on, Does.Not.Contain("\tswitch\t"));
+        Assert.That(Decode(on).Slots.Single().Enabled, Is.True);
+        Assert.That(off, Does.Contain("slot:0\tswitch\t1\toff"));
+        var read = Decode(off);
+        Assert.That((read.Slots.Single().Enabled, read.UnreadCount), Is.EqualTo((false, 0)));
+        Assert.That(BusConfigCodec.Encode(read, IOBusKind.Import), Is.EqualTo(off));
+        Assert.That(Text(read.Slots.Single().With(name: "n", ordinal: 4)), Does.Contain("slot:4\tswitch\t1\toff"));
+    }
+
+    [TestCase("slot:0\tswitch\t1\tgas")]
+    [TestCase("slot:0\tswitch\t2\toff")]
+    [TestCase("slot:0\tswitch\t1\toff\nslot:0\tswitch\t1\toff")]
+    public void UnreadableSwitch_PausesTheSlotUntilItIsPressed(string lines)
+    {
+        var read = Decode(Text(Items(0)) + "\n" + lines).Slots.Single();
+
+        Assert.That(read.Fault, Is.EqualTo(BusSlotFault.Switch));
+        foreach (var enabled in new[] { true, false })
+        {
+            var pressed = read.With(enabled: enabled);
+            Assert.That((pressed.Enabled, pressed.Fault, pressed.UnreadCount), Is.EqualTo((enabled, BusSlotFault.None, 0)));
+        }
+    }
+
     [TestCase("type", BusSlotFault.Content)]
     [TestCase("mode", BusSlotFault.Mode)]
     public void MissingOrRepeatedRequiredLeaf_PausesTheSlot(string kind, BusSlotFault fault)

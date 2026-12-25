@@ -18,6 +18,7 @@ internal static class BusRecordKinds
     internal const string Link = "link";
     internal const string View = "view";
     internal const string Mode = "mode";
+    internal const string Switch = "switch";
     internal const string ItemRule = "item.rule";
     internal const string GlobalRule = "global.rule";
     internal const string FluidRule = "fluid.rule";
@@ -35,7 +36,7 @@ internal static class BusRecordKinds
 
 /// <summary>
 /// Saves a bus configuration as independent records: the scheduling mode, and for each slot its type, link, look, list
-/// mode and every rule. Each record names its slot and carries its own version, so changing or damaging one never
+/// mode, switch and every rule. Each record names its slot and carries its own version, so changing or damaging one never
 /// touches the others. Reading always succeeds: a record that cannot be read is kept as it is, written back, and its
 /// slot runs, falls back or pauses as <see cref="BusSlotConfig.Fault"/> says.
 /// </summary>
@@ -43,6 +44,7 @@ public static class BusConfigCodec
 {
     private const string Header = "bus_config";
     private const int Version = 1;
+    private const string SwitchedOff = "off";
 
     /// <summary>Encodes a configuration of one kind of bus.</summary>
     /// <exception cref="ArgumentException">The configuration uses a mode this kind of bus does not have.</exception>
@@ -71,6 +73,8 @@ public static class BusConfigCodec
                     slot.Appearance?.Field ?? slot.OpaqueAppearance ?? "-"));
             if (!unread.Contains(BusRecordKinds.Mode))
                 Add(owner, BusRecordKinds.Mode, slot.Mode == PartitionMode.Whitelist ? "W" : "B");
+            // Only a slot that is off has this record, so settings saved without it stay on.
+            if (!unread.Contains(BusRecordKinds.Switch) && !slot.Enabled) Add(owner, BusRecordKinds.Switch, SwitchedOff);
             foreach (var rule in slot.ItemRules) Add(owner, BusRecordKinds.ItemRule, PartitionRuleCodec.EncodeBusRule(rule));
             foreach (var rule in slot.GlobalRules) Add(owner, BusRecordKinds.GlobalRule, PartitionRuleCodec.EncodeBusRule(rule));
             foreach (var rule in slot.FluidRules) Add(owner, BusRecordKinds.FluidRule, FluidRuleText(rule));
@@ -115,7 +119,7 @@ public static class BusConfigCodec
     private static BusSlotConfig DecodeSlot(int ordinal, IReadOnlyList<LeafRecord> records, IOBusKind kind, bool rulesLost)
     {
         var unread = records.Where(record => record.Kind is not (BusRecordKinds.Content or BusRecordKinds.Link or BusRecordKinds.View or
-            BusRecordKinds.Mode or BusRecordKinds.ItemRule or BusRecordKinds.GlobalRule or BusRecordKinds.FluidRule)).ToList();
+            BusRecordKinds.Mode or BusRecordKinds.Switch or BusRecordKinds.ItemRule or BusRecordKinds.GlobalRule or BusRecordKinds.FluidRule)).ToList();
         IReadOnlyList<LeafRecord> Of(string recordKind) => records.Where(record => record.Kind == recordKind).ToArray();
 
         // Every slot is written with a type and a list mode. Without one, what the slot moved is not known.
@@ -128,6 +132,8 @@ public static class BusConfigCodec
             (Color: BusSlotColor.Default, Name: (string?)null, Icon: "-"));
         var mode = Single(Required(BusRecordKinds.Mode), unread, (string payload, out PartitionMode value) => TryMode(payload, kind, out value),
             PartitionMode.Whitelist);
+        var switches = Of(BusRecordKinds.Switch);
+        var enabled = switches.Count == 0 || Single(switches, unread, TrySwitch, fallback: true);
 
         var ids = new HashSet<string>(StringComparer.Ordinal);
         var cells = new HashSet<int>();
@@ -141,7 +147,7 @@ public static class BusConfigCodec
 
         var appearance = view.Icon == "-" ? null : BusSlotAppearance.Decode(view.Icon);
         return new BusSlotConfig(ordinal, link.Target, link.Path, mode, view.Color, appearance, view.Name, items, globals,
-            view.Icon != "-" && appearance == null ? view.Icon : null, content, fluids, unread, rulesLost);
+            view.Icon != "-" && appearance == null ? view.Icon : null, content, fluids, unread, rulesLost, enabled);
     }
 
     // A leaf saved twice is as unclear as one that cannot be read: every copy is kept and none is used. A link
@@ -199,6 +205,12 @@ public static class BusConfigCodec
     {
         mode = payload == "B" ? PartitionMode.Blacklist : PartitionMode.Whitelist;
         return payload == "W" || payload == "B" && kind == IOBusKind.Import;
+    }
+
+    private static bool TrySwitch(string payload, out bool enabled)
+    {
+        enabled = false;
+        return payload == SwitchedOff;
     }
 
     private static string SchedulingToken(BusSchedulingMode mode) => mode switch

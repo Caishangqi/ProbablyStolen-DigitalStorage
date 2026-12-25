@@ -16,12 +16,10 @@ public sealed class ImportBusConfigCodecTests
     private static PartitionRule StolenRule(int slot) =>
         new($"g{slot}", slot, "偷来的", null, new[] { new PartitionCondition(PartitionFieldRegistry.Stolen, PartitionOperator.Is) });
 
-    private static BusSlotConfig FullSlot(int ordinal, BusTargetKey? target = null) => new(
-        ordinal,
-        target ?? BusTargetKey.Item(77, 2),
-        "店面 / 背包 / 第 1 页",
-        PartitionMode.Blacklist, new BusSlotColor(0x12, 0xAB, 0xEF), null, "水果 🍎\t名",
-        Enumerable.Range(0, 18).Select(slot => ItemRule(slot, "item" + slot)), new[] { StolenRule(0), StolenRule(1) });
+    private static BusSlotConfig FullSlot(int ordinal, BusTargetKey? target = null) => BusSlotConfig.New(ordinal).With(
+        target: target ?? BusTargetKey.Item(77, 2), lastPath: "店面 / 背包 / 第 1 页", mode: PartitionMode.Blacklist,
+        color: new BusSlotColor(0x12, 0xAB, 0xEF), name: "水果 🍎\t名",
+        itemRules: Enumerable.Range(0, 18).Select(slot => ItemRule(slot, "item" + slot)), globalRules: new[] { StolenRule(0), StolenRule(1) });
 
     private static BusConfig Decode(string text)
     {

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using ProbablyStolen.DigitalStorage.Client.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client;
@@ -44,6 +45,7 @@ internal sealed class ButtonIcons : IDisposable
             "button_edit", "button_priority", "button_add_global", "button_delete_global",
             "button_keep_open_off", "button_keep_open_on", "button_functions", "button_display_settings",
             "button_copy", "button_bus_target", "button_bus_unlink", "button_bus_quantity_rules",
+            BusSlotSwitch.OnIcon, BusSlotSwitch.OffIcon,
             "button_terminal_storage", "button_terminal_category", "button_category_config",
             IoStart, IoPause, IoCancel, ToLeft, ToRight, IoFinishEmpty, IoFinishFull, IoFinishDone,
             Add, SampleAttributes

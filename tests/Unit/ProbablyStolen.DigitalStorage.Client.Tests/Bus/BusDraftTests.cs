@@ -98,6 +98,50 @@ public sealed class BusDraftTests
     }
 
     [Test]
+    public void SetEnabled_ActsOnEveryConfiguredSlotAsOneSave()
+    {
+        var saves = 0;
+        var draft = Draft(BusConfig.Of(new[] { Linked(0), Linked(1).With(enabled: false), Linked(2) }), save: (_, _) => ++saves > 0);
+
+        Assert.That(draft.SetEnabled(new[] { 0, 1, 3 }, false), Is.True);
+        Assert.That(draft.Config.Slots.Select(slot => (slot.Ordinal, slot.Enabled)), Is.EqualTo(new[] { (0, false), (1, false), (2, true) }));
+        Assert.That(draft.At(0)!.Target, Is.Not.Null, "a slot that is off keeps its link");
+        Assert.That(draft.SetEnabled(new[] { 0, 1 }, false), Is.False, "nothing changed");
+        Assert.That(saves, Is.EqualTo(1));
+
+        draft.Open(0);
+        Assert.That(draft.SetEnabled(true), Is.True);
+        Assert.That(draft.At(0)!.Enabled, Is.True);
+        Assert.That(Draft(draft.Config, readOnly: true).SetEnabled(new[] { 0 }, false), Is.False);
+    }
+
+    [Test]
+    public void Switch_MovesWithTheSlotButACopyStartsOn()
+    {
+        var draft = Draft(BusConfig.Of(new[] { Linked(0).With(enabled: false) }));
+
+        Assert.That(draft.Move(0, 3), Is.True);
+        Assert.That(draft.At(3)!.Enabled, Is.False);
+        Assert.That(draft.At(draft.Duplicate(3).Slot)!.Enabled, Is.True);
+    }
+
+    [TestCase(new[] { true }, false, "bus_switch_on", "bus_switch_turn_off")]
+    [TestCase(new[] { false }, true, "bus_switch_off", "bus_switch_turn_on")]
+    [TestCase(new[] { true, true }, false, "bus_switch_on", "bus_switch_turn_off_many")]
+    [TestCase(new[] { true, false }, false, "bus_switch_mixed", "bus_switch_turn_off_many")]
+    [TestCase(new[] { false, false }, true, "bus_switch_off", "bus_switch_turn_on_many")]
+    public void Switch_TurnsOffWhileAnySlotIsOn(bool[] slots, bool turnsOn, string state, string press)
+    {
+        var read = BusSlotSwitch.Of(slots.Select((enabled, at) => Linked(at).With(enabled: enabled)))!.Value;
+
+        Assert.That(read.TurnsOn, Is.EqualTo(turnsOn));
+        Assert.That(read.Appearance.IconKey, Is.EqualTo(turnsOn ? BusSlotSwitch.OffIcon : BusSlotSwitch.OnIcon));
+        Assert.That(read.Appearance.TooltipArgKey, Is.EqualTo(state));
+        Assert.That(read.Appearance.DetailKeys, Is.EqualTo(new[] { press }));
+        Assert.That(BusSlotSwitch.Of(Array.Empty<BusSlotConfig>()), Is.Null);
+    }
+
+    [Test]
     public void SlotSettings_AreStoredOnTheOpenSlot()
     {
         var draft = Draft();

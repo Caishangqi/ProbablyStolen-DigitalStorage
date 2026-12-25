@@ -63,6 +63,18 @@ public sealed class BusPanelStateTests
     }
 
     [Test]
+    public void SlotThatIsOff_ShowsItBeforeALostTargetAndKeepsThePath()
+    {
+        var state = State(0, new[] { Linked(2).With(enabled: false), Linked(30).With(enabled: false) },
+            new Dictionary<int, BusTargetStatus> { [2] = BusTargetStatus.Lost });
+
+        Assert.That(state.Slot(2)!.State, Is.EqualTo(BusSlotState.Disabled));
+        Assert.That(state.Slot(2)!.Tooltip.Select(line => line.Key), Does.Contain("bus_slot_disabled").And.Contain("bus_slot_path"));
+        Assert.That(state.Slot(30)!.State, Is.EqualTo(BusSlotState.OutOfStage));
+        Assert.That(state.Slot(30)!.Tooltip.Select(line => line.Key), Does.Contain("bus_slot_disabled"));
+    }
+
+    [Test]
     public void WithoutAnyRule_TheSlotWarnsThatItMovesEverything()
     {
         var listed = BusSlotConfig.New(1).With(itemRules: new[] { PartitionRule.ForSample("r", 0, new ItemKey("apple")) });

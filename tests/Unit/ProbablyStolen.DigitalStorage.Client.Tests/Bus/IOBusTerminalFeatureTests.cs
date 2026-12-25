@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
+using ProbablyStolen.DigitalStorage.Client.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.AdvancedLogistics;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.IOBus;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Modules;
@@ -74,6 +75,29 @@ public sealed class IOBusTerminalFeatureTests
         Assert.That(platform.Mode, Is.EqualTo(PartitionMode.Blacklist));
         Assert.That(Rail(docks, context, TerminalRailSide.Left).Entries.Single(button => button.Id == IOBusTerminalFeature.ModeActionId)
             .Appearance.IconKey, Is.EqualTo("button_blacklist"));
+    }
+
+    [TestCase(IOBusKind.Import)]
+    [TestCase(IOBusKind.Export)]
+    public void SlotSwitch_IsOnTheOverviewAndSlotPageButNotOnRulePages(IOBusKind kind)
+    {
+        var (_, docks, platform) = Create(kind);
+        platform.OverviewActions.Count = platform.ListActions.Count = 1;
+        platform.Switch = BusSlotSwitch.Of(new[] { BusSlotConfig.New(0) });
+        var overview = Context(IOBusTerminalFeature.TerminalName);
+        var slotPage = ScreenContext(IOBusTerminalFeature.SlotScreenId, current: IOBusTerminalFeature.TerminalName);
+
+        Assert.That(_log, Is.Empty);
+        Assert.That(Rail(docks, overview, TerminalRailSide.Right).Entries.Select(button => button.Id).Take(2),
+            Is.EqualTo(new[] { "import_bus.overview.configure", IOBusTerminalFeature.OverviewSwitchActionId }));
+        Assert.That(Rail(docks, slotPage, TerminalRailSide.Right).Entries.Select(button => button.Id).First(),
+            Is.EqualTo(IOBusTerminalFeature.SlotSwitchActionId));
+        foreach (var screen in new[] { IOBusTerminalFeature.RuleScreenId, IOBusTerminalFeature.FluidRuleScreenId })
+            Assert.That(Rail(docks, ScreenContext(screen, current: IOBusTerminalFeature.TerminalName), TerminalRailSide.Right).Entries, Is.Empty);
+
+        docks.Press(TerminalRailSide.Right, overview, IOBusTerminalFeature.OverviewSwitchActionId, false);
+        docks.Press(TerminalRailSide.Right, slotPage, IOBusTerminalFeature.SlotSwitchActionId, false);
+        Assert.That(platform.SwitchPresses, Is.EqualTo(2));
     }
 
     [TestCase(IOBusKind.Import)]
@@ -247,6 +271,10 @@ public sealed class IOBusTerminalFeatureTests
         public void ToggleMode(TerminalContext context) =>
             Mode = Mode == PartitionMode.Whitelist ? PartitionMode.Blacklist : PartitionMode.Whitelist;
         public IOBusKind Kind { get; init; } = IOBusKind.Import;
+        public BusSlotSwitch? Switch { get; set; }
+        public int SwitchPresses { get; private set; }
+        public BusSlotSwitch? ReadSwitch(TerminalContext context) => Switch;
+        public void PressSwitch(TerminalContext context) => SwitchPresses++;
         public BusSchedulingMode Scheduling { get; private set; }
         public BusSchedulingMode? ReadScheduling(TerminalContext context) => Editable ? Scheduling : null;
         public void CycleScheduling(TerminalContext context) => Scheduling = IOBusTerminalFeature.NextScheduling(Scheduling, Kind);

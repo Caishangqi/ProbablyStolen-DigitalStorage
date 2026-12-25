@@ -124,9 +124,18 @@ public sealed class BusDraft
         return Commit(config);
     }
 
-    /// <summary>
-    /// Copies a slot to the nearest empty slot of the current layout; the copy has no link.
-    /// </summary>
+    /// <summary>Turns the given configured slots on or off as one change.</summary>
+    public bool SetEnabled(IEnumerable<int> ordinals, bool enabled)
+    {
+        if (ordinals == null) throw new ArgumentNullException(nameof(ordinals));
+        if (IsReadOnly) return false;
+        var config = Config;
+        foreach (var ordinal in ordinals.Distinct())
+            if (config.TryGet(ordinal, out var slot)) config = config.With(slot.With(enabled: enabled));
+        return Commit(config);
+    }
+
+    /// <summary>Copies a slot to the nearest empty slot of the current layout; the copy has no link and is on.</summary>
     public DraftAddResult Duplicate(int ordinal)
     {
         if (IsReadOnly) return new DraftAddResult(DraftAddStatus.NotSaved, -1);
@@ -140,7 +149,7 @@ public sealed class BusDraft
         var itemRules = source.ItemRules.Select(rule => rule.With(ruleId: _newId())).ToArray();
         var fluidRules = source.FluidRules.Select(rule => rule.At(rule.Slot, _newId())).ToArray();
         // Unreadable parts stay with the source: a copy would make the player clean up the same damage twice.
-        var copy = source.DiscardUnread().With(ordinal: target, clearTarget: true, clearLastPath: true, itemRules: itemRules,
+        var copy = source.DiscardUnread().With(ordinal: target, clearTarget: true, clearLastPath: true, enabled: true, itemRules: itemRules,
             globalRules: source.GlobalRules.Select(rule => rule.With(ruleId: _newId())), fluidRules: fluidRules);
         var copies = source.ItemRules.Select((rule, index) => (rule.RuleId, itemRules[index].RuleId))
             .Concat(source.FluidRules.Select((rule, index) => (rule.RuleId, fluidRules[index].RuleId))).ToArray();
@@ -188,6 +197,9 @@ public sealed class BusDraft
     /// nothing until the player links it again.
     /// </summary>
     public bool DiscardUnread() => !IsReadOnly && EditingOrdinal >= 0 && Commit(Config.DiscardUnread(EditingOrdinal), sync: true);
+
+    /// <summary>Turns the slot being edited on or off.</summary>
+    public bool SetEnabled(bool enabled) => Edit(slot => slot.With(enabled: enabled));
 
     /// <summary>Clears the link of the slot being edited.</summary>
     public bool ClearTarget() => Edit(slot => slot.With(clearTarget: true, clearLastPath: true));

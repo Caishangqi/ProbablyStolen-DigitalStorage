@@ -54,6 +54,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
     private UiItemGrid? _list;
     private readonly string?[] _drawnRuleIds = new string?[ListCapacity];
     private UiItemGrid? _icon;
+    private BusSlotOffMark? _offMark;
     private UiButton? _targetButton;
     private UiText? _message;
     private string? _actionMessage;
@@ -79,7 +80,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
     private BusDraft Draft => _owner.Draft;
 
     // An import slot without rules takes everything; an export slot without a whitelist sends nothing.
-    private string? SlotWarning(BusSlotConfig slot) => slot.Fault != BusSlotFault.None
+    private string? SlotWarning(BusSlotConfig slot) => !slot.Enabled ? "bus_slot_disabled" : slot.Fault != BusSlotFault.None
         ? IOBusPart.PausedReason : BusPanelState.EmptyListKey(Draft.Kind, slot);
 
     private BusSlotConfig Slot => Draft.Editing ?? BusSlotConfig.New(Math.Max(0, Draft.EditingOrdinal));
@@ -103,8 +104,8 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         _icon = new UiItemGrid(_owner.Pictures, showBadge: false, _owner.Metrics);
         _icon.Build(builder, 1, _ => { }, _ => Edit(() => Draft.ClearAppearance()));
         builder.End();
+        _offMark = new BusSlotOffMark(_icon, _owner);
         PaintIcon(slot);
-        _icon.SetTooltip(0, text.Get("bus_icon_tip"));
         _targetButton = UiIconButton.AddIcon(builder, icons, "button_bus_target", slot.Target != null, () => { }, Control * 1.5f);
         _targetButton.Root.AddComponent<TerminalSlotClick>().Initialize(() => Edit(() => Draft.ClearTarget()));
         RefreshTargetHint();
@@ -240,6 +241,8 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         if (_icon == null) return;
         var picture = _owner.SlotPicture(slot);
         _icon.SetEntry(0, picture, showPicture: picture != null, interactable: !Draft.IsReadOnly, badgeText: null);
+        _icon.SetTooltip(0, _owner.Text.Get("bus_icon_tip"));
+        _offMark?.Set(0, !slot.Enabled);
     }
 
     // Changes that alter what the page draws redraw it; typed fields save without a redraw so they keep focus.
@@ -803,6 +806,17 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
     }
 
     // Dock actions
+
+    /// <summary>Turns the slot on or off without rebuilding the page.</summary>
+    internal void PressSwitch()
+    {
+        if (!Window.IsTopScreen(this) || Draft.Editing is not { } slot) return;
+        _actionMessage = null;
+        if (!Draft.SetEnabled(!slot.Enabled)) return;
+        // Replacing an unreadable switch also changes the panel about unreadable settings.
+        if (Slot.UnreadCount != slot.UnreadCount) Redraw();
+        else PaintIcon(Slot);
+    }
 
     internal void ConfigureSelected()
     {

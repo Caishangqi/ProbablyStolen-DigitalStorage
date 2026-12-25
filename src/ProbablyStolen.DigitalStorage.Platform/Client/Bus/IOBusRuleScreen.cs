@@ -70,6 +70,7 @@ internal sealed class IOBusRuleScreen : SubScreen, IRuleDetailHost
             (text, query) => text.IndexOf(query, StringComparison.CurrentCultureIgnoreCase) >= 0);
         var width = RuleDetailPanel.WidthFor(384f);
         MachinerySection.BeginPanel(builder, Window.Text.Get("partition_rule_title"), width);
+        BusSlotOffNote.Add(builder, _owner, width);
         _panel.Build(builder, _rule, Sample, Stored.DisplayKey, _owner.RulePicture(Stored), width);
         builder.End();
         return true;

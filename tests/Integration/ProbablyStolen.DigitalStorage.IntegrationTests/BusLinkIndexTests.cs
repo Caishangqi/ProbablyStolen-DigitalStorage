@@ -50,6 +50,15 @@ public sealed class BusLinkIndexTests
     }
 
     [Test]
+    public void SlotThatIsOff_IsNotALink()
+    {
+        var index = new BusLinkIndex<Bus>();
+        index.Set(new Bus(), IOBusKind.Export, BusConfig.Of(new[] { BusSlotConfig.New(0).With(target: Shelf, enabled: false) }));
+
+        Assert.That(index.LinkedTo(Shelf, IOBusKind.Export), Is.Empty);
+    }
+
+    [Test]
     public void RemoveAndClear_ForgetLinks()
     {
         var index = new BusLinkIndex<Bus>();

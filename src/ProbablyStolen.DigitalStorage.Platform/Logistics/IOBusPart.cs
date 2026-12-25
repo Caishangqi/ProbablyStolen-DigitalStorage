@@ -278,7 +278,7 @@ internal abstract class IOBusPart
         // The shop is not simulated while the player is away; the native hopper skips the same way.
         if (MapUIManager.Instance != null && MapUIManager.Instance.IsOutside) return false;
         if (!TryReadWorkConfig(out var config, out _) || !config.TryGet(ordinal, out var found) || found.Target is not { } key ||
-            ordinal >= AvailableSlots)
+            !found.Enabled || ordinal >= AvailableSlots)
         {
             Service.Subscriptions.Release(Bus, ordinal);
             return false;

@@ -830,6 +830,24 @@
       }
     },
     {
+      "path": "Textures/annotation_slot_off.png",
+      "image": {
+        "source": [
+          16,
+          16
+        ],
+        "runtime": [
+          16,
+          16
+        ],
+        "interface": true,
+        "visible": true,
+        "sheetCells": 0,
+        "openCenters": false,
+        "sheetCellSize": null
+      }
+    },
+    {
       "path": "Textures/window_frame.png",
       "image": {
         "source": [
@@ -1176,6 +1194,30 @@
     },
     {
       "path": "Textures/button_bus_unlink.png",
+      "image": {
+        "source": [16, 16],
+        "runtime": [16, 16],
+        "interface": true,
+        "visible": true,
+        "sheetCells": 0,
+        "openCenters": false,
+        "sheetCellSize": null
+      }
+    },
+    {
+      "path": "Textures/button_bus_slot_on.png",
+      "image": {
+        "source": [16, 16],
+        "runtime": [16, 16],
+        "interface": true,
+        "visible": true,
+        "sheetCells": 0,
+        "openCenters": false,
+        "sheetCellSize": null
+      }
+    },
+    {
+      "path": "Textures/button_bus_slot_off.png",
       "image": {
         "source": [16, 16],
         "runtime": [16, 16],

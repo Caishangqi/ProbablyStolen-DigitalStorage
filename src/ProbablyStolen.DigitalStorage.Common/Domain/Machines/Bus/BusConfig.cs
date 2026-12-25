@@ -16,17 +16,10 @@ public sealed class BusSlotConfig
     public const int ItemRuleCapacity = 18;
 
     /// <summary>Creates a validated slot configuration.</summary>
-    public BusSlotConfig(int ordinal, BusTargetKey? target, string? lastPath, PartitionMode mode,
-        BusSlotColor color, BusSlotAppearance? appearance, string? name, IEnumerable<PartitionRule> itemRules, IEnumerable<PartitionRule> globalRules)
-        : this(ordinal, target, lastPath, mode, color, appearance, name, itemRules, globalRules, null,
-            BusSlotContent.Items, Array.Empty<BusFluidRule>(), Array.Empty<LeafRecord>(), false)
-    {
-    }
-
     internal BusSlotConfig(int ordinal, BusTargetKey? target, string? lastPath, PartitionMode mode,
         BusSlotColor color, BusSlotAppearance? appearance, string? name, IEnumerable<PartitionRule> itemRules,
         IEnumerable<PartitionRule> globalRules, string? opaqueAppearance, BusSlotContent content,
-        IEnumerable<BusFluidRule> fluidRules, IEnumerable<LeafRecord> unread, bool rulesLost)
+        IEnumerable<BusFluidRule> fluidRules, IEnumerable<LeafRecord> unread, bool rulesLost, bool enabled)
     {
         if (ordinal < 0) throw new ArgumentOutOfRangeException(nameof(ordinal));
         if (!Enum.IsDefined(typeof(PartitionMode), mode)) throw new ArgumentOutOfRangeException(nameof(mode));
@@ -58,14 +51,19 @@ public sealed class BusSlotConfig
         FluidRules = Array.AsReadOnly(fluids.OrderBy(rule => rule.Slot).ToArray());
         Unread = unread.ToArray();
         RulesLost = rulesLost;
+        Enabled = enabled;
     }
 
     /// <summary>Creates the configuration of a slot the player has just configured.</summary>
     public static BusSlotConfig New(int ordinal) => new(ordinal, null, null, PartitionMode.Whitelist,
-        BusSlotColor.Default, null, null, Array.Empty<PartitionRule>(), Array.Empty<PartitionRule>());
+        BusSlotColor.Default, null, null, Array.Empty<PartitionRule>(), Array.Empty<PartitionRule>(), null,
+        BusSlotContent.Items, Array.Empty<BusFluidRule>(), Array.Empty<LeafRecord>(), rulesLost: false, enabled: true);
 
     /// <summary>Gets the slot ordinal.</summary>
     public int Ordinal { get; }
+
+    /// <summary>Gets whether the slot is on. A slot that is off keeps its settings and moves nothing.</summary>
+    public bool Enabled { get; }
 
     /// <summary>Gets what the slot moves, decided when it was linked.</summary>
     public BusSlotContent Content { get; }
@@ -126,6 +124,7 @@ public sealed class BusSlotConfig
             // A container link is meaningless for items; following it would move the items around the container.
             if (HasUnread(BusRecordKinds.Content) || Content == BusSlotContent.Items && Target?.Kind == BusTargetKind.Container) fault |= BusSlotFault.Content;
             if (HasUnread(BusRecordKinds.Mode)) fault |= BusSlotFault.Mode;
+            if (HasUnread(BusRecordKinds.Switch)) fault |= BusSlotFault.Switch;
             var missing = RulesLost || Unread.Any(record => IsActiveRule(record.Kind));
             if (missing && (Mode == PartitionMode.Blacklist || HasNoRules)) fault |= BusSlotFault.Rules;
             return fault;
@@ -156,18 +155,19 @@ public sealed class BusSlotConfig
         string? lastPath = null, bool clearLastPath = false, PartitionMode? mode = null,
         BusSlotColor? color = null, BusSlotAppearance? appearance = null, bool clearAppearance = false, string? name = null, bool clearName = false,
         IEnumerable<PartitionRule>? itemRules = null, IEnumerable<PartitionRule>? globalRules = null,
-        BusSlotContent? content = null, IEnumerable<BusFluidRule>? fluidRules = null)
+        BusSlotContent? content = null, IEnumerable<BusFluidRule>? fluidRules = null, bool? enabled = null)
     {
         var view = color != null || appearance != null || clearAppearance || name != null || clearName;
         IEnumerable<LeafRecord> unread = Unread;
         if (target != null || clearTarget) unread = unread.Where(record => record.Kind != BusRecordKinds.Link);
         if (content != null) unread = unread.Where(record => record.Kind != BusRecordKinds.Content);
         if (mode != null) unread = unread.Where(record => record.Kind != BusRecordKinds.Mode);
+        if (enabled != null) unread = unread.Where(record => record.Kind != BusRecordKinds.Switch);
         if (view) unread = unread.Where(record => record.Kind != BusRecordKinds.View);
         if (ordinal is { } moved && moved != Ordinal)
             unread = unread.Select(record => LeafRecord.Of(BusRecordKinds.SlotOwner(moved), record.Kind, record.Version, record.Payload));
         return Copy(ordinal, target, clearTarget, lastPath, clearLastPath, mode, color, appearance, clearAppearance, name, clearName,
-            itemRules, globalRules, content, fluidRules, unread, RulesLost);
+            itemRules, globalRules, content, fluidRules, unread, RulesLost, enabled);
     }
 
     private BusSlotConfig Copy(int? ordinal = null, BusTargetKey? target = null, bool clearTarget = false,
@@ -175,7 +175,7 @@ public sealed class BusSlotConfig
         BusSlotColor? color = null, BusSlotAppearance? appearance = null, bool clearAppearance = false, string? name = null, bool clearName = false,
         IEnumerable<PartitionRule>? itemRules = null, IEnumerable<PartitionRule>? globalRules = null,
         BusSlotContent? content = null, IEnumerable<BusFluidRule>? fluidRules = null,
-        IEnumerable<LeafRecord>? unread = null, bool rulesLost = false) =>
+        IEnumerable<LeafRecord>? unread = null, bool rulesLost = false, bool? enabled = null) =>
         new(ordinal ?? Ordinal,
             clearTarget ? null : target ?? Target,
             clearLastPath ? null : lastPath ?? LastPath,
@@ -189,7 +189,8 @@ public sealed class BusSlotConfig
             content ?? Content,
             fluidRules ?? FluidRules,
             unread ?? Unread,
-            rulesLost);
+            rulesLost,
+            enabled ?? Enabled);
 
     private bool HasUnread(string kind) => Unread.Any(record => record.Kind == kind);
 

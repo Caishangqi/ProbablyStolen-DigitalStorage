@@ -7,7 +7,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Logistics;
 
 /// <summary>
 /// Which saved target each slot of each tracked bus links to, so a bus window can find slots of the other kind of bus
-/// on the same target. It only feeds a warning and never decides what moves.
+/// on the same target; slots that are off are left out. It only feeds a warning and never decides what moves.
 /// </summary>
 internal sealed class BusLinkIndex<TBus> where TBus : class
 {
@@ -20,7 +20,7 @@ internal sealed class BusLinkIndex<TBus> where TBus : class
         if (config == null) throw new ArgumentNullException(nameof(config));
         var links = new Dictionary<int, BusTargetKey>();
         foreach (var slot in config.Slots)
-            if (slot.Target is { } target) links[slot.Ordinal] = target;
+            if (slot.Enabled && slot.Target is { } target) links[slot.Ordinal] = target;
         if (links.Count == 0) _buses.Remove(bus);
         else _buses[bus] = (kind, links);
     }

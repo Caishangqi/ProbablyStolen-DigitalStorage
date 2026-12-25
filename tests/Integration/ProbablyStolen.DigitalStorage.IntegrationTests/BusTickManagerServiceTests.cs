@@ -1339,6 +1339,44 @@ public sealed class BusTickManagerServiceTests
     }
 
     // Leaves the bus as a version before the records tag saved it.
+    [TestCase(IOBusKind.Import)]
+    [TestCase(IOBusKind.Export)]
+    public void SlotTurnedOff_MovesNothingByDayNightOrOverflowUntilItIsTurnedOn(IOBusKind kind)
+    {
+        using var fixture = new IoPortTransferFixture();
+        var targets = CreateTargets();
+        using var buses = Create(fixture, targets);
+        var terminal = fixture.AddTerminal();
+        var import = kind == IOBusKind.Import;
+        var grid = import ? new GameGridInventory() : SmallItemTarget();
+        var part = Attach(buses, targets, fixture, import ? IOBusDefinition.Import : IOBusDefinition.Export, 50, grid, terminal, "apple");
+        Switch(false);
+        var apple = import ? new GameItem("apple") { uniqueId = 100 } : Put(terminal, fixture, "apple");
+        if (import) grid.Place(apple);
+        var home = apple.parentInventory;
+
+        buses.OnFrame();
+        buses.OnNightWindow(1);
+        buses.OnNightWindow(3);
+        buses.OnFrame();
+        Assert.That(apple.parentInventory, Is.SameAs(home));
+        Assert.That(part.Targets, Is.Empty);
+        if (import)
+            Assert.That(buses.RouteOverflow(grid, new GameItem("apple") { uniqueId = 101 }), Is.EqualTo(OverflowOutcome.PendingFallback));
+
+        Switch(true);
+        buses.OnFrame();
+        Assert.That(apple.parentInventory, Is.Not.SameAs(home));
+        if (import)
+            Assert.That(buses.RouteOverflow(grid, new GameItem("apple") { uniqueId = 102 }), Is.EqualTo(OverflowOutcome.Stored));
+
+        void Switch(bool enabled)
+        {
+            var config = part.ReadConfig(out var tags).Config;
+            Assert.That(part.Save(tags, config.With(config.Slots.Single().With(enabled: enabled))), Is.True);
+        }
+    }
+
     private static TagState SetPrevious(IOBusPart part, IBusTagFormat format, string text)
     {
         part.Bus.state.dict.Remove(format.RecordsTag);

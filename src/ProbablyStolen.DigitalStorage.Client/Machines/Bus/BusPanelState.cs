@@ -25,6 +25,8 @@ public enum BusSlotState
     WhitelistEmpty,
     /// <summary>Paused because saved parts of the slot cannot be read.</summary>
     Paused,
+    /// <summary>Turned off by the player.</summary>
+    Disabled,
 }
 
 /// <summary>Everything the overview reads for one redraw; holds no game objects.</summary>
@@ -182,6 +184,7 @@ public sealed class BusPanelState
             if (beyond && config == null) continue;
             var state = config == null ? BusSlotState.Empty
                 : beyond ? BusSlotState.OutOfStage
+                : !config.Enabled ? BusSlotState.Disabled
                 : config.Fault != BusSlotFault.None ? BusSlotState.Paused
                 : config.Target == null ? BusSlotState.Unlinked
                 : snapshot.Targets.TryGetValue(ordinal, out var target) && target == BusTargetStatus.Lost ? BusSlotState.Lost
@@ -267,7 +270,7 @@ public sealed class BusPanelState
         lines.Add(config.Name == null ? new PanelText(PanelTone.Title, "bus_slot_unnamed", config.Ordinal + 1)
             : new PanelText(PanelTone.Title, "bus_slot_name", config.Name));
         var tone = state is BusSlotState.Lost or BusSlotState.OutOfStage or BusSlotState.WhitelistEmpty
-            or BusSlotState.Paused ? PanelTone.Warning : PanelTone.Status;
+            or BusSlotState.Paused ? PanelTone.Warning : state == BusSlotState.Disabled ? PanelTone.Caution : PanelTone.Status;
         lines.Add(new PanelText(tone, state switch
         {
             BusSlotState.Unlinked => "bus_state_unlinked",
@@ -275,11 +278,18 @@ public sealed class BusPanelState
             BusSlotState.OutOfStage => "bus_state_out_of_stage",
             BusSlotState.WhitelistEmpty => "bus_state_whitelist_empty",
             BusSlotState.Paused => "bus_slot_paused_unreadable",
+            BusSlotState.Disabled => "bus_slot_disabled",
             _ => "bus_state_connected"
         }));
-        if (state == BusSlotState.OutOfStage) lines.Add(new PanelText(PanelTone.Warning, "bus_slot_needs_modules", needed));
+        if (state == BusSlotState.OutOfStage)
+        {
+            lines.Add(new PanelText(PanelTone.Warning, "bus_slot_needs_modules", needed));
+            if (!config.Enabled) lines.Add(new PanelText(PanelTone.Caution, "bus_slot_disabled"));
+        }
+        if (state == BusSlotState.Disabled && config.Fault != BusSlotFault.None)
+            lines.Add(new PanelText(PanelTone.Warning, "bus_slot_paused_unreadable"));
         if (config.LastPath != null && state is BusSlotState.Connected or BusSlotState.Lost or BusSlotState.OutOfStage
-                or BusSlotState.WhitelistEmpty or BusSlotState.Paused)
+                or BusSlotState.WhitelistEmpty or BusSlotState.Paused or BusSlotState.Disabled)
             lines.Add(new PanelText(state == BusSlotState.Lost ? "bus_slot_last_path" : "bus_slot_path", config.LastPath));
         var fluid = config.Content == BusSlotContent.Fluids;
         if (fluid)

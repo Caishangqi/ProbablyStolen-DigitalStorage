@@ -26,6 +26,7 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
 {
     private const float GreyedAlpha = 0.4f;
     private const float ColorBarHeight = 3f;
+    private static readonly Color DisabledBar = new Color32(110, 106, 118, 255);
     private readonly IOBusWindow _owner;
     private readonly SlotGestureArbiter _pointer = new(offersClearLink: true);
     private readonly SlotSelection _selection = new();
@@ -60,6 +61,10 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
     }
 
     internal int SelectedCount => _suspended || _owner.Draft.IsReadOnly ? 0 : _selection.Count;
+
+    /// <summary>Gets the switch of the selected slots, or null when none can be changed.</summary>
+    internal BusSlotSwitch? SelectedSwitch => SelectedCount == 0 ? null
+        : BusSlotSwitch.Of(_selection.Selected.Select(_owner.Draft.At).OfType<BusSlotConfig>());
 
     public IReadOnlyList<DisplayEntry> Selection => Array.Empty<DisplayEntry>();
 
@@ -190,7 +195,7 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
             builder.End();
             builder.End();
             builder.End();
-            var slots = new Slots(root, stage.Index, grid, AddInfo(grid, pattern));
+            var slots = new Slots(root, stage.Index, grid, AddInfo(grid, pattern), new BusSlotOffMark(grid, _owner));
             foreach (var (ordinal, x, y) in stage.Slots)
             {
                 var cell = (y + pattern.InfoY) * pattern.Width + x + pattern.InfoX;
@@ -295,6 +300,7 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
             if (button == null) continue;
             var panel = button.Rect.parent.gameObject;
             var group = panel.GetComponent<CanvasGroup>() ?? panel.AddComponent<CanvasGroup>();
+            slots.OffMark.Set(cell, view?.Config is { Enabled: false });
             if (view == null)
             {
                 // Beyond the current stage and not configured: not drawn.
@@ -317,6 +323,7 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
                 bar.enabled = view.Config != null;
                 if (view.Config != null)
                     bar.color = view.State is BusSlotState.Lost or BusSlotState.Paused ? Color.red :
+                        !view.Config.Enabled ? DisabledBar :
                         new Color32(view.Config.Color.R, view.Config.Color.G, view.Config.Color.B, 255);
             }
 
@@ -578,6 +585,13 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
         _owner.Draft.ClearLinks(_selection.Selected.Where(IsDisplayedSlot).ToArray());
     }
 
+    internal void PressSwitch()
+    {
+        if (SelectedSwitch is not { } state) return;
+        ClearMessage();
+        _owner.Draft.SetEnabled(_selection.Selected.Where(IsDisplayedSlot).ToArray(), state.TurnsOn);
+    }
+
     internal void DuplicateSelected()
     {
         if (_selection.Single >= 0 && IsDisplayedSlot(_selection.Single)) Duplicate(_selection.Single);
@@ -667,13 +681,14 @@ internal sealed class IOBusOverviewView : ITerminalView, ITerminalBackHandler
 
     private sealed class Slots
     {
-        internal Slots(RectTransform root, int stage, UiItemGrid grid, UiText info) =>
-            (Root, Stage, Grid, Info) = (root, stage, grid, info);
+        internal Slots(RectTransform root, int stage, UiItemGrid grid, UiText info, BusSlotOffMark offMark) =>
+            (Root, Stage, Grid, Info, OffMark) = (root, stage, grid, info, offMark);
 
         internal RectTransform Root { get; }
         internal int Stage { get; }
         internal UiItemGrid Grid { get; }
         internal UiText Info { get; }
+        internal BusSlotOffMark OffMark { get; }
         internal readonly Dictionary<int, int> CellOfSlot = new();
         internal readonly Dictionary<int, int> SlotOfCell = new();
         internal readonly Dictionary<int, Image> ColorBars = new();

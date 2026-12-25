@@ -855,6 +855,7 @@
         {"type": "image", "x": 49, "y": 297, "w": 19, "h": 19, "fit": "fit", "id": "button_bus_unlink@bus_controls_2_0"},
         {"type": "image", "x": 68, "y": 297, "w": 19, "h": 19, "fit": "fit", "id": "button_copy@bus_controls_2_1"},
         {"type": "image", "x": 49, "y": 317, "w": 19, "h": 19, "fit": "fit", "id": "button_delete@bus_controls_2_2"},
+        {"type": "image", "x": 68, "y": 317, "w": 19, "h": 19, "fit": "fit", "id": "button_bus_slot_off@bus_controls_2_3"},
         {"type": "text", "loc": "manual_bus_slot_controls", "x": 94, "y": 297, "w": 188, "h": 48, "style": "title", "fontSize": 7.5, "color": "#373541"},
 
         {"type": "button", "id": "bus_controls_link_bus_rules", "sprite": "notebook_manual_section", "x": 81, "y": 350, "w": 177, "h": 14, "action": "goto:bus_rules"},

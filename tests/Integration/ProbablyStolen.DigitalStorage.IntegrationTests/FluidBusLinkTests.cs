@@ -195,6 +195,37 @@ public sealed class FluidBusLinkTests
         Assert.That(part.Results[0].ReasonKey, Is.EqualTo(IOBusPart.PausedReason));
     }
 
+    [TestCase(IOBusKind.Import)]
+    [TestCase(IOBusKind.Export)]
+    public void SlotTurnedOff_IgnoresLiquidChangesUntilItIsTurnedOn(IOBusKind kind)
+    {
+        var slot = new GameSlotInventory();
+        var bottle = new GameItem("bottle");
+        slot.Place(bottle);
+        _targets.Registry.Targets.Add(Target, slot);
+        var part = Attach(kind, Target);
+        Run(part);
+        Assert.That(Runs(kind), Is.EqualTo(1));
+
+        Switch(false);
+        _buses.OnFrame();
+        _fixture.Events.Post(new FluidContentsChanged(bottle));
+        _buses.OnFrame();
+        _buses.OnNightWindow(1);
+        _buses.OnNightWindow(3);
+        Assert.That(Runs(kind), Is.EqualTo(1));
+
+        Switch(true);
+        _buses.OnFrame();
+        Assert.That(Runs(kind), Is.EqualTo(2));
+
+        void Switch(bool enabled)
+        {
+            var config = part.ReadConfig(out var tags).Config;
+            Assert.That(part.Save(tags, config.With(config.Slots.Single().With(enabled: enabled))), Is.True);
+        }
+    }
+
     [Test]
     public void ItemAndFluidSlots_OfOneExportBus_BothRun()
     {

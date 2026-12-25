@@ -311,6 +311,16 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
         if (_draft != null && _draft.ToggleMode()) SlotScreen?.Redraw();
     }
 
+    BusSlotSwitch? IIOBusTerminalPlatform.ReadSwitch(TerminalContext context) => _draft is not { IsReadOnly: false } draft ? null
+        : CurrentScreen is IOBusSlotScreen ? draft.Editing is { } slot ? BusSlotSwitch.Of(new[] { slot }) : null
+        : Overview?.SelectedSwitch;
+
+    void IIOBusTerminalPlatform.PressSwitch(TerminalContext context)
+    {
+        if (CurrentScreen is IOBusSlotScreen page) page.PressSwitch();
+        else Overview?.PressSwitch();
+    }
+
     BusSchedulingMode? IIOBusTerminalPlatform.ReadScheduling(TerminalContext context) =>
         _draft is { IsReadOnly: false } draft ? draft.Config.Scheduling : null;
 
@@ -370,6 +380,8 @@ internal sealed class IOBusWindow : TerminalWindowHost, IIOBusTerminalPlatform
         public void OpenModules(TerminalContext context) => Bus.OpenModules(context);
         public PartitionMode? ReadMode(TerminalContext context) => Bus.ReadMode(context);
         public void ToggleMode(TerminalContext context) => Bus.ToggleMode(context);
+        public BusSlotSwitch? ReadSwitch(TerminalContext context) => Bus.ReadSwitch(context);
+        public void PressSwitch(TerminalContext context) => Bus.PressSwitch(context);
         public BusSchedulingMode? ReadScheduling(TerminalContext context) => Bus.ReadScheduling(context);
         public void CycleScheduling(TerminalContext context) => Bus.CycleScheduling(context);
         public bool EditsFluids(TerminalContext context) => Bus.EditsFluids(context);

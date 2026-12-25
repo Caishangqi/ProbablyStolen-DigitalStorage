@@ -1,5 +1,6 @@
 using ProbablyStolen.DigitalStorage.Api.Client;
 using System;
+using ProbablyStolen.DigitalStorage.Client.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Modules;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Features.StorageTerminal;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Host;
@@ -24,6 +25,15 @@ public interface IIOBusTerminalPlatform
     /// <summary>Switches the list mode of the slot being edited.</summary>
     void ToggleMode(TerminalContext context);
 
+    /// <summary>
+    /// Gets the switch of the slots selected on the overview, or of the slot open on its page; null when none can be
+    /// changed.
+    /// </summary>
+    BusSlotSwitch? ReadSwitch(TerminalContext context);
+
+    /// <summary>Turns the slots of <see cref="ReadSwitch"/> on or off.</summary>
+    void PressSwitch(TerminalContext context);
+
     /// <summary>Gets the bus's scheduling mode, or null when it has none or cannot be changed.</summary>
     BusSchedulingMode? ReadScheduling(TerminalContext context);
 
@@ -46,7 +56,9 @@ public interface IIOBusTerminalPlatform
 /// <summary>
 /// A bus window's registry: the overview with the module button on the left and slot actions on the right, the
 /// configuration page with its new rule button on the left and rule actions on the right, and the rule page. An
-/// import bus adds a list mode button to the configuration page. Both buses have a scheduling button on the overview. Every page returns through the back button on the left dock.
+/// import bus adds a list mode button to the configuration page. Both buses have a scheduling button on the overview.
+/// The right dock of the overview and of the configuration page has the slot switch. Every page returns through the
+/// back button on the left dock.
 /// </summary>
 public static class IOBusTerminalFeature
 {
@@ -67,6 +79,12 @@ public static class IOBusTerminalFeature
 
     /// <summary>The add-global-rule button id on the configuration page.</summary>
     public const string AddGlobalActionId = "import_bus.add_global";
+
+    /// <summary>The switch button id for the slots selected on the overview.</summary>
+    public const string OverviewSwitchActionId = OverviewActionPrefix + ".switch";
+
+    /// <summary>The switch button id on the configuration page.</summary>
+    public const string SlotSwitchActionId = "import_bus.slot_switch";
 
     /// <summary>The scheduling button id on a bus overview.</summary>
     public const string SchedulingActionId = "io_bus.scheduling";
@@ -99,6 +117,7 @@ public static class IOBusTerminalFeature
             _ => true, platform.CreateView));
         ModulesFeature.Register(registry, platform.OpenModules);
         SlotDockActions.Register(registry, OverviewActionPrefix, UiActionScope.View(TerminalName), platform.Overview, offersClearLink: true);
+        AddSwitch(OverviewSwitchActionId, 5, UiActionScope.View(TerminalName));
 
         registry.AddAction(new UiDockAction(SchedulingActionId, 1, UiActionPlacement.Rail(TerminalRailSide.Left),
             UiActionScope.View(TerminalName), context => platform.ReadScheduling(context).HasValue,
@@ -117,6 +136,8 @@ public static class IOBusTerminalFeature
         registry.AddAction(new UiDockAction(AddGlobalActionId, 2, UiActionPlacement.Rail(TerminalRailSide.Left), slotPage,
             context => platform.ReadMode(context).HasValue, context => platform.EditsFluids(context) ? addFluid : addGlobal, platform.AddRule));
         SlotDockActions.Register(registry, ListActionPrefix, slotPage, platform.List, offersClearLink: false);
+        // Above the rule buttons, which come and go with the selection.
+        AddSwitch(SlotSwitchActionId, -10, slotPage);
 
         ScreenBackButton.Register(registry, SlotScreenId, StorageTerminalFeature.RightDockTitleKey);
         ScreenBackButton.Register(registry, RuleScreenId, StorageTerminalFeature.RightDockTitleKey);
@@ -124,6 +145,10 @@ public static class IOBusTerminalFeature
         extend(registry);
         registry.Freeze();
         return registry;
+
+        void AddSwitch(string id, int order, UiActionScope scope) => registry.AddAction(new UiDockAction(id, order,
+            UiActionPlacement.Rail(TerminalRailSide.Right), scope, context => platform.ReadSwitch(context).HasValue,
+            context => platform.ReadSwitch(context).GetValueOrDefault().Appearance, platform.PressSwitch));
     }
 
     /// <summary>Gets the next scheduling mode in the button's cycle.</summary>
