@@ -6,3 +6,6 @@ Fixes the terminal stuttering when you take out certain items. Fluid buses are s
 - An empty page now stays and takes the next item of the same size. This applies to the terminal, export buses and other mods that take items from the network.
 - Once a cell has gathered many empty pages, they are removed together when the night ends.
 - Storing an item still adds a page when the cell has no free slot of that size, which can cause a short pause in cells with many pages.
+- Each connection slot of a bus can now be turned off on its own. It stops moving things but keeps its link and rules, and starts again as soon as you turn it on.
+- The switch is on the right rail of the bus overview and of the slot's page. On the overview you can select several slots and switch them together. A slot that is off is greyed and has a pause sign in its corner.
+- If you go back to a version without this switch, slots you turned off will start moving things again.
