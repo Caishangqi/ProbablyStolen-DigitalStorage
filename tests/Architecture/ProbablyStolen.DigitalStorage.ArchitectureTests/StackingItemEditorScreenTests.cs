@@ -14,12 +14,12 @@ public sealed class StackingItemEditorScreenTests
     {
         var source = ReadSource();
         var picker = Method(source, "OpenFieldPicker");
-        var rows = Method(source, "RebuildCards");
+        var rows = Method(source, "ReadVisibility");
         var tick = Method(source, "Tick");
 
         using var scope = Assert.EnterMultipleScope();
         Assert.That(picker, Does.Match(@"(?s)using var inventory = _storage\.ReadInventory\(\);.*?var options = _draft\.MenuOptions\(snapshot\.Entries\.Select\(entry => entry\.Key\)\.OfType<ItemKey>\(\), _editor\.Config\.Advanced\)"));
-        Assert.That(rows, Does.Match(@"(?s)var readInventory = _visibilityDirty && !advanced;.*?if \(readInventory\).*?inventory = _storage.ReadInventory\(\);"));
+        Assert.That(rows, Does.Match(@"(?s)if \(!_visibilityDirty \|\| _editor\.Config\.Advanced\) return;.*?inventory = _storage.ReadInventory\(\);"));
         Assert.That(tick, Does.Contain("!_editor.Config.Advanced"));
     }
 
@@ -32,13 +32,12 @@ public sealed class StackingItemEditorScreenTests
     }
 
     [Test]
-    public void RebuildCards_TransfersInventoryOnlyAfterCandidateFit()
+    public void ReadVisibility_KeepsTheReadInventoryAndReleasesTheRetiredOne()
     {
         var source = ReadSource();
-        var redraw = Method(source, "RebuildCards");
-        Assert.That(redraw, Does.Match(@"(?s)UiStaging.TryReplace.*?inventory = _storage.ReadInventory\(\).*?RestoreRuleScroll\(scroll, offset, null\);.*?\(_inventory, _keys\) = \(inventory, keys!\);.*?_visibilityDirty = _inventory\?\.Snapshot == null;.*?finally.*?inventory\?\.Dispose\(\)"));
+        Assert.That(Method(source, "ReadVisibility"), Does.Match(@"(?s)inventory = _storage.ReadInventory\(\);.*?var retired = _inventory;.*?\(_inventory, _keys\) = \(inventory, keys\);\s*inventory = retired;.*?_visibilityDirty = _inventory\?\.Snapshot == null;.*?finally \{ inventory\?\.Dispose\(\); \}"));
         Assert.That(Method(source, "ReleaseInventory"), Does.Contain("_visibilityDirty = true;"));
-        Assert.That(Method(source, "Tick"), Does.Match(@"(?s)_redrawCards \|= InventoryKeysChanged\(\).*?if \(RebuildCards.*?_redrawCards = false;.*?else.*?_retryCardsAt ="));
+        Assert.That(Method(source, "Tick"), Does.Match(@"(?s)_rulesOutdated \|= InventoryKeysChanged\(\).*?IsContentPress\(_rules\.Rect\).*?ShowRules"));
     }
 
     private static string ReadSource()

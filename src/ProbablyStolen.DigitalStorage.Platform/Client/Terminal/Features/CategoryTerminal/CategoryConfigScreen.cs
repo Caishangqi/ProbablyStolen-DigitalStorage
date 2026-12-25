@@ -16,8 +16,14 @@ namespace ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Catego
 internal sealed class CategoryConfigScreen : SubScreen
 {
     private const float CountWidth = 72f;
+    // The list keeps this height whatever it holds, so the page does not resize as categories come and go.
+    private const int VisibleRows = 6;
     private readonly CategoryConfigEditor _editor;
-    private ScrollRect? _scroll;
+    private UiListView<string, TerminalCategory>? _list;
+    private UiText? _count;
+    private UiButton? _add;
+    private UiRegion? _status;
+    private int _droppedRules;
     private readonly float? _returnScroll;
 
     internal CategoryConfigScreen(TerminalWindowHost window) : base(window)
@@ -29,7 +35,7 @@ internal sealed class CategoryConfigScreen : SubScreen
     private CategoryConfigScreen(CategoryConfigScreen previous) : base(previous.Window)
     {
         _editor = previous._editor;
-        _returnScroll = ListScroll.Offset(previous._scroll);
+        _returnScroll = previous._list?.ScrollOffset;
     }
 
     public override string ScreenId => CategoryTerminalFeature.ConfigScreenId;
@@ -39,76 +45,57 @@ internal sealed class CategoryConfigScreen : SubScreen
     protected override bool BuildContent(UiComposition builder)
     {
         var text = Window.Text;
-        var config = _editor.Config;
         var editable = _editor.IsEditable;
-        var categories = config?.Categories ?? Array.Empty<TerminalCategory>();
-        CategoryPageLayout.BeginBox(builder, text.Get("category_config_title"),
-            text.Get("category_config_count", categories.Count, TerminalCategoryConfig.MaxCategories));
+        _droppedRules = _editor.DroppedRules;
+        MachinerySection.BeginPanel(builder, text.Get("category_config_title"), CategoryPageLayout.BodyWidth, string.Empty, out _count);
         if (!editable) TerminalControls.Wrap(builder.AddWarning(text.Get("category_config_unreadable")), CategoryPageLayout.BodyWidth);
-        else if (_editor.DroppedRules > 0) TerminalControls.Wrap(builder.AddWarning(text.Get("category_config_rules_dropped")), CategoryPageLayout.BodyWidth);
+        else if (_droppedRules > 0) TerminalControls.Wrap(builder.AddWarning(text.Get("category_config_rules_dropped")), CategoryPageLayout.BodyWidth);
 
-        var width = CategoryPageLayout.BeginList(builder, categories.Count, out _scroll);
-        foreach (var category in categories) BuildRow(builder, category, width, editable);
-        if (categories.Count == 0)
-        {
-            var emptyLabel = builder.AddLabel(text.Get("category_config_empty"));
-            RuleCardWidgets.FixWidth(emptyLabel.Root, width);
-            CategoryPageLayout.Muted(emptyLabel);
-        }
-
-        builder.End();
-        builder.End();
+        _list = new UiListView<string, TerminalCategory>(builder, CategoryPageLayout.BodyWidth, CategoryPageLayout.Gap, VisibleRows,
+            (note, width) =>
+            {
+                RuleCardWidgets.FixWidth(note.Root, width);
+                CategoryPageLayout.Muted(note);
+            }, category => category.Id, parent => new Row(this, parent, editable));
+        _list.EmptyNote!.SetText(text.Get("category_config_empty"));
 
         builder.BeginRow(CategoryPageLayout.Gap, TextAnchor.MiddleLeft);
         RuleCardWidgets.FixWidth(builder.CurrentContainer.gameObject, CategoryPageLayout.BodyWidth);
         builder.AddFlexibleSpace();
-        var add = UiIconButton.AddIcon(builder, Window.ButtonIcons, ButtonIcons.Add, false, Add, RuleCardWidgets.ControlHeight);
-        CategoryPageLayout.Enable(add, editable && config!.CanAdd);
-        TerminalTooltipPresenter.SetButtonText(add, text.Get(editable && !config!.CanAdd ? "category_config_limit" : "category_config_add_tip"));
+        _add = UiIconButton.AddIcon(builder, Window.ButtonIcons, ButtonIcons.Add, false, Add, RuleCardWidgets.ControlHeight);
         builder.End();
         builder.End();
-        CategoryPageLayout.Status(builder, text, _editor.MessageKey, "category_config_saved_immediately");
+        _status = UiRegion.Add(builder, this, "category_status",
+            region => CategoryPageLayout.Status(region, Window.Text, _editor.MessageKey, "category_config_saved_immediately"));
+        ShowCategories();
         return true;
+    }
+
+    private void ShowCategories()
+    {
+        var text = Window.Text;
+        var config = _editor.Config;
+        var categories = config?.Categories ?? Array.Empty<TerminalCategory>();
+        _count?.SetText(text.Get("category_config_count", categories.Count, TerminalCategoryConfig.MaxCategories));
+        _list?.SetItems(categories);
+        if (_add == null) return;
+        CategoryPageLayout.Enable(_add, config?.CanAdd == true);
+        TerminalTooltipPresenter.SetButtonText(_add, text.Get(config?.CanAdd == false ? "category_config_limit" : "category_config_add_tip"));
     }
 
     internal override SubScreen CreateReturnPage() => new CategoryConfigScreen(this);
 
     internal override void FitPrepared()
     {
-        if (_returnScroll is { } offset) ListScroll.Restore(_scroll, offset);
+        if (_returnScroll is { } offset) _list?.ScrollBackTo(offset);
     }
 
-    private void BuildRow(UiComposition builder, TerminalCategory category, float width, bool editable)
+    private void Add()
     {
-        var text = Window.Text;
-        var id = category.Id;
-        RuleCardWidgets.BeginCard(builder, CategoryPageLayout.Gap, width);
-        if (CategoryStripe.ColorOf(category) is { } color)
-            CategoryStripe.Add(builder.CurrentContainer.gameObject, color, 1f, RuleCardWidgets.CardPadding);
-        var buttons = 2 * (RuleCardWidgets.ControlHeight + CategoryPageLayout.Gap);
-        var nameInput = builder.AddInput(text.Get("category_name_placeholder"), category.Name ?? string.Empty,
-            name => Edit(() => _editor.Rename(id, name)));
-        RuleCardWidgets.SetSize(nameInput, width - 2 * RuleCardWidgets.CardPadding - CountWidth - buttons - CategoryPageLayout.Gap,
-            RuleCardWidgets.ControlHeight);
-        InputEllipsis.Attach(nameInput);
-        SearchInputs.AttachClear(nameInput, focus: true);
-        CategoryPageLayout.Enable(nameInput, editable);
-        var countLabel = builder.AddLabel(text.Get("category_rule_count", category.Rules.Count));
-        RuleCardWidgets.FixWidth(countLabel.Root, CountWidth);
-        CategoryPageLayout.Muted(countLabel);
-        var edit = UiIconButton.AddIcon(builder, Window.ButtonIcons, "button_edit", false, () => Open(id),
-            RuleCardWidgets.ControlHeight);
-        CategoryPageLayout.Enable(edit, editable);
-        TerminalTooltipPresenter.SetButtonText(edit, text.Get("category_edit_tip"));
-        var delete = UiIconButton.AddIcon(builder, Window.ButtonIcons, "button_delete", false,
-            () => Edit(() => _editor.Remove(id)), RuleCardWidgets.ControlHeight);
-        CategoryPageLayout.Enable(delete, editable);
-        TerminalTooltipPresenter.SetButtonText(delete, text.Get("category_delete_tip"));
-        builder.End();
+        string? added = null;
+        Edit(() => added = _editor.Add(number => Window.Text.Get(CategoryConfigEditor.DefaultNameKey, number)));
+        if (added != null) _list?.ScrollTo(added);
     }
-
-    private void Add() =>
-        Edit(() => _editor.Add(number => Window.Text.Get(CategoryConfigEditor.DefaultNameKey, number)) != null);
 
     private void Open(string id)
     {
@@ -116,10 +103,74 @@ internal sealed class CategoryConfigScreen : SubScreen
         Window.PushScreen(new CategoryEditScreen(Window, _editor, id));
     }
 
-    private void Edit(Func<bool> edit)
+    private void Edit(Action edit)
     {
         if (!Window.IsTopScreen(this)) return;
+        var editable = _editor.IsEditable;
         edit();
-        RefreshContent();
+        Update("category_list", ShowCategories);
+        _status?.Request();
+        // The warning above the list belongs to the stored text.
+        if (_editor.IsEditable != editable || _editor.DroppedRules != _droppedRules) RefreshContent();
+    }
+
+    /// <summary>The card of one category: color bar, name, rule count, edit and delete buttons.</summary>
+    private sealed class Row : IUiListRow<TerminalCategory>
+    {
+        private readonly CategoryConfigScreen _page;
+        private readonly Image _stripe;
+        private readonly UiInput _name;
+        private readonly UiText _count;
+        private string? _id;
+
+        internal Row(CategoryConfigScreen page, RectTransform parent, bool editable)
+        {
+            _page = page;
+            var text = page.Window.Text;
+            var icons = page.Window.ButtonIcons;
+            var builder = new UiComposition(page.CustomWindow, parent);
+            RuleCardWidgets.BeginCard(builder, CategoryPageLayout.Gap, 0f);
+            Rect = builder.CurrentContainer;
+            _stripe = CategoryStripe.Add(Rect.gameObject, Color.white, 1f, RuleCardWidgets.CardPadding);
+            _name = builder.AddInput(text.Get("category_name_placeholder"), string.Empty,
+                name => { if (_id is { } id) page.Edit(() => page._editor.Rename(id, name)); });
+            InputEllipsis.Attach(_name);
+            SearchInputs.AttachClear(_name, focus: true);
+            CategoryPageLayout.Enable(_name, editable);
+            _count = builder.AddLabel(string.Empty);
+            RuleCardWidgets.FixWidth(_count.Root, CountWidth);
+            CategoryPageLayout.Muted(_count);
+            var edit = UiIconButton.AddIcon(builder, icons, "button_edit", false,
+                () => { if (_id is { } id) page.Open(id); }, RuleCardWidgets.ControlHeight);
+            CategoryPageLayout.Enable(edit, editable);
+            TerminalTooltipPresenter.SetButtonText(edit, text.Get("category_edit_tip"));
+            var delete = UiIconButton.AddIcon(builder, icons, "button_delete", false,
+                () => { if (_id is { } id) page.Edit(() => page._editor.Remove(id)); }, RuleCardWidgets.ControlHeight);
+            CategoryPageLayout.Enable(delete, editable);
+            TerminalTooltipPresenter.SetButtonText(delete, text.Get("category_delete_tip"));
+            builder.End();
+        }
+
+        public RectTransform Rect { get; }
+
+        public void SetWidth(float width)
+        {
+            RuleCardWidgets.FixWidth(Rect.gameObject, width);
+            var buttons = 2 * (RuleCardWidgets.ControlHeight + CategoryPageLayout.Gap);
+            RuleCardWidgets.SetSize(_name, width - 2 * RuleCardWidgets.CardPadding - CountWidth - buttons - CategoryPageLayout.Gap,
+                RuleCardWidgets.ControlHeight);
+        }
+
+        public void Bind(TerminalCategory category)
+        {
+            _id = category.Id;
+            var color = CategoryStripe.ColorOf(category);
+            _stripe.gameObject.SetActive(color != null);
+            if (color is { } shown) _stripe.color = shown;
+            if (!_name.Input.isFocused) _name.Input.SetTextWithoutNotify(category.Name ?? string.Empty);
+            _count.SetText(_page.Window.Text.Get("category_rule_count", category.Rules.Count));
+        }
+
+        public void Unbind() => _id = null;
     }
 }

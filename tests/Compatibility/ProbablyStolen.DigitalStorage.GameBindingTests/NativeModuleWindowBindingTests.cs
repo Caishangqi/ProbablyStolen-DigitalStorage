@@ -150,9 +150,6 @@ internal sealed class NativeModuleWindowBindingTests
         Assert.That(PatchProcessor.GetOriginalInstructions(funnel).Count(instruction => instruction.Calls(transfer)), Is.EqualTo(1));
     }
 
-    [TestCase("Terminal.Features.Stacking.StackingRulesScreen", "RebuildRows")]
-    [TestCase("Terminal.Features.Stacking.StackingRulesScreen", "RebuildGlobals")]
-    [TestCase("Terminal.Features.Stacking.StackingItemEditorScreen", "RebuildCards")]
     [TestCase("Bus.IOBusOverviewView", "BuildSlots")]
     [TestCase("PartitionWindow", "RenderBody")]
     [TestCase("Terminal.SubScreen", "TryReplaceRegion")]
@@ -165,10 +162,7 @@ internal sealed class NativeModuleWindowBindingTests
         Assert.That(operations.Count(instruction => instruction.Calls(AccessTools.Method(stage, "TryReplace"))), Is.EqualTo(1));
     }
 
-    [TestCase("Terminal.Features.CategoryTerminal.CategoryConfigScreen", "Edit")]
     [TestCase("Terminal.Features.CategoryTerminal.CategoryEditScreen", "Redraw")]
-    [TestCase("Terminal.Features.Stacking.StackingRulesScreen", "Edit")]
-    [TestCase("Terminal.Features.Stacking.StackingItemEditorScreen", "Edit")]
     [TestCase("Bus.IOBusSlotScreen", "Redraw")]
     [TestCase("Bus.IOBusRuleScreen", "ProbablyStolen.DigitalStorage.Platform.Client.Rules.IRuleDetailHost.RebuildPage")]
     public void ScreenRedraw_RequestsAHostCandidate(string path, string method)
@@ -178,6 +172,18 @@ internal sealed class NativeModuleWindowBindingTests
         var screen = platform.GetType("ProbablyStolen.DigitalStorage.Platform.Client.Terminal.SubScreen", throwOnError: true)!;
         var operations = PatchProcessor.GetOriginalInstructions(AccessTools.Method(type, method)).ToList();
         Assert.That(operations.Count(instruction => instruction.Calls(AccessTools.Method(screen, "RefreshContent"))), Is.EqualTo(1));
+    }
+
+    [TestCase("Terminal.Features.CategoryTerminal.CategoryConfigScreen")]
+    [TestCase("Terminal.Features.Stacking.StackingRulesScreen")]
+    [TestCase("Terminal.Features.Stacking.StackingItemEditorScreen")]
+    public void ListPageEdit_UpdatesTheShownControls(string path)
+    {
+        var platform = typeof(WorkbenchModuleBand).Assembly;
+        var type = platform.GetType("ProbablyStolen.DigitalStorage.Platform.Client." + path, throwOnError: true)!;
+        var screen = platform.GetType("ProbablyStolen.DigitalStorage.Platform.Client.Terminal.SubScreen", throwOnError: true)!;
+        var operations = PatchProcessor.GetOriginalInstructions(AccessTools.Method(type, "Edit")).ToList();
+        Assert.That(operations.Count(instruction => instruction.Calls(AccessTools.Method(screen, "Update"))), Is.EqualTo(1));
     }
 
     [Test]

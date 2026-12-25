@@ -7,59 +7,71 @@ using UnityEngine;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client;
 
-/// <summary>The controls of one row in a <see cref="UiListView{TKey,TItem,TView}"/>.</summary>
-internal interface IUiListRow
+/// <summary>The controls of one row in a <see cref="UiListView{TKey,TItem}"/>.</summary>
+internal interface IUiListRow<in TItem>
 {
     RectTransform Rect { get; }
 
     void SetWidth(float width);
+
+    /// <summary>Writes an item to the controls; runs again whenever the items are set, and keeps text being typed.</summary>
+    void Bind(TItem item);
+
+    /// <summary>Stops the row from reporting input before it is destroyed.</summary>
+    void Unbind();
 }
 
 /// <summary>
 /// A scrolling list that keeps the controls of a row for as long as its key stays in the list. Like Unity's ListView it
 /// separates creating a row from binding data to it; rows are matched by key, not by position.
 /// </summary>
-internal sealed class UiListView<TKey, TItem, TView> where TKey : notnull where TView : class, IUiListRow
+internal sealed class UiListView<TKey, TItem> where TKey : notnull
 {
+    private const float RowHeight = RuleCardWidgets.ControlHeight + 2 * RuleCardWidgets.CardPadding;
     private readonly UiScrollView _view;
     private readonly float _width;
-    private readonly float _rowHeight;
     private readonly float _gap;
     private readonly int _visibleRows;
-    private readonly RectTransform? _emptyNote;
     private readonly Func<TItem, TKey> _keyOf;
-    private readonly Func<RectTransform, TView> _makeItem;
-    private readonly Action<TView, TItem> _bindItem;
-    private readonly Action<TView> _unbindItem;
-    private readonly Dictionary<TKey, TView> _rows = new();
+    private readonly Func<RectTransform, IUiListRow<TItem>> _makeItem;
+    private readonly Dictionary<TKey, IUiListRow<TItem>> _rows = new();
     private IReadOnlyList<TKey> _order = Array.Empty<TKey>();
     private float _rowWidth;
 
-    /// <param name="view">The scroll view, empty but for <paramref name="emptyNote"/>.</param>
-    /// <param name="width">The width of the scroll view.</param>
-    /// <param name="rowHeight">The height every row has.</param>
+    /// <summary>Adds the list, without rows yet, to a page being built.</summary>
+    /// <param name="builder">The builder of the page content.</param>
+    /// <param name="width">The width of the list box.</param>
     /// <param name="gap">The gap between rows.</param>
-    /// <param name="visibleRows">The rows shown without scrolling.</param>
-    /// <param name="emptyNote">What the list shows without rows, or null.</param>
+    /// <param name="visibleRows">The rows shown without scrolling; the list keeps this height.</param>
+    /// <param name="styleEmptyNote">Styles the note shown without rows for a width, or null for a list without one.</param>
     /// <param name="keyOf">Gets the key of an item; unique in the list.</param>
     /// <param name="makeItem">Creates the controls of a row under the given parent.</param>
-    /// <param name="bindItem">Writes an item to a row's controls; runs again whenever the items are set.</param>
-    /// <param name="unbindItem">Stops a row from reporting input before it is destroyed.</param>
-    internal UiListView(UiScrollView view, float width, float rowHeight, float gap, int visibleRows, RectTransform? emptyNote,
-        Func<TItem, TKey> keyOf, Func<RectTransform, TView> makeItem, Action<TView, TItem> bindItem, Action<TView> unbindItem)
+    internal UiListView(UiComposition builder, float width, float gap, int visibleRows, Action<UiText, float>? styleEmptyNote,
+        Func<TItem, TKey> keyOf, Func<RectTransform, IUiListRow<TItem>> makeItem)
     {
-        _view = view;
-        _width = width;
-        _rowHeight = rowHeight;
+        _width = width - 2 * RuleCardWidgets.ListPadding;
         _gap = gap;
         _visibleRows = visibleRows;
-        _emptyNote = emptyNote;
         _keyOf = keyOf;
         _makeItem = makeItem;
-        _bindItem = bindItem;
-        _unbindItem = unbindItem;
-        _rowWidth = RuleCardWidgets.ConfigureListScroll(view, width, gap, overflows: false);
+        RuleCardWidgets.BeginListBox(builder, gap, width);
+        _view = builder.BeginScroll(visibleRows * (RowHeight + gap) - gap);
+        if (styleEmptyNote != null)
+        {
+            EmptyNote = builder.AddLabel(string.Empty);
+            styleEmptyNote(EmptyNote, _width);
+        }
+
+        builder.End();
+        builder.End();
+        _rowWidth = RuleCardWidgets.ConfigureListScroll(_view, _width, gap, overflows: false);
     }
+
+    /// <summary>Gets the note shown while the list has no rows, or null.</summary>
+    internal UiText? EmptyNote { get; }
+
+    /// <summary>Gets the scroll view, for telling whether a press started in the list.</summary>
+    internal RectTransform Rect => _view.Rect;
 
     /// <summary>Gets how far the list is scrolled from its top.</summary>
     internal float ScrollOffset => ListScroll.Offset(_view.Scroll);
@@ -87,10 +99,10 @@ internal sealed class UiListView<TKey, TItem, TView> where TKey : notnull where 
             var row = _rows[keys[index]];
             var isNew = added.ContainsKey(keys[index]);
             if (resized || isNew) row.SetWidth(_rowWidth);
-            if (!isNew) _bindItem(row, items[index]);
+            if (!isNew) row.Bind(items[index]);
         }
 
-        if (_emptyNote != null) _emptyNote.gameObject.SetActive(keys.Length == 0);
+        EmptyNote?.SetVisible(keys.Length == 0);
         // A shorter list may no longer reach the offset it was scrolled to.
         if (diff.Removed.Count > 0) ScrollBackTo(ScrollOffset);
     }
@@ -103,12 +115,12 @@ internal sealed class UiListView<TKey, TItem, TView> where TKey : notnull where 
     {
         for (var index = 0; index < _order.Count; index++)
             if (EqualityComparer<TKey>.Default.Equals(_order[index], key))
-                ListScroll.Restore(_view.Scroll, ScrollOffset, index * (_rowHeight + _gap), _rowHeight);
+                ListScroll.Restore(_view.Scroll, ScrollOffset, index * (RowHeight + _gap), RowHeight);
     }
 
-    private Dictionary<TKey, TView> Create(IReadOnlyList<int> positions, IReadOnlyList<TItem> items, TKey[] keys)
+    private Dictionary<TKey, IUiListRow<TItem>> Create(IReadOnlyList<int> positions, IReadOnlyList<TItem> items, TKey[] keys)
     {
-        var added = new Dictionary<TKey, TView>();
+        var added = new Dictionary<TKey, IUiListRow<TItem>>();
         var content = _view.Content;
         var kept = content.childCount;
         try
@@ -117,12 +129,12 @@ internal sealed class UiListView<TKey, TItem, TView> where TKey : notnull where 
             {
                 var row = _makeItem(content);
                 added.Add(keys[index], row);
-                _bindItem(row, items[index]);
+                row.Bind(items[index]);
             }
         }
         catch
         {
-            foreach (var row in added.Values) _unbindItem(row);
+            foreach (var row in added.Values) row.Unbind();
             for (var index = content.childCount - 1; index >= kept; index--) UiStaging.Destroy(content.GetChild(index).gameObject);
             throw;
         }
@@ -135,7 +147,7 @@ internal sealed class UiListView<TKey, TItem, TView> where TKey : notnull where 
         var row = _rows[key];
         _rows.Remove(key);
         // First, because hiding a focused input ends its edit.
-        _unbindItem(row);
+        row.Unbind();
         // The row lives until the end of the frame; last, it takes no place among the others.
         row.Rect.SetAsLastSibling();
         UiStaging.Destroy(row.Rect.gameObject);
@@ -143,7 +155,7 @@ internal sealed class UiListView<TKey, TItem, TView> where TKey : notnull where 
 
     private void Place()
     {
-        var first = _emptyNote == null ? 0 : 1;
+        var first = EmptyNote == null ? 0 : 1;
         for (var index = 0; index < _order.Count; index++)
         {
             var rect = _rows[_order[index]].Rect;

@@ -35,7 +35,7 @@ internal interface IConditionRowHost
 /// The card of one item condition: field, operator, value and delete button. The card stays while its condition does;
 /// only the controls for the value depend on the field, and each kind is created when it is first needed.
 /// </summary>
-internal sealed class ConditionRowView : IUiListRow
+internal sealed class ConditionRowView : IUiListRow<ConditionRow>
 {
     private const float RangeSeparatorWidth = 10f;
     private const float UnitWidth = 32f;
@@ -79,7 +79,7 @@ internal sealed class ConditionRowView : IUiListRow
         if (Row(evenHidden: true) is { } row) Arrange(row);
     }
 
-    internal void Bind(ConditionRow row)
+    public void Bind(ConditionRow row)
     {
         _id = row.Id;
         SetLabel(_field, TooltipLiteralText.ForRichText(_host.Text.FieldName(row.Field)));
@@ -97,7 +97,7 @@ internal sealed class ConditionRowView : IUiListRow
         Arrange(row);
     }
 
-    internal void Unbind() => _id = null;
+    public void Unbind() => _id = null;
 
     private ConditionRow? Row(bool evenHidden = false) =>
         _id is not { } id ? null : evenHidden ? _host.Presenter.Rule.Find(id) : _host.Presenter.Find(id);

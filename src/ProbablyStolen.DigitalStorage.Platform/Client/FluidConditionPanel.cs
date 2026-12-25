@@ -37,7 +37,7 @@ internal sealed class FluidConditionPanel : IFluidConditionView
     private readonly IFluidConditionHost _host;
     private readonly FluidConditionPresenter _presenter;
     private PopupDropdown? _dropdown;
-    private UiListView<RowId, FluidConditionRow, FluidConditionRowView>? _list;
+    private UiListView<RowId, FluidConditionRow>? _list;
     private UiButton? _copy;
     private UiRegion? _warning;
     private float _width;
@@ -116,17 +116,9 @@ internal sealed class FluidConditionPanel : IFluidConditionView
 
     private void BuildList(UiComposition builder, FluidConditionState state, string emptyNote)
     {
-        const float cardHeight = RuleCardWidgets.ControlHeight + 2 * RuleCardWidgets.CardPadding;
-        var width = _width - 2 * RuleCardWidgets.ListPadding;
-        RuleCardWidgets.BeginListBox(builder, Gap, _width);
-        var view = builder.BeginScroll(VisibleCards * (cardHeight + Gap) - Gap);
-        var note = builder.AddLabel(emptyNote);
-        Note(note, width);
-        builder.End();
-        builder.End();
-        _list = new UiListView<RowId, FluidConditionRow, FluidConditionRowView>(view, width, cardHeight, Gap, VisibleCards,
-            note.Rect, row => row.Id, parent => new FluidConditionRowView(_window, _presenter, OpenList, Liquids, parent, Gap),
-            (card, row) => card.Bind(row), card => card.Unbind());
+        _list = new UiListView<RowId, FluidConditionRow>(builder, _width, Gap, VisibleCards, Note, row => row.Id,
+            parent => new FluidConditionRowView(_window, _presenter, OpenList, Liquids, parent, Gap));
+        _list.EmptyNote!.SetText(emptyNote);
         _list.SetItems(state.Rows);
     }
 

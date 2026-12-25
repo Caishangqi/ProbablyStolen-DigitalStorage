@@ -4,6 +4,7 @@ using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Common.Domain.Terminal.Stacking;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.StorageTerminal;
+using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Widgets;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
 using UnityEngine;
@@ -44,6 +45,21 @@ internal static class StackingPageText
 
     internal static string ModeKey(StackingMode mode) =>
         mode == StackingMode.Ignore ? "stacking_mode_ignore" : "stacking_mode_match";
+
+    /// <summary>The modes in the order the lists offer them.</summary>
+    internal static readonly StackingMode[] Modes = { StackingMode.Match, StackingMode.Ignore };
+
+    /// <summary>Opens the mode list on a field.</summary>
+    internal static void OpenModes(PopupDropdown dropdown, UiButton field, ModText text, StackingMode current, Action<StackingMode> choose) =>
+        dropdown.Open(field, Modes.Select(mode => new DropdownOption(text.Get(ModeKey(mode)))).ToList(), Array.IndexOf(Modes, current),
+            choice => choose(Modes[choice]));
+
+    /// <summary>Styles the line a list shows without rows.</summary>
+    internal static void EmptyNote(UiText note, float width)
+    {
+        RuleCardWidgets.FixWidth(note.Root, width);
+        Muted(note);
+    }
 
     internal static void Muted(UiText label)
     {

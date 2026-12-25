@@ -16,7 +16,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Client;
 /// The card of one fluid condition: liquid, operator, shares and delete button. All controls stay while the condition
 /// does; the operator decides which shares are shown.
 /// </summary>
-internal sealed class FluidConditionRowView : IUiListRow
+internal sealed class FluidConditionRowView : IUiListRow<FluidConditionRow>
 {
     private const float RangeSeparatorWidth = 10f;
     private readonly TerminalWindowHost _window;
@@ -71,7 +71,7 @@ internal sealed class FluidConditionRowView : IUiListRow
         if (Condition is { } condition) Arrange(condition);
     }
 
-    internal void Bind(FluidConditionRow row)
+    public void Bind(FluidConditionRow row)
     {
         _id = row.Id;
         var condition = row.Condition;
@@ -88,7 +88,7 @@ internal sealed class FluidConditionRowView : IUiListRow
         Arrange(condition);
     }
 
-    internal void Unbind() => _id = null;
+    public void Unbind() => _id = null;
 
     private void Arrange(FluidCondition condition)
     {

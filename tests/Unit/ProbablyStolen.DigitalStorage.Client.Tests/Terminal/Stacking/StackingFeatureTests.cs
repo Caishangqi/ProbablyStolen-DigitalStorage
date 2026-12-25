@@ -959,11 +959,13 @@ public sealed class StackingFeatureTests
         var saved = data.Values[StackingModule.ConfigTag];
 
         Assert.That(draft.IsNew, Is.False);
-        Assert.That(draft.AddOrLocate("tag:B"), Is.EqualTo(1));
-        Assert.That(draft.AddOrLocate("tag:A"), Is.EqualTo(0), "An existing row is located, not duplicated.");
-        Assert.That(draft.ReplaceField(1, "tag:A"), Is.EqualTo(0), "Locates, never merges.");
-        draft.SetMode(1, StackingMode.Match);
-        draft.Remove(0);
+        Assert.That(draft.AddOrLocate("tag:B"), Is.True);
+        Assert.That(draft.AddOrLocate("tag:A"), Is.True);
+        Assert.That(draft.Rules.Select(rule => rule.FieldId), Is.EqualTo(new[] { "tag:A", "tag:B" }), "An existing row is located, not duplicated.");
+        Assert.That(draft.ReplaceField("tag:B", "tag:A"), Is.True);
+        Assert.That(draft.Rules, Has.Count.EqualTo(2), "Locates, never merges.");
+        draft.SetMode("tag:B", StackingMode.Match);
+        draft.Remove("tag:A");
         Assert.That(data.Values[StackingModule.ConfigTag], Is.EqualTo(saved), "Nothing is saved before apply.");
 
         Assert.That(editor.Apply(draft.ToRule()), Is.True);
@@ -973,6 +975,25 @@ public sealed class StackingFeatureTests
         Assert.That(editor.Apply(draft.ToRule()), Is.True);
         Assert.That(editor.Config.Find("fruit")!.Rules, Is.Empty, "An empty rule stays listed.");
         Assert.That(new StackingItemDraft(StackingConfig.Default, "new").ToRule().Enabled, Is.True);
+    }
+
+    [Test]
+    public void Draft_EditsRowsByFieldWhereverTheyMoved()
+    {
+        var draft = new StackingItemDraft(StackingConfig.Default, "fruit");
+        foreach (var id in new[] { "tag:A", "tag:B", "tag:C" }) Assert.That(draft.AddOrLocate(id), Is.True);
+
+        draft.Remove("tag:B");
+        draft.SetMode("tag:C", StackingMode.Match);
+        Assert.That(draft.ReplaceField("tag:A", "tag:D"), Is.True);
+
+        Assert.That(draft.Rules, Is.EqualTo(new[]
+        {
+            new StackingRule("tag:D", StackingMode.Ignore), new StackingRule("tag:C", StackingMode.Match),
+        }), "a new field keeps the row's place and mode");
+        Assert.That(draft.Find("tag:B"), Is.Null);
+        Assert.Throws<ArgumentOutOfRangeException>(new Action(() => draft.Remove("tag:B")));
+        Assert.That(draft.ReplaceField("tag:D", string.Empty), Is.False);
     }
 
     [Test]

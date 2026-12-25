@@ -42,7 +42,7 @@ internal sealed class RuleDetailPanel : IRuleDetailView, IConditionRowHost
     private RuleDetailPresenter? _presenter;
     private RuleHeader? _header;
     private UiText? _count;
-    private UiListView<RowId, ConditionRow, ConditionRowView>? _list;
+    private UiListView<RowId, ConditionRow>? _list;
     private UiRegion? _diagnostics;
     private ItemAttributeSet? _sample;
     private ItemKey? _displayKey;
@@ -147,14 +147,8 @@ internal sealed class RuleDetailPanel : IRuleDetailView, IConditionRowHost
 
     private void BuildList(UiComposition builder, RuleDraft rule)
     {
-        const float cardHeight = ControlHeight + 2 * CardPadding;
-        BeginListBox(builder, Gap, _bodyWidth);
-        var view = builder.BeginScroll(VisibleCards * (cardHeight + Gap) - Gap);
-        builder.End();
-        builder.End();
-        _list = new UiListView<RowId, ConditionRow, ConditionRowView>(view, _bodyWidth - 2 * ListPadding, cardHeight, Gap,
-            VisibleCards, null, row => row.Id, parent => new ConditionRowView(this, _page.CustomWindow, parent, Gap),
-            (card, row) => card.Bind(row), card => card.Unbind());
+        _list = new UiListView<RowId, ConditionRow>(builder, _bodyWidth, Gap, VisibleCards, null, row => row.Id,
+            parent => new ConditionRowView(this, _page.CustomWindow, parent, Gap));
         _list.SetItems(rule.Rows);
     }
 

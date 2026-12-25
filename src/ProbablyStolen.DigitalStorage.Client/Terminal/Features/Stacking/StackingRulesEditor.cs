@@ -227,36 +227,36 @@ public sealed class StackingItemDraft
             _rules.Select(rule => rule.FieldId), includeHidden);
     }
 
-    /// <summary>Adds an "ignore" row for the field, or finds the row it already has. Returns the row index, or -1.</summary>
-    public int AddOrLocate(string fieldId)
+    /// <summary>Gets the row of a field, or null.</summary>
+    public StackingRule? Find(string fieldId) => _rules.Find(rule => rule.FieldId == fieldId);
+
+    /// <summary>Adds an "ignore" row for the field unless it has one. Returns whether the field has a row now.</summary>
+    public bool AddOrLocate(string fieldId)
     {
-        var existing = IndexOf(fieldId);
-        if (existing >= 0) return existing;
-        if (!StackingRule.IsValidFieldId(fieldId) || _rules.Count >= StackingItemRule.MaxRules) return -1;
+        if (Find(fieldId) != null) return true;
+        if (!StackingRule.IsValidFieldId(fieldId) || _rules.Count >= StackingItemRule.MaxRules) return false;
         _rules.Add(new StackingRule(fieldId, StackingMode.Ignore));
-        return _rules.Count - 1;
+        return true;
     }
 
-    /// <summary>Changes a row's field, keeping its mode; when another row has the field, returns that row instead.</summary>
-    public int ReplaceField(int row, string fieldId)
+    /// <summary>
+    /// Changes a row's field, keeping its place and mode; when the new field already has a row, nothing changes. Returns
+    /// whether the new field has a row now.
+    /// </summary>
+    public bool ReplaceField(string fieldId, string newFieldId)
     {
-        RuleAt(row);
-        var existing = IndexOf(fieldId);
-        if (existing >= 0) return existing;
-        if (!StackingRule.IsValidFieldId(fieldId)) return -1;
-        _rules[row] = new StackingRule(fieldId, _rules[row].Mode);
-        return row;
+        var row = IndexOf(fieldId);
+        if (Find(newFieldId) != null) return true;
+        if (!StackingRule.IsValidFieldId(newFieldId)) return false;
+        _rules[row] = new StackingRule(newFieldId, _rules[row].Mode);
+        return true;
     }
 
     /// <summary>Changes a row's mode.</summary>
-    public void SetMode(int row, StackingMode mode) => _rules[row] = new StackingRule(RuleAt(row).FieldId, mode);
+    public void SetMode(string fieldId, StackingMode mode) => _rules[IndexOf(fieldId)] = new StackingRule(fieldId, mode);
 
     /// <summary>Removes a row.</summary>
-    public void Remove(int row)
-    {
-        RuleAt(row);
-        _rules.RemoveAt(row);
-    }
+    public void Remove(string fieldId) => _rules.RemoveAt(IndexOf(fieldId));
 
     /// <summary>Removes every row.</summary>
     public void Clear() => _rules.Clear();
@@ -264,8 +264,9 @@ public sealed class StackingItemDraft
     /// <summary>Gets the rule to apply.</summary>
     public StackingItemRule ToRule() => new(ItemId, Enabled, _rules);
 
-    private int IndexOf(string fieldId) => _rules.FindIndex(rule => rule.FieldId == fieldId);
-
-    private StackingRule RuleAt(int row) =>
-        row >= 0 && row < _rules.Count ? _rules[row] : throw new ArgumentOutOfRangeException(nameof(row));
+    private int IndexOf(string fieldId)
+    {
+        var index = _rules.FindIndex(rule => rule.FieldId == fieldId);
+        return index >= 0 ? index : throw new ArgumentOutOfRangeException(nameof(fieldId), fieldId, "No row has this field.");
+    }
 }
