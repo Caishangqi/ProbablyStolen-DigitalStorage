@@ -124,7 +124,7 @@ internal sealed class DetachedOverflowRoot : INativeRootSource
         ReferenceEquals(Item.parentInventory, owner) &&
         (owner == null || owner.childItems.Count(candidate => ReferenceEquals(candidate, Item)) == 1) &&
         (_target == null || ReferenceEquals(owner, _target) || !_target.childItems.Any(candidate => ReferenceEquals(candidate, Item))) &&
-        identity.Equals(NativeItemIdentityReader.ReadFromSource(Item, owner, exact: true).Identity);
+        identity.Equals(NativeItemIdentityReader.ReadExact(Item).Identity);
 
     internal void Record(Exception error) => Error ??= error;
 

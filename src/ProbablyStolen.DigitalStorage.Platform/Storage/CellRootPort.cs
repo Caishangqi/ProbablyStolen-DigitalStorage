@@ -260,7 +260,8 @@ internal sealed class CellRootSource : INativeRootSource, IRootLookup
         if (reason == null) return item;
         BasicCellHandler.Instance.RecheckType(_cell, root.Key);
         var slot = _view == null ? -1 : StripLayout.SlotIndexAt(_view.Pages[root.Page].Geometry, root.X, root.Y);
-        throw new StoredRootIdentityMismatch(reason, root.Key.Identifier, nativeId, _cell.uniqueId, root.Page, slot);
+        throw new StoredRootIdentityMismatch(reason, root.Key.Identifier, nativeId, _cell.uniqueId, root.Page, slot,
+            ItemIdentityDifference.Between(root.Key, actual));
     }
 
     private static bool Before(GameItem item, GameItem other) =>

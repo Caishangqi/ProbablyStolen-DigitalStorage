@@ -56,14 +56,14 @@ internal sealed partial class StorageService
         if (!InventoryPolicies.IsCurrent(match)) return SourceLockedKey;
         if (match.Transfer == InventoryTransferMode.Whole)
         {
-            var key = NativeItemIdentityReader.ReadFromSource(root, root.parentInventory, exact: false).Identity;
+            var key = NativeItemIdentityReader.Read(root).Identity;
             return key == null ? SourceIdentityKey : TryStore(mounted, root, Actionable.Simulate, sourceKey: key);
         }
 
         GameItem? unit = null;
         try
         {
-            var identity = NativeItemIdentityReader.ReadFromSource(root, root.parentInventory, exact: true).Identity;
+            var identity = NativeItemIdentityReader.ReadExact(root).Identity;
             if (identity == null || root.contentWindow != null) return SourceIdentityKey;
             unit = match.Policy!.CreateUnit(root);
             if (InvalidDraft(root, unit))
@@ -158,7 +158,7 @@ internal sealed partial class StorageService
                     floor, run, inspectedRevision);
             }
 
-            if (root.contentWindow != null || NativeItemIdentityReader.ReadFromSource(root, source, exact: true).Identity is not { } identity)
+            if (root.contentWindow != null || NativeItemIdentityReader.ReadExact(root).Identity is not { } identity)
                 return (0, SourceIdentityKey, false);
             while (moved < limit)
             {
@@ -197,7 +197,7 @@ internal sealed partial class StorageService
     {
         if (request.Links?.Invoke() == false || SaveManager.IsDecoding || request.Grid is not { } grid ||
             request.Key == null || request.Match.Claimed && !InventoryPolicies.IsCurrent(request.Match) || !HasRoot(grid, root)) return false;
-        return request.Key.Equals(ImportIdentity(root, grid, request.Match));
+        return request.Key.Equals(ImportIdentity(root, request.Match));
     }
 
     private bool UnclaimedImportStillMatches(GameItem root, ImportRequest request, int units)
@@ -207,8 +207,8 @@ internal sealed partial class StorageService
             !SaveManager.IsDecoding && HasRoot(request.Grid!, root) && root.unitCount == units && request.Key!.Equals(Identify(root));
     }
 
-    internal static ItemKey? ImportIdentity(GameItem root, GameInventory grid, InventoryPolicies.Match match) =>
-        match.Claimed ? NativeItemIdentityReader.ReadFromSource(root, grid, exact: false).Identity : Identify(root);
+    internal static ItemKey? ImportIdentity(GameItem root, InventoryPolicies.Match match) =>
+        match.Claimed ? NativeItemIdentityReader.Read(root).Identity : Identify(root);
 
     private (int Units, string? Refusal, bool Stopped) StoreNativeWhole(MountedNetwork mounted, GameItem root,
         GameInventory source, InventoryPolicies.Match match, TransferOperation? operation, Func<bool>? approveImport,
@@ -216,7 +216,7 @@ internal sealed partial class StorageService
     {
         var units = root.unitCount;
         var uniqueId = root.uniqueId;
-        var key = NativeItemIdentityReader.ReadFromSource(root, source, exact: false).Identity;
+        var key = NativeItemIdentityReader.Read(root).Identity;
         if (key == null) return (0, SourceIdentityKey, false);
         WholeOfferDebit? debit = null;
         var paid = false;
@@ -234,13 +234,13 @@ internal sealed partial class StorageService
                 if (offer != null)
                 {
                     debit = WholeOfferDebit.Read(offer);
-                    if (units != 1 || ReferenceEquals(root, offer.BackingRoot) || debit == null || !debit.MatchesOffer(root, source))
+                    if (units != 1 || ReferenceEquals(root, offer.BackingRoot) || debit == null || !debit.MatchesOffer(root))
                         return false;
                 }
             }
             return approveImport?.Invoke() != false && SameRun(run) && InventoryPolicies.IsCurrent(match) &&
                 HasRoot(source, root) && root.unitCount == units &&
-                root.uniqueId == uniqueId && key.Equals(NativeItemIdentityReader.ReadFromSource(root, source, exact: false).Identity) &&
+                root.uniqueId == uniqueId && key.Equals(NativeItemIdentityReader.Read(root).Identity) &&
                 (debit == null || debit.IsLinkedAndUnchanged()) && InventoryPolicies.Revision == inspectedRevision;
         }
 
@@ -289,12 +289,12 @@ internal sealed partial class StorageService
             var root = offer.BackingRoot;
             var inventory = offer.BackingInventory;
             return offer.IsLinked && HasRoot(inventory, root) &&
-                NativeItemIdentityReader.ReadFromSource(root, inventory, exact: true).Identity is { } identity
+                NativeItemIdentityReader.ReadExact(root).Identity is { } identity
                 ? new WholeOfferDebit(offer, root, inventory, identity) : null;
         }
 
-        internal bool MatchesOffer(GameItem item, GameInventory source) =>
-            _identity.Equals(NativeItemIdentityReader.ReadFromSource(item, source, exact: true).Identity);
+        internal bool MatchesOffer(GameItem item) =>
+            _identity.Equals(NativeItemIdentityReader.ReadExact(item).Identity);
 
         internal bool IsLinkedAndUnchanged() => _offer.IsLinked && SourceUnchanged(_root, _inventory, _count, _uniqueId, _identity);
 
@@ -443,7 +443,7 @@ internal sealed partial class StorageService
 
     private static bool SourceUnchanged(GameItem root, GameInventory source, int units, int uniqueId, ItemKey identity) =>
         HasRoot(source, root) && root.unitCount == units && root.uniqueId == uniqueId &&
-        identity.Equals(NativeItemIdentityReader.ReadFromSource(root, source, exact: true).Identity);
+        identity.Equals(NativeItemIdentityReader.ReadExact(root).Identity);
 
     private static int StockAboveFloor(GameInventory source, string itemId, int? logical, int floor)
     {
@@ -465,7 +465,7 @@ internal sealed partial class StorageService
     private static bool IsExactUnit(GameItem root, GameItem? unit, ItemKey identity)
     {
         if (unit == null || unit.unitCount != 1 ||
-            !DetachedOverflowRoot.IsLive(unit) || !identity.Equals(NativeItemIdentityReader.ReadFromSource(unit, null, exact: true).Identity)) return false;
+            !DetachedOverflowRoot.IsLive(unit) || !identity.Equals(NativeItemIdentityReader.ReadExact(unit).Identity)) return false;
         var sourceShape = root.shape;
         var unitShape = unit.shape;
         if (sourceShape == null || unitShape == null || sourceShape.width != unitShape.width || sourceShape.height != unitShape.height)

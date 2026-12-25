@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Diagnostics;
@@ -7,7 +8,8 @@ namespace ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 
 internal sealed class StoredRootIdentityMismatch : RootTransferNotStartedException
 {
-    internal StoredRootIdentityMismatch(string reason, string expectedId, string? actualId, int cellUid, int page, int slot)
+    internal StoredRootIdentityMismatch(string reason, string expectedId, string? actualId, int cellUid, int page, int slot,
+        IReadOnlyList<string> changes)
         : base($"A stored root on page {page} is no longer of its recorded type.")
     {
         Reason = reason;
@@ -16,6 +18,7 @@ internal sealed class StoredRootIdentityMismatch : RootTransferNotStartedExcepti
         CellUid = cellUid;
         Page = page;
         Slot = slot;
+        Changes = changes;
     }
 
     public override bool IsStoredRootChange => true;
@@ -25,6 +28,8 @@ internal sealed class StoredRootIdentityMismatch : RootTransferNotStartedExcepti
     internal int CellUid { get; }
     internal int Page { get; }
     internal int Slot { get; }
+    /// <summary>Gets what differs between the recorded and the live type; empty when either could not be read.</summary>
+    internal IReadOnlyList<string> Changes { get; }
 
     internal static string? Classify(ItemKey expected, ItemKey? actual, string? nativeId, bool readFailed)
     {

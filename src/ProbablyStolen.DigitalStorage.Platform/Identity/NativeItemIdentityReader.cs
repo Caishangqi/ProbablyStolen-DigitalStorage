@@ -107,15 +107,14 @@ internal sealed class NativeItemIdentityReader
     /// <summary>
     /// Reads the type of a live native item. The root's position, orientation, flip and unique ID are not part of
     /// the identity, so the same item stored in another orientation aggregates with it. Call on the main thread
-    /// outside native inventory callbacks.
+    /// outside native inventory callbacks. The inventory holding the root may be of any class, including another mod's.
     /// </summary>
-    internal static NativeItemIdentityReadResult Read(GameItem root) => ReadNative(root, null, includeTransient: false);
+    internal static NativeItemIdentityReadResult Read(GameItem root) => ReadNative(root, includeTransient: false);
 
-    // A validated source subclass may supply the root's outer membership, never an inventory in its stored graph.
-    internal static NativeItemIdentityReadResult ReadFromSource(GameItem root, GameInventory? source, bool exact) =>
-        ReadNative(root, source, exact);
+    /// <summary>Reads the type with its temporary features, for an exact comparison of a unit with its source.</summary>
+    internal static NativeItemIdentityReadResult ReadExact(GameItem root) => ReadNative(root, includeTransient: true);
 
-    private static NativeItemIdentityReadResult ReadNative(GameItem root, GameInventory? source, bool includeTransient)
+    private static NativeItemIdentityReadResult ReadNative(GameItem root, bool includeTransient)
     {
         if (root == null)
         {
@@ -125,7 +124,7 @@ internal sealed class NativeItemIdentityReader
         try
         {
             var adapter = new NativeIdentityAdapter();
-            return Read(adapter.WrapItem(root, source), includeTransient: includeTransient);
+            return Read(adapter.WrapItem(root), includeTransient: includeTransient);
         }
         catch (UnsupportedIdentityException exception)
         {
@@ -211,15 +210,14 @@ internal sealed class NativeItemIdentityReader
         var outerItem = _item;
         _item = item.Identifier;
 
-        var parent = item.ParentInventory;
         if (containingInventory != null)
         {
-            RequireReference(parent, containingInventory, NativeItemIdentityFailure.OwnershipMismatch);
+            RequireReference(item.ParentInventory, containingInventory, NativeItemIdentityFailure.OwnershipMismatch);
             RequireMembership(containingInventory.Items, item);
         }
-        else if (parent != null)
+        else if (!item.IsHeldByParent)
         {
-            RequireMembership(parent.Items, item);
+            throw new StaleIdentityException(NativeItemIdentityFailure.OwnershipMismatch);
         }
 
         var itemTypesSource = item.ItemTypes;
@@ -1077,6 +1075,12 @@ internal interface INativeIdentityItemSource
     int UnitCount { get; }
     int UniqueId { get; }
     INativeIdentityInventorySource? ParentInventory { get; }
+
+    /// <summary>
+    /// Whether the item has no parent inventory, or its parent lists it exactly once. The root's parent is not part of
+    /// its type, so the root is checked with this alone and its parent's class does not matter.
+    /// </summary>
+    bool IsHeldByParent { get; }
     INativeIdentityShapeSource? Shape { get; }
     INativeIdentityShapeSource? ModifiedShape { get; }
     IReadOnlyList<INativeIdentityTagSource> Tags { get; }
@@ -1219,9 +1223,7 @@ internal sealed class NativeIdentityAdapter
     private readonly Dictionary<TagState, NativeTagSource> _tags = new(ReferenceComparer<TagState>.Instance);
     private readonly Dictionary<GridShape, NativeShapeSource> _shapes = new(ReferenceComparer<GridShape>.Instance);
 
-    internal INativeIdentityItemSource WrapItem(GameItem item) => WrapItem(item, null);
-
-    internal INativeIdentityItemSource WrapItem(GameItem item, GameInventory? sourceInventory)
+    internal INativeIdentityItemSource WrapItem(GameItem item)
     {
         if (item == null) throw new ArgumentNullException(nameof(item));
         if (item.GetType() != typeof(GameItemElement))
@@ -1231,7 +1233,7 @@ internal sealed class NativeIdentityAdapter
         }
         if (!_items.TryGetValue(item, out var source))
         {
-            source = new NativeItemSource(this, item, sourceInventory);
+            source = new NativeItemSource(this, item);
             _items.Add(item, source);
         }
 
@@ -1370,9 +1372,7 @@ internal sealed class NativeIdentityAdapter
     {
         private readonly NativeIdentityAdapter _owner;
         private readonly GameItem _item;
-        private readonly GameInventory? _sourceInventory;
-        internal NativeItemSource(NativeIdentityAdapter owner, GameItem item, GameInventory? sourceInventory) =>
-            (_owner, _item, _sourceInventory) = (owner, item, sourceInventory);
+        internal NativeItemSource(NativeIdentityAdapter owner, GameItem item) => (_owner, _item) = (owner, item);
         public NativeIdentityItemKind Kind => _item.GetType() == typeof(GameItemElement)
             ? NativeIdentityItemKind.GameItemElement : NativeIdentityItemKind.Unsupported;
         public string Identifier => _item.identifier;
@@ -1406,8 +1406,10 @@ internal sealed class NativeIdentityAdapter
         public string? SpritePath => _item.spritePath;
         public int UnitCount => _item.unitCount;
         public int UniqueId => _item.uniqueId;
-        public INativeIdentityInventorySource? ParentInventory => _item.parentInventory is not { } inventory ? null :
-            ReferenceEquals(inventory, _sourceInventory) ? new NativeInventorySource(_owner, inventory, outerSource: true) : _owner.WrapInventory(inventory);
+        public INativeIdentityInventorySource? ParentInventory => _item.parentInventory is { } inventory
+            ? _owner.WrapInventory(inventory) : null;
+        public bool IsHeldByParent => _item.parentInventory is not { } inventory ||
+            inventory.childItems.Count(candidate => ReferenceEquals(candidate, _item)) == 1;
         public INativeIdentityShapeSource? Shape => _owner.WrapShape(_item.shape);
         public INativeIdentityShapeSource? ModifiedShape => _owner.WrapShape(_item.modifiedShape);
         public IReadOnlyList<INativeIdentityTagSource> Tags =>
@@ -1604,10 +1606,7 @@ internal sealed class NativeIdentityAdapter
                     // Native encoding addresses the row's inventories in storage order, regardless of the panel display order.
                     if (!ReferenceEquals(row.parent, _window))
                         throw new NativeItemIdentityReader.StaleIdentityException(NativeItemIdentityFailure.OwnershipMismatch);
-                    var children = row.children;
-                    if (children.Count > NativeItemIdentityReader.MaxNodes)
-                        throw new NativeItemIdentityReader.UnsupportedIdentityException(NativeItemIdentityFailure.InvalidNativeState);
-                    return children.Select(_owner.WrapGraph).ToArray();
+                    return WrapStorage(row.children);
                 }
 
                 if (_window.childElement is not GraphNodeStorage storage)
@@ -1616,9 +1615,54 @@ internal sealed class NativeIdentityAdapter
                         NativeItemIdentityFailure.UnsupportedGraph, TypeName(_window.childElement.GetType()));
                 }
 
-                return new[] { _owner.WrapGraph(storage) };
+                return WrapStorage(new[] { storage });
             }
         }
+
+        private IReadOnlyList<INativeIdentityGraphSource> WrapStorage(IReadOnlyList<GraphNodeStorage> storage)
+        {
+            var flat = new List<GraphNodeStorage>(storage.Count);
+            NativeWindowLayout.Flatten(storage, flat);
+            return flat.Select(_owner.WrapGraph).ToArray();
+        }
+    }
+
+    /// <summary>
+    /// Sees through <see cref="GridPixelElement"/>, which only arranges the inventories of a window, as the game's gun
+    /// mod windows do. It holds no item state, so its inventories are read as if they were the window's own, in the
+    /// grid's order.
+    /// </summary>
+    private static class NativeWindowLayout
+    {
+        internal static void Flatten(IReadOnlyList<GraphNodeStorage> storage, List<GraphNodeStorage> flat, int depth = 0)
+        {
+            if (depth > NativeItemIdentityReader.MaxNodeDepth)
+                throw new NativeItemIdentityReader.UnsupportedIdentityException(NativeItemIdentityFailure.InvalidNativeState);
+            foreach (var node in storage)
+            {
+                if (AsLayout(node) is { } layout) Flatten(layout.children, flat, depth + 1);
+                else if (flat.Count < NativeItemIdentityReader.MaxNodes) flat.Add(node);
+                else throw new NativeItemIdentityReader.UnsupportedIdentityException(NativeItemIdentityFailure.InvalidNativeState);
+            }
+        }
+
+        /// <summary>Gets the window an inventory's parent belongs to, or null when it is not shown in one.</summary>
+        internal static PixelWindow? WindowOf(GraphNodeStorage? parent)
+        {
+            for (var depth = 0; depth <= NativeItemIdentityReader.MaxNodeDepth && AsLayout(parent) is { } layout; depth++)
+                parent = layout.parent;
+            return parent switch
+            {
+                PixelWindow window => window,
+                MachineryPanelRow { parent: PixelWindow window } row when row.GetType() == typeof(MachineryPanelRow) &&
+                    ReferenceEquals(window.childElement, row) => window,
+                _ => null
+            };
+        }
+
+        // Exact type only: a subclass may hold state of its own.
+        private static GridPixelElement? AsLayout(GraphNodeStorage? node) =>
+            node is GridPixelElement grid && grid.GetType() == typeof(GridPixelElement) ? grid : null;
     }
 
     private sealed class NativeGraphSource : INativeIdentityGraphSource
@@ -1636,19 +1680,13 @@ internal sealed class NativeIdentityAdapter
     {
         private readonly NativeIdentityAdapter _owner;
         private readonly GameInventory _inventory;
-        private readonly bool _outerSource;
-        internal NativeInventorySource(NativeIdentityAdapter owner, GameInventory inventory, bool outerSource = false) =>
-            (_owner, _inventory, _outerSource) = (owner, inventory, outerSource);
+        internal NativeInventorySource(NativeIdentityAdapter owner, GameInventory inventory) =>
+            (_owner, _inventory) = (owner, inventory);
         public NativeIdentityInventoryKind Kind => _inventory.GetType() == typeof(GameGridInventory) ? NativeIdentityInventoryKind.Grid :
             _inventory.GetType() == typeof(GameGridScrollableInventory) ? NativeIdentityInventoryKind.Scrollable :
             _inventory.GetType() == typeof(GameSlotInventory) ? NativeIdentityInventoryKind.Slot : NativeIdentityInventoryKind.Unsupported;
-        public INativeIdentityWindowSource? ParentWindow => _inventory.parent switch
-        {
-            PixelWindow window => _owner.WrapWindow(window),
-            MachineryPanelRow { parent: PixelWindow window } row when row.GetType() == typeof(MachineryPanelRow) &&
-                ReferenceEquals(window.childElement, row) => _owner.WrapWindow(window),
-            _ => null
-        };
+        public INativeIdentityWindowSource? ParentWindow => NativeWindowLayout.WindowOf(_inventory.parent) is { } window
+            ? _owner.WrapWindow(window) : null;
         public IReadOnlyList<INativeIdentityItemSource> Items => CopyItems();
         public IReadOnlyList<INativeIdentityGraphSource> Children => CopyChildren();
         public INativeIdentityItemSource? SlotItem => _inventory is GameSlotInventory slot && slot.childItem != null ? _owner.WrapItem(slot.childItem) : null;
@@ -1668,8 +1706,7 @@ internal sealed class NativeIdentityAdapter
                 return item == null ? Array.Empty<INativeIdentityItemSource>() : new[] { _owner.WrapItem(item) };
             }
 
-            var items = _outerSource ? _inventory.childItems : ReadItemField();
-            return items.Select(_owner.WrapItem).ToArray();
+            return ReadItemField().Select(_owner.WrapItem).ToArray();
         }
 
         private IReadOnlyList<INativeIdentityGraphSource> CopyChildren()

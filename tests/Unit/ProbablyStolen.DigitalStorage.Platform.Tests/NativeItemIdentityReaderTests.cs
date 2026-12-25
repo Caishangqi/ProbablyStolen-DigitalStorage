@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
 using ProbablyStolen.DigitalStorage.Platform.Identity;
@@ -674,6 +676,126 @@ public sealed class NativeItemIdentityReaderTests
         Assert.That(result.At, Is.EqualTo("radio/node:slot_children"));
     }
 
+    [Test]
+    public void Read_RootNotListedByItsParent_IsStale()
+    {
+        var root = CreateItem("root", 1);
+        root.IsHeldByParent = false;
+
+        var result = NativeItemIdentityReader.Read(root);
+
+        Assert.That(result.Status, Is.EqualTo(NativeItemIdentityReadStatus.Stale));
+        Assert.That(result.Failure, Is.EqualTo(NativeItemIdentityFailure.OwnershipMismatch));
+    }
+
+    [Test]
+    public void Read_SlotsArrangedByGridElements_AreReadAsTheWindowsOwn()
+    {
+        var arranged = NativeItemIdentityReader.Read(NativeKnife("stone", arranged: true));
+        var direct = NativeItemIdentityReader.Read(NativeKnife("stone", arranged: false));
+        var other = NativeItemIdentityReader.Read(NativeKnife("tape", arranged: true));
+
+        Assert.That(arranged.Status, Is.EqualTo(NativeItemIdentityReadStatus.Success), arranged.At);
+        Assert.That(direct.Status, Is.EqualTo(NativeItemIdentityReadStatus.Success), direct.At);
+        Assert.That(arranged.Identity, Is.EqualTo(direct.Identity), "Only the arrangement differs.");
+        Assert.That(other.Identity, Is.Not.EqualTo(arranged.Identity), "The slot's item is part of the type.");
+    }
+
+    [TestCase(typeof(GameGridInventory))]
+    [TestCase(typeof(ForeignGrid))]
+    public void Read_RootInAnyInventoryClass_HasTheTypeOfALooseItem(Type inventory)
+    {
+        var loose = NativeItem("furnace", 1);
+        var placed = NativeItem("furnace", 2);
+        var grid = (GameGridInventory)RuntimeHelpers.GetUninitializedObject(inventory);
+        Set(typeof(GameGridInventory), grid, "items", new List<GameItem> { NativeItem("fridge", 3), placed });
+        placed.parentInventory = grid;
+
+        var result = NativeItemIdentityReader.Read(placed);
+
+        Assert.That(result.Status, Is.EqualTo(NativeItemIdentityReadStatus.Success), result.At);
+        Assert.That(result.Identity, Is.EqualTo(NativeItemIdentityReader.Read(loose).Identity));
+        Assert.That(NativeItemIdentityReader.ReadExact(placed).Identity, Is.EqualTo(result.Identity));
+
+        Set(typeof(GameGridInventory), grid, "items", new List<GameItem>());
+        Assert.That(NativeItemIdentityReader.Read(placed).Failure, Is.EqualTo(NativeItemIdentityFailure.OwnershipMismatch));
+    }
+
+    private sealed class ForeignGrid : GameGridInventory
+    {
+        internal ForeignGrid() : base(1, 1) { }
+    }
+
+    // Native objects without their constructors, which need the Unity runtime. Two slots hold the mod and nothing.
+    private static GameItem NativeKnife(string mod, bool arranged)
+    {
+        var knife = NativeItem("knife", 1);
+        var window = Native<PixelWindow>();
+        SetProperty(typeof(PixelWindow), window, nameof(PixelWindow.parentItems), new List<GameItem> { knife });
+        SetProperty(typeof(GameItem), knife, nameof(GameItem.contentWindow), window);
+        var slots = new[] { Native<GameSlotInventory>(), Native<GameSlotInventory>() };
+        var item = NativeItem(mod, 2);
+        Set(typeof(GameSlotInventory), slots[0], "currentItem", item);
+        item.parentInventory = slots[0];
+
+        var panels = new List<MachineryPanel>();
+        var row = Native<MachineryPanelRow>();
+        row.parent = window;
+        foreach (var slot in slots)
+        {
+            var intake = Native<MachineryIntake>();
+            SetProperty(typeof(MachineryIntake), intake, nameof(MachineryIntake.content), slot);
+            PixelElement content = intake;
+            GraphNodeStorage parent = row;
+            if (arranged)
+            {
+                var inner = Grid(intake);
+                var outer = Grid(inner);
+                inner.parent = outer;
+                outer.parent = row;
+                (content, parent) = (outer, inner);
+            }
+
+            SetProperty(typeof(GameInventory), slot, nameof(GameInventory.parent), parent);
+            var panel = Native<MachineryPanel>();
+            SetProperty(typeof(MachineryPanel), panel, nameof(MachineryPanel.content), content);
+            panels.Add(panel);
+        }
+
+        Set(typeof(MachineryPanelRow), row, "panels", panels);
+        SetProperty(typeof(PixelWindow), window, nameof(PixelWindow.childElement), row);
+        return knife;
+    }
+
+    private static GridPixelElement Grid(PixelElement content)
+    {
+        var grid = Native<GridPixelElement>();
+        Set(typeof(GridPixelElement), grid, "childElements", new[] { content });
+        return grid;
+    }
+
+    private static GameItem NativeItem(string identifier, int uniqueId)
+    {
+        var item = Native<GameItemElement>();
+        item.identifier = identifier;
+        item.uniqueId = uniqueId;
+        item.unitCount = 1;
+        item.state = new TagSystem();
+        item.itemFeatures = new List<ItemFeature>();
+        item.itemTypes = new List<string>();
+        item.shape = new GridShapeBuilder(1, 1);
+        item.modifiedShape = new GridShapeBuilder(1, 1);
+        return item;
+    }
+
+    private static T Native<T>() where T : class => (T)RuntimeHelpers.GetUninitializedObject(typeof(T));
+
+    private static void Set(Type type, object target, string field, object value) =>
+        type.GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(target, value);
+
+    private static void SetProperty(Type type, object target, string property, object value) =>
+        type.GetProperty(property)!.SetValue(target, value);
+
     private static DoubleItem Container(int uniqueId, string content)
     {
         var root = CreateItem("bag", uniqueId);
@@ -725,6 +847,7 @@ public sealed class NativeItemIdentityReaderTests
         public int UnitCount { get; set; } = 1;
         public int UniqueId { get; set; }
         public INativeIdentityInventorySource? ParentInventory { get; set; }
+        public bool IsHeldByParent { get; set; } = true;
         public INativeIdentityShapeSource? Shape { get; set; }
         public INativeIdentityShapeSource? ModifiedShape { get; set; }
         public List<INativeIdentityTagSource> Tags { get; } = new();

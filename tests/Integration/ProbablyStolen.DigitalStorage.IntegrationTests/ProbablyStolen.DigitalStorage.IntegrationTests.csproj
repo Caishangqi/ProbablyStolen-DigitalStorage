@@ -99,6 +99,7 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Diagnostics\TransferDiagnostics.cs" Link="Diagnostics\TransferDiagnostics.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Diagnostics\TransferOperation.cs" Link="Diagnostics\TransferOperation.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Diagnostics\StoredRootIdentityMismatch.cs" Link="Diagnostics\StoredRootIdentityMismatch.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Diagnostics\ItemIdentityDifference.cs" Link="Diagnostics\ItemIdentityDifference.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellChangeEvents.cs" Link="Storage\CellChangeEvents.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellPartitionTags.cs" Link="Storage\CellPartitionTags.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellTags.cs" Link="Storage\CellTags.cs" />

@@ -42,17 +42,76 @@ internal sealed class TransferDiagnosticsTests
         var result = menu.HandleGroupInteraction(menu.GetEntries().Single(), 7, (_, pieces) =>
         {
             if (++calls == 1) return TerminalExtractionResult.Create(TerminalExtractionStatus.Success, pieces, pieces, "done");
-            operation.Record(new StoredRootIdentityMismatch("identity_key_changed", "root", "root", 6, 3, 1));
+            operation.Record(new StoredRootIdentityMismatch("identity_key_changed", "root", "root", 6, 3, 1,
+                ItemIdentityDifference.Between(Precise(1), Precise(2))));
             return Failed(pieces, 1);
         });
         Assert.That(calls, Is.EqualTo(2));
         diagnostics.Extracted(operation, result);
         Assert.That(logs, Has.Count.EqualTo(2));
-        Assert.That(logs[0], Does.Contain("event=stored_root_identity_mismatch").And.Contain("cell_uid=6 page=3 slot=1"));
+        Assert.That(logs[0], Does.Contain("event=stored_root_identity_mismatch").And.Contain("cell_uid=6 page=3 slot=1")
+            .And.Contain("changes=1 change_1=\"tags[state].int: 1 -> 2\""));
         Assert.That(logs[1], Does.Contain("event=extract_result"));
         foreach (var log in logs)
             Assert.That(log, Does.Contain("level=error").And.Contain($"operation_id={operation.Id}").And.Contain("requested_pieces=7 moved_pieces=5"));
         Assert.That(diagnostics.Begin("drag", 1).Id, Is.GreaterThan(operation.Id));
+    }
+
+    [Test]
+    public void Extracted_LogsFiveChangesAndTheirFullCountWithinTheFieldLimit()
+    {
+        var logs = new List<string>();
+        var diagnostics = Create(logs);
+        var operation = diagnostics.Begin("drag", 1);
+        operation.Record(new StoredRootIdentityMismatch("identity_key_changed", "root", "root", 6, 3, 1,
+            Enumerable.Range(1, 7).Select(index => $"field_{index}").ToArray()));
+
+        diagnostics.Extracted(operation, Failed(1, 0));
+
+        Assert.That(logs[0], Does.Contain("outcome=\"failed\" changes=7 change_1=\"field_1\"").And.EndWith("change_5=\"field_5\""));
+    }
+
+    [Test]
+    public void Between_NamesChangedValuesAndAddedRemovedAndReorderedEntries()
+    {
+        CanonicalIdentityFeature Named(string id, int modifier = 0) => new(id, "price", valueModifier: modifier);
+        ItemKey Key(long value, string[] types, params CanonicalIdentityFeature[] features) => CanonicalIdentityEncoder.Encode(
+            new CanonicalIdentityInput("root", types, Array.Empty<CanonicalIdentityTag>(), features, unitValue: value));
+
+        var changes = ItemIdentityDifference.Between(Key(5, new[] { "FOOD", "DRINK" }, Named("kept", 1), Named("gone")),
+            Key(7, new[] { "DRINK", "FOOD" }, Named("kept", 2), Named("added")));
+
+        Assert.That(changes, Is.EquivalentTo(new[]
+        {
+            "unit_value: 5 -> 7", "item_types reordered", "features[kept].modifier: 1 -> 2", "features -gone", "features +added"
+        }));
+    }
+
+    [Test]
+    public void Between_NamesChangesInsideContainers()
+    {
+        ItemKey Key(string content, int units)
+        {
+            var shape = new CanonicalIdentityShape(0, 0, 1, 1, false, 0, 1, new byte[1]);
+            var child = new CanonicalIdentityChild(new CanonicalIdentityInput(content, Array.Empty<string>(),
+                Array.Empty<CanonicalIdentityTag>(), Array.Empty<CanonicalIdentityFeature>()), units, shape, shape);
+            return CanonicalIdentityEncoder.Encode(new CanonicalIdentityInput("box", Array.Empty<string>(),
+                Array.Empty<CanonicalIdentityTag>(), Array.Empty<CanonicalIdentityFeature>(),
+                contentWindow: CanonicalIdentityNode.Window(new[] { CanonicalIdentityNode.Slot(0, child, Array.Empty<CanonicalIdentityNode>()) })));
+        }
+
+        Assert.That(ItemIdentityDifference.Between(Key("pill", 1), Key("pill", 2)),
+            Is.EqualTo(new[] { "content/0.item.units: 1 -> 2" }));
+        Assert.That(ItemIdentityDifference.Between(Key("pill", 1), Key("vial", 1)),
+            Is.EqualTo(new[] { "content/0.item.id: pill -> vial" }));
+    }
+
+    [Test]
+    public void Between_TypesNotReadInFull_ListsNothing()
+    {
+        Assert.That(ItemIdentityDifference.Between(Precise(1), null), Is.Empty);
+        Assert.That(ItemIdentityDifference.Between(Precise(1), new ItemKey("root")), Is.Empty);
+        Assert.That(ItemIdentityDifference.Between(Precise(1), Precise(1)), Is.Empty);
     }
 
     [Test]
@@ -96,7 +155,7 @@ internal sealed class TransferDiagnosticsTests
     private static void Mismatch(TransferDiagnostics diagnostics, string actual)
     {
         var operation = diagnostics.Begin("drag", 3);
-        operation.Record(new StoredRootIdentityMismatch("item_id_changed", "root", actual, 12, 1, 0));
+        operation.Record(new StoredRootIdentityMismatch("item_id_changed", "root", actual, 12, 1, 0, Array.Empty<string>()));
         diagnostics.Extracted(operation, Failed(3, 1));
     }
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.Linq;
 using System.Threading;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
@@ -13,6 +14,8 @@ internal sealed class TransferDiagnostics
 {
     private const int MaximumPairs = 64;
     private const int MaximumPairsPerIdentity = 4;
+    // With the other fields of the line this stays within the 16 the formatter keeps.
+    private const int MaximumLoggedChanges = 5;
     private static long _nextOperationId;
     private readonly DiagnosticLogger _log;
     private readonly LogCategory _category;
@@ -121,14 +124,15 @@ internal sealed class TransferDiagnostics
         {
             if (!_log.IsEnabled(_category, LogVerbosity.Error) || !TakePair(operation, mismatch)) return;
             _log.Write(_category, LogVerbosity.Error, "stored_root_identity_mismatch", "Stored root identity no longer matches its slot.",
-                () => new[]
+                () => new List<LogField>
                 {
                     LogField.Of("expected_item_id", mismatch.ExpectedId), LogField.Of("actual_item_id", mismatch.ActualId),
                     LogField.Of("cell_uid", mismatch.CellUid), LogField.Of("page", mismatch.Page), LogField.Of("slot", mismatch.Slot),
                     LogField.Of("reason", mismatch.Reason), LogField.Of("mode", operation.Mode),
                     LogField.Of("requested_pieces", result.RequestedAmount), LogField.Of("moved_pieces", result.ExtractedAmount),
-                    LogField.Of("outcome", outcome)
-                }, operation.Id);
+                    LogField.Of("outcome", outcome), LogField.Of("changes", mismatch.Changes.Count)
+                }.Concat(mismatch.Changes.Take(MaximumLoggedChanges)
+                    .Select((change, index) => LogField.Of($"change_{index + 1}", change))).ToArray(), operation.Id);
         }
 
         var level = operation.Mismatch != null || operation.ExceptionType != null || operation.Unowned ||

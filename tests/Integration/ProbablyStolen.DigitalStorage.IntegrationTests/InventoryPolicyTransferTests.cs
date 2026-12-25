@@ -25,7 +25,7 @@ public sealed class InventoryPolicyTransferTests
         var match = fixture.Storage.InventoryPolicies.Inspect(item, automated: true);
         var requests = new Dictionary<GameItem, StorageService.ImportRequest>
         {
-            [item] = new(3, match, home, StorageService.ImportIdentity(item, home, match))
+            [item] = new(3, match, home, StorageService.ImportIdentity(item, match))
         };
 
         Assert.That(fixture.Storage.Store(terminal, new[] { item }, operation: null, imports: requests).StoredAmount, Is.EqualTo(3));
@@ -438,7 +438,7 @@ public sealed class InventoryPolicyTransferTests
         {
             var claim = catalog.Inspect(item, automated: true);
             requests.Add(item, new StorageService.ImportRequest(1, claim, home,
-                StorageService.ImportIdentity(item, home, claim), () => linked));
+                StorageService.ImportIdentity(item, claim), () => linked));
         }
 
         var result = fixture.Storage.Store(terminal, new[] { first, later }, operation: null, imports: requests);
@@ -489,7 +489,7 @@ public sealed class InventoryPolicyTransferTests
         else ((GameGridInventory)existing.parentInventory).PlacementProbe = _ => { WithdrawPolicy(); return true; };
         var requests = new Dictionary<GameItem, StorageService.ImportRequest>
         {
-            [root] = new(1, claim, home, StorageService.ImportIdentity(root, home, claim))
+            [root] = new(1, claim, home, StorageService.ImportIdentity(root, claim))
         };
 
         var result = fixture.Storage.Store(terminal, new[] { root }, operation: null, imports: requests);

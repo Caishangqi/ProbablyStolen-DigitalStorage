@@ -67,7 +67,7 @@ internal sealed class GridImportStrategy
                 if (match.Claimed && !sources.IsCurrent(match))
                     return (new BusRunResult(0, root.unitCount, "terminal_storage_source_failed"), false);
                 var type = root.identifier ?? string.Empty;
-                var key = StorageService.ImportIdentity(root, grid, match);
+                var key = StorageService.ImportIdentity(root, match);
                 if (key == null || !filter.Admits(key)) continue;
 
                 var refusal = admission[index] ?? (match.Transfer switch
