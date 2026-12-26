@@ -14,11 +14,4 @@ internal sealed class NativeMachinePage : ITerminalScreen
     public string ScreenId { get; }
 
     internal string PanelRole { get; }
-
-    internal static bool TryFindBay(GameItem item, out GameGridInventory bay)
-    {
-        bay = (item.contentWindow?.childElement as MachineryPanelRow)?.GetPanel(ModuleRole)?.content is MachineryIntake intake
-            ? (intake.content as GameGridInventory)! : null!;
-        return bay != null;
-    }
 }

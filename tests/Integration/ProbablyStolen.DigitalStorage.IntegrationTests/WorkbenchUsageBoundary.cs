@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
 
 public class PixelElement : GraphNodeStorage
@@ -58,7 +59,7 @@ internal sealed class MachineryPanelRow : PixelElement
             var storage = new List<GameInventory>();
             if (Component != null) storage.Add(Component);
             if (Pages?.content is MachineryTabs tabs) storage.AddRange(tabs.Inventories);
-            if (Modules?.content is MachineryIntake { content: { } bay }) storage.Add(bay);
+            storage.AddRange(MachineryContainerUtils.Collect(Modules?.content).OfType<GameInventory>());
             return storage;
         }
     }
@@ -92,6 +93,22 @@ internal sealed class MachineryPanel : GraphNodeStorage
         content = tabs;
         tabs.Link(this);
     }
+}
+
+internal sealed class MachineryStack : PixelElement
+{
+    internal readonly List<PixelElement> elements = new();
+}
+
+internal static class MachineryContainerUtils
+{
+    internal static List<GraphNodeStorage> Collect(object? element) => element switch
+    {
+        GameInventory inventory => new List<GraphNodeStorage> { inventory },
+        MachineryIntake intake => Collect(intake.content),
+        MachineryStack stack => stack.elements.SelectMany(Collect).ToList(),
+        _ => new List<GraphNodeStorage>()
+    };
 }
 
 internal sealed class MachineryIntake : PixelElement

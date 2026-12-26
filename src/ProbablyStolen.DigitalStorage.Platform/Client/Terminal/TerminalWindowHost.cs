@@ -465,7 +465,7 @@ internal partial class TerminalWindowHost : ITerminalPagePresenter, ITerminalVie
         {
             if (change.Reason == NetworkChangeReason.ConfigChanged && IsCurrentSession()) _host?.Invalidate();
         });
-        if (_terminal != null && NativeMachinePage.TryFindBay(_terminal, out var bay))
+        if (_terminal != null && MachineHelper.GetModuleInv(_terminal) is { } bay)
         {
             _bay = bay;
             _bay.onSlotAddItemEndFunc += _modulesChanged;
@@ -474,6 +474,8 @@ internal partial class TerminalWindowHost : ITerminalPagePresenter, ITerminalVie
         else
         {
             _diagnostics?.Record("module_bay", "subscribed=false reason=bay_not_found");
+            if (_terminal != null && _moduleIdentifiers == null)
+                WriteWarning($"module bay not found item={_terminal.identifier}; installed modules have no effect");
         }
     }
 

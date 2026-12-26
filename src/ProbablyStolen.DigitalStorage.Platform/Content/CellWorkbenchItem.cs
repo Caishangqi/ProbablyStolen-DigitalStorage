@@ -131,8 +131,8 @@ internal sealed class CellWorkbenchItem
                 if (!canConfigure || !GamePatchStatus.IsActive(GameFeature.PartitionEditorClose)) configure.Disable();
                 else configure.Enable();
                 if (bayView.handler.gameObject.activeInHierarchy && canConfigure && cell != null &&
-                    CellUpgradeInventory.Bay(cell) is { } bay && CellUpgradeInventory.BayHolder(cell) is { } home)
-                    bayView.Show(bay, home);
+                    CellUpgradeInventory.Bay(cell) is { } bay)
+                    bayView.Show(bay);
                 else
                     bayView.Clear();
                 if (item.contentWindow is CellWorkbenchPixelWindow workbench) workbench.RefreshBandSurface();

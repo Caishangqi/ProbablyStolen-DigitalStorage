@@ -56,23 +56,9 @@ internal static class CellUpgradeInventory
     /// <summary>The role of the cell's own modules panel; it is always hidden and the workbench draws the bay.</summary>
     internal const string ModulesPanelRole = "cell_modules";
 
-    /// <summary>Gets the cell's own modules panel, which holds the bay as its content, or null.</summary>
-    internal static MachineryPanel? BayPanel(GameItem cell) =>
-        (cell.contentWindow?.childElement as MachineryPanelRow)?.GetPanel(ModulesPanelRole);
-
-    /// <summary>
-    /// Gets the element that holds the bay inside the cell's modules panel: <c>MachineHelper.Panel</c> wraps an
-    /// inventory in a <see cref="MachineryIntake"/> (MachineHelper.WrapInIntake), so the panel's content is the intake.
-    /// </summary>
-    internal static MachineryIntake? BayHolder(GameItem cell) => BayPanel(cell)?.content as MachineryIntake;
-
     /// <summary>Gets the module bay of a cell or housing, or null.</summary>
-    /// <remarks>
-    /// Read from the modules panel directly: <c>MachineryPanelRow.GetStorage</c> collects every storage of the row on
-    /// each call, and the bay comes after every page.
-    /// </remarks>
     internal static GameGridInventory? Bay(GameItem cell) =>
-        BayHolder(cell)?.content is GameGridInventory { identifier: BayId } bay ? bay : null;
+        PanelStorage.Find<GameGridInventory>(cell, ModulesPanelRole, BayId);
 
     internal static (GameItem Cell, GameGridInventory Bay)? FindModuleBay(GameItem moduleItem) =>
         moduleItem.parentInventory is GameGridInventory { identifier: BayId } bay &&

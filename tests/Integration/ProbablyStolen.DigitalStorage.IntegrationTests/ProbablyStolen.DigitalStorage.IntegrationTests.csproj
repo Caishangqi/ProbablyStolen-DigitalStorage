@@ -54,6 +54,7 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Content\WorkbenchCellSummary.cs" Link="Content\WorkbenchCellSummary.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellPages.Usage.cs" Link="Storage\CellPages.Usage.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\CellUpgradeInventory.cs" Link="Storage\CellUpgradeInventory.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\PanelStorage.cs" Link="Storage\PanelStorage.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\GridNetworkTooltipPresenter.cs" Link="Client\GridNetworkTooltipPresenter.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\LoreStyle.cs" Link="Client\LoreStyle.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\ControllerTooltipDetail.cs" Link="Client\ControllerTooltipDetail.cs" />

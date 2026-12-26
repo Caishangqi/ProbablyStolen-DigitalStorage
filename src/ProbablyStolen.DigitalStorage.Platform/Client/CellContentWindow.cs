@@ -162,9 +162,7 @@ internal sealed class CellContentWindow : ICellAssemblyPort
 
     // Drive bays ask this of the dragged item. Reading the component panel by role avoids collecting every page.
     internal static GameItem? Component(GameItem host) =>
-        (host.contentWindow?.childElement as MachineryPanelRow)?.GetPanel(ComponentPanelRole)?.content is MachineryIntake
-            { content: GameSlotInventory { identifier: SlotId } slot }
-            ? slot.childItem : null;
+        PanelStorage.Find<GameSlotInventory>(host, ComponentPanelRole, SlotId)?.childItem;
 
     internal static StorageContentsState StorageState(GameItem host)
     {

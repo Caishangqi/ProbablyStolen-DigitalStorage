@@ -100,6 +100,24 @@ internal sealed class WorkbenchUsageTests
     }
 
     [Test]
+    public void LoadView_ReadsModulesWhenAnotherModWrapsTheModulesPanel()
+    {
+        using var fixture = new Fixture();
+        var bench = fixture.Workbench(129);
+        var row = (MachineryPanelRow)bench.Cell.contentWindow!.childElement!;
+        var wrapper = new MachineryStack();
+        wrapper.elements.Add((PixelElement)row.Modules!.content!);
+        wrapper.elements.Add(new PixelElement());
+        row.Modules.content = wrapper;
+
+        var view = BasicCellHandler.Instance.LoadView(bench.Cell, CellWriteState.Writable);
+
+        Assert.That(CellUpgradeInventory.Bay(bench.Cell), Is.SameAs(bench.Bay));
+        Assert.That(view.Upgrades.GetInstalledUpgrades(CellModuleKind.TypeLimit), Is.EqualTo(1));
+        Assert.That(CellPages.IsComplete(bench.Cell), Is.True);
+    }
+
+    [Test]
     public void Refresh_UsesNativePanelRowToDisplayStoredTypesAndRejectsDetachedRows()
     {
         using var fixture = new Fixture();

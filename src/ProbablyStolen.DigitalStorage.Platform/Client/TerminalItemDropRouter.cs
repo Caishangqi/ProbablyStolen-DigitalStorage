@@ -174,7 +174,7 @@ public static class TerminalItemDropRouter
                 }
                 var inventory = NativeTerminalDragAccess.GetValidDropInventory(drag, source);
                 var ownerDrop = TerminalItemDrop.Find(inventory?.GetParentItem());
-                if (ownerDrop != null && NativeMachinePage.TryFindBay(ownerDrop.Terminal, out var bay) && ReferenceEquals(bay, inventory))
+                if (ownerDrop != null && MachineHelper.IsModuleBay(inventory))
                     ShowSingleHint(drag, source, ownerDrop.ModuleInstallHint());
                 return;
             }

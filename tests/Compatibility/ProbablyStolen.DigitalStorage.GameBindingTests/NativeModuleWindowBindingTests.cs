@@ -16,6 +16,16 @@ namespace ProbablyStolen.DigitalStorage.GameBindingTests;
 internal sealed class NativeModuleWindowBindingTests
 {
     [Test]
+    public void TerminalModules_AreFoundThroughTheNativeModuleInventory()
+    {
+        var platform = typeof(WorkbenchModuleBand).Assembly;
+        var host = platform.GetType("ProbablyStolen.DigitalStorage.Platform.Client.Terminal.TerminalWindowHost", throwOnError: true)!;
+        var native = AccessTools.Method(typeof(MachineHelper), nameof(MachineHelper.GetModuleInv));
+        var operations = PatchProcessor.GetOriginalInstructions(AccessTools.Method(host, "SubscribeSources"));
+        Assert.That(operations.Count(instruction => instruction.Calls(native)), Is.EqualTo(1));
+    }
+
+    [Test]
     public void BandSupplement_ExactlyOneNativeBandRuleMatchesThisBuild() =>
         Assert.That(new[] { WorkbenchModuleBand.HasWindowBand, WorkbenchModuleBand.HasGridBand, WorkbenchModuleBand.HasInventoryListBand }
             .Count(rule => rule), Is.EqualTo(1));

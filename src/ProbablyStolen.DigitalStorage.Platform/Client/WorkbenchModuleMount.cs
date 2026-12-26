@@ -34,11 +34,8 @@ internal sealed class WorkbenchModuleMount : MachineryWidget
 
     public TreeNodeRender inner => handler;
 
-    /// <summary>
-    /// Draws a cell's bay here; <paramref name="home"/> is the element it is drawn in otherwise, the intake of the
-    /// cell's modules panel, and it returns there.
-    /// </summary>
-    internal void Show(GameGridInventory bay, PixelElement home)
+    /// <summary>Draws a cell's bay here until <see cref="Clear"/> returns it to where it was drawn before.</summary>
+    internal void Show(GameGridInventory bay)
     {
         if (ReferenceEquals(_bay, bay) && ((PixelElement)bay).IsRenderingChildOf(this))
         {
@@ -46,12 +43,17 @@ internal sealed class WorkbenchModuleMount : MachineryWidget
             return;
         }
         Clear();
+        // Another workbench may still be showing this cell's bay.
+        if (DrawnIn(bay) is WorkbenchModuleMount other) other.Clear();
+        if (DrawnIn(bay) is not { } home) return;
         _bay = bay;
         _home = home;
         ((PixelElement)bay).SetRenderingParent(this);
         Validate();
         RefreshLayout();
     }
+
+    private static PixelElement? DrawnIn(GameGridInventory bay) => bay.handler.parent?.FindParentElement();
 
     internal GameGridInventory? VisibleBay => _bay is { } bay && ((PixelElement)bay).IsRenderingChildOf(this) &&
         handler.gameObject.activeInHierarchy && bay.handler.gameObject.activeInHierarchy ? bay : null;
