@@ -72,8 +72,8 @@ internal sealed class BusTickManagerService : IDisposable
         _layout = layout;
         Transfers = transfers ?? throw new ArgumentNullException(nameof(transfers));
         Scope = new BusTransferScope();
-        _importStrategy = new GridImportStrategy(power, resolver, events, transfers, Scope);
-        _exportStrategy = new GridExportStrategy(power, resolver, events, transfers, Scope);
+        _importStrategy = new GridImportStrategy(power, events, transfers, Scope);
+        _exportStrategy = new GridExportStrategy(power, events, transfers, Scope);
         _fluidStrategy = fluids ?? throw new ArgumentNullException(nameof(fluids));
         _readExportBusDayBatchSize = readExportBusDayBatchSize;
         _budgetTicks = (long)((frameBudget ?? TimeSpan.FromMilliseconds(1)).TotalSeconds * Stopwatch.Frequency);
@@ -201,10 +201,12 @@ internal sealed class BusTickManagerService : IDisposable
         Resolver.ResetSession();
     }
 
-    /// <summary>Coalesces an event-driven recheck of recoverable lost targets onto the next frame.</summary>
+    /// <summary>Rechecks lost targets on the next frame, searching the store again for the missing ones.</summary>
     internal void NotifyTargetsMayRecover()
     {
-        if (!_disposed && !_running && !SaveManager.IsDecoding) _recheckLost = true;
+        if (_disposed || _running || SaveManager.IsDecoding) return;
+        Resolver.Invalidate();
+        _recheckLost = true;
     }
 
     internal void OnItemTreeDecoded(GameItem root)
@@ -242,6 +244,7 @@ internal sealed class BusTickManagerService : IDisposable
         if (!part.TryReadWorkConfig(out var config, out _)) return;
         Links.Set(bus, part.Kind, config);
         foreach (var slot in config.Slots) MarkDirty(part, slot.Ordinal);
+        part.OnFullRunQueued();
         part.NoteConfigRegistered();
     }
 
@@ -289,6 +292,9 @@ internal sealed class BusTickManagerService : IDisposable
         if (_disposed || _running || SaveManager.IsDecoding) return;
         var profile = Transfers.IsEnabled(LogVerbosity.Verbose);
         var frameStarted = profile ? Stopwatch.GetTimestamp() : 0;
+        var items = Resolver.Registry.Items;
+        var scansBefore = items.ScanCount;
+        var scanTicksBefore = items.ScanTicks;
         var batches = 0;
         var slotsVisited = 0;
         long drainTicks = 0;
@@ -347,7 +353,7 @@ internal sealed class BusTickManagerService : IDisposable
                 {
                     double Milliseconds(long ticks) => ticks * (1000d / Stopwatch.Frequency);
                     var work = $"batches={batches} slots={slotsVisited} did_work={didWork} pending={!_dirty.IsEmpty}";
-                    var timing = FormattableString.Invariant($"total_ms={Milliseconds(elapsedTicks):F3} drain_ms={Milliseconds(drainTicks):F3} finish_ms={Milliseconds(elapsedTicks - (finishStarted - frameStarted)):F3} drain_budget_ms={Milliseconds(_budgetTicks):F3}");
+                    var timing = FormattableString.Invariant($"total_ms={Milliseconds(elapsedTicks):F3} drain_ms={Milliseconds(drainTicks):F3} finish_ms={Milliseconds(elapsedTicks - (finishStarted - frameStarted)):F3} drain_budget_ms={Milliseconds(_budgetTicks):F3} item_scans={items.ScanCount - scansBefore} item_scan_ms={Milliseconds(items.ScanTicks - scanTicksBefore):F3}");
                     Transfers.Verbose("bus_frame_perf", $"{work} {timing}");
                 }
             }
@@ -511,7 +517,8 @@ internal sealed class BusTickManagerService : IDisposable
     private void RetryTransfers()
     {
         WakeAll(null);
-        NotifyTargetsMayRecover();
+        // Moving items does not bring back a missing target, so this recheck does not search the store again.
+        if (!_disposed && !_running && !SaveManager.IsDecoding) _recheckLost = true;
     }
 
     private void OnNetworkChanged() => WakeAll(BusSlotContent.Items);
@@ -550,7 +557,6 @@ internal sealed class BusTickManagerService : IDisposable
 
     private void QueueRecoverableLostTargets()
     {
-        Resolver.Invalidate();
         foreach (var part in _parts.Values.ToArray()) part.QueueRecoverableLostTargets();
     }
 

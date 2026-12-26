@@ -27,6 +27,7 @@ internal sealed class ExportBusPart : IOBusPart
     private readonly BusScheduleCursor _cursor = new();
     private readonly BusScheduleCursor _fluidCursor = new();
     private readonly Random _random = new();
+    private readonly ExportRefusals _refusals = new();
 
     internal ExportBusPart(GameItem bus, BusTickManagerService service, BusConfigCache configs, GridExportStrategy strategy,
         IFluidBusStrategy fluids)
@@ -61,6 +62,7 @@ internal sealed class ExportBusPart : IOBusPart
         {
             if (!TryReadWorkConfig(out var config, out _)) return false;
             slots = config.Slots.Select(slot => slot.Ordinal).ToArray();
+            _refusals.Clear();
         }
         else slots = dirtySlots.ToArray();
 
@@ -91,6 +93,9 @@ internal sealed class ExportBusPart : IOBusPart
         foreach (var (ordinal, result) in LatestResults(content))
             if (result.Wait == BusWait.Items || (stockAdded && result.Wait == BusWait.Room)) Service.MarkDirty(this, ordinal);
     }
+
+    /// <inheritdoc />
+    internal override void OnFullRunQueued() => _refusals.Clear();
 
     /// <summary>A different number of slots invalidates the round-robin position.</summary>
     internal override void OnLayoutChanged()
@@ -144,7 +149,7 @@ internal sealed class ExportBusPart : IOBusPart
         var hasMore = false;
         if (inputs.Count > 0)
         {
-            var run = _strategy.Run(Bus, inputs, targets, config.Scheduling, _cursor, _random, Latch, budget, ConfigIsCurrent);
+            var run = _strategy.Run(Bus, inputs, targets, config.Scheduling, _cursor, _random, Latch, _refusals, budget, ConfigIsCurrent);
             didWork = run.DidWork;
             hasMore = run.HasMore;
             foreach (var (ordinal, result) in run.Results)

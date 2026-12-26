@@ -17,11 +17,9 @@ internal sealed class LiveInventoryRegistry
     private readonly Func<int> _frame;
     private readonly List<WeakReference<GameInventory>> _liveInventories = new();
     private readonly ConditionalWeakTable<GameInventory, object> _seenInventories = new();
-    private readonly Dictionary<int, WeakReference<GameItem>> _decodedItems = new();
     private readonly Dictionary<long, WeakReference<GameInventory>> _sessionSlots = new();
     private ConditionalWeakTable<GameInventory, SessionSlotEntry> _sessionEntries = new();
-    private Dictionary<int, GameItem>? _shopItems;
-    private int _shopItemsFrame = -1;
+    private int _itemScanFrame = -1;
     private int _canvasScanFrame = -1;
     private RenderHandler? _seededRenderer;
     private long _nextRuntimeId;
@@ -29,8 +27,11 @@ internal sealed class LiveInventoryRegistry
     internal LiveInventoryRegistry(Func<int> frame)
     {
         _frame = frame ?? throw new ArgumentNullException(nameof(frame));
+        Items = new LiveItemIndex(PlacedItems, StoreItems, InventoryOwners);
         SessionToken = NewSessionToken();
     }
+
+    internal LiveItemIndex Items { get; }
 
     /// <summary>Gets the 16-hex token of the currently loaded game session.</summary>
     internal string SessionToken { get; private set; }
@@ -42,16 +43,15 @@ internal sealed class LiveInventoryRegistry
         _nextRuntimeId = 0;
         _sessionSlots.Clear();
         _sessionEntries = new ConditionalWeakTable<GameInventory, SessionSlotEntry>();
-        _decodedItems.Clear();
-        _shopItemsFrame = -1;
+        Items.Clear();
         _canvasScanFrame = -1;
         PruneDeadInventories();
     }
 
-    /// <summary>Invalidates per-frame lookup caches after items move or topology changes.</summary>
+    /// <summary>Allows another search after an event that may bring back missing items or inventories.</summary>
     internal void Invalidate()
     {
-        _shopItemsFrame = -1;
+        Items.AllowRescan();
         _canvasScanFrame = -1;
     }
 
@@ -168,7 +168,7 @@ internal sealed class LiveInventoryRegistry
         return EnumerateLiveCore();
     }
 
-    /// <summary>Finds a live item by unique id across the shop, <c>EmporiumEntry</c>, decoded trees and live inventories.</summary>
+    /// <summary>Finds an item by unique id, searching the store only when no known item has it.</summary>
     internal bool TryFindItem(int uniqueId, out GameItem? item)
     {
         item = null;
@@ -186,39 +186,11 @@ internal sealed class LiveInventoryRegistry
             return false;
         }
 
-        if (ShopItems().TryGetValue(uniqueId, out var inShop) && IsItemAlive(inShop))
-        {
-            item = inShop;
-            return true;
-        }
-
-        var fromStore = EmporiumEntry.Instance?.FindItemByUniqueID(uniqueId);
-        if (IsItemAlive(fromStore) && fromStore!.GetUniqueID() == uniqueId)
-        {
-            item = fromStore;
-            return true;
-        }
-
-        if (_decodedItems.TryGetValue(uniqueId, out var decodedWeak) &&
-            decodedWeak.TryGetTarget(out var decoded) && IsItemAlive(decoded) && decoded.GetUniqueID() == uniqueId)
-        {
-            item = decoded;
-            return true;
-        }
-
-        EnsureSeeded();
-        foreach (var grid in EnumerateLiveCore())
-        {
-            for (var owner = grid.GetParentItem(); owner != null; owner = owner.parentInventory?.GetParentItem())
-            {
-                if (!IsItemAlive(owner) || owner.GetUniqueID() != uniqueId) continue;
-                _decodedItems[uniqueId] = new WeakReference<GameItem>(owner);
-                item = owner;
-                return true;
-            }
-        }
-
-        return false;
+        // Without the discovery patches nothing reports restored items, so missing ones are searched for every frame.
+        var frame = _frame();
+        if (_itemScanFrame != frame && !GamePatchStatus.IsActive(GameFeature.BusTargetDiscovery)) Items.AllowRescan();
+        _itemScanFrame = frame;
+        return Items.TryFind(uniqueId, out item);
     }
 
     /// <summary>Gets whether an inventory is an inventory whose Unity node has not been destroyed.</summary>
@@ -233,28 +205,22 @@ internal sealed class LiveInventoryRegistry
     private void RegisterDecodedItem(GameItem? item)
     {
         if (item == null) return;
-        var id = item.GetUniqueID();
-        if (id > 0) _decodedItems[id] = new WeakReference<GameItem>(item);
+        Items.Register(item);
         foreach (var grid in BusTargetResolver.OwnGrids(item)) RegisterInventory(grid);
     }
 
-    private Dictionary<int, GameItem> ShopItems()
-    {
-        var frame = _frame();
-        if (_shopItems != null && _shopItemsFrame == frame) return _shopItems;
-        var items = new Dictionary<int, GameItem>();
-        if (PlayerStore.HasInstance)
-        {
-            foreach (var item in StoredScans.Placed(PlayerStore.Instance))
-            {
-                if (item == null || item.uniqueId <= 0 || items.ContainsKey(item.uniqueId)) continue;
-                items.Add(item.uniqueId, item);
-            }
-        }
+    private static IEnumerable<GameItem?> PlacedItems() =>
+        PlayerStore.HasInstance ? StoredScans.Placed(PlayerStore.Instance) : Array.Empty<GameItem>();
 
-        _shopItems = items;
-        _shopItemsFrame = frame;
-        return items;
+    private static IEnumerable<GameItem?> StoreItems() =>
+        EmporiumEntry.Instance is { } store ? StoredScans.Everything(store) : Array.Empty<GameItem>();
+
+    private IEnumerable<GameItem?> InventoryOwners()
+    {
+        EnsureSeeded();
+        foreach (var grid in EnumerateLiveCore())
+            for (var owner = grid.GetParentItem(); owner != null; owner = owner.parentInventory?.GetParentItem())
+                yield return owner;
     }
 
     private static GameItem? FindNativeFixture(int uniqueId)

@@ -320,7 +320,6 @@ public sealed class PlatformComposition : IDisposable
             FluidContainerItemStrategy.Instance);
         networkPower.Storage.InventorySourceTransferred += () =>
         {
-            busTargets.Invalidate();
             networkEvents.PostTransferRetry();
             networkEvents.Post(NetworkChangeReason.ContentsChanged);
         };

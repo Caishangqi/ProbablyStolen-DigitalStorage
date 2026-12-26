@@ -370,6 +370,8 @@ internal sealed class InventoryRootSink : IRootSink
     private readonly GameItemElement? _containerTarget;
     private readonly IReadOnlyList<GameInventory> _itemInventories;
     private readonly TransferOperation? _operation;
+    private readonly ExportRefusals? _refusals;
+    private readonly ExportMoveProfile? _profile;
 
     /// <summary>Creates a sink into a native inventory.</summary>
     /// <param name="destination">The native inventory that receives roots.</param>
@@ -388,10 +390,13 @@ internal sealed class InventoryRootSink : IRootSink
     /// </param>
     /// <param name="inventoryPolicies">The active inventory sources that can qualify derived export targets.</param>
     /// <param name="exportConfigIsCurrent">Checks that the bus still authorizes the move before accepting a root.</param>
+    /// <param name="refusals">The items this target had no room for, which stay in their cell until it changes.</param>
+    /// <param name="profile">Times each step of the move, when logging needs it.</param>
     internal InventoryRootSink(GameInventory destination, bool topUpStacks = false,
         InventoryDropTarget? pointPlacement = null, bool useNativeDragSearch = false,
         GameItemElement? containerTarget = null, IReadOnlyList<GameInventory>? itemInventories = null, TransferOperation? operation = null,
-        long? exportUnitLimit = null, InventoryPolicies? inventoryPolicies = null, Func<bool>? exportConfigIsCurrent = null)
+        long? exportUnitLimit = null, InventoryPolicies? inventoryPolicies = null, Func<bool>? exportConfigIsCurrent = null,
+        ExportRefusals? refusals = null, ExportMoveProfile? profile = null)
     {
         _destination = destination ?? throw new ArgumentNullException(nameof(destination));
         _topUpStacks = topUpStacks || exportUnitLimit.HasValue;
@@ -405,6 +410,8 @@ internal sealed class InventoryRootSink : IRootSink
         _containerTarget = containerTarget;
         _itemInventories = itemInventories ?? Array.Empty<GameInventory>();
         _operation = operation;
+        _refusals = refusals;
+        _profile = profile;
     }
 
     /// <summary>Whether a slot that can take <paramref name="transferable"/> units may receive a root of <paramref name="units"/>.</summary>
@@ -440,8 +447,15 @@ internal sealed class InventoryRootSink : IRootSink
         var requested = item.unitCount;
         if (_exportUnitLimit.HasValue && requested != root.Units)
             throw new RootTransferNotStartedException("The export root quantity changed before extraction.");
+        if (_refusals?.Contains(_destination, root) == true)
+        {
+            _profile?.Skip();
+            return TransferStep.Rejected(StoreRejection.PhysicalLimit);
+        }
+
         var moved = 0;
         var limited = false;
+        var searched = false;
         SlotMarker? slot = null;
         GameItem? mergeTarget = null;
         var targetUnitsBefore = 0;
@@ -451,7 +465,10 @@ internal sealed class InventoryRootSink : IRootSink
         {
             if (requested <= 0) return TransferStep.Rejected(StoreRejection.PhysicalLimit);
             using var quiet = StoredItemChangePipeline.Silence();
-            if (!NativeItemMove.Mutate(page, item, () => page.Expel(item)))
+            _profile?.Start();
+            var expelled = NativeItemMove.Mutate(page, item, () => page.Expel(item));
+            _profile?.Expelled();
+            if (!expelled)
             {
                 _pointPlacement?.RecordPlacement("source_expel_rejected", original, requestedUnits: requested);
                 if (!_exportUnitLimit.HasValue)
@@ -480,6 +497,8 @@ internal sealed class InventoryRootSink : IRootSink
                         slot = _destination.TryInventorySlot(item, requested, center, shape, item.modifiedState);
                     else
                         slot = FindUnanchoredSlot(item, requested, shape);
+                    searched = true;
+                    _profile?.Searched();
                     // Native search may offer a slot inside a child item instead of the linked or hovered inventory.
                     if (slot != null && (!_useNativeDragSearch && !_exportUnitLimit.HasValue || ReferenceEquals(slot.inventory, _destination)) &&
                         (!_exportUnitLimit.HasValue || IsTargetUsable()) &&
@@ -511,6 +530,7 @@ internal sealed class InventoryRootSink : IRootSink
                         }
                     }
                 }
+                _profile?.Accepted();
                 _pointPlacement?.RecordPlacement("native_slot", shape, pointCenter, slot, requested, moved);
             }
             else
@@ -526,6 +546,7 @@ internal sealed class InventoryRootSink : IRootSink
         {
             recovery = ItemMove.Recover(NativeItemMove.ReturnTo(item, page, original,
                 new NativeItemMove.Checks(approveReturn: ExportRunIsCurrent)), error);
+            _profile?.Returned();
             NativeItemMove.Report(recovery, item, "extract", _operation);
         }
 
@@ -560,7 +581,12 @@ internal sealed class InventoryRootSink : IRootSink
                 item.modifiedShape.minX != original.minX || item.modifiedShape.minY != original.minY ||
                 !root.Size.Equals(CellPages.SizeOf(item)) || !root.Key.Equals(StorageService.Identify(item)))
                 return TransferStep.Unowned;
-            if (moved == 0) return TransferStep.Rejected(limited ? StoreRejection.RequestFilled : StoreRejection.PhysicalLimit);
+            if (moved == 0)
+            {
+                // A target that was locked during the move is not full and can reopen with the same contents.
+                if (searched && !limited && IsTargetUsable()) _refusals?.Add(_destination, root);
+                return TransferStep.Rejected(limited ? StoreRejection.RequestFilled : StoreRejection.PhysicalLimit);
+            }
 
             MovedUnits += moved;
             return TransferStep.Returned;

@@ -231,6 +231,11 @@ internal abstract class IOBusPart
     /// </summary>
     internal abstract void OnNetworkChanged(BusSlotContent? content);
 
+    /// <summary>Called when every slot is due to run, as after a settings change or opening the window.</summary>
+    internal virtual void OnFullRunQueued()
+    {
+    }
+
     /// <summary>Called after the installed slot expansion modules changed.</summary>
     internal virtual void OnLayoutChanged() => Latch.Clear();
 

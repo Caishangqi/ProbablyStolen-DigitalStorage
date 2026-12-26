@@ -130,6 +130,9 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\BusConfigCache.cs" Link="Logistics\BusConfigCache.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Content\BuiltinBusLayouts.cs" Link="Content\BuiltinBusLayouts.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\BusInventoryEligibility.cs" Link="Logistics\BusInventoryEligibility.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\LiveItemIndex.cs" Link="Logistics\LiveItemIndex.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\ExportRefusals.cs" Link="Logistics\ExportRefusals.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\ExportMoveProfile.cs" Link="Logistics\ExportMoveProfile.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\BusTargetResolver.cs" Link="Logistics\BusTargetResolver.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\BusItemExtractionGuard.cs" Link="Logistics\BusItemExtractionGuard.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Logistics\BusTickManagerService.cs" Link="Logistics\BusTickManagerService.cs" />

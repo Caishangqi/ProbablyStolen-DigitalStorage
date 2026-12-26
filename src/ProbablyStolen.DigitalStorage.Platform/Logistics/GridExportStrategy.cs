@@ -21,17 +21,15 @@ namespace ProbablyStolen.DigitalStorage.Platform.Logistics;
 internal sealed class GridExportStrategy
 {
     private readonly GridNetworkPowerCoordinator _power;
-    private readonly BusTargetResolver _resolver;
     private readonly NativeNetworkEvents _events;
     private readonly CategoryLog _transfers;
     private readonly BusTransferScope _scope;
     private long _operations;
 
-    internal GridExportStrategy(GridNetworkPowerCoordinator power, BusTargetResolver resolver, NativeNetworkEvents events,
+    internal GridExportStrategy(GridNetworkPowerCoordinator power, NativeNetworkEvents events,
         CategoryLog transfers, BusTransferScope scope)
     {
         _power = power ?? throw new ArgumentNullException(nameof(power));
-        _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
         _events = events ?? throw new ArgumentNullException(nameof(events));
         _transfers = transfers ?? throw new ArgumentNullException(nameof(transfers));
         _scope = scope ?? throw new ArgumentNullException(nameof(scope));
@@ -39,7 +37,8 @@ internal sealed class GridExportStrategy
 
     /// <summary>Runs the slots of one export bus whose targets resolved.</summary>
     internal ExportBusRun Run(GameItem bus, IReadOnlyList<ExportSlotInput> slots, IReadOnlyDictionary<int, GameInventory> targets,
-        BusSchedulingMode mode, BusScheduleCursor cursor, Random random, RestockLatch latch, int budget, Func<bool> configIsCurrent)
+        BusSchedulingMode mode, BusScheduleCursor cursor, Random random, RestockLatch latch, ExportRefusals refusals, int budget,
+        Func<bool> configIsCurrent)
     {
         var context = new BusTransferContext(budget);
         var profile = _transfers.IsEnabled(LogVerbosity.Verbose);
@@ -47,6 +46,7 @@ internal sealed class GridExportStrategy
         var operation = new TransferOperation(++_operations, "export_bus", budget);
         long mountTicks = 0, stockTicks = 0, workTicks = 0, moveTicks = 0, movedUnits = 0;
         var movedRoots = 0;
+        var moves = profile ? new ExportMoveProfile() : null;
         var outcome = "failed";
         var phase = "mount";
         try
@@ -75,11 +75,11 @@ internal sealed class GridExportStrategy
 
                 ExportStep Export(int ordinal, ItemKey key, int pieces, long units)
                 {
-                    if (!profile) return session.Export(key, targets[ordinal], pieces, units, configIsCurrent);
+                    if (!profile) return session.Export(key, targets[ordinal], pieces, units, configIsCurrent, refusals);
                     var moveStarted = Stopwatch.GetTimestamp();
                     try
                     {
-                        var step = session.Export(key, targets[ordinal], pieces, units, configIsCurrent);
+                        var step = session.Export(key, targets[ordinal], pieces, units, configIsCurrent, refusals, moves);
                         movedRoots += step.Pieces;
                         movedUnits += step.Units;
                         return step;
@@ -106,14 +106,15 @@ internal sealed class GridExportStrategy
         }
         finally
         {
-            if (profile)
+            if (moves != null)
             {
                 var elapsedTicks = Stopwatch.GetTimestamp() - started;
                 double Milliseconds(long ticks) => ticks * (1000d / Stopwatch.Frequency);
                 var result = $"op={operation.Id} outcome={outcome} phase={phase} slots={slots.Count} root_budget={budget} moved_roots={movedRoots} moved_units={movedUnits}";
                 var setup = FormattableString.Invariant($"total_ms={Milliseconds(elapsedTicks):F3} mount_ms={Milliseconds(mountTicks):F3} stock_ms={Milliseconds(stockTicks):F3}");
                 var work = FormattableString.Invariant($"work_ms={Milliseconds(workTicks):F3} move_ms={Milliseconds(moveTicks):F3}");
-                _transfers.Verbose("bus_export_perf", $"{result} {setup} {work}");
+                var steps = FormattableString.Invariant($"expel_ms={Milliseconds(moves.ExpelTicks):F3} search_ms={Milliseconds(moves.SearchTicks):F3} accept_ms={Milliseconds(moves.AcceptTicks):F3} return_ms={Milliseconds(moves.ReturnTicks):F3} skipped_roots={moves.Skipped}");
+                _transfers.Verbose("bus_export_perf", $"{result} {setup} {work} {steps}");
             }
         }
     }
@@ -121,9 +122,5 @@ internal sealed class GridExportStrategy
     private static ExportBusRun Offline(IReadOnlyList<ExportSlotInput> slots) =>
         new(slots.ToDictionary(slot => slot.Ordinal, _ => new BusRunResult(0, 0, "terminal_storage_unavailable", BusWait.Items)), false, false);
 
-    private void RetryTransfers()
-    {
-        _resolver.Invalidate();
-        _events.PostTransferRetry();
-    }
+    private void RetryTransfers() => _events.PostTransferRetry();
 }

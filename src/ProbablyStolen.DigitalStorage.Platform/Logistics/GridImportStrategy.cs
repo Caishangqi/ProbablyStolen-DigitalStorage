@@ -25,17 +25,15 @@ namespace ProbablyStolen.DigitalStorage.Platform.Logistics;
 internal sealed class GridImportStrategy
 {
     private readonly GridNetworkPowerCoordinator _power;
-    private readonly BusTargetResolver _resolver;
     private readonly NativeNetworkEvents _events;
     private readonly CategoryLog _transfers;
     private readonly BusTransferScope _scope;
     private long _operations;
 
-    internal GridImportStrategy(GridNetworkPowerCoordinator power, BusTargetResolver resolver, NativeNetworkEvents events,
+    internal GridImportStrategy(GridNetworkPowerCoordinator power, NativeNetworkEvents events,
         CategoryLog transfers, BusTransferScope scope)
     {
         _power = power ?? throw new ArgumentNullException(nameof(power));
-        _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
         _events = events ?? throw new ArgumentNullException(nameof(events));
         _transfers = transfers ?? throw new ArgumentNullException(nameof(transfers));
         _scope = scope ?? throw new ArgumentNullException(nameof(scope));
@@ -182,9 +180,5 @@ internal sealed class GridImportStrategy
         return outcome;
     }
 
-    private void RetryTransfers()
-    {
-        _resolver.Invalidate();
-        _events.PostTransferRetry();
-    }
+    private void RetryTransfers() => _events.PostTransferRetry();
 }

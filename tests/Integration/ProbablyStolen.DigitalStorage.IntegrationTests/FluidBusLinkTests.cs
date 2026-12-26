@@ -157,7 +157,7 @@ public sealed class FluidBusLinkTests
         var shelf = new GameGridInventory();
         var bottle = new GameItem("bottle") { uniqueId = 71 };
         shelf.Place(bottle);
-        _targets.Registry.ShopOwners[71] = bottle;
+        _targets.Registry.Shop.Add(bottle);
         var part = Attach(IOBusKind.Import, BusTargetKey.Container(71));
         Run(part);
         Assert.That(_fluids.Imports, Has.Count.EqualTo(1));
@@ -171,6 +171,29 @@ public sealed class FluidBusLinkTests
         _buses.OnFrame();
         Assert.That(part.Targets[0], Is.EqualTo(BusTargetStatus.Connected));
         Assert.That(_fluids.Imports, Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public void MissingContainer_IsNotScannedForAgainUntilItMayHaveReturned()
+    {
+        var part = Attach(IOBusKind.Import, BusTargetKey.Container(71));
+        Run(part);
+        Assert.That(part.Targets[0], Is.EqualTo(BusTargetStatus.Lost));
+        for (var frame = 0; frame < 5; frame++)
+        {
+            _fixture.NetworkEvents.PostTransferRetry();
+            Run(part);
+        }
+        Assert.That(_targets.Registry.Items.ScanCount, Is.EqualTo(1));
+
+        var bottle = new GameItem("bottle") { uniqueId = 71 };
+        new GameGridInventory().Place(bottle);
+        _targets.Registry.Shop.Add(bottle);
+        _buses.NotifyTargetsMayRecover();
+        _buses.OnFrame();
+
+        Assert.That(part.Targets[0], Is.EqualTo(BusTargetStatus.Connected));
+        Assert.That(_targets.Registry.Items.ScanCount, Is.EqualTo(2));
     }
 
     [Test]

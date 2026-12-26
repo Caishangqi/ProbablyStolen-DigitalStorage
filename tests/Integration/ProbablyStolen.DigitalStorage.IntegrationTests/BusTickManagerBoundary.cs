@@ -4,30 +4,27 @@ using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Integration;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 
-// Native inventory discovery is replaced by in-memory lookups. Target keys and eligibility use production code.
+// Native inventory discovery is replaced by in-memory lookups. The item index, target keys and eligibility use production code.
 namespace ProbablyStolen.DigitalStorage.Platform.Logistics
 {
     internal sealed class LiveInventoryRegistry
     {
-        private readonly Dictionary<int, GameItem> _owners = new();
+        internal LiveInventoryRegistry(Func<int> frame) => Items = new LiveItemIndex(() => Shop);
 
-        internal LiveInventoryRegistry(Func<int> frame) { }
+        internal LiveItemIndex Items { get; }
 
         internal Dictionary<BusTargetKey, GameInventory> Targets { get; } = new();
-        internal Dictionary<int, GameItem> ShopOwners { get; } = new();
+        internal List<GameItem> Shop { get; } = new();
         internal Action<BusTargetKey>? Resolving { get; set; }
-        internal void Invalidate() { }
+        internal void Invalidate() => Items.AllowRescan();
         internal void ResetSession()
         {
             Targets.Clear();
-            ShopOwners.Clear();
-            _owners.Clear();
+            Shop.Clear();
+            Items.Clear();
         }
 
-        internal void RegisterDecodedTree(GameItem? root)
-        {
-            if (root != null) _owners[root.GetUniqueID()] = root;
-        }
+        internal void RegisterDecodedTree(GameItem? root) => Items.Register(root);
 
         internal void RegisterInventory(GameInventory? grid) { }
         internal Func<string, int>? NamedOwnerless { get; set; }
@@ -37,8 +34,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Logistics
         internal bool TryResolveSession(string? token, long id, out GameInventory? grid, out BusTargetLoss loss) =>
             throw new InvalidOperationException("unexpected session key");
 
-        internal bool TryFindItem(int id, out GameItem? owner) =>
-            ShopOwners.TryGetValue(id, out owner) || _owners.TryGetValue(id, out owner);
+        internal bool TryFindItem(int id, out GameItem? owner) => Items.TryFind(id, out owner);
 
         internal bool TryResolveNamed(string? identifier, out GameInventory? grid, out BusTargetLoss loss)
         {

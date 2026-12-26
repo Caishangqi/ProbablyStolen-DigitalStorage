@@ -8,6 +8,7 @@ using ProbablyStolen.DigitalStorage.Common.Contracts.Storage;
 using ProbablyStolen.DigitalStorage.Common.Contracts.Transfers;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
+using ProbablyStolen.DigitalStorage.Platform.Logistics;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 
@@ -61,7 +62,8 @@ internal sealed partial class StorageService
         /// <paramref name="maxUnits"/> units have left or something stops the move. Free cells take whole roots only;
         /// a stack already in the target may be topped up with part of a root, the rest going back to its page.
         /// </summary>
-        internal ExportStep Export(ItemKey key, GameInventory target, int maxPieces, long maxUnits, Func<bool>? configIsCurrent = null)
+        internal ExportStep Export(ItemKey key, GameInventory target, int maxPieces, long maxUnits, Func<bool>? configIsCurrent = null,
+            ExportRefusals? refusals = null, ExportMoveProfile? profile = null)
         {
             if (key == null) throw new ArgumentNullException(nameof(key));
             if (target == null) throw new ArgumentNullException(nameof(target));
@@ -76,7 +78,8 @@ internal sealed partial class StorageService
                 if (!_owner.SameRun(_run)) return Fail(pieces, units);
                 if (configIsCurrent?.Invoke() == false) return new ExportStep(pieces, units, ExportStop.Offline);
                 var sink = new InventoryRootSink(target, useNativeDragSearch: true, operation: _operation,
-                    exportUnitLimit: maxUnits - units, inventoryPolicies: _owner.InventoryPolicies, exportConfigIsCurrent: configIsCurrent);
+                    exportUnitLimit: maxUnits - units, inventoryPolicies: _owner.InventoryPolicies, exportConfigIsCurrent: configIsCurrent,
+                    refusals: refusals, profile: profile);
                 ExtractResult result;
                 try
                 {

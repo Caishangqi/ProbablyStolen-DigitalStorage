@@ -712,13 +712,126 @@ public sealed class BusTickManagerServiceTests
             var batch = logs.Single(line => line.Contains("bus_export_perf"));
             Assert.That(batch, Does.Contain("moved_roots=1 moved_units=1"));
             Assert.That(batch, Does.Contain("mount_ms=").And.Contain("stock_ms=").And.Contain("move_ms="));
+            Assert.That(batch, Does.Contain("expel_ms=").And.Contain("search_ms=").And.Contain("accept_ms=").And.Contain("return_ms=").And.Contain("skipped_roots=0"));
             var frame = logs.Single(line => line.Contains("bus_frame_perf"));
-            Assert.That(frame, Does.Contain("batches=1 slots=1").And.Contain("drain_budget_ms="));
+            Assert.That(frame, Does.Contain("batches=1 slots=1").And.Contain("drain_budget_ms=").And.Contain("item_scans=0 item_scan_ms="));
         }
         else
         {
             Assert.That(logs, Has.None.Contains("bus_export_perf"));
             Assert.That(logs, Has.None.Contains("bus_frame_perf"));
+        }
+    }
+
+    [Test]
+    public void RefusedRoot_StaysInItsCellWhileTheTargetIsUnchanged()
+    {
+        using var refusal = new RefusedExport();
+
+        refusal.StoreUnrelated();
+        refusal.StoreUnrelated();
+
+        Assert.That(refusal.Searches, Is.EqualTo(1));
+        Assert.That(refusal.Export.Results[0].Wait, Is.EqualTo(BusWait.Room));
+        Assert.That(refusal.Export.Results[0].ReasonKey, Is.EqualTo("bus_export_target_full"));
+    }
+
+    [TestCase("removed")]
+    [TestCase("rearranged")]
+    [TestCase("used")]
+    [TestCase("expanded")]
+    [TestCase("full_run")]
+    [TestCase("night")]
+    public void RefusedRoot_IsTriedAgainAfterItsTargetMayHaveRoom(string change)
+    {
+        using var refusal = new RefusedExport();
+        refusal.HasRoom = true;
+
+        switch (change)
+        {
+            case "removed": refusal.Target.Expel(refusal.Blocker); break;
+            case "rearranged": refusal.Blocker.modifiedShape = new GridShape(3, 0); break;
+            case "used": refusal.Blocker.unitCount--; break;
+            case "expanded": refusal.Target.inventoryShape = new GameItemShape { width = 9, height = 9 }; break;
+            case "full_run": refusal.Buses.MarkAll(refusal.Export.Bus); break;
+            case "night": refusal.Buses.OnNightWindow(1); break;
+        }
+        if (change != "night") refusal.StoreUnrelated();
+
+        Assert.That(refusal.Target.childItems, Does.Contain(refusal.Crate));
+    }
+
+    [Test]
+    public void RefusedRoot_DoesNotHoldBackASmallerStackOfTheSameItem()
+    {
+        using var refusal = new RefusedExport(units: 5);
+        refusal.Fits = item => item.unitCount == 2;
+        Assert.That(refusal.Fixture.Roots(refusal.Fixture.DriveCell!), Is.EqualTo(new[] { refusal.Crate }));
+
+        refusal.Crate.unitCount = 2;
+        refusal.StoreUnrelated();
+
+        Assert.That(refusal.Searches, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void TargetThatClosedDuringTheMove_IsNotRememberedAsFull()
+    {
+        using var refusal = new RefusedExport(closeDuringSearch: true);
+        refusal.Target.InsertLocked = false;
+        refusal.HasRoom = true;
+
+        refusal.StoreUnrelated();
+
+        Assert.That(refusal.Target.childItems, Does.Contain(refusal.Crate));
+    }
+
+    private sealed class RefusedExport : IDisposable
+    {
+        private readonly GameItem _terminal;
+        private int _stored;
+
+        internal RefusedExport(int units = 1, bool closeDuringSearch = false)
+        {
+            var targets = CreateTargets();
+            Buses = Create(Fixture, targets);
+            _terminal = Fixture.AddTerminal();
+            Target.Place(Blocker);
+            Target.SlotSearch = item =>
+            {
+                Searches++;
+                if (closeDuringSearch && Searches == 1) Target.InsertLocked = true;
+                return HasRoom || Fits(item) ? new SlotMarker(Target, item, capacity: item.unitCount, shape: new GridShape(5, 5)) : null;
+            };
+            Export = Attach(Buses, targets, Fixture, IOBusDefinition.Export, 20, Target, _terminal, "crate");
+            Crate = Put(_terminal, Fixture, "crate", units: units);
+            Buses.MarkAll(Export.Bus);
+            Buses.OnFrame();
+            Assert.That(Export.Results[0].Wait, Is.EqualTo(BusWait.Room));
+            Assert.That(Searches, Is.EqualTo(1));
+        }
+
+        internal IoPortTransferFixture Fixture { get; } = new();
+        internal BusTickManagerService Buses { get; }
+        internal IOBusPart Export { get; }
+        internal GameGridInventory Target { get; } = new(4, 4);
+        internal GameItem Blocker { get; } = new("blocker") { unitCount = 3 };
+        internal GameItem Crate { get; }
+        internal bool HasRoom { get; set; }
+        internal Func<GameItem, bool> Fits { get; set; } = _ => false;
+        internal int Searches { get; private set; }
+
+        /// <summary>Stores another item, which wakes the export slots of the network.</summary>
+        internal void StoreUnrelated()
+        {
+            Put(_terminal, Fixture, $"other-{_stored++}");
+            Buses.OnFrame();
+        }
+
+        public void Dispose()
+        {
+            Buses.Dispose();
+            Fixture.Dispose();
         }
     }
 

@@ -39,7 +39,7 @@ internal sealed class BusTargetResolver
     /// <summary>Rotates the session token before a save loads or a new game starts.</summary>
     internal void ResetSession() => Registry.ResetSession();
 
-    /// <summary>Forgets per-frame item lookup caches after items move or topology changes.</summary>
+    /// <summary>Allows another search after an event that may bring back missing targets.</summary>
     internal void Invalidate() => Registry.Invalidate();
 
     /// <summary>Registers a newly decoded item tree from native or third-party save restoration.</summary>
@@ -96,6 +96,7 @@ internal sealed class BusTargetResolver
             return false;
         }
 
+        Registry.Items.Register(owner);
         key = id < 0 ? BusTargetKey.Fixture(id, ordinal) : BusTargetKey.Item(id, ordinal);
         return true;
     }
@@ -126,6 +127,7 @@ internal sealed class BusTargetResolver
                     return false;
                 }
 
+                Registry.Items.Register(item);
                 plan = new BusLinkPlan(BusTargetKey.Container(id), BusSlotContent.Fluids, ContainerPath(item), item);
                 return true;
             }
