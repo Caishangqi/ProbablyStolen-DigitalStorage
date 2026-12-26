@@ -1,8 +1,8 @@
-1.5.0-beta.5
+1.5.0-beta.6
 
-Fixes terminal modules not showing their buttons when Shop Assist is also installed. Fluid buses are still being tested, and how they work and their settings may change at any time.
+Fixes constant frame drops in stores with many buses and well-filled storage. Fluid buses are still being tested, and how they work and their settings may change at any time.
 
-- Shop Assist's machine auto-assembly adds a button to the module bay, which stopped the terminal from recognizing installed modules. The stacking icon and view buttons were missing from the left rail. They now show up with auto-assembly left on.
-- You don't need to reinstall your modules. Update the mod and open the terminal.
-- Storage cells now find their modules and component the same way, so they can still be read when another mod changes those panels.
-- If a terminal still can't find its module bay, the game log now says so. If that happens to you, please send us your log.
+- Buses used to search the whole store for their linked machines every time they ran, which got slower the more your cells held. They now remember each machine and search again only when one is missing.
+- When a target was full, an export bus kept taking the same item out and putting it back. The item now stays in its cell until something in the target changes.
+- If a machine only switches recipes and its contents stay the same, an export bus may not retry right away. Opening the bus window makes it retry, and it also retries every night.
+- Export buses can still stutter when they move a lot of items. If that happens to you, please set the log level to verbose and send us your log.
