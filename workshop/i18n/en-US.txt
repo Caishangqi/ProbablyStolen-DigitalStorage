@@ -1,105 +1,91 @@
-[h1]Digital Storage[/h1]
+[img]https://images.steamusercontent.com/ugc/13339864804949824227/3314C41C8C41B553FC081D271480A0ADEF7681DC/[/img]
 
-Load drives with storage cells. Use a network terminal to find, store, or retrieve items.
+Load storage cells into a drive, then use a terminal to search, store and take out anything in the network.
+The design draws on [url=https://github.com/AppliedEnergistics/Applied-Energistics-2]Applied Energistics 2[/url] and follows Probably Stolen's own item, machine and inventory rules.
 
-The storage design draws on [url=https://github.com/AppliedEnergistics/Applied-Energistics-2]Applied Energistics 2[/url] and follows Probably Stolen's inventory rules.
+[img]https://images.steamusercontent.com/ugc/15560830045239343281/51285D77325888FA8AFABC2C2882A93BB5A890B8/[/img]
+[img]https://images.steamusercontent.com/ugc/17106469021572823473/092EC5E99FD224484455EA6AD4FF51102D68B845/[/img]
+Digital Storage Basics comes with a manual that covers every feature in detail.
+The Data Scientist visits on the same day as the retired farmer, sells storage gear and buys loose components at a discount.
 
-[h2]Getting started with Wild[/h2]
-Digital Storage Basics gives you a powered controller, a drive, a terminal, and a storage cell. The Data Scientist visits on the same day as the retired farmer, sells storage gear, and buys loose components at a discount.
+[img]https://images.steamusercontent.com/ugc/15929718390101373694/61D7940E0B30D2DF5D3A3DBC66FA4748596F7848/[/img]
+[img]https://images.steamusercontent.com/ugc/13432060634479881534/E5832196FCE584E6FC18D1DECC2FAF10974660CC/[/img]
+Hover over a machine to see the network's status. A network without enough power goes offline until you restore it. You can change each machine's nightly power use in the mod settings.
 
-Advanced Data Management gives you a Cell Workbench, a Category Terminal Module, and modules for stack display, type limits, and equal distribution. The Data Scientist and Dr. Jackson also sell the category module. Later upgrades unlock larger components.
-
-Expert Data Management gives you an IO Port. Both merchants then try to stock IO Ports and components.
-
-Logistics Basics gives you an Import Bus, an Export Bus, and a Slot Expansion Module. The Data Scientist tries to stock all three, including the Export Bus if you already bought the upgrade.
-
-[h2]Machines and setup[/h2]
+[img]https://images.steamusercontent.com/ugc/12445666037374762192/BA9FB808045E6AB27195453BC50060CB1018D16E/[/img]
+[img]https://images.steamusercontent.com/ugc/17815675324603622744/48A93BB06464EDCDFD801FC9725C5040AE828D92/[/img]
 [list]
-[*]Controller: one per network. Put a battery in its power slot.
-[*]Drive: holds storage cells.
-[*]Terminal: searches, sorts, stores, and retrieves network items.
-[*]Cell Workbench: configures partitions and cell modules. It needs no power or network connection.
-[*]Import Bus: moves items from linked inventories into the network.
-[*]Export Bus: restocks linked inventories from the network.
+[*]Deposits start with the highest-priority drive, withdrawals with the lowest
+[*]At equal priority, cells whose whitelist matches the item go first
+[*]Both item size and the number of types use up capacity. Hover over a cell to see how full it is
+[*]Before taking a component out, empty the cell and remove its modules and rules
 [/list]
 
-Put a component in an Item Cell Housing to make a cell of the same tier. Load it into a drive, then connect the drive and terminal to a powered controller. The workbench takes usable, assembled cells you own. A cell in the workbench is off the network.
-
-[h2]Import and Export Buses[/h2]
-Attach a bus to a powered network. Double-click the bus, then a connection slot. Drag the target button onto a shop inventory or open container. You cannot link the front counter or grids inside Digital Storage machines. Slot Expansion Modules add links. Remove them before destroying a bus.
-
-The Import Bus takes items from the linked inventory. Set a whitelist or blacklist and how many of each item to leave. An empty list takes anything the network can store.
-
-The Export Bus restocks from the network. A whitelist is required; an empty list sends nothing. Set how much to keep in the network and choose Default, Round Robin, or Random. It can top up stacks; empty slots take whole stacks.
-
-Hover over a slot to show its target. Use the overview to clear links and check transfers. Linking both kinds of bus to the same inventory on one network can move items back and forth.
-
-[h2]IO Port[/h2]
-Connect the IO Port to a powered network and load cells on the left. Choose a direction and when to eject (empty, full, or work complete). Take processed cells from the right. Active jobs stop at night and resume in the morning. Transfers use network power and follow the destination's partition and capacity limits. Remove cells and modules before destroying the port.
-
-[h2]Storage cells[/h2]
-Cells and components come in five tiers. Capacity covers item types and the combined bounding area of items, rounded up. Cells group items by size on locked pages and recycle empty pages. Hover to see capacity, partitions, and modules. Empty a cell and remove its rules and modules before taking out the component.
-
-[h2]Cell modules[/h2]
-Use the workbench's Modules panel. Equal Distribution Modules divide space using the partition rule limit. Type Limit Modules let a cell hold more types and change their overhead. If removing one would put a cell over its limit, take items out first.
-
-Native expansion kits work with supported cell tiers. A component must support its housing's expansion level.
-
-[h2]Partition rules[/h2]
-At the workbench, open Configure Partition and drag an item onto the grid to make a rule. The sample item stays where it is.
-
-New cells use a whitelist to accept matches. Switch to a blacklist to reject matches. An empty list accepts every item in either mode.
-
-Double-click a rule to edit its item, types, legality, stolen status, heat, or visible features. An item must meet all conditions in any one rule. A type condition accepts any of its selected types. Edits affect future deposits only.
-
-Move, swap, copy, or delete rules. Order does not affect matching or priority. Lowering the limit keeps existing rules but blocks additions until there is room. Valid edits save automatically. Back closes the menu, returns to the overview, or closes the editor.
-
-[h2]Networks and priority[/h2]
-Machines connect along shared edges in the same inventory grid. Restore power to bring an offline network back online. Split networks with conflicting controllers. Adjust each machine's nightly power use in mod settings.
-
-Deposits start with higher-priority drives; withdrawals start with lower-priority drives. At equal priority, cells whose whitelist matches an item get first chance to store it.
-
-[h2]Finding items[/h2]
-Search part of a name or description, or use a prefix:
+[img]https://images.steamusercontent.com/ugc/17210189620105471319/9AE71C236954D688886589FAF6131FD51FD3D474/[/img]
+[img]https://images.steamusercontent.com/ugc/13801174430613515391/A8BAE2CD6FF50E2BE8DCD16614D6002841C660E9/[/img]
+[table]
+[tr][th]Search　　　　　　　　　　　　　　[/th][th]What it does　　　　　　　　　　　　　　　　　　　　　　　　　　　　　[/th][/tr]
+[tr][td][b]#[/b] [b]@[/b] [b]$[/b][/td][td]Tags, item types, descriptions[/td][/tr]
+[tr][td][b]&[/b][/td][td]Item IDs, once enabled in settings[/td][/tr]
+[tr][td]space / [b]|[/b] / [b]-[/b][/td][td]Match all / match either / exclude[/td][/tr]
+[/table]
 [list]
-[*][b]#[/b] enabled tags. If a tag shares its name with an item type, the search also includes that type's translated name.
-[*][b]@[/b] item types and their translations.
-[*][b]$[/b] descriptions and lore.
-[*][b]&[/b] item IDs; enable identifier search in settings first.
+[*]Left-click takes one item, right-click takes half, and Shift + left-click takes all. A stack counts as one item
+[*]Drag items out of the terminal to take them, or into it to store them
+[*]While dragging, scroll to add or remove one, or right-click to halve
+[/list]
+[img]https://images.steamusercontent.com/ugc/15252953956835272451/1379331723853612990BBECD6797ABF697E8E196/[/img]
+Put a Category Terminal Module in the terminal's module bay to unlock this view. The terminal remembers which view you used last.
+
+[img]https://images.steamusercontent.com/ugc/18102954531734154343/3C64007BE5A8E46AFA72E7E5F7B9C6C933289106/[/img]
+[img]https://images.steamusercontent.com/ugc/16399653774019744540/1312D0CAABFC20231EA4F1FAFD247036AF3A363F/[/img]
+Place a cell in the Cell Workbench, open Configure Partition and drag in a sample to make a rule. The sample stays where it is.
+[img]https://images.steamusercontent.com/ugc/10817983252415329341/E0D0B9DC3951D866094D87C1494F7DF77EFDAF03/[/img]
+[list]
+[*]Tick any of the sample's attributes or tags to add them as conditions
+[*]With several rules, an item only has to match one
+[*]Cells start with a whitelist; you can switch to a blacklist. An empty list accepts everything
+[*]Changes only affect items you store afterwards
 [/list]
 
-Spaces require all terms, [b]|[/b] matches either group, and [b]-[/b] excludes a term. Double quotes keep phrases together. No matches turn the search box red. Change search scope and colors in settings.
+[img]https://images.steamusercontent.com/ugc/13604797892885628194/D83D2D81707AA8779BF554F677B28491A1F80207/[/img]
+[img]https://images.steamusercontent.com/ugc/16027559238148522821/19268D7E191B7588594CDDEEF4C4A05CD6CA688B/[/img]
+If removing a Type Limit Module would put a cell over its limit, take some items out first.
 
-Pinyin search accepts full spelling, initials, prefixes, and mixed Chinese-English input: [b]cailiao[/b], [b]cl[/b], [b]cai料[/b]. Configure keyboard layouts and fuzzy pinyin. Auto enables it only in Chinese.
+[img]https://images.steamusercontent.com/ugc/12919977232729506545/B03410126449DC1B057A99F436BD539CDA41671F/[/img]
+[img]https://images.steamusercontent.com/ugc/15226732150444582544/00473E560B868A69145567E394D5454BFEF0DCB9/[/img]
+Install a Stack Display Module in the terminal, then choose which attributes to ignore. Each terminal keeps its own rules.
 
-[h2]Terminal controls[/h2]
+[img]https://images.steamusercontent.com/ugc/11130562564929578984/2C243554A49A21221340867D7FA894480CCC0E5F/[/img]
+[img]https://images.steamusercontent.com/ugc/17000377084693891669/2B9FEB191F4995F39D4F314464557B6A5ED0B6BA/[/img]
+[olist]
+[*]Double-click the bus, then a connection slot
+[*]Drag the target button onto the grid you want to link. The front counter and grids inside Digital Storage machines can't be linked
+[*]Give each slot its own list and set how much to keep
+[/olist]
+With an empty list, an Import Bus takes everything the network can store and an Export Bus sends nothing. Export Buses have Default, Round Robin and Random modes, and only put whole stacks into empty slots.
+If an Import Bus and an Export Bus on one network link to the same place, items can move back and forth. Take the modules out before destroying a bus.
+
+[img]https://images.steamusercontent.com/ugc/17180779202053269219/DC9E7F080414DDDA4BC6DDE1640C79802155CF38/[/img]
+[img]https://images.steamusercontent.com/ugc/16835212664231717553/25A8C943C28107DCEE7E1C6D6918496C0C8245E0/[/img]
+You can set cells to eject when they're empty, when they're full or when the job is done. Transfers use network power and follow the target cell's partition and capacity limits. Take out all cells and modules before destroying an IO Port.
+
+[img]https://images.steamusercontent.com/ugc/12719272225153321829/B59396B8DDA4A583D5312241A8B49C2ED92A4FA3/[/img]
+[img]https://images.steamusercontent.com/ugc/9632611270843907614/F824149F9143D03A62B09527F586C774625542B2/[/img]
+Mixed liquids can't be separated again. Set up rules first if you want to keep them apart.
+[img]https://images.steamusercontent.com/ugc/16335261153825572837/63491EDEC586AE8518BBD7CF19A8856BF8C16492/[/img]
+If you don't see liquids in the terminal, open Shown types on the left and tick Fluids. Wine bottles, droppers and pipettes don't work with the terminal.
+[img]https://images.steamusercontent.com/ugc/17717068285082904361/48F0BEB7556FB634F62430F75A64E712689A3366/[/img]
+A liquid must meet every condition. Percentages are measured in the liquid you pour, not in what the bucket already holds.
+[img]https://images.steamusercontent.com/ugc/17294525751538722828/4525AE31F805C166C95F3AFBB74E419188681453/[/img]
+Drag a bus's target button onto a liquid container to link it. Without rules, an Import Bus takes every liquid and an Export Bus sends none.
+
+[img]https://images.steamusercontent.com/ugc/10657195329991375611/F5D5B3F8B622A4127BD9615BB99542238EDF97D1/[/img]
+With the optional Probably Industrial integration, an Import Bus or a terminal can bring in supported stock.
 [list]
-[*]Sort or resize with the toolbar. Scroll to browse; hover for tooltips.
-[*]Left-click takes one item, right-click takes half the slot (rounded up), and Shift-click takes all. A stack counts as one item.
-[*]Dragging starts with one item. Hold Shift at the start to take all. During a drag, scroll to adjust by one or right-click to halve the amount (rounded up).
-[*]Drop items onto the grid or a displayed item to store them. Unstored items stay in place.
-[*]An offline network or a cell's capacity, type, size, or partition limits can block deposits.
-[/list]
-
-[h2]Stack Display Module[/h2]
-Install it in the terminal's module bay. Box-select two or more slots with the same item ID, then use Actions on the right to add configurable differences as Ignore rules. Hover over a selected slot to see what keeps the groups apart.
-
-Open Stack Display Rules to find items and toggle rules. Set attributes to Match or Ignore and click Apply. Rules are saved per terminal and affect display grouping only.
-
-[h2]Category Terminal Module[/h2]
-Install it in the terminal's module bay and switch views on the left toolbar. Select game item types or your own categories to filter the grid. Items in any selected category appear, and search works within those results.
-
-In Edit categories, set a name, color, and rule cards. Drop an item into the editor as a sample without moving it. Items matching any card belong to that category. Removing the module leaves your categories saved on the terminal.
-
-[h2]Mod compatibility[/h2]
-The optional Probably Industrial integration imports supported stock through an Import Bus or a terminal. [url=steamcommunity.com/workshop/filedetails/discussion/3836902912/573806979786739121/]Compatibility notes and list[/url]
-
-[h2]Future updates[/h2]
-[url=steamcommunity.com/workshop/filedetails/discussion/3836902912/573807613531289887/] Roadmap and content list [/url]
-
-[h2]Issues and feedback[/h2]
-[list]
+[*][url=https://steamcommunity.com/workshop/filedetails/discussion/3836902912/573806979786739121/]Mod compatibility notes and list[/url]
+[*][url=https://steamcommunity.com/workshop/filedetails/discussion/3836902912/573807613531289887/]Roadmap and content list[/url]
+[*]Report problems in the [url=https://steamcommunity.com/sharedfiles/filedetails/discussions/3836902912]Workshop discussions[/url]
 [*]QQ group: [b]1058183851[/b]
-[*]Discord: [url=discord.com/users/627314822609895455]link[/url]
-[*]Visit the [url=steamcommunity.com/sharedfiles/filedetails/discussions/3836902912]Workshop discussions[/url].
+[*][url=https://discord.com/users/627314822609895455]Discord[/url]
 [/list]

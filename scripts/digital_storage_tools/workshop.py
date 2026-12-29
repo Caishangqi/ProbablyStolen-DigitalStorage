@@ -302,8 +302,8 @@ def _validate_preview(path: Path) -> None:
         raise WorkshopValidationError(f"Workshop preview does not exist: {path}")
     if path.stat().st_size == 0 or path.stat().st_size > MAX_PREVIEW_BYTES:
         raise WorkshopValidationError("Workshop preview must be non-empty and no larger than 1 MiB.")
-    if path.suffix.casefold() not in {".png", ".jpg", ".jpeg"}:
-        raise WorkshopValidationError("Workshop preview must be a PNG or JPEG file.")
+    if path.suffix.casefold() not in {".png", ".jpg", ".jpeg", ".gif"}:
+        raise WorkshopValidationError("Workshop preview must be a PNG, JPEG, or GIF file.")
     try:
         from PIL import Image
 

@@ -662,6 +662,22 @@ Second line.</Description>
             workshop.publish_workshop(self.settings, runner=runner)
         runner.assert_not_called()
 
+    def test_animated_gif_preview_is_accepted(self) -> None:
+        from PIL import Image
+
+        preview = self.root / "preview.gif"
+        Image.new("RGB", (64, 64), "white").save(
+            preview, save_all=True, append_images=[Image.new("RGB", (64, 64), "black")], loop=0)
+
+        workshop._validate_preview(preview)
+
+    def test_unsupported_preview_type_is_rejected(self) -> None:
+        preview = self.root / "preview.webp"
+        preview.write_bytes(b"x")
+
+        with self.assertRaisesRegex(workshop.WorkshopValidationError, "PNG, JPEG, or GIF"):
+            workshop._validate_preview(preview)
+
     def test_invalid_preview_is_rejected_before_steamcmd(self) -> None:
         self.preview_path.write_bytes(b"x" * (workshop.MAX_PREVIEW_BYTES + 1))
         runner = Mock()
