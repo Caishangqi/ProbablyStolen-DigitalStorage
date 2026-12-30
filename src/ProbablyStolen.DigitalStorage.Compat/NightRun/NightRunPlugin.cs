@@ -9,14 +9,14 @@ namespace ProbablyStolen.DigitalStorage.Compat.NightRun;
 
 /// <summary>Integrates NightRun's item returns and ground-loss rules with digital storage.</summary>
 [IntegrationPlugin]
-public sealed class NightRunPlugin : IntegrationPlugin, IIntegrationVersionPolicy
+public sealed class NightRunPlugin : IntegrationPlugin
 {
     internal const string ModId = "nightrun";
-    private const string PreviousVersion = "0.1.8.1";
-    private const string AuditedVersion = "0.2.2.3";
     private IIntegrationOption<bool>? _protect;
     private IIntegrationLog? _log;
     private Action<GameItem>? _forget;
+    private Action<GameItem>? _remember;
+    private Func<bool>? _shelfIsOpen;
 
     /// <inheritdoc />
     public override string PluginUid => "digital_storage:nightrun";
@@ -25,7 +25,7 @@ public sealed class NightRunPlugin : IntegrationPlugin, IIntegrationVersionPolic
     public override string RequiredModId => ModId;
 
     /// <inheritdoc />
-    public override IReadOnlyCollection<string> VerifiedVersions => Array.Empty<string>();
+    public override IReadOnlyCollection<string> VerifiedVersions { get; } = Array.AsReadOnly(new[] { "0.3.10.2" });
 
     /// <inheritdoc />
     public override string SettingSectionKey => "integration_nightrun_section";
@@ -36,11 +36,6 @@ public sealed class NightRunPlugin : IntegrationPlugin, IIntegrationVersionPolic
     /// <inheritdoc />
     public override string SettingTooltipKey => "integration_nightrun_tooltip";
 
-    bool IIntegrationVersionPolicy.SupportsVersion(string version) => true;
-
-    /// <inheritdoc />
-    public override bool CanEnableByDefault() => true;
-
     /// <inheritdoc />
     public override void RegisterSettings(IIntegrationConfig config) =>
         _protect = config.DefineBool("protect_stored_items_from_ground_loss", true,
@@ -49,41 +44,30 @@ public sealed class NightRunPlugin : IntegrationPlugin, IIntegrationVersionPolic
     /// <inheritdoc />
     public override void Register(IIntegrationRegistration registration)
     {
-        if (registration.DetectedModVersion is not (PreviousVersion or AuditedVersion))
-            registration.Log.Warning("nightrun_version_unverified", "This NightRun version has not been checked. Probing its return and ground-loss bindings.");
-
         var targets = NightRunTargets.Resolve(Read, out var failure);
         if (targets == null)
         {
-            if (registration is IPatchBindingRegistration binding) binding.FailBinding(failure);
-            else registration.Fail(failure);
+            registration.Fail(failure);
             return;
         }
-        var forget = (Action<GameItem>)targets.Forget.CreateDelegate(typeof(Action<GameItem>));
-        var kind = targets.SendToStore.ReturnType;
-        var fallback = targets.SendToStore.CreateDelegate(typeof(NightRunPatches.SendToStoreCall<>).MakeGenericType(kind));
-        var noteName = targets.NoteName.CreateDelegate(typeof(NightRunPatches.NoteNameCall<>).MakeGenericType(kind));
-        NightRunPatches.SendToStore = fallback;
-        NightRunPatches.NoteName = noteName;
-        NightRunPatches.Lost = targets.Lost;
-        _forget = forget;
+        _forget = (Action<GameItem>)targets.Forget.CreateDelegate(typeof(Action<GameItem>));
+        _remember = (Action<GameItem>)targets.Remember.CreateDelegate(typeof(Action<GameItem>));
+        _shelfIsOpen = (Func<bool>)targets.ShelfIsOpen.CreateDelegate(typeof(Func<bool>));
         _log = registration.Log;
 
-        registration.Patch(targets.InMain, postfix: AccessTools.Method(typeof(NightRunPatches), nameof(NightRunPatches.InMainPostfix)));
-        registration.Patch(targets.Remember, postfix: AccessTools.Method(typeof(NightRunPatches), nameof(NightRunPatches.RememberPostfix)));
-        registration.Patch(targets.Forget, postfix: AccessTools.Method(typeof(NightRunPatches), nameof(NightRunPatches.ForgetPostfix)));
-        var clear = AccessTools.Method(typeof(NightRunPatches), nameof(NightRunPatches.ClearPostfix));
-        registration.Patch(targets.EndTrip, postfix: clear);
-        registration.Patch(targets.Clear, postfix: clear);
-        registration.Patch(targets.TryOrigin, prefix: AccessTools.Method(typeof(NightRunPatches), nameof(NightRunPatches.TryOriginPrefix)),
-            transpiler: AccessTools.Method(typeof(NightRunPatches), nameof(NightRunPatches.GuardOriginAccept)));
-        registration.Patch(targets.TryPlaceAt, prefix: AccessTools.Method(typeof(NightRunPatches), nameof(NightRunPatches.TryPlaceAtPrefix)));
-        registration.Patch(targets.Restore, transpiler: AccessTools.Method(typeof(NightRunPatches), nameof(NightRunPatches.GuardRestoreFallback)),
-            finalizer: AccessTools.Method(typeof(NightRunPatches), nameof(NightRunPatches.RestoreFinalizer)));
-        var guardFallback = AccessTools.Method(typeof(NightRunPatches), nameof(NightRunPatches.GuardMoveFallback));
-        registration.Patch(targets.Sweep, transpiler: guardFallback);
-        registration.Patch(targets.ReturnStrays, transpiler: guardFallback);
-        registration.Patch(targets.InContainerGrid, prefix: AccessTools.Method(typeof(NightRunPatches), nameof(NightRunPatches.InContainerGridPrefix)));
+        registration.Patch(targets.InMain, postfix: Patch(nameof(NightRunPatches.InMainPostfix)));
+        registration.Patch(targets.Remember, postfix: Patch(nameof(NightRunPatches.RememberPostfix)));
+        registration.Patch(targets.Forget, postfix: Patch(nameof(NightRunPatches.ForgetPostfix)));
+        registration.Patch(targets.EndTrip, postfix: Patch(nameof(NightRunPatches.ClearPostfix)));
+        registration.Patch(targets.Clear, postfix: Patch(nameof(NightRunPatches.ClearPostfix)));
+        registration.Patch(targets.TryOrigin, prefix: Patch(nameof(NightRunPatches.TryOriginPrefix)));
+        registration.Patch(targets.NativeOrigin, transpiler: Patch(nameof(NightRunPatches.GuardOriginAccept)));
+        registration.Patch(targets.TryPlaceAt, prefix: Patch(nameof(NightRunPatches.TryPlaceAtPrefix)));
+        registration.Patch(targets.Send, prefix: Patch(nameof(NightRunPatches.SendPrefix)));
+        registration.Patch(targets.TrySpot, prefix: Patch(nameof(NightRunPatches.TrySpotPrefix)));
+        registration.Patch(targets.Note, prefix: Patch(nameof(NightRunPatches.NotePrefix)));
+        registration.Patch(targets.Restore, transpiler: Patch(nameof(NightRunPatches.GuardRestoreFallback)));
+        registration.Patch(targets.InContainerGrid, prefix: Patch(nameof(NightRunPatches.InContainerGridPrefix)));
     }
 
     /// <inheritdoc />
@@ -94,6 +78,8 @@ public sealed class NightRunPlugin : IntegrationPlugin, IIntegrationVersionPolic
         NightRunPatches.Returns = new NightRunReturns(runtime, _log);
         NightRunPatches.ProtectFromGroundLoss = () => _protect?.Value ?? true;
         NightRunPatches.ForgetNativeOrigin = _forget;
+        NightRunPatches.RememberNativeOrigin = _remember;
+        NightRunPatches.ShelfIsOpen = _shelfIsOpen;
     }
 
     /// <inheritdoc />
@@ -103,7 +89,12 @@ public sealed class NightRunPlugin : IntegrationPlugin, IIntegrationVersionPolic
         NightRunPatches.Returns = null;
         NightRunPatches.ProtectFromGroundLoss = null;
         NightRunPatches.ForgetNativeOrigin = null;
+        NightRunPatches.RememberNativeOrigin = null;
+        NightRunPatches.ShelfIsOpen = null;
+        NightRunPatches.SendPrefix();
     }
+
+    private static MethodInfo Patch(string name) => AccessTools.Method(typeof(NightRunPatches), name);
 
     private static IReadOnlyList<CodeInstruction> Read(MethodBase method) => PatchProcessor.GetOriginalInstructions(method);
 }

@@ -10,6 +10,7 @@ internal sealed class GameItemShape
     internal int globalWidth => width;
     internal int globalHeight => height;
     internal byte GetLocal(int x, int y) => 1;
+    internal GameItemShape Clone() => new() { width = width, height = height };
 }
 
 internal static class ModHook
@@ -208,6 +209,11 @@ public class GameItem : GraphNodeStorage
     internal long NegotiatedValue { get; set; }
     internal long unitValue { get; set; }
     internal long unitBaseValue { get; set; }
+    internal long lateUnitValue { get; set; }
+    internal long backupUnitValue { get; set; }
+    internal string customText = string.Empty;
+    internal bool useSpriteFromMod;
+    internal void SetSprite(string atlas, string path) => (spriteAtlasPath, spritePath) = (atlas, path);
     internal long GetNegociatedValue() => NegotiatedValue;
     internal bool MayStack(GameItem other) => mayStackItemFunc?.Invoke(this, other) == true && other.mayStackItemFunc?.Invoke(this, other) == true;
     internal int MaxNumAdd() => maxSlotAmountItemFunc?.Invoke(this, this, 999) ?? 0;
@@ -233,9 +239,47 @@ public class GameItem : GraphNodeStorage
 public class ItemFeature
 {
     internal ItemFeature(string id) => identifier = id;
+    public ItemFeature() : this(string.Empty) { }
 
     public string identifier;
     public int parentItemUniqueId;
+    public string category = string.Empty;
+    public int featureType;
+    public int valueStage;
+    public bool isExposing;
+    public ItemCondition? fakeCondition;
+    public ItemCondition? realCondition;
+    public bool useCondition;
+    public bool isExposable = true;
+    public bool isPublicHidden;
+    public int customIntValue1;
+    public bool isDisabled;
+    public bool isFeatureMatch;
+#pragma warning disable CS0169, CS0414 // Production copies these through reflection, as the game keeps them private.
+    private string? publicDisplay;
+    private string? actualDisplay;
+    private string? removedByTool;
+    private int valueModifier;
+    private bool initiallyShown = true;
+    private bool isFeatureExposed;
+    private bool isFeatureDiscovered;
+    private bool usePreExposeValue;
+    private int preExposeValueModifier;
+#pragma warning restore CS0169, CS0414
+}
+
+public sealed class ItemCondition
+{
+    public string? display;
+    public string? identifier;
+    public int modValue;
+    public int modValueDisplay;
+    public bool isTransformative;
+    public string? category;
+    public bool hiddenAsPublic;
+    public int customValue;
+    public string? onActivateActionId;
+    public int compareValue;
 }
 
 /// <summary>Stands in for the native graph node base type.</summary>
@@ -285,6 +329,7 @@ public class GameInventory : PixelElement
     internal Action<GameItem, GameInventory, SlotMarker?>? onSlotAddItemEndFunc;
     internal Action<GameItem, GameInventory, SlotMarker?>? onSlotRemoveItemEndFunc;
     internal Action<GameItem, GameInventory, SlotMarker?>? onSlotChangeAmountItemFunc;
+    internal SlotMarker GetIncompleteItemInventorySlot(GameItem item) => new(this, item);
     internal Action<GameItem, GameInventory, object?>? onSlotAddItemFunc = null;
     internal Action<GameItem>? BeforeExpel = null;
     internal Action<GameItem>? AfterExpel = null;

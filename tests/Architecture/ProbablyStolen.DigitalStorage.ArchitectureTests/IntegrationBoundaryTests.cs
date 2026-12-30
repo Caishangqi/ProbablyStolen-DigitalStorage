@@ -29,6 +29,7 @@ public sealed class IntegrationBoundaryTests
         ("taotie.probably_industrial", "ProbablyIndustrial.", "ProbablyIndustrial"),
         ("brewing_expansion", "BrewingExpansion.", "BrewingExpansion"),
         ("agri_expansion", "AgriExpansion.", "AgriExpansion"),
+        ("automation_core", "AutomationCore.", "AutomationCore"),
         ("sdjybn.biggermodulespace", "BiggerModuleSpace.", "BiggerModuleSpace")
     };
 

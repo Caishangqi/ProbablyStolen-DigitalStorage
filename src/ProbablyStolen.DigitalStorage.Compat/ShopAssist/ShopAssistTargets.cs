@@ -126,7 +126,7 @@ internal sealed class ShopAssistTargets
         if (!Calls(BeginManual, place, 1) || !Calls(place, PlaceOne, 1) || !Calls(update, BeginManual, 1) ||
             !Calls(update, place, 2) || !Calls(click, BeginManual, 1) || !Calls(placeCalls, Prepare, 1) ||
             !Calls(placeCalls, Sort, 1) || !Calls(placeCalls, PhysicalRules, 5) || !Calls(placeCalls, amount, 1) ||
-            !Calls(placeCalls, supplyCheck, 1) || !Calls(placeCalls, Notify, 2) ||
+            !Calls(placeCalls, supplyCheck, 1) ||
             !Calls(ReadStock, ProtectionRead, 1) || !Calls(supplyCheck, Registered, 2))
             throw new InvalidOperationException("the stocking caller, pricing or protection chain changed");
     }

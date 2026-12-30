@@ -57,15 +57,13 @@ internal interface IIntegrationSettings
 {
     /// <summary>
     /// Registers the plugin's header and switch, below every section defined before, and returns the switch reader and
-    /// the config the plugin defines its own options with.
+    /// the config the plugin defines its own options with. The switch is on by default and shared by all versions of
+    /// the required mod.
     /// </summary>
     /// <param name="plugin">The plugin.</param>
-    /// <param name="modVersion">The detected version of the required mod.</param>
-    /// <param name="sharedSwitch">Whether the plugin shares this settings key across eligible versions.</param>
-    /// <param name="defaultEnabled">The switch value if the player has no saved value for that key.</param>
     /// <param name="status">A localization key describing the plugin's state for the tooltip, or null.</param>
     (Func<bool> Switch, IIntegrationConfig Config, Action<bool, string?> SetUiState) Define(
-        IIntegrationPlugin plugin, string modVersion, bool sharedSwitch, bool defaultEnabled, Func<string?> status);
+        IIntegrationPlugin plugin, Func<string?> status);
 }
 
 /// <summary>One requested Harmony patch.</summary>

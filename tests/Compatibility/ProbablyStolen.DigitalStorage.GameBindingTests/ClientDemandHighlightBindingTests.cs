@@ -12,25 +12,15 @@ namespace ProbablyStolen.DigitalStorage.GameBindingTests;
 [TestFixture]
 internal sealed class ClientDemandHighlightBindingTests
 {
-    [TestCase("1.3.8", true)]
-    [TestCase("1.3.9", false)]
-    [TestCase("1.3.14", true)]
-    [TestCase("1.4.0", true)]
-    [TestCase("2.0.0", true)]
-    [TestCase("1.3.14-preview", true)]
-    [TestCase("", true)]
-    public void TerminalHighlight_RegistersWithAnAdvisoryForUnverifiedVersions(string version, bool warn)
+    [Test]
+    public void TerminalHighlight_FindsEveryNativeTarget()
     {
         var plugin = new ClientDemandHighlightPlugin();
-        var policy = typeof(IntegrationPlugin).Assembly.GetType(
-            "ProbablyStolen.DigitalStorage.Api.Integration.IIntegrationVersionPolicy", throwOnError: true)!;
-        var registration = new LookupOnlyRegistration(version);
+        var registration = new LookupOnlyRegistration("1.3.9");
 
-        Assert.That(policy.IsInstanceOfType(plugin), Is.True);
-        Assert.That(policy.GetMethod("SupportsVersion")!.Invoke(plugin, new object[] { version }), Is.True);
         plugin.Register(registration);
 
-        Assert.That(registration.Warnings, Is.EqualTo(warn ? new[] { "client_demand_version_unverified" } : Array.Empty<string>()));
+        Assert.That(registration.Warnings, Is.Empty);
         Assert.That(registration.Failures, Is.Empty);
         Assert.That(registration.Targets, Has.Count.EqualTo(18));
         Assert.That(registration.Targets.Distinct().Count(), Is.EqualTo(18));

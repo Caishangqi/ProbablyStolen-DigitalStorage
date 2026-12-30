@@ -38,9 +38,6 @@ public sealed class ProficiencySystemPlugin : IntegrationPlugin
     public override string SettingTooltipKey => "integration_proficiency_tooltip";
 
     /// <inheritdoc />
-    public override bool CanEnableByDefault() => true;
-
-    /// <inheritdoc />
     public override void RegisterContent(IContentRegistrationBatch batch)
     {
         var features = DeferredRegister<VolatileItemFeature>.Create(batch.Registries,

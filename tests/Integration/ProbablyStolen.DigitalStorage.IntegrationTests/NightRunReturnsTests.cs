@@ -2,7 +2,6 @@ using ProbablyStolen.DigitalStorage.Api.Networking.Energy;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection.Emit;
 using HarmonyLib;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Api;
@@ -65,9 +64,9 @@ internal sealed class NightRunReturnsTests
         NightRunPatches.Returns = null;
         NightRunPatches.ForgetNativeOrigin = null;
         NightRunPatches.ProtectFromGroundLoss = null;
-        NightRunPatches.SendToStore = null;
-        NightRunPatches.NoteName = null;
-        NightRunPatches.Lost = null;
+        NightRunPatches.RememberNativeOrigin = null;
+        NightRunPatches.ShelfIsOpen = null;
+        NightRunPatches.SendPrefix();
     }
 
     [Test]
@@ -141,8 +140,7 @@ internal sealed class NightRunReturnsTests
         }
         Assert.That(_returns.TryReturn(root, out _), Is.EqualTo(OriginResult.Fallback));
         Assert.That(_network.InsertCount, Is.Zero);
-        ConfigureFallback();
-        Assert.That(NightRunPatches.GuardedSendToStore<TestKind>(root, _ => false, true, out _), Is.EqualTo(TestKind.Store));
+        Assert.That(SendAfterFailedOrigin(root), Is.EqualTo(new SendOutcome(TriesStore: true, Notes: true, MovesToGround: true)));
     }
 
     [Test]
@@ -189,9 +187,7 @@ internal sealed class NightRunReturnsTests
         Assert.That(_returns.IsHeld(root), Is.False);
         Assert.That(_network.InsertCount, Is.EqualTo(1));
         Assert.That(root.parentInventory, Is.SameAs(_carried));
-        ConfigureFallback();
-        Assert.That(NightRunPatches.GuardedSendToStore<TestKind>(root, _ => false, false, out var where), Is.EqualTo(TestKind.Store));
-        Assert.That(where, Is.EqualTo("ordinary"));
+        Assert.That(SendAfterFailedOrigin(root), Is.EqualTo(new SendOutcome(TriesStore: true, Notes: true, MovesToGround: true)));
     }
 
     [TestCase(StorageStatus.Done, 2, false)]
@@ -207,24 +203,49 @@ internal sealed class NightRunReturnsTests
             if (detach) _carried.Expel(item);
             return new StorageResult(units, status);
         };
-        ConfigureFallback();
         Assert.That(_returns.TryReturn(root, out var where), Is.EqualTo(OriginResult.Stop));
         Assert.That(where, Is.Null);
         Assert.That(_log.Warnings, Does.Contain("nightrun_return_uncertain"));
         Assert.That(_returns.TryReturn(root, out _), Is.EqualTo(OriginResult.Stop));
-        Assert.That(NightRunPatches.GuardedSendToStore<TestKind>(root, _ => false, true, out var suppressed), Is.EqualTo(TestKind.Lost));
-        var notes = new List<string>();
-        NightRunPatches.NoteName = (NightRunPatches.NoteNameCall<TestKind>)((name, _, _) => notes.Add(name));
-        NightRunPatches.GuardedNoteName("uncertain", TestKind.Lost, suppressed);
-        NightRunPatches.GuardedNoteName("ordinary", TestKind.Lost, null);
-        Assert.That(notes, Is.EqualTo(new[] { "ordinary" }));
-        var stopped = Assert.Catch((Action)(() =>
-            NightRunPatches.GuardedRestoreSendToStore<TestKind>(root, _ => false, false, out _)));
-        var restoreResult = "unexpected";
-        Assert.That(NightRunPatches.RestoreFinalizer(stopped, ref restoreResult), Is.Null);
-        Assert.That(restoreResult, Is.EqualTo("没放回去"));
+        Assert.That(SendAfterFailedOrigin(root), Is.EqualTo(new SendOutcome(TriesStore: false, Notes: false, MovesToGround: false)));
         Assert.That(_network.InsertCount, Is.EqualTo(1));
         Assert.That(GraphUtils.NativeTransfers, Is.Empty);
+    }
+
+    [Test]
+    public void AStoppedReturnBlocksOnlyItsOwnItemUntilTheNextReturnStarts()
+    {
+        var root = Taken();
+        _page.Place(root);
+        Assert.That(SendAfterFailedOrigin(root).TriesStore, Is.False);
+        string? where = null;
+        var result = false;
+        Assert.That(NightRunPatches.TrySpotPrefix(new object(), new GameItem("other"), ref where, ref result), Is.True);
+
+        // Routes that do not ask for the origin first keep NightRun's own behavior, also for an item in a carried cell.
+        NightRunPatches.SendPrefix();
+        Assert.That(NightRunPatches.TrySpotPrefix(new object(), root, ref where, ref result), Is.True);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void AnItemReturnedWhileTheShelfIsOpenStaysTracked(bool open)
+    {
+        var root = Taken();
+        _network.Transfer = (item, units) =>
+        {
+            _page.Place(item);
+            return new StorageResult(units, StorageStatus.Done);
+        };
+        var calls = new List<string>();
+        NightRunPatches.ForgetNativeOrigin = _ => calls.Add("forget");
+        NightRunPatches.RememberNativeOrigin = _ => calls.Add("remember");
+        NightRunPatches.ShelfIsOpen = () => open;
+        string? where = null;
+        var result = false;
+        NightRunPatches.TryOriginPrefix(root, ref where, ref result);
+        Assert.That(result, Is.True);
+        Assert.That(calls, Is.EqualTo(open ? new[] { "forget", "remember" } : new[] { "forget" }));
     }
 
     [TestCase(false)]
@@ -331,31 +352,25 @@ internal sealed class NightRunReturnsTests
     }
 
     [Test]
-    public void TheOriginAndFallbackTranspilersReplaceOnlyTheirCheckedCalls()
+    public void TheTranspilersReplaceOnlyTheirCheckedCall()
     {
-        var nativeAccept = NightRunPatches.NativeAcceptAll!;
-        var send = NightRunTargets.SendToStoreTarget()!;
-        var note = NightRunTargets.NoteNameTarget(send.ReturnType)!;
+        var accept = NightRunPatches.NativeAcceptAll!;
+        var move = NightRunPatches.NativeMoveToGround!;
         var ordinary = new CodeInstruction(System.Reflection.Emit.OpCodes.Nop);
-        var originCode = new CodeInstruction(System.Reflection.Emit.OpCodes.Call, nativeAccept);
-        var moveCode = new CodeInstruction(System.Reflection.Emit.OpCodes.Call, send);
-        var noteCode = new CodeInstruction(System.Reflection.Emit.OpCodes.Call, note);
+        var acceptCode = new CodeInstruction(System.Reflection.Emit.OpCodes.Call, accept);
+        var moveCode = new CodeInstruction(System.Reflection.Emit.OpCodes.Call, move);
 
-        var origin = NightRunPatches.GuardOriginAccept(new[] { ordinary, originCode }).ToArray();
-        var move = NightRunPatches.GuardMoveFallback(new[] { ordinary, moveCode, noteCode }).ToArray();
-        var restore = NightRunPatches.GuardRestoreFallback(new[] { ordinary, moveCode, noteCode }).ToArray();
+        var origin = NightRunPatches.GuardOriginAccept(new[] { ordinary, acceptCode, moveCode });
+        var restore = NightRunPatches.GuardRestoreFallback(new[] { ordinary, acceptCode, moveCode });
 
         Assert.That(origin.Select(code => code.operand), Is.EqualTo(new object?[] { null,
-            AccessTools.Method(typeof(NightRunPatches), nameof(NightRunPatches.GuardedAcceptAll)) }));
-        Assert.That(move.Skip(1).Select(code => ((System.Reflection.MethodInfo)code.operand!).Name), Is.EqualTo(new[]
-        {
-            nameof(NightRunPatches.GuardedSendToStore), nameof(NightRunPatches.GuardedNoteName)
-        }));
-        Assert.That(((System.Reflection.MethodInfo)restore[1].operand!).Name, Is.EqualTo(nameof(NightRunPatches.GuardedRestoreSendToStore)));
-        Assert.That(restore[2].operand, Is.EqualTo(note));
-        Assert.That(moveCode.operand, Is.EqualTo(send));
-        Assert.That(originCode.operand, Is.EqualTo(nativeAccept));
-        Assert.Throws<InvalidOperationException>((Action)(() => NightRunPatches.GuardOriginAccept(new[] { originCode, originCode })));
+            AccessTools.Method(typeof(NightRunPatches), nameof(NightRunPatches.GuardedAcceptAll)), move }));
+        Assert.That(restore.Select(code => code.operand), Is.EqualTo(new object?[] { null, accept,
+            AccessTools.Method(typeof(NightRunPatches), nameof(NightRunPatches.GuardedMoveToGround)) }));
+        Assert.That(acceptCode.operand, Is.EqualTo(accept));
+        Assert.That(moveCode.operand, Is.EqualTo(move));
+        Assert.Throws<InvalidOperationException>((Action)(() => NightRunPatches.GuardOriginAccept(new[] { acceptCode, acceptCode })));
+        Assert.Throws<InvalidOperationException>((Action)(() => NightRunPatches.GuardRestoreFallback(new[] { ordinary })));
     }
 
     [Test]
@@ -367,12 +382,10 @@ internal sealed class NightRunReturnsTests
             var plugin = new NightRunPlugin();
             var config = new FakeConfig();
             plugin.RegisterSettings(config);
-            var registration = new IntegrationRegistration("0.1.8.1", _runtime, plugin.PluginUid, _log);
-            Assert.That(plugin.VerifiedVersions, Is.Empty);
-            Assert.That(plugin.CanEnableByDefault(), Is.True);
+            var registration = new IntegrationRegistration("0.3.10.2", _runtime, plugin.PluginUid, _log);
             plugin.Register(registration);
             Assert.That(registration.Failure, Is.Null);
-            Assert.That(registration.Patches, Has.Count.EqualTo(11));
+            Assert.That(registration.Patches, Has.Count.EqualTo(13));
             Assert.That(registration.Patches.Select(patch => patch.Target), Is.Unique);
 
             plugin.OnRuntimeAvailable(_runtime);
@@ -396,23 +409,19 @@ internal sealed class NightRunReturnsTests
         }
     }
 
-    [TestCase("0.1.8.1", false)]
-    [TestCase("0.2.2.3", false)]
-    [TestCase("9.0.1", true)]
-    [TestCase("", true)]
-    [TestCase("unparseable", true)]
-    public void VersionOnlyAffectsWarningsWhenTargetsMatch(string version, bool warns)
+    [TestCase("0.3.10.2")]
+    [TestCase("9.0.1")]
+    [TestCase("")]
+    public void AnyVersionRegistersWhenTargetsMatch(string version)
     {
         PatchProcessor.OriginalInstructions = global::NightRun.CallSites.Read;
         try
         {
             var plugin = new NightRunPlugin();
             var registration = new IntegrationRegistration(version, _runtime, plugin.PluginUid, _log);
-            Assert.That(((IIntegrationVersionPolicy)plugin).SupportsVersion(version), Is.True);
             plugin.Register(registration);
             Assert.That(registration.Failure, Is.Null);
-            Assert.That(registration.Patches, Has.Count.EqualTo(11));
-            Assert.That(_log.Warnings.Contains("nightrun_version_unverified"), Is.EqualTo(warns));
+            Assert.That(registration.Patches, Has.Count.EqualTo(13));
         }
         finally
         {
@@ -420,80 +429,20 @@ internal sealed class NightRunReturnsTests
         }
     }
 
-    [TestCase(typeof(global::NightRun.HomeReturn.Kind), 4)]
-    [TestCase(typeof(NewKind), 5)]
-    public void LostReturnCodeUsesTheNamedField(Type enumType, int expected)
+    [TestCase("TryOrigin", "nightrun_origin_calls")]
+    [TestCase("TryOriginCore", "nightrun_origin_calls")]
+    [TestCase("Restore", "nightrun_fallback_calls")]
+    [TestCase("OnlyGridsUp", "nightrun_ground_loss_calls")]
+    public void MissingCallFailsBindingAndQueuesNoPartialPatches(string caller, string failure)
     {
-        var lost = NightRunTargets.FindLost(enumType);
-        Assert.That(lost, Is.EqualTo(Enum.ToObject(enumType, expected)));
-    }
-
-    [TestCase(typeof(MissingKind))]
-    [TestCase(typeof(AliasedKind))]
-    public void MissingOrAmbiguousLostFieldIsRejected(Type enumType) =>
-        Assert.That(NightRunTargets.FindLost(enumType), Is.Null);
-
-    private enum NewKind { Origin, Store, Stay, Crate, Counter, Lost }
-    private enum MissingKind { Origin, Store }
-    private enum AliasedKind { Origin, Store, Lost = Store }
-
-    [TestCase("0.1.8.1")]
-    [TestCase("9.0.1")]
-    public void MissingCallFailsBindingAndQueuesNoPartialPatches(string version)
-    {
-        PatchProcessor.OriginalInstructions = method => method.Name == nameof(global::NightRun.GameBridge.ReturnStrays)
+        PatchProcessor.OriginalInstructions = method => method.Name == caller
             ? new List<CodeInstruction>() : global::NightRun.CallSites.Read(method);
-        try
-        {
-            var plugin = new NightRunPlugin();
-            var registration = new IntegrationRegistration(version, _runtime, plugin.PluginUid, _log);
-            Assert.That(plugin.CanEnableByDefault(), Is.True);
-            plugin.Register(registration);
-            Assert.That(registration.Failure, Is.EqualTo("nightrun_fallback_calls"));
-            Assert.That(registration.BindingFailure, Is.True);
-            Assert.That(registration.Patches, Is.Empty);
-        }
-        finally
-        {
-            PatchProcessor.OriginalInstructions = null;
-        }
-    }
-
-    [TestCase("<SweepToStore>b__0", "constant")]
-    [TestCase("<SweepToStore>b__0", "destination")]
-    [TestCase("<SweepToStore>b__0", "overwrite")]
-    [TestCase(nameof(global::NightRun.GameBridge.ReturnStrays), "constant")]
-    [TestCase(nameof(global::NightRun.GameBridge.ReturnStrays), "destination")]
-    [TestCase(nameof(global::NightRun.GameBridge.ReturnStrays), "overwrite")]
-    [TestCase(nameof(global::NightRun.StoreShelf.Restore), "bypass")]
-    public void InvalidFallbackFlowFailsBindingEvenWhenCallsMatch(string caller, string change)
-    {
-        PatchProcessor.OriginalInstructions = method =>
-        {
-            var codes = global::NightRun.CallSites.Read(method);
-            if (method.Name != caller) return codes;
-            if (change == "bypass")
-            {
-                var jump = new CodeInstruction(OpCodes.Br_S, codes[^1].labels.Single());
-                jump.labels.AddRange(codes[4].labels);
-                codes[4].labels.Clear();
-                codes.Insert(4, jump);
-                return codes;
-            }
-
-            var branch = codes.FindIndex(code => code.opcode == OpCodes.Beq_S);
-            if (change == "destination") codes[branch].operand = codes[1].operand;
-            else if (change == "constant") codes[branch - 1].opcode = OpCodes.Ldc_I4_5;
-            else codes.InsertRange(branch - 2, new[] { new CodeInstruction(OpCodes.Ldc_I4_0), new CodeInstruction(OpCodes.Stloc_0) });
-            return codes;
-        };
         try
         {
             var plugin = new NightRunPlugin();
             var registration = new IntegrationRegistration("9.0.1", _runtime, plugin.PluginUid, _log);
             plugin.Register(registration);
-            Assert.That(registration.Failure, Is.EqualTo("nightrun_fallback_calls"));
-            Assert.That(registration.BindingFailure, Is.True);
+            Assert.That(registration.Failure, Is.EqualTo(failure));
             Assert.That(registration.Patches, Is.Empty);
         }
         finally
@@ -545,17 +494,26 @@ internal sealed class NightRunReturnsTests
         return grid;
     }
 
-    private static void ConfigureFallback()
+    /// <summary>Runs the patches in the order NightRun's return calls them, with the origin as its first try.</summary>
+    private static SendOutcome SendAfterFailedOrigin(GameItem root)
     {
-        NightRunPatches.Lost = TestKind.Lost;
-        NightRunPatches.SendToStore = (NightRunPatches.SendToStoreCall<TestKind>)((GameItem _, Func<GameItem, bool> _, bool _, out string? where) =>
-        {
-            where = "ordinary";
-            return TestKind.Store;
-        });
+        var hands = new object();
+        string? where = null;
+        var result = false;
+        NightRunPatches.SendPrefix();
+        Assert.That(NightRunPatches.TrySpotPrefix(hands, root, ref where, ref result), Is.True);
+        NightRunPatches.TryOriginPrefix(root, ref where, ref result);
+        Assert.That(result, Is.False);
+        var triesStore = NightRunPatches.TrySpotPrefix(hands, root, ref where, ref result);
+        var notes = NightRunPatches.NotePrefix(hands);
+        GraphUtils.NativeTransfers.Clear();
+        NightRunPatches.GuardedMoveToGround(root);
+        var moves = GraphUtils.NativeTransfers.Count > 0;
+        GraphUtils.NativeTransfers.Clear();
+        return new SendOutcome(triesStore, notes, moves);
     }
 
-    private enum TestKind { Store, Lost }
+    private sealed record SendOutcome(bool TriesStore, bool Notes, bool MovesToGround);
 
     private sealed class SameIdItem : GameItem
     {

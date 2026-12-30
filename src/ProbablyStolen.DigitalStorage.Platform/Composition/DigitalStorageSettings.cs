@@ -290,10 +290,11 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
     /// <summary>
     /// Defines an integration switch in the integrations section, after every other section. The integration host
     /// calls this one frame after Init, once the other mod's version is known. <c>ModConfig</c> applies the saved value
-    /// whenever an entry is defined. The host chooses between a shared key and a version-specific key.
+    /// whenever an entry is defined. The switch is on by default and shared by all
+    /// versions of the other mod.
     /// </summary>
     public (Func<bool> Switch, IIntegrationConfig Config, Action<bool, string?> SetUiState) Define(
-        IIntegrationPlugin plugin, string modVersion, bool sharedSwitch, bool defaultEnabled, Func<string?> status)
+        IIntegrationPlugin plugin, Func<string?> status)
     {
         if (plugin == null) throw new ArgumentNullException(nameof(plugin));
         if (status == null) throw new ArgumentNullException(nameof(status));
@@ -306,10 +307,10 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
         var labelKey = plugin.SettingLabelKey;
         var tooltipKey = plugin.SettingTooltipKey;
         var uid = plugin.PluginUid;
-        var key = IntegrationKey(uid, sharedSwitch ? null : modVersion);
+        var key = IntegrationKey(uid);
         var state = new IntegrationSwitchState();
         _integrationStates.Add(uid, state);
-        var entry = _config.Define(key, defaultEnabled, section,
+        var entry = _config.Define(key, true, section,
             () => IntegrationLabel(labelKey, state), tooltip: () => IntegrationTooltip(tooltipKey, status));
         AddIntegrationEntry(entry, section!);
         return (() => entry.Value, new PluginConfig(this, uid, section!),
@@ -403,25 +404,10 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
         public T Value => _read();
     }
 
-    /// <summary>Gets the settings key of an integration switch; <paramref name="unverifiedVersion"/> is null for verified versions.</summary>
-    internal static string IntegrationKey(string pluginUid, string? unverifiedVersion)
-    {
-        var prefix = IntegrationPrefix(pluginUid);
-        return unverifiedVersion == null
-            ? $"{prefix}enabled"
-            : $"{prefix}enabled_untested_{EscapeVersion(unverifiedVersion)}";
-    }
+    internal static string IntegrationKey(string pluginUid) => IntegrationPrefix(pluginUid) + "enabled";
 
-    // Plugin ids are this mod's own, so a readable form is enough; versions come from other mods and are escaped.
     private static string IntegrationPrefix(string pluginUid) =>
         "integration_" + new string(pluginUid.Select(c => c < 128 && char.IsLetterOrDigit(c) ? c : '_').ToArray()) + "_";
-
-    // Injective: ASCII letters, digits, '.' and '-' stay; any other character, '_' included, becomes '_' and its code,
-    // so an unknown version ("_") never meets a real one.
-    private static string EscapeVersion(string version) => version.Length == 0
-        ? "_"
-        : string.Concat(version.Select(c =>
-            c < 128 && (char.IsLetterOrDigit(c) || c == '.' || c == '-') ? c.ToString() : "_" + ((int)c).ToString("x4")));
 
     private string IntegrationTooltip(string tooltipKey, Func<string?> status)
     {

@@ -26,7 +26,10 @@ public interface IIntegrationPlugin
     /// <summary>Gets the id of the mod this plugin works with.</summary>
     string RequiredModId { get; }
 
-    /// <summary>Gets the versions of that mod the plugin was tested with.</summary>
+    /// <summary>
+    /// Gets the versions of that mod the plugin was tested with. Any other version only gets a warning; it neither
+    /// turns the plugin off nor changes its default.
+    /// </summary>
     IReadOnlyCollection<string> VerifiedVersions { get; }
 
     /// <summary>
@@ -50,13 +53,22 @@ public interface IIntegrationPlugin
     /// <summary>
     /// Contributes content that describes the other mod's items, such as
     /// <c>DigitalStorageRegistries.VolatileItemFeature</c> entries. Called once, before the registries
-    /// freeze and before <see cref="Register"/>, when the other mod is installed, running and of a supported version,
+    /// freeze and before <see cref="Register"/>, when the other mod is installed and running,
     /// whether or not the switch is on: content stays the same for the whole session. The batch is owned by
     /// <see cref="RequiredModId"/>, so entries that must be in their owner's namespace use that id.
     /// </summary>
     void RegisterContent(IContentRegistrationBatch batch);
 
-    /// <summary>Requests patches; the host applies them only if all targets resolve.</summary>
+    /// <summary>
+    /// Called before <see cref="Register"/> when the detected version is not in <see cref="VerifiedVersions"/>.
+    /// </summary>
+    void OnUnverifiedVersion(IIntegrationRegistration registration);
+
+    /// <summary>
+    /// Finds the members of the other mod the plugin needs and requests patches. Plugins are on by default for every
+    /// version, so this check alone decides compatibility: call <see cref="IIntegrationRegistration.Fail"/> when a
+    /// needed member is missing or changed. The host applies patches only if all targets resolve.
+    /// </summary>
     void Register(IIntegrationRegistration registration);
 
     /// <summary>Called when a game is loaded and the plugin is registered.</summary>
@@ -87,13 +99,6 @@ public abstract class IntegrationPlugin : IIntegrationPlugin
     /// <inheritdoc />
     public abstract string SettingTooltipKey { get; }
 
-    /// <summary>
-    /// Returns whether the plugin's own availability criteria warrant enabling it by default on an unverified version.
-    /// The host calls this after all mods load and only if the required mod is running. The check must not change
-    /// runtime state. Saved settings still take precedence, and register-phase checks still run.
-    /// </summary>
-    public virtual bool CanEnableByDefault() => false;
-
     /// <inheritdoc />
     public virtual void RegisterSettings(IIntegrationConfig config)
     {
@@ -102,6 +107,14 @@ public abstract class IntegrationPlugin : IIntegrationPlugin
     /// <inheritdoc />
     public virtual void RegisterContent(IContentRegistrationBatch batch)
     {
+    }
+
+    /// <summary>Writes a warning with the detected and the tested versions; override to add plugin-specific advice.</summary>
+    public virtual void OnUnverifiedVersion(IIntegrationRegistration registration)
+    {
+        if (registration == null) throw new ArgumentNullException(nameof(registration));
+        registration.Log.Warning("integration_version_unverified",
+            $"{RequiredModId} version '{registration.DetectedModVersion}' has not been tested (tested: {string.Join(", ", VerifiedVersions)}). Its members are checked before the integration starts.");
     }
 
     /// <inheritdoc />
@@ -140,7 +153,10 @@ public interface IIntegrationRegistration
     void Patch(MethodBase? target, MethodInfo? prefix = null, MethodInfo? postfix = null,
         MethodInfo? transpiler = null, MethodInfo? finalizer = null);
 
-    /// <summary>Marks the plugin incompatible with a reason, for checks other than a missing target.</summary>
+    /// <summary>
+    /// Marks the plugin incompatible, for checks other than a missing target; the host applies none of its patches.
+    /// The first reason wins and is logged if it is a lowercase snake_case code of at most 64 characters.
+    /// </summary>
     void Fail(string reason);
 
     /// <summary>

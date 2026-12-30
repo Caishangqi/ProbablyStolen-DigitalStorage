@@ -7,7 +7,7 @@ using ProbablyStolen.DigitalStorage.Api.Integration;
 namespace ProbablyStolen.DigitalStorage.Platform.Integration;
 
 /// <summary>Collects what one plugin requests in its register phase; the host applies it afterwards.</summary>
-internal sealed class IntegrationRegistration : ITerminalDecorationRegistration, IPatchBindingRegistration
+internal sealed class IntegrationRegistration : ITerminalDecorationRegistration
 {
     private static readonly System.Text.RegularExpressions.Regex DecorationId =
         new("^[a-z0-9_.-]+$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
@@ -41,14 +41,6 @@ internal sealed class IntegrationRegistration : ITerminalDecorationRegistration,
 
     /// <summary>Gets the first reason the plugin cannot work, or null.</summary>
     internal string? Failure { get; private set; }
-
-    internal bool BindingFailure { get; private set; }
-
-    void IPatchBindingRegistration.FailBinding(string reason)
-    {
-        BindingFailure = true;
-        Fail(reason);
-    }
 
     internal IReadOnlyList<PatchRequest> Patches => _patches;
 
@@ -88,13 +80,13 @@ internal sealed class IntegrationRegistration : ITerminalDecorationRegistration,
     {
         if (target == null)
         {
-            Fail("a patch target was not found");
+            Fail("patch_target_missing");
             return;
         }
 
         if (prefix == null && postfix == null && transpiler == null && finalizer == null)
         {
-            Fail($"a patch of {target.Name} names no patch method");
+            Fail("patch_method_missing");
             return;
         }
 

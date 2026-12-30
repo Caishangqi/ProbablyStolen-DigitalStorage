@@ -1,17 +1,15 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using HarmonyLib;
 using ProbablyStolen.DigitalStorage.Api;
-using ProbablyStolen.DigitalStorage.Api.Content;
 using ProbablyStolen.DigitalStorage.Api.Integration;
-using ProbablyStolen.DigitalStorage.Api.Registries;
-using ProbablyStolen.DigitalStorage.Api.Storage;
 
 namespace ProbablyStolen.DigitalStorage.Compat.BiggerModuleSpace;
 
 /// <summary>Keeps BiggerModuleSpace from resizing module bays of machines in frozen cells.</summary>
 [IntegrationPlugin]
-public sealed class BiggerModuleSpacePlugin : IntegrationPlugin
+public sealed class BiggerModuleSpacePlugin : ScanScopePlugin
 {
     private const string ModId = "sdjybn.biggermodulespace";
 
@@ -29,15 +27,10 @@ public sealed class BiggerModuleSpacePlugin : IntegrationPlugin
     public override string SettingTooltipKey => "integration_bigger_module_space_tooltip";
 
     /// <inheritdoc />
-    public override bool CanEnableByDefault() => true;
-
-    /// <inheritdoc />
-    public override void RegisterContent(IContentRegistrationBatch batch)
-    {
-        // A settings change applies the new bay size to every machine it finds.
-        DeferredRegister<StoredScanScope>.Create(batch.Registries, DigitalStorageRegistries.StoredScanScope, ModId)
-            .Register("reapply_to_placed_machines", () => new StoredScanScope("BiggerModuleSpace.ConfigWindow.ReapplyToPlacedMachines",
-                () => AccessTools.Method("BiggerModuleSpace.ConfigWindow:ReapplyToPlacedMachines", Type.EmptyTypes),
-                StoredScanKind.Simulation));
-    }
+    protected override IReadOnlyList<(string Id, string Target, Func<MethodBase?> Resolve)> Scopes { get; } =
+        new (string, string, Func<MethodBase?>)[]
+        {
+            ("reapply_to_placed_machines", "BiggerModuleSpace.ConfigWindow.ReapplyToPlacedMachines",
+                () => AccessTools.Method("BiggerModuleSpace.ConfigWindow:ReapplyToPlacedMachines", Type.EmptyTypes))
+        };
 }

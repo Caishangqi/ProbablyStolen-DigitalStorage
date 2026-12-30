@@ -60,12 +60,15 @@ internal static class HopperHelper
 
 internal sealed class ItemMouseDragHandler
 {
-    internal static ItemMouseDragHandler? current => null;
-    internal GameItem? GetCurrentItem() => throw new InvalidOperationException();
+    internal static ItemMouseDragHandler? current { get; set; }
+    internal GameItem? Dragged;
+    internal bool IsDraggingItem => Dragged != null;
+    internal GameItem? GetCurrentItem() => Dragged;
 }
 
 internal sealed class ItemMultiSelectHandler
 {
     internal static ItemMultiSelectHandler? current => null;
     internal bool IsGroupDragging => throw new InvalidOperationException();
+    internal bool IsGroupDraggingItem(GameItem item) => throw new InvalidOperationException();
 }

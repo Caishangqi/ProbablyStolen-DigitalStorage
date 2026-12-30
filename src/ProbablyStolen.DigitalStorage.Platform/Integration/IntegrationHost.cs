@@ -17,7 +17,6 @@ internal sealed class IntegrationHost : IDisposable
     internal const string StatusIncompatible = "integration_state_incompatible";
     internal const string StatusNotRunning = "integration_state_not_running";
     internal const string StatusFaulted = "integration_state_failed";
-    internal const string StatusUnverified = "integration_state_unverified";
     internal const string StatusActive = "integration_state_active";
     internal const string StatusActiveUnverified = "integration_state_active_unverified";
     internal const string StatusDisabled = "integration_state_disabled";
@@ -231,18 +230,8 @@ internal sealed class IntegrationHost : IDisposable
             try
             {
                 entry.Version = _environment.ModVersion(entry.ModId) ?? string.Empty;
-                var verifiedVersions = entry.Plugin.VerifiedVersions;
-                entry.Verified = verifiedVersions?.Contains(entry.Version) == true;
-                var policy = entry.Plugin as IIntegrationVersionPolicy;
-                entry.HasVersionPolicy = policy != null;
-                entry.Supported = policy?.SupportsVersion(entry.Version) ?? true;
-                entry.DefaultEnabled = (policy == null && entry.Verified) ||
-                    (entry.Supported && _environment.IsModRunning(entry.ModId) &&
-                        ((policy != null && verifiedVersions?.Count > 0) ||
-                            (entry.Plugin is IntegrationPlugin plugin && plugin.CanEnableByDefault())));
-                var sharedSwitch = policy != null ? entry.Supported : entry.Verified;
-                var (enabled, config, setUiState) = _settings.Define(entry.Plugin, entry.Version, sharedSwitch,
-                    entry.DefaultEnabled, () => StatusOf(entry));
+                entry.Verified = entry.Plugin.VerifiedVersions?.Contains(entry.Version) == true;
+                var (enabled, config, setUiState) = _settings.Define(entry.Plugin, () => StatusOf(entry));
                 entry.Switch = enabled;
                 entry.SetUiState = setUiState;
                 entry.Plugin.RegisterSettings(config);
@@ -253,18 +242,11 @@ internal sealed class IntegrationHost : IDisposable
                 continue;
             }
 
-            if (!entry.Supported)
-            {
-                entry.State = IntegrationState.Incompatible;
-                Report(entry, "unsupported_version", IntegrationSeverity.Warning);
-                continue;
-            }
-
-            if (entry.HasVersionPolicy && !CheckRunning(entry)) continue;
+            if (!CheckRunning(entry)) continue;
             if (!RegisterContent(entry)) continue;
             if (!ReadSwitch(entry))
             {
-                Report(entry, entry.HasVersionPolicy || entry.DefaultEnabled ? "disabled_in_settings" : "unverified_version");
+                Report(entry, "disabled_in_settings");
                 continue;
             }
 
@@ -276,7 +258,7 @@ internal sealed class IntegrationHost : IDisposable
     // because the registries freeze right after this phase.
     private bool RegisterContent(Entry entry)
     {
-        if (_registerContent == null || !_environment.IsModRunning(entry.ModId)) return true;
+        if (_registerContent == null) return true;
         return Call(entry, "content", () => _registerContent(entry.ModId, entry.Uid!, entry.Plugin.RegisterContent));
     }
 
@@ -294,23 +276,17 @@ internal sealed class IntegrationHost : IDisposable
 
     private void TryRegister(Entry entry)
     {
-        if (!entry.Supported || !CheckRunning(entry)) return;
+        if (!CheckRunning(entry)) return;
 
         var registration = new IntegrationRegistration(entry.Version, _runtime, entry.Uid ?? string.Empty,
             _pluginLog?.Invoke(entry.Uid ?? string.Empty));
+        if (!entry.Verified && !Call(entry, "version_warning", () => entry.Plugin.OnUnverifiedVersion(registration))) return;
         if (!Call(entry, "register", () => entry.Plugin.Register(registration))) return;
         if (registration.Failure != null)
         {
             entry.State = IntegrationState.Incompatible;
-            var reason = registration.Failure switch
-            {
-                "a patch target was not found" => "patch_target_missing",
-                _ when (entry.HasVersionPolicy || registration.BindingFailure) &&
-                    IsReasonCode(registration.Failure) => registration.Failure,
-                _ => "registration_rejected"
-            };
-            var severity = registration.BindingFailure ? IntegrationSeverity.Error : IntegrationSeverity.Warning;
-            Report(entry, reason, severity);
+            Report(entry, IsReasonCode(registration.Failure) ? registration.Failure : "registration_rejected",
+                IntegrationSeverity.Error);
             return;
         }
 
@@ -506,9 +482,9 @@ internal sealed class IntegrationHost : IDisposable
         IntegrationState.Incompatible => StatusIncompatible,
         IntegrationState.Faulted => StatusFaulted,
         IntegrationState.NotRunning => StatusNotRunning,
-        IntegrationState.Active when entry.HasVersionPolicy => entry.Verified ? StatusActive : StatusActiveUnverified,
-        IntegrationState.Disabled when entry.HasVersionPolicy => StatusDisabled,
-        _ => entry.DefaultEnabled ? null : StatusUnverified
+        IntegrationState.Active => entry.Verified ? StatusActive : StatusActiveUnverified,
+        IntegrationState.Disabled => StatusDisabled,
+        _ => null
     };
 
     private void Report(Entry entry, string reason, IntegrationSeverity severity = IntegrationSeverity.Info,
@@ -550,12 +526,6 @@ internal sealed class IntegrationHost : IDisposable
         internal string Version { get; set; } = string.Empty;
 
         internal bool Verified { get; set; }
-
-        internal bool HasVersionPolicy { get; set; }
-
-        internal bool Supported { get; set; }
-
-        internal bool DefaultEnabled { get; set; }
 
         internal Func<bool>? Switch { get; set; }
 

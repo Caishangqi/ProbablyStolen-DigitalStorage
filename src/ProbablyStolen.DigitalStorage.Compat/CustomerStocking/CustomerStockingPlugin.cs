@@ -11,7 +11,7 @@ namespace ProbablyStolen.DigitalStorage.Compat.CustomerStocking;
 /// scan during a stocking run, and every unit leaves or returns through the public storage API.
 /// </summary>
 [IntegrationPlugin]
-public sealed class CustomerStockingPlugin : IntegrationPlugin, IIntegrationVersionPolicy
+public sealed class CustomerStockingPlugin : IntegrationPlugin
 {
     /// <inheritdoc />
     public override string PluginUid => "digital_storage:customerstocking";
@@ -31,22 +31,13 @@ public sealed class CustomerStockingPlugin : IntegrationPlugin, IIntegrationVers
     /// <inheritdoc />
     public override string SettingTooltipKey => "integration_customerstocking_tooltip";
 
-    bool IIntegrationVersionPolicy.SupportsVersion(string version) => true;
-
-    /// <inheritdoc />
-    public override bool CanEnableByDefault() => true;
-
     /// <inheritdoc />
     public override void Register(IIntegrationRegistration registration)
     {
-        if (!VerifiedVersions.Contains(registration.DetectedModVersion))
-            registration.Log.Warning("customerstocking_version_unverified", "This Customer Stocking version has not been verified in game. Checking its stocking bindings.");
-
         var targets = StockingTargets.Resolve(out var failure);
         if (targets == null)
         {
-            if (registration is IPatchBindingRegistration binding) binding.FailBinding(failure);
-            else registration.Fail(failure);
+            registration.Fail(failure);
             return;
         }
 

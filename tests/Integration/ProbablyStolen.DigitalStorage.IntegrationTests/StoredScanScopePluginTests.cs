@@ -1,14 +1,19 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Api;
 using ProbablyStolen.DigitalStorage.Api.Content;
 using ProbablyStolen.DigitalStorage.Api.Integration;
+using ProbablyStolen.DigitalStorage.Api.Networking;
 using ProbablyStolen.DigitalStorage.Api.Registries;
 using ProbablyStolen.DigitalStorage.Api.Storage;
+using ProbablyStolen.DigitalStorage.Compat;
 using ProbablyStolen.DigitalStorage.Compat.AgriExpansion;
 using ProbablyStolen.DigitalStorage.Compat.BiggerModuleSpace;
 using ProbablyStolen.DigitalStorage.Compat.BrewingExpansion;
+using ProbablyStolen.DigitalStorage.Platform.Integration;
 
 namespace ProbablyStolen.DigitalStorage.IntegrationTests;
 
@@ -60,6 +65,42 @@ internal sealed class StoredScanScopePluginTests
         Assert.That(scopes.Select(scope => scope.Value.Resolve()), Is.All.Null);
     }
 
+    [Test]
+    public void Plugins_AreIncompatibleOnlyWithoutAnyOfTheirMethods()
+    {
+        var missing = new IntegrationRegistration("1", new Runtime());
+        var partial = new IntegrationRegistration("1", new Runtime());
+
+        new BrewingExpansionPlugin().Register(missing);
+        new PartialPlugin().Register(partial);
+
+        Assert.That(missing.Failure, Is.EqualTo("scan_methods_missing"));
+        Assert.That(partial.Failure, Is.Null);
+    }
+
+    private sealed class PartialPlugin : ScanScopePlugin
+    {
+        public override string PluginUid => "digital_storage:partial";
+        public override string RequiredModId => "partial";
+        public override IReadOnlyCollection<string> VerifiedVersions => Array.Empty<string>();
+        public override string SettingSectionKey => "section";
+        public override string SettingLabelKey => "label";
+        public override string SettingTooltipKey => "tooltip";
+        protected override IReadOnlyList<(string Id, string Target, Func<MethodBase?> Resolve)> Scopes { get; } =
+            new (string, string, Func<MethodBase?>)[]
+            {
+                ("gone", "Gone.Run", () => null),
+                ("throws", "Throws.Run", () => throw new InvalidOperationException()),
+                ("found", "Found.Run", () => typeof(PartialPlugin).GetMethod(nameof(ToString)))
+            };
+    }
+
+    private sealed class Runtime : IDigitalStorageRuntime
+    {
+        public IGridHelper Grids => throw new InvalidOperationException();
+        public IExternalAccess ExternalAccess => throw new InvalidOperationException();
+    }
+
     private static SortedDictionary<string, StoredScanScope> Register(IntegrationPlugin plugin)
     {
         using var manager = new RegistryManager();
@@ -68,7 +109,7 @@ internal sealed class StoredScanScopePluginTests
         plugin.RegisterContent(new Batch(new RegistryRegistration(manager)));
         manager.CreateRegistries();
         manager.RegisterEntries();
-        var scopes = new SortedDictionary<string, StoredScanScope>(System.StringComparer.Ordinal);
+        var scopes = new SortedDictionary<string, StoredScanScope>(StringComparer.Ordinal);
         foreach (var entry in manager.Get<StoredScanScope>(registryId).Entries) scopes.Add(entry.Key.ToString(), entry.Value);
         return scopes;
     }

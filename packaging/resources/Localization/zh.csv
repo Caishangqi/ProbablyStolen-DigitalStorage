@@ -464,9 +464,8 @@ integration_state_not_running,未启用: 联动模组未运行。
 integration_state_failed,未启用。联动初始化失败，原因见兼容日志 LogComp。
 integration_state_failed_label,失败
 integration_state_not_running_label,不可用
-integration_state_unverified,此版本的联动模组尚未与数字存储一起测试。此选项默认关闭，可手动开启尝试。
 integration_state_active,已启用。
-integration_state_active_unverified,已启用。当前版本待游戏内验证。
+integration_state_active_unverified,已启用。联动模组的当前版本尚未测试，遇到异常可关闭此项。
 integration_state_disabled,已关闭。
 integration_proficiency_section,熟练度系统
 integration_proficiency_label,熟练度系统兼容
@@ -477,6 +476,9 @@ integration_brewing_expansion_tooltip,酿酒拓展运行时，传输线缆和机
 integration_agri_expansion_section,Agri Expansion
 integration_agri_expansion_label,Agri Expansion 兼容
 integration_agri_expansion_tooltip,Agri Expansion 运行时，机器、终端和农场的查找都会跳过冻结元件里的物品。读档修复也不会改动这些物品的形状或所在的存储页。此保护不受开关影响。
+integration_automation_core_section,全自动机器前置
+integration_automation_core_label,机器堆叠按单件存入
+integration_automation_core_tooltip,终端或输入总线存入全自动酿酒机、化学机和水培机里的堆叠物品时，会拆成单件，品质、价格等信息都会保留。关闭此项或启用失败时，这些机器里的物品无法存入，因为整堆存入后会取不出来。
 integration_bigger_module_space_section,BiggerModuleSpace
 integration_bigger_module_space_label,BiggerModuleSpace 兼容
 integration_bigger_module_space_tooltip,BiggerModuleSpace 调整模块舱大小时，会跳过冻结元件里的机器。此保护不受开关影响。

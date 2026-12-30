@@ -34,15 +34,12 @@ internal sealed class ShopAssistStockingTests
     }
 
     [Test]
-    public void RegisterSettings_DefaultsOnWithoutMarkingVersionsVerified()
+    public void RegisterSettings_DefinesItsOptions()
     {
         var plugin = new ShopAssistPlugin();
         var options = new OptionsRecorder();
         plugin.RegisterSettings(options);
 
-        Assert.That(plugin.VerifiedVersions, Is.Empty);
-        Assert.That(plugin.CanEnableByDefault(), Is.True);
-        Assert.That(((IIntegrationVersionPolicy)plugin).SupportsVersion("changed"), Is.True);
         Assert.That(plugin.RequiredModId, Is.EqualTo("loyce_shop_assist"));
         Assert.That(options.Defaults, Is.EqualTo(new Dictionary<string, bool> { ["auto"] = true, ["stacks"] = true, ["contents"] = false }));
     }
@@ -57,9 +54,9 @@ internal sealed class ShopAssistStockingTests
 
         new ShopAssistPlugin().Register(registration);
 
-        Assert.That(registration.Failure, Does.Contain(drift ? "anchors" : "chain"));
+        Assert.That(registration.Failure, Is.EqualTo(drift ? "stocking_anchors_mismatch" : "stocking_chain_mismatch"));
         Assert.That(registration.Patches, Is.Zero);
-        Assert.That(registration.Log.Lines.Single(), Does.Contain("unverified"));
+        Assert.That(registration.Log.Lines.Count, Is.EqualTo(drift ? 0 : 1));
     }
 
     [Test]

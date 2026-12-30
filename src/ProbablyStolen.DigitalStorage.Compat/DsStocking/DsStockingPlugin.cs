@@ -13,7 +13,7 @@ namespace ProbablyStolen.DigitalStorage.Compat.DsStocking;
 /// run, and every unit leaves or returns through the public storage API.
 /// </summary>
 [IntegrationPlugin]
-public sealed class DsStockingPlugin : IntegrationPlugin, IIntegrationVersionPolicy
+public sealed class DsStockingPlugin : IntegrationPlugin
 {
     private IIntegrationOption<bool>? _stacks;
 
@@ -42,15 +42,9 @@ public sealed class DsStockingPlugin : IntegrationPlugin, IIntegrationVersionPol
         DsStockingPatches.OfferStacks = () => _stacks?.Value ?? true;
     }
 
-    // The shared switch follows the player across versions. The patch targets determine compatibility.
-    bool IIntegrationVersionPolicy.SupportsVersion(string version) => true;
-
     /// <inheritdoc />
     public override void Register(IIntegrationRegistration registration)
     {
-        if (!VerifiedVersions.Contains(registration.DetectedModVersion))
-            registration.Log.Warning("ds_stocking_version_unverified", "This version of DS Stocking Helper is awaiting in-game verification.");
-
         var stocker = DsStockingTargets.StockerMethods();
         var sources = DsStockingTargets.SourcesMethods();
         var notify = DsStockingTargets.RunAndNotify(stocker);
@@ -60,7 +54,7 @@ public sealed class DsStockingPlugin : IntegrationPlugin, IIntegrationVersionPol
         var putBack = DsStockingTargets.PutBack(stocker);
         if (notify == null || run == null || putUp == null || sendBack == null || putBack == null)
         {
-            registration.Fail("a stocking method is missing, incompatible or ambiguous");
+            registration.Fail("stocking_method_mismatch");
             return;
         }
 
@@ -70,20 +64,20 @@ public sealed class DsStockingPlugin : IntegrationPlugin, IIntegrationVersionPol
             !DsStockingTargets.CallsExpectedOverload(PatchProcessor.ReadMethodBody(putUp), sendBack) ||
             !DsStockingTargets.CallsExpectedOverload(PatchProcessor.ReadMethodBody(sendBack), putBack))
         {
-            registration.Fail("the stocking calls do not match the resolved methods");
+            registration.Fail("stocking_call_chain_mismatch");
             return;
         }
 
         if (!DsStockingTargets.TryMachineWorkingReason(sources, out var machineWorkingReason))
         {
-            registration.Fail("the machine working slot check is incompatible or ambiguous");
+            registration.Fail("machine_working_slot_mismatch");
             return;
         }
 
         if (!DsStockingTargets.TryRunBarter(stocker, out var barter) ||
             (barter != null && !DsStockingTargets.CallsExpectedOverload(runCalls, barter)))
         {
-            registration.Fail("the barter entry is incompatible or ambiguous");
+            registration.Fail("barter_entry_mismatch");
             return;
         }
 
@@ -102,7 +96,7 @@ public sealed class DsStockingPlugin : IntegrationPlugin, IIntegrationVersionPol
              maxSellUnits.DeclaringType != candidateType || reserves == null ||
              !DsStockingTargets.CallsExpectedOverload(runCalls, reserves)))
         {
-            registration.Fail("the stock reserve method or field is incompatible or missing");
+            registration.Fail("stock_reserve_mismatch");
             return;
         }
 
@@ -120,7 +114,7 @@ public sealed class DsStockingPlugin : IntegrationPlugin, IIntegrationVersionPol
 
         if (barter != null && !HasBarterCalls(barter))
         {
-            registration.Fail("the barter scan or transfer call is incompatible or missing");
+            registration.Fail("barter_scan_or_transfer_mismatch");
             return;
         }
 

@@ -78,24 +78,18 @@ public sealed class DsStockingBridgeTests
         DsStockingPatches.AddNetworkGoods(new List<global::DsStocking.Found>());
     }
 
-    [TestCase("0.4.9", true)]
-    [TestCase("0.4.10", false)]
-    [TestCase("0.6.4", true)]
-    [TestCase("1.0.0", true)]
-    [TestCase("2.0.0", true)]
-    [TestCase("0.6.4-preview", true)]
-    [TestCase("", true)]
-    public void AnyVersion_UsesTheMemberProbeAndWarnsOnlyWhenUnverified(string version, bool warn)
+    [TestCase("0.4.10")]
+    [TestCase("2.0.0")]
+    [TestCase("")]
+    public void AnyVersion_UsesTheMemberProbe(string version)
     {
         var plugin = new DsStockingPlugin();
         var registration = new IntegrationRegistration(version, _runtime, plugin.PluginUid, _log);
         PatchProcessor.MethodBody = _ => Array.Empty<KeyValuePair<OpCode, object>>();
 
-        Assert.That(((IIntegrationVersionPolicy)plugin).SupportsVersion(version), Is.True);
         plugin.Register(registration);
 
-        Assert.That(_log.Lines.Any(line => line.StartsWith("ds_stocking_version_unverified ", StringComparison.Ordinal)), Is.EqualTo(warn));
-        Assert.That(registration.Failure, Is.EqualTo("the stocking calls do not match the resolved methods"));
+        Assert.That(registration.Failure, Is.EqualTo("stocking_call_chain_mismatch"));
         Assert.That(registration.Patches, Is.Empty);
     }
 
@@ -142,7 +136,7 @@ public sealed class DsStockingBridgeTests
         }
         if (!hasBarterTransfer)
         {
-            Assert.That(registration.Failure, Does.Contain("barter scan or transfer"));
+            Assert.That(registration.Failure, Is.EqualTo("barter_scan_or_transfer_mismatch"));
             Assert.That(registration.Patches, Is.Empty);
             return;
         }

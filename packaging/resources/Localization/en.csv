@@ -464,9 +464,8 @@ integration_state_not_running,Inactive: the companion mod is not running.
 integration_state_failed,Inactive. Integration setup failed. See LogComp for the reason.
 integration_state_failed_label,Failed
 integration_state_not_running_label,Unavailable
-integration_state_unverified,This version of the companion mod has not been tested with Digital Storage. This option is off by default; turn it on to try it.
 integration_state_active,Enabled.
-integration_state_active_unverified,Enabled. This version is awaiting in-game verification.
+integration_state_active_unverified,Enabled. This version of the companion mod has not been tested. Turn this option off if something goes wrong.
 integration_state_disabled,Off.
 integration_proficiency_section,Proficiency System
 integration_proficiency_label,Proficiency System compatibility
@@ -477,6 +476,9 @@ integration_brewing_expansion_tooltip,"While Brewing Expansion is running, its t
 integration_agri_expansion_section,Agri Expansion
 integration_agri_expansion_label,Agri Expansion compatibility
 integration_agri_expansion_tooltip,"While Agri Expansion is running, its machine, terminal and farm searches skip items in frozen storage cells. Its item repairs on load also skip them, leaving their shapes and storage pages intact. Turning this option off doesn't change that."
+integration_automation_core_section,Automation Core
+integration_automation_core_label,Split machine stacks into single items
+integration_automation_core_tooltip,"Stacks in the winery, chemistry machine and hydroponic machine are split into single items when a terminal or Import Bus stores them. Quality, price and other details are kept. While this option is off or fails to start, storage can't take items from these machines, because a whole stack could not be taken out again."
 integration_bigger_module_space_section,BiggerModuleSpace
 integration_bigger_module_space_label,BiggerModuleSpace compatibility
 integration_bigger_module_space_tooltip,"When BiggerModuleSpace resizes module bays, it skips machines in frozen storage cells. Turning this option off doesn't change that."

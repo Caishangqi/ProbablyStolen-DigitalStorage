@@ -8,7 +8,7 @@ namespace ProbablyStolen.DigitalStorage.Compat.ShopAssist;
 
 /// <summary>Supplies Shop Assist's placement runs from online digital stock.</summary>
 [IntegrationPlugin]
-public sealed class ShopAssistPlugin : IntegrationPlugin, IIntegrationVersionPolicy
+public sealed class ShopAssistPlugin : IntegrationPlugin
 {
     private IIntegrationOption<bool>? _auto;
     private IIntegrationOption<bool>? _stacks;
@@ -21,7 +21,7 @@ public sealed class ShopAssistPlugin : IntegrationPlugin, IIntegrationVersionPol
     public override string RequiredModId => ShopAssistTargets.ModId;
 
     /// <inheritdoc />
-    public override IReadOnlyCollection<string> VerifiedVersions => Array.Empty<string>();
+    public override IReadOnlyCollection<string> VerifiedVersions { get; } = Array.AsReadOnly(new[] { "1.5.2" });
 
     /// <inheritdoc />
     public override string SettingSectionKey => "integration_shopassist_section";
@@ -31,11 +31,6 @@ public sealed class ShopAssistPlugin : IntegrationPlugin, IIntegrationVersionPol
 
     /// <inheritdoc />
     public override string SettingTooltipKey => "integration_shopassist_tooltip";
-
-    bool IIntegrationVersionPolicy.SupportsVersion(string version) => true;
-
-    /// <inheritdoc />
-    public override bool CanEnableByDefault() => true;
 
     /// <inheritdoc />
     public override void RegisterSettings(IIntegrationConfig config)
@@ -48,20 +43,20 @@ public sealed class ShopAssistPlugin : IntegrationPlugin, IIntegrationVersionPol
     /// <inheritdoc />
     public override void Register(IIntegrationRegistration registration)
     {
-        registration.Log.Warning("shop_assist_version_unverified", "Shop Assist digital stocking awaits in-game verification.");
         ShopAssistTargets targets;
         try
         {
             targets = new ShopAssistTargets();
             if (!ShopAssistPatches.Matches(targets))
             {
-                registration.Fail("the PlaceOne placement anchors changed");
+                registration.Fail("stocking_anchors_mismatch");
                 return;
             }
         }
         catch (Exception error)
         {
-            registration.Fail($"the stocking bindings failed ({error.GetType().Name}): {error.Message}");
+            registration.Log.Warning("shop_assist_probe_failed", $"Shop Assist stocking member probing failed ({error.GetType().Name}).");
+            registration.Fail("stocking_chain_mismatch");
             return;
         }
 

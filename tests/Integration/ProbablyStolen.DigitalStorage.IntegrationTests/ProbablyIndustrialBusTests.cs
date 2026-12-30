@@ -157,7 +157,7 @@ public sealed class ProbablyIndustrialBusTests
     internal static (ProbablyIndustrialPlugin Plugin, InventoryPolicies Policies) ActivatePlugin(InventoryPolicies? policies = null)
     {
         var plugin = new ProbablyIndustrialPlugin();
-        var registration = new IntegrationRegistration(ProbablyIndustrialPlugin.StaticBaselineVersion, new Runtime(), plugin.PluginUid);
+        var registration = new IntegrationRegistration("0.1.272", new Runtime(), plugin.PluginUid);
         plugin.Register(registration);
         Assert.That(registration.Failure, Is.Null);
         policies ??= new InventoryPolicies();

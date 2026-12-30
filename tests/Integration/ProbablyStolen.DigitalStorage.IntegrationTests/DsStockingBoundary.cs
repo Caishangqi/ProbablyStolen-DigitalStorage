@@ -169,6 +169,8 @@ internal static class LockHelper
 internal static class ModHelper
 {
     internal static bool IsOutsideStore() => false;
+
+    public static void MoveItemToAfterhours(GameItem item) => GraphUtils.TryAcceptAll(EmporiumEntry.Instance.afterhourInventory, item, -1);
 }
 
 internal static class DebrisHelper

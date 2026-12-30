@@ -25,9 +25,6 @@ public sealed class ItemDetailsPlugin : IntegrationPlugin
     public override string SettingTooltipKey => "integration_itemdetails_tooltip";
 
     /// <inheritdoc />
-    public override bool CanEnableByDefault() => true;
-
-    /// <inheritdoc />
     public override void Register(IIntegrationRegistration registration) => ItemDetailsTargets.Log = registration.Log;
 
     /// <inheritdoc />

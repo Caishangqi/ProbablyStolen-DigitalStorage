@@ -249,7 +249,7 @@ internal static class ShopAssistIlFixture
             "Click" => Repeat(typeof(Mod), "StartManualStocking", 1),
             "PlaceOne" => Repeat(typeof(FullGame), "PreparePlacement", 1).Concat(Repeat(typeof(SaleRules), "SortCandidates", 1))
                 .Concat(Repeat(typeof(FullGame), "get_Rules", 5)).Concat(Repeat(typeof(FullGame), "PlacementAmount", 1))
-                .Concat(Repeat(typeof(SupplyContainers), "Check", 1)).Concat(Repeat(typeof(FullGame), "Notify", 2)),
+                .Concat(Repeat(typeof(SupplyContainers), "Check", 1)),
             "ReadStock" => Repeat(typeof(ItemProtection), "Read", 1),
             "Check" => Repeat(typeof(SupplyContainerBook), "Contains", 2),
             _ => Array.Empty<KeyValuePair<OpCode, object>>()

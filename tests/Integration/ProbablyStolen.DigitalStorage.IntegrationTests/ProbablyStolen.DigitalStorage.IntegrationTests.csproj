@@ -209,8 +209,6 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\Terminal\Features\StorageTerminal\TerminalDecorationRefresh.cs" Link="Client\TerminalDecorationRefresh.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Integration\IntegrationHost.cs" Link="Integration\IntegrationHost.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Integration\IntegrationNotice.cs" Link="Integration\IntegrationNotice.cs" />
-    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Integration\IIntegrationVersionPolicy.cs" Link="Api\IIntegrationVersionPolicy.cs" />
-    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Integration\IPatchBindingRegistration.cs" Link="Api\IPatchBindingRegistration.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\ClientDemandHighlight\DemandClassifier.cs" Link="Compat\DemandClassifier.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Integration\IntegrationSettingsView.cs" Link="Integration\IntegrationSettingsView.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Integration\IntegrationPorts.cs" Link="Integration\IntegrationPorts.cs" />
@@ -245,6 +243,8 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\DsStocking\DsStockingTargets.cs" Link="Compat\DsStockingTargets.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\NightRun\*.cs" Link="Compat\%(Filename)%(Extension)" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\ProbablyIndustrial\*.cs" Link="Compat\%(Filename)%(Extension)" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\*.cs" Link="Compat\%(Filename)%(Extension)" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\AutomationCore\*.cs" Link="Compat\AutomationCore\%(Filename)%(Extension)" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\BrewingExpansion\BrewingExpansionPlugin.cs" Link="Compat\BrewingExpansion\BrewingExpansionPlugin.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\AgriExpansion\AgriExpansionPlugin.cs" Link="Compat\AgriExpansion\AgriExpansionPlugin.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\BiggerModuleSpace\BiggerModuleSpacePlugin.cs" Link="Compat\BiggerModuleSpace\BiggerModuleSpacePlugin.cs" />

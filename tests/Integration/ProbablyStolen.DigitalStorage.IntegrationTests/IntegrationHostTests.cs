@@ -202,8 +202,8 @@ public sealed class IntegrationHostTests
     public void FailedIntegrationSwitchLocksOnlyItsEntryAndClearRemovesTheLock()
     {
         const string modId = "digital_storage";
-        const string firstKey = "integration_first_enabled_untested_1.0.0";
-        const string secondKey = "integration_second_enabled_untested_1.0.0";
+        const string firstKey = "integration_first_enabled";
+        const string secondKey = "integration_second_enabled";
         var changes = new List<(string ModId, string Key, bool Locked, string? LabelState)>();
         void OnChanged(string changedMod, string key, bool locked, string? labelState) =>
             changes.Add((changedMod, key, locked, labelState));
@@ -595,7 +595,6 @@ public sealed class IntegrationHostTests
         host.OnModsLoaded();
         host.OnModsLoaded();
 
-        Assert.That(_settings.Defaults[Uid], Is.True);
         Assert.That(host.StateOf(Uid), Is.EqualTo(IntegrationState.Active));
         Assert.That(_settings.UiLocked[Uid], Is.False);
         Assert.That(_settings.UiLabelState[Uid], Is.Null);
@@ -604,72 +603,40 @@ public sealed class IntegrationHostTests
         Assert.That(_log.Select(line => line.State), Has.One.EqualTo(IntegrationState.Active));
     }
 
-    [Test]
-    public void UnverifiedVersion_DefaultsOff_AndCanBeTurnedOn()
-    {
-        _environment.Versions["other_mod"] = "9.9.9";
-        var plugin = new FakePlugin { Patch = (r) => r.Patch(Target, Prefix) };
-        var host = Started(plugin);
-
-        Assert.That(_settings.Defaults[Uid], Is.False);
-        Assert.That(host.StateOf(Uid), Is.EqualTo(IntegrationState.Disabled));
-        Assert.That(_settings.Status[Uid](), Is.EqualTo(IntegrationHost.StatusUnverified));
-        Assert.That(plugin.Calls, Is.EqualTo(new[] { "settings" }), "Settings exist; nothing registers.");
-
-        _settings.Values[Uid] = true;
-        host.OnSettingsApplied();
-
-        Assert.That(host.StateOf(Uid), Is.EqualTo(IntegrationState.Active));
-        Assert.That(_log.Select(line => line.Reason), Does.Contain("enabled_unverified"));
-    }
-
-    [TestCase(true, true, null, true, true)]
-    [TestCase(true, true, false, true, false)]
-    [TestCase(true, false, null, false, false)]
-    [TestCase(false, true, null, false, false)]
-    public void UnverifiedVersion_DefaultDependsOnRunningProtocolAndRespectsSavedSwitch(
-        bool running, bool protocol, bool? savedSwitch, bool expectedDefault, bool expectActive)
-    {
-        _environment.Versions["other_mod"] = "9.9.9";
-        if (!running) _environment.Running.Clear();
-        if (savedSwitch.HasValue) _settings.Values[Uid] = savedSwitch.Value;
-        var probeCalls = 0;
-        var plugin = new FakePlugin
-        {
-            DefaultProbe = () =>
-            {
-                probeCalls++;
-                return protocol;
-            }
-        };
-
-        using var host = Started(plugin);
-        host.OnGameLoaded();
-
-        Assert.That(probeCalls, Is.EqualTo(running ? 1 : 0));
-        Assert.That(_settings.Defaults[Uid], Is.EqualTo(expectedDefault));
-        Assert.That(_settings.Verified[Uid], Is.False);
-        Assert.That(_settings.Status[Uid](), Is.EqualTo(expectedDefault ? null : IntegrationHost.StatusUnverified));
-        Assert.That(host.StateOf(Uid), Is.EqualTo(expectActive ? IntegrationState.Active : IntegrationState.Disabled));
-        Assert.That(plugin.Calls.Contains("available"), Is.EqualTo(expectActive));
-    }
-
-    [TestCase("3.6.8.6", null, true)]
-    [TestCase("3.6.9.0", null, true)]
-    [TestCase("3.6.9.0", false, false)]
-    public void RunningRangeVersion_DefaultsOnAndRespectsTheSavedSwitch(string version, bool? savedSwitch, bool active)
+    [TestCase("1.0.0", null, false, true)]
+    [TestCase("9.9.9", null, true, true)]
+    [TestCase("", null, true, true)]
+    [TestCase("preview", null, true, true)]
+    [TestCase("9.9.9", false, false, false)]
+    public void Version_OnlyWarns_AndTheSharedSwitchDecides(string version, bool? savedSwitch, bool warns, bool active)
     {
         _environment.Versions["other_mod"] = version;
         if (savedSwitch.HasValue) _settings.Values[Uid] = savedSwitch.Value;
-        var plugin = new RangePlugin { DefaultProbe = () => true, Patch = r => r.Patch(Target, Prefix) };
+        var pluginLog = new RecordingIntegrationLog();
+        var plugin = new FakePlugin { Patch = r => r.Patch(Target, Prefix) };
+        using var host = new IntegrationHost(new[] { plugin }, _environment, _patcher, _settings, new FakeRuntime(), _log.Add,
+            pluginLog: _ => pluginLog);
+        host.Initialize();
+        host.Enable();
+        host.OnModsLoaded();
+
+        Assert.That(host.StateOf(Uid), Is.EqualTo(active ? IntegrationState.Active : IntegrationState.Disabled));
+        Assert.That(_patcher.Applied, Has.Count.EqualTo(active ? 1 : 0));
+        Assert.That(pluginLog.Lines.Count(line => line.StartsWith("integration_version_unverified ", StringComparison.Ordinal)),
+            Is.EqualTo(warns ? 1 : 0));
+        Assert.That(_settings.Status[Uid](), Is.EqualTo(!active ? IntegrationHost.StatusDisabled
+            : warns ? IntegrationHost.StatusActiveUnverified : IntegrationHost.StatusActive));
+    }
+
+    [Test]
+    public void VersionWarning_CanBeReplacedByThePlugin()
+    {
+        _environment.Versions["other_mod"] = "9.9.9";
+        var plugin = new FakePlugin { VersionWarning = _ => { } };
         using var host = Started(plugin);
 
-        Assert.That(_settings.Verified[Uid], Is.True, "The settings host is asked to use the shared switch.");
-        Assert.That(_settings.Defaults[Uid], Is.True);
-        Assert.That(host.StateOf(Uid), Is.EqualTo(active ? IntegrationState.Active : IntegrationState.Disabled));
-        Assert.That(_settings.Status[Uid](), Is.EqualTo(active ? IntegrationHost.StatusActiveUnverified : IntegrationHost.StatusDisabled));
-        Assert.That(_patcher.Applied, Has.Count.EqualTo(active ? 1 : 0));
-        Assert.That(_log.Last().Verified, Is.False);
+        Assert.That(plugin.Calls, Is.EqualTo(new[] { "settings", "version", "register" }));
+        Assert.That(host.StateOf(Uid), Is.EqualTo(IntegrationState.Active));
     }
 
     [TestCase("1.6.4", null, "enabled", true)]
@@ -690,8 +657,6 @@ public sealed class IntegrationHostTests
         {
             using var host = Started(plugin);
 
-            Assert.That(_settings.Verified[plugin.PluginUid], Is.True, "Use the shared switch for every version.");
-            Assert.That(_settings.Defaults[plugin.PluginUid], Is.True);
             Assert.That(host.StateOf(plugin.PluginUid), Is.EqualTo(active ? IntegrationState.Active : IntegrationState.Disabled));
             Assert.That(_patcher.Applied, Has.Count.EqualTo(active ? 4 : 0));
             Assert.That(_log.Last().Reason, Is.EqualTo(reason));
@@ -782,94 +747,27 @@ public sealed class IntegrationHostTests
         return plugin;
     }
 
-    [Test]
-    public void RangeVersionWithoutDefaultOptIn_StartsOffButCanBeTurnedOn()
+    [TestCase("1.0.0")]
+    [TestCase("9.9.9")]
+    public void FailedMemberCheck_TurnsThePluginOffOnAnyVersion(string version)
     {
-        _environment.Versions["other_mod"] = "3.6.8.6";
-        using var host = Started(new RangePlugin());
-
-        Assert.That(_settings.Defaults[Uid], Is.False);
-        Assert.That(host.StateOf(Uid), Is.EqualTo(IntegrationState.Disabled));
-
-        _settings.Values[Uid] = true;
-        host.OnSettingsApplied();
-        Assert.That(host.StateOf(Uid), Is.EqualTo(IntegrationState.Active));
-    }
-
-    [Test]
-    public void RangeVersionWithoutRunningMod_StaysOffWithoutProbing()
-    {
-        _environment.Versions["other_mod"] = "3.6.8.6";
-        _environment.Running.Clear();
-        var plugin = new RangePlugin { DefaultProbe = () => throw new InvalidOperationException() };
-        using var host = Started(plugin);
-
-        Assert.That(_settings.Defaults[Uid], Is.False);
-        Assert.That(host.StateOf(Uid), Is.EqualTo(IntegrationState.NotRunning));
-        Assert.That(plugin.Calls, Is.EqualTo(new[] { "settings" }));
-    }
-
-    [Test]
-    public void PatchBindingMismatch_ReportsErrorWithoutApplyingPatches()
-    {
-        var plugin = new FakePlugin
-        {
-            Patch = registration =>
-            {
-                registration.Patch(Target, Prefix);
-                ((IPatchBindingRegistration)registration).FailBinding("target_field_mismatch");
-            }
-        };
+        _environment.Versions["other_mod"] = version;
+        var plugin = new FakePlugin { Patch = r => { r.Patch(Target, Prefix); r.Fail("target_field_mismatch"); } };
         using var host = Started(plugin);
 
         Assert.That(host.StateOf(Uid), Is.EqualTo(IntegrationState.Incompatible));
+        Assert.That(_settings.Status[Uid](), Is.EqualTo(IntegrationHost.StatusIncompatible));
         Assert.That(_settings.UiLocked[Uid], Is.True);
+        Assert.That(_patcher.Applied, Is.Empty);
         Assert.That(_log.Single().Severity, Is.EqualTo(IntegrationSeverity.Error));
         Assert.That(_log.Single().Reason, Is.EqualTo("target_field_mismatch"));
-        Assert.That(_patcher.Applied, Is.Empty);
     }
 
     [Test]
-    public void DefaultOnRangeVersion_WithMissingTarget_RemainsInactive()
-    {
-        _environment.Versions["other_mod"] = "3.6.8.6";
-        var plugin = new RangePlugin { DefaultProbe = () => true, Patch = r => r.Fail("tooltip_target_signature") };
-        using var host = Started(plugin);
-
-        Assert.That(_settings.Defaults[Uid], Is.True);
-        Assert.That(host.StateOf(Uid), Is.EqualTo(IntegrationState.Incompatible));
-        Assert.That(_settings.Status[Uid](), Is.EqualTo(IntegrationHost.StatusIncompatible));
-        Assert.That(_settings.UiLocked[Uid], Is.True);
-        Assert.That(_patcher.Applied, Is.Empty);
-        Assert.That(_log.Single().Reason, Is.EqualTo("tooltip_target_signature"));
-    }
-
-    [TestCase(false)]
-    [TestCase(true)]
-    public void UnsupportedRangeVersion_ReportsIncompatibleEvenWithSavedSwitch(bool on)
-    {
-        _environment.Versions["other_mod"] = "3.7.0";
-        _settings.Values[Uid] = on;
-        var plugin = new RangePlugin
-        {
-            DefaultProbe = () => throw new InvalidOperationException(),
-            Patch = r => r.Patch(Target, Prefix)
-        };
-        using var host = Started(plugin);
-
-        host.OnSettingsApplied();
-        Assert.That(_settings.Defaults[Uid], Is.False);
-        Assert.That(_settings.Status[Uid](), Is.EqualTo(IntegrationHost.StatusIncompatible));
-        Assert.That(_settings.UiLocked[Uid], Is.True);
-        Assert.That(_patcher.Applied, Is.Empty);
-        Assert.That(_log.Single().Reason, Is.EqualTo("unsupported_version"));
-    }
-
-    [Test]
-    public void ProtocolDefault_StillRunsRegistrationVerification()
+    public void UnverifiedVersion_StillRunsRegistrationVerification()
     {
         _environment.Versions["other_mod"] = "9.9.9";
-        var plugin = new FakePlugin { DefaultProbe = () => true, Patch = r => r.Verify(() => "protocol unavailable") };
+        var plugin = new FakePlugin { Patch = r => r.Verify(() => "protocol unavailable") };
 
         using var host = Started(plugin);
         host.OnGameLoaded();
@@ -877,7 +775,7 @@ public sealed class IntegrationHostTests
         Assert.That(host.StateOf(Uid), Is.EqualTo(IntegrationState.Incompatible));
         Assert.That(_settings.UiLocked[Uid], Is.True);
         Assert.That(_settings.UiLabelState[Uid], Is.EqualTo(IntegrationHost.StatusFailedLabel));
-        Assert.That(plugin.Calls, Is.EqualTo(new[] { "settings", "register" }));
+        Assert.That(plugin.Calls, Is.EqualTo(new[] { "settings", "version", "register" }));
     }
 
     [Test]
@@ -1029,7 +927,7 @@ public sealed class IntegrationHostTests
     [Test]
     public void PluginOptions_FollowTheSwitch_EvenWhenItIsOff()
     {
-        _environment.Versions["other_mod"] = "9.9.9";
+        _settings.Values[Uid] = false;
         var plugin = new FakePlugin { Settings = config => config.DefineBool("fast", true, "label", "tooltip") };
 
         var host = Started(plugin);
@@ -1106,7 +1004,7 @@ public sealed class IntegrationHostTests
 
         internal Action<IIntegrationConfig>? Settings { get; set; }
 
-        internal Func<bool>? DefaultProbe { get; set; }
+        internal Action<IIntegrationRegistration>? VersionWarning { get; set; }
 
         internal Action? RuntimeAttach { get; set; }
 
@@ -1127,7 +1025,12 @@ public sealed class IntegrationHostTests
 
         public override string SettingTooltipKey => "integration_other_tooltip";
 
-        public override bool CanEnableByDefault() => DefaultProbe?.Invoke() == true;
+        public override void OnUnverifiedVersion(IIntegrationRegistration registration)
+        {
+            Calls.Add("version");
+            if (VersionWarning != null) VersionWarning(registration);
+            else base.OnUnverifiedVersion(registration);
+        }
 
         public override void RegisterSettings(IIntegrationConfig config)
         {
@@ -1155,18 +1058,6 @@ public sealed class IntegrationHostTests
         }
 
         public override void OnRuntimeUnavailable() => Calls.Add("unavailable");
-    }
-
-    private sealed class RangePlugin : FakePlugin, IIntegrationVersionPolicy
-    {
-        public override IReadOnlyCollection<string> VerifiedVersions => Array.Empty<string>();
-
-        public bool SupportsVersion(string version)
-        {
-            if (!Version.TryParse(version, out var parsed) || parsed.Build < 0) return false;
-            var normalized = new Version(parsed.Major, parsed.Minor, parsed.Build, Math.Max(0, parsed.Revision));
-            return normalized >= new Version(3, 6, 8, 6) && normalized < new Version(3, 7, 0, 0);
-        }
     }
 
     private sealed class FakeEnvironment : IIntegrationEnvironment
@@ -1219,10 +1110,6 @@ public sealed class IntegrationHostTests
 
     private sealed class FakeSettings : IIntegrationSettings
     {
-        internal Dictionary<string, bool> Defaults { get; } = new();
-
-        internal Dictionary<string, bool> Verified { get; } = new();
-
         internal Dictionary<string, bool> UiLocked { get; } = new();
 
         internal Dictionary<string, string?> UiLabelState { get; } = new();
@@ -1236,13 +1123,11 @@ public sealed class IntegrationHostTests
         internal List<string> Options { get; } = new();
 
         public (Func<bool> Switch, IIntegrationConfig Config, Action<bool, string?> SetUiState) Define(
-            IIntegrationPlugin plugin, string modVersion, bool verified, bool defaultEnabled, Func<string?> status)
+            IIntegrationPlugin plugin, Func<string?> status)
         {
             var uid = plugin.PluginUid;
             Defined.Add(uid);
-            Defaults[uid] = defaultEnabled;
-            Verified[uid] = verified;
-            Values.TryAdd(uid, defaultEnabled);
+            Values.TryAdd(uid, true);
             Status[uid] = status;
             Action<bool, string?> setUiState = (locked, labelState) =>
             {

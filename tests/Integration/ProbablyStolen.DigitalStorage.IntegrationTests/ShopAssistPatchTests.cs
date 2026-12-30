@@ -47,6 +47,8 @@ internal sealed class ShopAssistPatchTests
     [TestCase("attemptLimit")]
     [TestCase("firstAttempt")]
     [TestCase("hasTime")]
+    [TestCase("unknownItem")]
+    [TestCase("missingItem")]
     [TestCase("succeeded")]
     [TestCase("nextAttempt")]
     [TestCase("hasFeedback")]
@@ -165,8 +167,11 @@ internal sealed class ShopAssistPatchTests
             Add(OpCodes.Ldloc_S, closure);
             Add(OpCodes.Ldfld, row);
             Add(OpCodes.Ldfld, targets.Key);
-            Add(OpCodes.Callvirt, AccessTools.Method(targets.Native.FieldType, "get_Item"));
-            Add(OpCodes.Stloc_S, root);
+            Add(OpCodes.Ldloca_S, root);
+            Add(OpCodes.Callvirt, AccessTools.Method(targets.Native.FieldType, "TryGetValue"));
+            Branch("unknownItem", OpCodes.Brfalse, "loopTest");
+            Add(OpCodes.Ldloc_S, root);
+            Branch("missingItem", OpCodes.Brfalse, "loopTest");
             Add(OpCodes.Nop);
             Add(OpCodes.Nop);
             Add(OpCodes.Callvirt, AccessTools.Method(typeof(SlotMarker), nameof(SlotMarker.TryAcceptOnce)));
@@ -214,18 +219,21 @@ internal sealed class ShopAssistPatchTests
             Add(OpCodes.Ldfld, targets.Candidates);
             Add(OpCodes.Callvirt, count);
             Add(OpCodes.Ldc_I4_0);
-            Branch("hasFeedback", OpCodes.Bgt_S, "formatFeedback");
+            Branch("hasFeedback", OpCodes.Ble_S, "noStock");
             Add(OpCodes.Ldarg_0);
-            Add(OpCodes.Ldloc_S, tries);
-            Add(OpCodes.Call, AccessTools.Method(typeof(FullGame), "NoStockReason"));
-            Branch("saveFeedback", OpCodes.Br_S, "writeStatus");
-            Mark("formatFeedback", OpCodes.Ldarg_0);
             Add(OpCodes.Ldfld, targets.Failures);
             Add(OpCodes.Ldloc_S, tries);
             Add(OpCodes.Ldnull);
             Add(OpCodes.Callvirt, AccessTools.Method(typeof(StockingFeedback), "Format"));
-            Mark("writeStatus", OpCodes.Stsfld, targets.Status);
-            Add(OpCodes.Ldc_I4_0);
+            Add(OpCodes.Stsfld, targets.Status);
+            for (var index = 0; index < 10; index++) Add(OpCodes.Nop);
+            Branch("saveFeedback", OpCodes.Br_S, "exit");
+            Mark("noStock", OpCodes.Ldarg_0);
+            Add(OpCodes.Ldloc_S, tries);
+            Add(OpCodes.Call, AccessTools.Method(typeof(FullGame), "NoStockReason"));
+            Add(OpCodes.Stsfld, targets.Status);
+            for (var index = 0; index < 8; index++) Add(OpCodes.Nop);
+            Mark("exit", OpCodes.Ldc_I4_0);
             Add(OpCodes.Ret);
         }
 

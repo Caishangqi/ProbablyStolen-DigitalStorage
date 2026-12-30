@@ -166,7 +166,7 @@ internal static class ShopAssistPatches
                 RewriteCount++;
             }
 
-            if (i == points.NativeStore + 1)
+            if (i == points.PhysicalReady)
             {
                 result.Add(new CodeInstruction(OpCodes.Ldarg_0));
                 result.Add(new CodeInstruction(OpCodes.Ldloc, (short)points.NativeLocal));
@@ -205,9 +205,10 @@ internal static class ShopAssistPatches
         var prepare = Unique(code, instruction => instruction.Calls(targets.Prepare));
         var transferMethod = AccessTools.Method(typeof(SlotMarker), nameof(SlotMarker.TryAcceptOnce), new[] { typeof(int) });
         var transfer = Unique(code, instruction => transferMethod != null && instruction.Calls(transferMethod));
-        var nativeGet = Unique(code, instruction => IsCall(instruction, targets.Native.FieldType, "get_Item", typeof(GameItem), typeof(long)));
+        var nativeGet = Unique(code, instruction => IsCall(instruction, targets.Native.FieldType, "TryGetValue", typeof(bool),
+            typeof(long), typeof(GameItem).MakeByRefType()));
         var rowGet = Unique(code, instruction => IsCall(instruction, targets.Rows, "get_Item", targets.Key.DeclaringType!, typeof(int)));
-        if (prepare < 2 || prepare + 3 >= code.Count || transfer < 2 || rowGet < 35 || nativeGet != rowGet + 7 || transfer + 5 >= code.Count ||
+        if (prepare < 2 || prepare + 3 >= code.Count || transfer < 2 || rowGet < 35 || nativeGet != rowGet + 8 || transfer + 5 >= code.Count ||
             !At(code, prepare - 2, OpCodes.Ldarg_0) || !At(code, prepare - 1, OpCodes.Ldc_I4_1) ||
             !Branch(code[prepare + 1], OpCodes.Brtrue, OpCodes.Brtrue_S) ||
             !At(code, prepare + 2, OpCodes.Ldc_I4_0) || !At(code, prepare + 3, OpCodes.Ret)) return null;
@@ -217,7 +218,7 @@ internal static class ShopAssistPatches
         var row = code[rowGet + 1].operand as FieldInfo;
         var localTypes = targets.PlaceOne.GetMethodBody()?.LocalVariables;
         var closureLocal = Local(code[pick]);
-        var rootLocal = Local(code[nativeGet + 1]);
+        var rootLocal = Local(code[nativeGet - 1]);
         var unitsLocal = Local(code[transfer + 1]);
         var triesLocal = Local(code[timer - 3]);
         var deadlineLocal = Local(code[timer + 4]);
@@ -232,7 +233,9 @@ internal static class ShopAssistPatches
             !At(code, pick + 9, OpCodes.Add) || !Field(code[pick + 10], OpCodes.Stfld, targets.Cursor) ||
             !Field(code[rowGet + 1], OpCodes.Stfld, row) || !Field(code[rowGet + 3], OpCodes.Ldfld, targets.Native) ||
             !Loads(code[rowGet + 4], closureLocal) || !Field(code[rowGet + 5], OpCodes.Ldfld, row) ||
-            !Field(code[rowGet + 6], OpCodes.Ldfld, targets.Key) || !Stores(code[nativeGet + 1], rootLocal) ||
+            !Field(code[rowGet + 6], OpCodes.Ldfld, targets.Key) || !Branch(code[nativeGet - 1], OpCodes.Ldloca, OpCodes.Ldloca_S) ||
+            !HasTarget(code[nativeGet + 1], OpCodes.Brfalse, OpCodes.Brfalse_S) || !Loads(code[nativeGet + 2], rootLocal) ||
+            !HasTarget(code[nativeGet + 3], OpCodes.Brfalse, OpCodes.Brfalse_S) ||
             !Stores(code[transfer + 1], unitsLocal) || !Loads(code[transfer + 2], unitsLocal) || !Loads(code[pick], closureLocal) ||
             !At(code, transfer + 3, OpCodes.Ldc_I4_0) || !Branch(code[transfer + 4], OpCodes.Bgt, OpCodes.Bgt_S)) return null;
 
@@ -251,7 +254,7 @@ internal static class ShopAssistPatches
 
         if (!MatchesTimer(code, targets, timer, pick) || !MatchesSuccess(code, targets, transfer, closureLocal, row, rootLocal, unitsLocal) ||
             !MatchesDestinations(code, targets, prepare, timer, pick, nativeGet, transfer, loop, feedback)) return null;
-        return new Anchors(prepare, timer, pick, nativeGet + 1, transfer, loop, feedback, row, rootLocal, unitsLocal, triesLocal, deadlineLocal);
+        return new Anchors(prepare, timer, pick, nativeGet + 4, transfer, loop, feedback, row, rootLocal, unitsLocal, triesLocal, deadlineLocal);
     }
 
     private static int Unique(IReadOnlyList<CodeInstruction> code, Func<CodeInstruction, bool> matches)
@@ -358,7 +361,7 @@ internal static class ShopAssistPatches
             .All(index => Labels(code[index]).Count == 0 && code[index].blocks.Count == 0);
 
         var loopBody = timer - 5;
-        return prepare + 12 < timer && feedback + 14 == code.Count - 1 &&
+        return prepare + 12 < timer && feedback + 33 == code.Count - 1 &&
             Reaches(prepare + 1, prepare + 4) && EntersOnlyFrom(prepare + 4, prepare + 1) && At(code, prepare + 4, OpCodes.Ldarg_1) &&
             At(code, prepare + 5, OpCodes.Ldarg_2) && At(code, prepare + 6, OpCodes.Or) &&
             HasTarget(code[prepare + 7], OpCodes.Brfalse, OpCodes.Brfalse_S) && Reaches(prepare + 7, prepare + 11) &&
@@ -371,17 +374,26 @@ internal static class ShopAssistPatches
             Stores(code[loopBody + 1], Local(code[pick])) && Reaches(loop + 1, loopBody) &&
             EntersOnlyFrom(loopBody, loop + 1) && Reaches(timer - 1, timer + 6) && EntersOnlyFrom(timer + 6, timer - 1) &&
             Reaches(timer + 2, pick - 4) && Reaches(timer + 5, pick - 4) && EntersOnlyFrom(pick - 4, timer + 2, timer + 5) &&
-            HasNoEntry(timer, timer + 5) && HasNoEntry(timer + 7, pick - 5) && HasNoEntry(pick - 3, nativeGet + 2) &&
+            HasNoEntry(timer, timer + 5) && HasNoEntry(timer + 7, pick - 5) && Reaches(nativeGet + 1, loop - 4) && Reaches(nativeGet + 3, loop - 4) && HasNoEntry(pick - 3, nativeGet + 4) &&
             Reaches(transfer + 4, transfer + 19) && EntersOnlyFrom(transfer + 19, transfer + 4) && HasNoEntry(transfer + 1, transfer + 4) &&
             HasNoEntry(transfer + 20, transfer + 41) &&
-            At(code, feedback + 1, OpCodes.Ldc_I4_0) && HasTarget(code[feedback + 2], OpCodes.Bgt, OpCodes.Bgt_S) &&
-            Reaches(feedback + 2, feedback + 7) && EntersOnlyFrom(feedback + 7, feedback + 2) && At(code, feedback + 3, OpCodes.Ldarg_0) &&
-            code[feedback + 5].operand is MethodInfo reason && reason.Name == "NoStockReason" && reason.DeclaringType == targets.PlaceOne.DeclaringType &&
-            HasTarget(code[feedback + 6], OpCodes.Br, OpCodes.Br_S) && Reaches(feedback + 6, feedback + 12) && EntersOnlyFrom(feedback + 12, feedback + 6) &&
-            At(code, feedback + 7, OpCodes.Ldarg_0) && Field(code[feedback + 8], OpCodes.Ldfld, targets.Failures) &&
-            code[feedback + 11].operand is MethodInfo format && format.Name == "Format" && format.DeclaringType == targets.Failures.FieldType &&
-            Field(code[feedback + 12], OpCodes.Stsfld, targets.Status) && At(code, feedback + 13, OpCodes.Ldc_I4_0) &&
-            At(code, feedback + 14, OpCodes.Ret) && HasNoEntry(feedback - 1, feedback + 2);
+            MatchesFeedback();
+
+        bool MatchesFeedback()
+        {
+            var reasons = feedback + 20;
+            var exit = feedback + 32;
+            return At(code, feedback + 1, OpCodes.Ldc_I4_0) && HasTarget(code[feedback + 2], OpCodes.Ble, OpCodes.Ble_S) &&
+                Reaches(feedback + 2, reasons) && EntersOnlyFrom(reasons, feedback + 2) &&
+                At(code, feedback + 3, OpCodes.Ldarg_0) && Field(code[feedback + 4], OpCodes.Ldfld, targets.Failures) &&
+                code[feedback + 7].operand is MethodInfo format && format.Name == "Format" && format.DeclaringType == targets.Failures.FieldType &&
+                Field(code[feedback + 8], OpCodes.Stsfld, targets.Status) &&
+                HasTarget(code[reasons - 1], OpCodes.Br, OpCodes.Br_S) && Reaches(reasons - 1, exit) && EntersOnlyFrom(exit, reasons - 1) &&
+                At(code, reasons, OpCodes.Ldarg_0) && code[reasons + 2].operand is MethodInfo reason && reason.Name == "NoStockReason" &&
+                reason.DeclaringType == targets.PlaceOne.DeclaringType && Field(code[reasons + 3], OpCodes.Stsfld, targets.Status) &&
+                At(code, exit, OpCodes.Ldc_I4_0) && At(code, exit + 1, OpCodes.Ret) &&
+                HasNoEntry(feedback - 1, reasons - 1) && HasNoEntry(reasons + 1, exit - 1);
+        }
     }
 
     private static IList Labels(CodeInstruction instruction) => instruction.labels;
@@ -399,15 +411,15 @@ internal static class ShopAssistPatches
 
     private sealed class Anchors
     {
-        internal Anchors(int prepare, int timer, int pick, int nativeStore, int transfer, int loop, int feedback, FieldInfo closureRow,
+        internal Anchors(int prepare, int timer, int pick, int physicalReady, int transfer, int loop, int feedback, FieldInfo closureRow,
             int nativeLocal, int movedLocal, int triesLocal, int deadlineLocal) =>
-            (Prepare, Timer, Pick, NativeStore, Transfer, Loop, Feedback, ClosureRow, NativeLocal, MovedLocal, TriesLocal, DeadlineLocal) =
-            (prepare, timer, pick, nativeStore, transfer, loop, feedback, closureRow, nativeLocal, movedLocal, triesLocal, deadlineLocal);
+            (Prepare, Timer, Pick, PhysicalReady, Transfer, Loop, Feedback, ClosureRow, NativeLocal, MovedLocal, TriesLocal, DeadlineLocal) =
+            (prepare, timer, pick, physicalReady, transfer, loop, feedback, closureRow, nativeLocal, movedLocal, triesLocal, deadlineLocal);
 
         internal int Prepare { get; }
         internal int Timer { get; }
         internal int Pick { get; }
-        internal int NativeStore { get; }
+        internal int PhysicalReady { get; }
         internal int Transfer { get; }
         internal int Loop { get; }
         internal int Feedback { get; }
