@@ -1,8 +1,16 @@
-1.5.0-beta.6
+1.5.1
 
-Fixes constant frame drops in stores with many buses and well-filled storage. Fluid buses are still being tested, and how they work and their settings may change at any time.
+This is the full 1.5 release. Buses can move liquids, taking items out and running buses is smoother, and more mods are supported in their current versions.
 
-- Buses used to search the whole store for their linked machines every time they ran, which got slower the more your cells held. They now remember each machine and search again only when one is missing.
-- When a target was full, an export bus kept taking the same item out and putting it back. The item now stays in its cell until something in the target changes.
-- If a machine only switches recipes and its contents stay the same, an export bus may not retry right away. Opening the bus window makes it retry, and it also retries every night.
-- Export buses can still stutter when they move a lot of items. If that happens to you, please set the log level to verbose and send us your log.
+Changes since 1.5.0-beta.6:
+- Added support for Automation Core. Stacks from its winery, chemistry machine and hydroponic machine are split into single items when stored, so they no longer get stuck in storage. Stacks stored before this update are not repaired.
+- Updated support for The Long Night (NightRun) 0.3.10.2 and Shop Assist 1.5.2. Older versions of these two mods no longer work with Digital Storage's integration, so please update them first.
+- When a supported mod updates, its integration now stays on by default and only warns that the version is untested. It turns off only if something it needs is missing. If you turned an integration off on an untested version before, please check it again in the settings.
+
+If you are updating from 1.4.7, you also get:
+- Buses can link to liquid containers and follow fluid rules and quantity limits. By default an Import Bus may mix different liquids, and mixed liquids can't be separated. Set fluid rules on your cells first if you want to keep them apart.
+- Each bus connection slot can be turned off on its own. It keeps its link and rules.
+- Cells no longer rebuild their pages each time you take an item out, and buses no longer search the whole store on every run, so there is much less stutter.
+- Weapons with mod slots are read correctly, and weapons with different parts are listed separately.
+- Lists stay where they were while you edit rules and categories.
+- Your old settings carry over. If you go back to 1.4.7, buses, quantity limits and fluid partitions return to how they were before the update, and later changes are not kept.
