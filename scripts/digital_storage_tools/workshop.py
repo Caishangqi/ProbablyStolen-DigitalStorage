@@ -21,6 +21,9 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKSHOP_APP_ID = "4348910"
 DEFAULT_VDF_PATH = Path(".secrets") / "workshop.vdf"
 MAX_PREVIEW_BYTES = 1_048_576
+_BULLET = re.compile(r"(?:[-*+•·–—][ \t]+|[-•·](?=[^\W\d]))(?P<text>.*)")
+_NUMBERED = re.compile(r"[0-9]+(?:[.)][ \t]+|、)(?P<text>.*)")
+_MARKDOWN_HEADING = re.compile(r"#{1,6}[ \t]+(?P<text>.+)")
 _VALID_ID = re.compile(r"(?:0|[1-9][0-9]*)\Z")
 _VALID_VISIBILITY = {"0", "1", "2"}
 _TEXT_LIMITS = {"title": 128, "description": 8000, "changenote": 8000}
@@ -176,10 +179,49 @@ def _localized_description(locale: str) -> str:
     return descriptions[locale]
 
 
+def _note_blocks(lines: list[str]) -> list[str]:
+    """Turns note lines into Steam BBCode blocks. Text that is not a heading or a list item stays as written."""
+    blocks: list[tuple[str, list[str]]] = []
+    after_blank = True
+    for raw in lines:
+        line = raw.strip()
+        if not line:
+            after_blank = True
+            continue
+        bullet = _BULLET.fullmatch(line)
+        numbered = _NUMBERED.fullmatch(line)
+        heading = _MARKDOWN_HEADING.fullmatch(line)
+        previous = blocks[-1] if blocks else None
+        if bullet or numbered:
+            kind = "list" if bullet else "olist"
+            item = "[*]" + (bullet or numbered)["text"].strip()
+            if previous and previous[0] == kind:
+                previous[1].append(item)
+            else:
+                blocks.append((kind, [item]))
+        elif heading or line.endswith((":", "：")):
+            blocks.append(("heading", [heading["text"] if heading else line]))
+        elif previous and not after_blank and (previous[0] == "text" or previous[0] != "heading" and raw[0].isspace()):
+            previous[1].append(line)
+        else:
+            blocks.append(("text", [line]))
+        after_blank = False
+
+    rendered = []
+    for kind, content in blocks:
+        body = "\n".join(content)
+        if kind == "heading":
+            body = f"[b]{body}[/b]"
+        elif kind != "text":
+            body = f"[{kind}]\n{body}\n[/{kind}]"
+        rendered.append(body)
+    return rendered
+
+
 def _change_note(version: str) -> str:
-    """Reads the Chinese release note and validates its player facing structure."""
+    """Reads the Chinese release note. Only the version line is fixed; the layout below it is up to the author."""
     try:
-        note = WORKSHOP_CHANGELOG_PATH.read_text(encoding="utf-8").strip()
+        note = WORKSHOP_CHANGELOG_PATH.read_text(encoding="utf-8-sig").strip()
     except FileNotFoundError as error:
         raise WorkshopValidationError(f"Workshop change note (zh-CN) is missing: {WORKSHOP_CHANGELOG_PATH}") from error
     except (OSError, UnicodeError) as error:
@@ -187,26 +229,17 @@ def _change_note(version: str) -> str:
     if not note:
         raise WorkshopValidationError(f"Workshop change note must not be empty: {WORKSHOP_CHANGELOG_PATH}")
 
-    note = note.replace("\r\n", "\n").replace("\r", "\n")
-    sections = re.split(r"\n[ \t]*\n(?:[ \t]*\n)*", note)
-    if len(sections) != 3 or sections[0].strip() != version:
+    first, *lines = note.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    if first.strip() != version:
         raise WorkshopValidationError(
-            "Workshop change note must contain the package version, one summary paragraph, and a bullet list."
+            f"Workshop change note must start with the package version {version}, but its first line is: {first.strip()}"
         )
-    summary = sections[1].strip()
-    sentence_count = len(re.findall(r"[。！？!?]+", summary))
-    terminal = summary.rstrip()
-    while terminal and terminal[-1] in {'"', "'", "”", "’", "」", "』"}:
-        terminal = terminal[:-1].rstrip()
-    ends_with_sentence = terminal.endswith(tuple("。！？!?"))
-    changes = sections[2].splitlines()
-    if (not summary or summary.startswith("- ") or not 1 <= sentence_count <= 2 or not ends_with_sentence or not changes
-            or any(not line.startswith("- ") or not line[2:].strip() for line in changes)):
-        raise WorkshopValidationError(
-            "Workshop change note summary must contain one or two sentences, followed by '- ' change points."
-        )
-    bullets = "\n".join("[*]" + line[2:] for line in changes)
-    return f"[h2]{version}[/h2]\n\n{summary}\n\n[list]\n{bullets}\n[/list]"
+    # A bare list marker is an unfinished line, so it does not count as content.
+    lines = [line for line in lines if line.strip() not in {"-", "*", "+", "•", "·"}]
+    blocks = _note_blocks(lines)
+    if not blocks:
+        raise WorkshopValidationError(f"Workshop change note has no text below the version: {WORKSHOP_CHANGELOG_PATH}")
+    return "\n\n".join([f"[h2]{version}[/h2]", *blocks])
 
 
 def _canonical_existing_identity(path: Path) -> str:

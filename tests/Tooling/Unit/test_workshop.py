@@ -262,16 +262,12 @@ Second line.</Description>
                     with self.assertRaisesRegex(workshop.WorkshopValidationError, "at least"):
                         workshop._manifest_metadata(self.package_directory)
 
-    def test_note_requires_matching_version_summary_and_bullets(self) -> None:
+    def test_note_requires_matching_version_and_content(self) -> None:
         for note in (
             "0.2.9\n\n摘要。\n\n- 修改点",
-            "0.3.0\n\n- 修改点",
-            "0.3.0\n\n摘要\n\n- 修改点",
-            "0.3.0\n\n第一句。第二句。第三句。\n\n- 修改点",
-            "0.3.0\n\n第一句。第二句。第三句\n\n- 修改点",
-            "0.3.0\n\n摘要。)\n\n- 修改点",
-            "0.3.0\n\n摘要。\n\n[list]\n[*]修改点\n[/list]",
-            "0.3.0\n\n摘要。\n\n- ",
+            "修正：\n- 修改点",
+            "0.3.0",
+            "0.3.0\n\n- ",
         ):
             with self.subTest(note=note):
                 self.write_notes("Fix A.", note)
@@ -282,12 +278,25 @@ Second line.</Description>
                 runner.assert_not_called()
                 self.assertFalse(Path(str(self.vdf_path) + ".pending").exists())
 
-    def test_two_sentence_summary_and_closing_quote_are_accepted(self) -> None:
-        self.write_notes("Fix A.", "0.3.0\n\n第一句。第二句‘完成。’\n\n- 修改点")
-        with patch.object(workshop, "validate_package_directory"):
-            prepared = workshop.prepare_workshop_item(self.settings)
-        self.assertEqual(prepared.metadata.change_note,
-                         "[h2]0.3.0[/h2]\n\n第一句。第二句‘完成。’\n\n[list]\n[*]修改点\n[/list]")
+    def test_note_layout_below_the_version_is_free(self) -> None:
+        for body, expected in (
+            ("修正:\n- 甲\n- 乙\n- 丙", "[b]修正:[/b]\n\n[list]\n[*]甲\n[*]乙\n[*]丙\n[/list]"),
+            ("修正: - 甲 - 乙", "修正: - 甲 - 乙"),
+            ("摘要\n\n新增：\n- 甲\n\n修正：\n\n- 乙",
+             "摘要\n\n[b]新增：[/b]\n\n[list]\n[*]甲\n[/list]\n\n[b]修正：[/b]\n\n[list]\n[*]乙\n[/list]"),
+            ("- 甲\n\n- 乙", "[list]\n[*]甲\n[*]乙\n[/list]"),
+            ("* 甲\n• 乙\n-丙\n  续行", "[list]\n[*]甲\n[*]乙\n[*]丙\n续行\n[/list]"),
+            ("## 修正\n1. 甲\n2、乙", "[b]修正[/b]\n\n[olist]\n[*]甲\n[*]乙\n[/olist]"),
+            ("第一句。第二句。第三句\n下一行\n\n另一段", "第一句。第二句。第三句\n下一行\n\n另一段"),
+            ("-5 格\n1.5 倍", "-5 格\n1.5 倍"),
+            ("摘要。\n\n[list]\n[*]甲\n[/list]", "摘要。\n\n[list]\n[*]甲\n[/list]"),
+        ):
+            for prefix in ("0.3.0\n", "\ufeff0.3.0\n\n"):
+                with self.subTest(body=body, prefix=prefix):
+                    self.write_notes("Fix A.", prefix + body)
+                    with patch.object(workshop, "validate_package_directory"):
+                        prepared = workshop.prepare_workshop_item(self.settings)
+                    self.assertEqual(prepared.metadata.change_note, "[h2]0.3.0[/h2]\n\n" + expected)
 
     def test_multiline_vdf_fields_keep_real_line_breaks(self) -> None:
         source_note = "0.3.0\n\n更新物品搜索。\n\n- 拼音搜索\n- 保留原有筛选"
