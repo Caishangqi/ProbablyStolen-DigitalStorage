@@ -84,7 +84,7 @@ public sealed class GridStorageTests
             },
             _ => Array.Empty<GridConnection>()
         };
-        return new GridPropagator().Propagate(nodes, edges).Single();
+        return new GridPartitioner().Partition(nodes, edges).Single();
     }
 
     private sealed class StubCell : IStorageCell

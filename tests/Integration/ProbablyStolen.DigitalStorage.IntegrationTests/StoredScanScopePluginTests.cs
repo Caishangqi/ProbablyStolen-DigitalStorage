@@ -97,7 +97,7 @@ internal sealed class StoredScanScopePluginTests
 
     private sealed class Runtime : IDigitalStorageRuntime
     {
-        public IGridHelper Grids => throw new InvalidOperationException();
+        public IGridLookup Grids => throw new InvalidOperationException();
         public IExternalAccess ExternalAccess => throw new InvalidOperationException();
     }
 

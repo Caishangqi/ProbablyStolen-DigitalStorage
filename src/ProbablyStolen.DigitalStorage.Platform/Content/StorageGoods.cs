@@ -65,6 +65,7 @@ internal sealed class StorageGoods
             StorageGood.ExportBus => DirectoryMaster.Item(IOBusDefinition.ExportItemId),
             StorageGood.SlotExpansionModule => DirectoryMaster.Item(BusModuleFactory.SlotExpansionId),
             StorageGood.AdvancedLogisticsModule => DirectoryMaster.Item(BusModuleFactory.AdvancedLogisticsId),
+            StorageGood.NetworkBridge => DirectoryMaster.Item(NetworkBridgeItem.ItemId),
             _ => throw new ArgumentOutOfRangeException(nameof(offer), offer.Good, "Unknown storage good.")
         };
     }

@@ -13,7 +13,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Api;
 internal sealed class DigitalStorageRuntime : IDigitalStorageRuntime
 {
     private readonly ExternalAccessScope _access;
-    private readonly GridHelper _grids;
+    private readonly GridLookup _grids;
     private readonly StorageService _storage;
     private long _run;
 
@@ -31,7 +31,7 @@ internal sealed class DigitalStorageRuntime : IDigitalStorageRuntime
         var thread = new ApiThread();
         _access = new ExternalAccessScope(root => CellPages.CellOfStored(root, out _), IsCellOnline, networkPower.Storage.QueuePageCleanup,
             () => UnityEngine.Time.frameCount, () => thread.IsMain, log);
-        _grids = new GridHelper(scanner,
+        _grids = new GridLookup(scanner,
             (snapshot, grid) =>
             {
                 var controller = GridNetworkPowerCoordinator.OnlineController(snapshot, grid);
@@ -61,7 +61,7 @@ internal sealed class DigitalStorageRuntime : IDigitalStorageRuntime
     }
 
     /// <inheritdoc />
-    public IGridHelper Grids => _grids;
+    public IGridLookup Grids => _grids;
 
     /// <inheritdoc />
     public IExternalAccess ExternalAccess => _access;

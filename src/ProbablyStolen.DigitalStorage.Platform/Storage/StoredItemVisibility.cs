@@ -7,12 +7,13 @@ using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 
 /// <summary>
-/// Decides which stored items the game's item scans see. The game has no per-frame item updates: items age, settle
-/// and work as machines only when a scan (<c>PlayerStore.FindAllItem</c>, <c>EmporiumEntry.GetAllItems</c> or
-/// <c>GetAllOwnedItems</c>) finds them, and all three walk into cell pages. During a <see cref="StoredScanKind.Simulation"/>
-/// scan, items in frozen cells are left out, so they keep the state they were stored with and their machines do not run
-/// from inside a cell. Every other scan sees them, because they are still the player's. Taking an item out resumes it
-/// from its stored state without making up for the nights that passed.
+/// Decides which stored items the game's item scans see. The game has no per-frame item updates: items age, settle and
+/// work as machines only when a scan (<c>PlayerStore.FindAllItem</c>, <c>EmporiumEntry.GetAllItems</c>,
+/// <c>GetAllOwnedItems</c> or the list of items parked in the hidden stash) finds them, and all walk into cell pages.
+/// During a <see cref="StoredScanKind.Simulation"/> scan, items in frozen cells are left out, so they keep the state
+/// they were stored with and their machines do not run from inside a cell. Every other scan sees them, because they
+/// are still the player's. Taking an item out resumes it from its stored state without making up for the nights that
+/// passed.
 /// </summary>
 public static class StoredItemVisibility
 {

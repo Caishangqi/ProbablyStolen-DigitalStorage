@@ -99,6 +99,7 @@ internal sealed class DigitalStorageNetwork : IDisposable
             SyncCost(ExpertId, ExpertCost);
             SyncCost(FluidBasicId, FluidBasicCost);
             SyncCost(DigitalLogisticsNetwork.StarterId, DigitalLogisticsNetwork.StarterCost);
+            SyncCost(DigitalLogisticsNetwork.AdvancedId, DigitalLogisticsNetwork.AdvancedCost);
         }
         catch (Exception error)
         {

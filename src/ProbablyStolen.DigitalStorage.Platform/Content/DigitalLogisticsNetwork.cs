@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using ProbablyStolen.DigitalStorage.Common.Domain.Commerce;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
@@ -8,14 +9,16 @@ namespace ProbablyStolen.DigitalStorage.Platform.Content;
 
 /// <summary>
 /// The logistics card in the digital storage tab of Wild's network. Its first upgrade grants an import bus, an export
-/// bus and a slot expansion module, and from then on the data scientist also stocks all three. Buying it earlier does
-/// not grant the export bus afterwards.
+/// bus and both bus modules; the second grants a network bridge. From then on the data scientist also stocks what an
+/// upgrade granted. An upgrade bought in an older version does not grant goods added to it since.
 /// </summary>
 internal sealed class DigitalLogisticsNetwork
 {
-    // Saves record purchases by this id; renaming it forgets the purchase.
+    // Saves record purchases by these ids; renaming one forgets the purchase.
     internal const string StarterId = "digital_storage.DIGITAL_LOGISTICS_STARTER";
+    internal const string AdvancedId = "digital_storage.DIGITAL_LOGISTICS_ADVANCED";
     internal const int StarterCost = 898;
+    internal const int AdvancedCost = 998;
     private const string Card = "DigitalLogistics";
     private readonly string _modId;
     private readonly ModText _text;
@@ -32,6 +35,8 @@ internal sealed class DigitalLogisticsNetwork
 
     internal static bool IsStarterUnlocked() => ModHelper.IsNetworkUpgradeUnlocked(StarterId);
 
+    internal static bool IsAdvancedUnlocked() => ModHelper.IsNetworkUpgradeUnlocked(AdvancedId);
+
     /// <summary>Registers the logistics upgrades in a tab after the storage upgrades it depends on.</summary>
     internal void Register(string tab, string prerequisite)
     {
@@ -40,21 +45,28 @@ internal sealed class DigitalLogisticsNetwork
             ModHelper.AddNetworkUpgrade(_modId, StarterId, StarterCost, Card,
                 () => _text.Get("network_digital_logistics_starter_title"),
                 () => _text.Get("network_digital_logistics_starter_desc"),
-                GrantStarter, tab: tab, iconKey: NetworkSprites.IconKey(_modId, NetworkSprites.LogisticsSheet, 1),
+                () => Grant(DigitalStorageOffers.LogisticsStock()), tab: tab, iconKey: NetworkSprites.IconKey(_modId, NetworkSprites.LogisticsSheet, 1),
                 prerequisites: new[] { prerequisite },
+                subtitleLabel: () => _text.Get("network_card_digital_logistics"));
+            ModHelper.AddNetworkUpgrade(_modId, AdvancedId, AdvancedCost, Card,
+                () => _text.Get("network_digital_logistics_advanced_title"),
+                () => _text.Get("network_digital_logistics_advanced_desc"),
+                () => Grant(DigitalStorageOffers.LogisticsAdvancedStock()), tab: tab,
+                iconKey: NetworkSprites.IconKey(_modId, NetworkSprites.LogisticsSheet, 2),
+                prerequisites: new[] { StarterId },
                 subtitleLabel: () => _text.Get("network_card_digital_logistics"));
         }
         catch (Exception error)
         {
-            _log.Error("network_logistics_failed", $"the logistics upgrade could not be registered ({error.GetType().Name}: {error.Message}).");
+            _log.Error("network_logistics_failed", $"the logistics upgrades could not be registered ({error.GetType().Name}: {error.Message}).");
         }
     }
 
-    private void GrantStarter()
+    private void Grant(IReadOnlyList<StorageOffer> offers)
     {
         try
         {
-            foreach (var offer in DigitalStorageOffers.LogisticsStock()) StorageGoods.Grant(_goods.Create(offer));
+            foreach (var offer in offers) StorageGoods.Grant(_goods.Create(offer));
         }
         catch (Exception error)
         {

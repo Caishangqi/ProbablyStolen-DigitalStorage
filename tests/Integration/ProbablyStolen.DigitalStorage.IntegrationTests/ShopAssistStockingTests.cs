@@ -633,14 +633,14 @@ internal sealed class ShopAssistStockingTests
         public string GetDescription() => "synthetic shop stock";
     }
 
-    private sealed class RuntimeDouble : IDigitalStorageRuntime, IGridHelper
+    private sealed class RuntimeDouble : IDigitalStorageRuntime, IGridLookup
     {
         private readonly GraphNodeStorage _scope;
         private readonly NetworkDouble _network;
 
         internal RuntimeDouble(GraphNodeStorage scope, NetworkDouble network) => (_scope, _network) = (scope, network);
         internal ExternalAccessDouble Access { get; } = new();
-        public IGridHelper Grids => this;
+        public IGridLookup Grids => this;
         public IExternalAccess ExternalAccess => Access;
         public IReadOnlyList<IGrid> FindOnlineGrids(GraphNodeStorage scope) => ReferenceEquals(scope, _scope) ? new[] { _network } : Array.Empty<IGrid>();
         public bool TryGetNode(GameItem item, out IGridNode? node)

@@ -5,10 +5,10 @@ using System.Linq;
 namespace ProbablyStolen.DigitalStorage.Common.Domain.Network;
 
 /// <summary>Builds deterministic connected components from a current set of native machine edges.</summary>
-public sealed class GridPropagator
+public sealed class GridPartitioner
 {
-    /// <summary>Propagates over all undirected edges and includes isolated nodes as one-node components.</summary>
-    public IReadOnlyList<Grid> Propagate(IEnumerable<GridNode> nodes, IEnumerable<GridConnection> connections)
+    /// <summary>Splits the graph into its connected components; an isolated node is a component of its own.</summary>
+    public IReadOnlyList<Grid> Partition(IEnumerable<GridNode> nodes, IEnumerable<GridConnection> connections)
     {
         if (nodes == null)
         {

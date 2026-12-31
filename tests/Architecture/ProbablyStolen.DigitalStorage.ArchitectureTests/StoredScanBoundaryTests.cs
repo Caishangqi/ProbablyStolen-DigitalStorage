@@ -15,7 +15,7 @@ namespace ProbablyStolen.DigitalStorage.ArchitectureTests;
 [TestFixture]
 public sealed class StoredScanBoundaryTests
 {
-    private static readonly Regex NativeScanCall = new(@"\.\s*(FindAllItem|GetAllItems|GetAllOwnedItems)\s*\(", RegexOptions.Compiled);
+    private static readonly Regex NativeScanCall = new(@"\.\s*(FindAllItem|GetAllItems|GetAllOwnedItems|GetParkedItems)\s*\(", RegexOptions.Compiled);
     private const string Entry = "src/ProbablyStolen.DigitalStorage.Platform/Storage/StoredScans.cs";
 
     private static string RepositoryRoot => typeof(StoredScanBoundaryTests).Assembly
@@ -39,6 +39,7 @@ public sealed class StoredScanBoundaryTests
     [TestCase("foreach (var item in PlayerStore.Instance.FindAllItem())")]
     [TestCase("EmporiumEntry.Instance\n    .GetAllItems()")]
     [TestCase("store.GetAllOwnedItems(false, true)")]
+    [TestCase("HiddenStashHelper.GetParkedItems()")]
     public void Rule_FlagsDirectCalls(string line) => Assert.That(Calls("Foo.cs", line), Is.Not.Empty);
 
     [TestCase("AccessTools.Method(typeof(PlayerStore), nameof(PlayerStore.FindAllItem), new[] { typeof(bool) })")]

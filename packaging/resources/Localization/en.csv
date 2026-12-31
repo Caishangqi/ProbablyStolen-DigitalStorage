@@ -655,6 +655,18 @@ export_bus_name,Export Bus
 export_bus_desc,"Restocks linked shop inventories with items, or linked containers with liquids, that match each slot's whitelist. Double-click to configure links. Use Slot Expansion Modules to add slots. Remove all modules before destroying the bus."
 network_power_export_bus_name,Export Bus power draw
 network_power_export_bus_desc,Nightly power use per connected Export Bus. Default: 2.
+network_power_bridge_name,Network Bridge power draw
+network_power_bridge_desc,Nightly power use per connected Network Bridge. Default: 5.
+network_bridge_name,Network Bridge
+network_bridge_desc,"Joins machines in another inventory to a distant controller's network. Drop it on the controller to link it, then place it beside the machines you want to connect. It works throughout the shop and in the hidden stash, but not on the after-hours ground or in your pockets."
+network_bridge_link_hint,Drop on a controller to link its network
+network_bridge_unreadable,"The saved link cannot be read. Link the bridge again, or unlink it from the right-click menu."
+network_bridge_unreachable,"Not connected to the linked controller. Keep the controller in the shop, and the bridge in the shop or the hidden stash."
+network_bridge_controller_location,Controller: {0}
+network_bridge_linked_notice,Linked to network #{0}
+network_bridge_unlink,Unlink
+network_id,Network ID: #{0}
+network_conflict_ids,Conflicting controllers: {0}
 network_energy_controller_capacity_name,Controller energy capacity
 network_energy_controller_capacity_desc,"Energy (kJ) the controller's built-in buffer can hold. A battery in the controller slot adds its charge to the network and refills the buffer. A wireless receiver only tops the buffer up. Default: 100."
 controller_energy_title,Energy
@@ -676,7 +688,9 @@ controller_lore_total,Total: {0} kW
 controller_draw_exceeds_capacity,"Standby draw exceeds the network's stored energy. Put a larger battery, a Current Converter or a wireless receiver in the controller slot."
 network_card_digital_logistics,Logistics
 network_digital_logistics_starter_title,Logistics Basics
-network_digital_logistics_starter_desc,"Get an Import Bus, an Export Bus, and a Slot Expansion Module. The Data Scientist then tries to stock one of each on every visit."
+network_digital_logistics_starter_desc,"Get an Import Bus, an Export Bus, a Slot Expansion Module, and an Advanced Logistics Module. The Data Scientist then tries to stock one of each on every visit."
+network_digital_logistics_advanced_title,Cross-Area Networking
+network_digital_logistics_advanced_desc,"Get a Network Bridge, which joins machines in other inventories to one network. The Data Scientist then tries to stock one on every visit."
 bus_add_global_tip,Add a global rule that applies to every item in this slot
 bus_color_invalid,Use #RGB or #RRGGBB for the color
 bus_color_tip,Slot color, used for the slot mark and the target highlight
@@ -867,11 +881,20 @@ manual_step_cell,Open the drive and place the empty 1k storage cell in a free ba
 manual_step_transfer_heading,3. Store and withdraw
 manual_step_transfer,Open the terminal and drop an item you own into its grid. Search for it in the list. Left-click its slot to withdraw one piece. Check the toolbar for the active destination.
 manual_network_link_heading,Connecting equipment
-manual_network_link,Occupied tiles must share an edge in the same parent grid. Diagonal contact does not join devices. A device can connect through any other connected storage machine.
+manual_network_link,"Occupied tiles must share an edge in the same parent grid. Diagonal contact does not join devices. A device can connect through any other connected storage machine. To reach another grid, use a Network Bridge."
 manual_network_supply_heading,Controller and battery
 manual_network_supply,"The controller stores 100 kJ. A battery in its slot adds charge and pays first each night; a Current Converter or wireless receiver covers any shortfall."
 manual_network_fix_heading,If the terminal is offline
 manual_network_fix,"Check for a gap between machines or two controllers in one network. Open the controller to compare stored energy with standby draw; a network that cannot pay for a night goes offline. If the terminal is online but rejects items, check the cells, their capacity and partitions."
+manual_network_bridge,Network Bridge
+manual_bridge_get_heading,Getting a bridge
+manual_bridge_get,"Buy <b>Cross-Area Networking</b> in Wild’s network to get a bridge. The Data Scientist then tries to stock one on every visit. A bridge uses 5 kJ a night unless you change it in the mod settings."
+manual_bridge_link_heading,Linking a controller
+manual_bridge_link,"Drop the bridge on a controller, then place it beside the distant machines so their tiles share an edge. Both ends show the same network ID. Hover over one end to highlight the other."
+manual_bridge_places_heading,Where it works
+manual_bridge_places,"Keep the controller in the shop. The bridge can go in the shop or the hidden stash. Move either one to the after-hours ground or a pocket and the link drops until you bring it back. IO Ports do not run in the stash."
+manual_bridge_conflict_heading,Conflicts and unlinking
+manual_bridge_conflict,"A network can have only one controller. If you add a second, the whole network stops until you move it away. To disconnect a bridge, right-click it and choose Unlink. Stored items are not affected."
 manual_drive_install_heading,Cell bays
 manual_drive_install,Open the drive to load up to fourteen storage cells. Drag a cell into an empty bay. Removing a cell removes its contents from the terminal view; the items travel with the cell.
 manual_drive_priority_heading,Priority

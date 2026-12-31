@@ -97,6 +97,27 @@ internal sealed class GameBindingTests
     }
 
     [Test]
+    public void HiddenStashScanFilter_FiltersEveryNightReadOfTheParkedItems()
+    {
+        if (HiddenStashScanFilterPatch.Group() is not { } group)
+        {
+            Assert.That(AccessTools.TypeByName("HiddenStashHelper"), Is.Null, "This build has a hidden stash that is not filtered.");
+            return;
+        }
+
+        foreach (var patch in group.Patches)
+        {
+            var original = PatchProcessor.GetOriginalInstructions(patch.Resolve());
+            var patched = HiddenStashScanFilterPatch.FilterParkedItems(original).ToList();
+            var reads = patched.Where(instruction => instruction.operand is MethodInfo { Name: "GetParkedItems" }).ToArray();
+            Assert.That(reads, Has.Length.EqualTo(1), patch.Target);
+            Assert.That(((MethodInfo)reads[0].operand).ReturnType, Is.EqualTo(typeof(List<GameItem>)), patch.Target);
+            Assert.That(patched[patched.IndexOf(reads[0]) + 1].operand, Is.InstanceOf<MethodInfo>()
+                .With.Property(nameof(MethodInfo.Name)).EqualTo("Filter"), patch.Target);
+        }
+    }
+
+    [Test]
     public void CellTooltipValuationRoutesExactlyTheNativeChildWalk()
     {
         var target = AccessTools.Method(typeof(GameItem), nameof(GameItem.GetCurrentChildValue));

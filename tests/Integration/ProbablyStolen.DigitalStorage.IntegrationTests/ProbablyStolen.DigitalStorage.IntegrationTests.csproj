@@ -76,6 +76,14 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Content\IoPortItem.Identity.cs" Link="Content\IoPortItem.Identity.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Content\IOBusDefinition.cs" Link="Content\IOBusDefinition.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\NativeNetworkScanner.cs" Link="NativeNetwork\NativeNetworkScanner.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\IGridLinkableHandler.cs" Link="NativeNetwork\IGridLinkableHandler.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\LinkableLocations.cs" Link="NativeNetwork\LinkableLocations.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\NetworkBridge.cs" Link="NativeNetwork\NetworkBridge.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\NetworkBridgeIndex.cs" Link="NativeNetwork\NetworkBridgeIndex.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Content\NetworkBridgeItem.Linking.cs" Link="NativeContent\NetworkBridgeItem.Linking.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Content\NetworkBridgeItem.Interaction.cs" Link="NativeContent\NetworkBridgeItem.Interaction.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\NetworkLinkTooltipDetail.cs" Link="Client\NetworkLinkTooltipDetail.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Api\GridLookup.cs" Link="PlatformApi\GridLookup.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\NativeMachineLayout.cs" Link="NativeNetwork\NativeMachineLayout.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\IoPortCoordinator.cs" Link="NativeNetwork\IoPortCoordinator.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\IoPortSessionRunner.cs" Link="NativeNetwork\IoPortSessionRunner.cs" />
@@ -219,7 +227,7 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Integration\IIntegrationConfig.cs" Link="Api\IIntegrationConfig.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\IDigitalStorageRuntime.cs" Link="Api\IDigitalStorageRuntime.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Networking\IGrid.cs" Link="Api\IGrid.cs" />
-    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Networking\IGridHelper.cs" Link="Api\IGridHelper.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Networking\IGridLookup.cs" Link="Api\IGridLookup.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Networking\IGridControllerIdentity.cs" Link="Api\IGridControllerIdentity.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Networking\Storage\IStorageService.cs" Link="Api\IStorageService.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Storage\IStorage.cs" Link="Api\IStorage.cs" />

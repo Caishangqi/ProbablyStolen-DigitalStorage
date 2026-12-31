@@ -38,7 +38,7 @@ internal sealed class BusTargetHighlighter : IDisposable
         }
 
         var color = (Color)new Color32(slot.Color.R, slot.Color.G, slot.Color.B, 255);
-        if (IsVisible(grid))
+        if (VisibleInventoryScanner.IsVisible(grid))
         {
             if (_owner.Resolver.FindContainerItem(key) is GameItemElement container)
             {
@@ -50,14 +50,8 @@ internal sealed class BusTargetHighlighter : IDisposable
             return;
         }
 
-        for (var item = grid.GetParentItem(); item != null; item = item.parentInventory?.GetParentItem())
-        {
-            if (item is not GameItemElement element || item.parentInventory == null || !IsVisible(item.parentInventory)) continue;
-            _view.ShowTinted(element, color);
-            return;
-        }
-
-        _view.Hide();
+        if (VisibleInventoryScanner.NearestVisible(grid.GetParentItem()) is { } holder) _view.ShowTinted(holder, color);
+        else _view.Hide();
     }
 
     internal void Hide()
@@ -67,6 +61,4 @@ internal sealed class BusTargetHighlighter : IDisposable
     }
 
     public void Dispose() => Hide();
-
-    private static bool IsVisible(GameInventory grid) => VisibleInventoryScanner.IsVisible(grid);
 }

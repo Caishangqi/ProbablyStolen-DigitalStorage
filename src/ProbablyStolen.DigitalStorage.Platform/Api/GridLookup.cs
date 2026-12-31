@@ -15,10 +15,10 @@ using ProbablyStolen.DigitalStorage.Api.Networking.Energy;
 namespace ProbablyStolen.DigitalStorage.Platform.Api;
 
 /// <summary>
-/// The public <see cref="IGridHelper"/>. Networks are found the same way as for terminals: one scan of the machines in
+/// The public <see cref="IGridLookup"/>. Networks are found the same way as for terminals: one scan of the machines in
 /// the native grid that holds the asked machine. Views record the online state at lookup time.
 /// </summary>
-internal sealed class GridHelper : IGridHelper
+internal sealed class GridLookup : IGridLookup
 {
     private readonly NativeNetworkScanner _scanner;
     private readonly Func<NativeGridSnapshot, Grid, IEnergyService> _energyOf;
@@ -27,7 +27,7 @@ internal sealed class GridHelper : IGridHelper
     /// <param name="scanner">The network scanner.</param>
     /// <param name="energyOf">Reads the energy of a scanned grid.</param>
     /// <param name="storageOf">Creates the public storage of the network a machine belongs to.</param>
-    internal GridHelper(NativeNetworkScanner scanner, Func<NativeGridSnapshot, Grid, IEnergyService> energyOf,
+    internal GridLookup(NativeNetworkScanner scanner, Func<NativeGridSnapshot, Grid, IEnergyService> energyOf,
         Func<GameItem, IStorage> storageOf)
     {
         _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
@@ -63,13 +63,13 @@ internal sealed class GridHelper : IGridHelper
         if (scope == null) throw new ArgumentNullException(nameof(scope));
         var result = new List<IGrid>();
         var covered = new HashSet<GameItem>();
-        foreach (var drive in GraphUtils.FindAllChildrenType<GameItem>(scope, item => item.identifier == DriveItem.ItemId))
+        foreach (var machine in GraphUtils.FindAllChildrenType<GameItem>(scope, NativeNetworkScanner.IsNetworkMachine))
         {
-            if (covered.Contains(drive) || !NativeNetworkScanner.CanAccessGrid(drive)) continue;
-            var snapshot = _scanner.Capture(drive);
-            var grid = snapshot.FindGrid(drive);
-            foreach (var machine in grid.Nodes.Select(snapshot.FindMachine)) covered.Add(machine);
-            var view = View(snapshot, grid, drive);
+            if (covered.Contains(machine) || !NativeNetworkScanner.CanAccessGrid(machine)) continue;
+            var snapshot = _scanner.Capture(machine);
+            var grid = snapshot.FindGrid(machine);
+            foreach (var member in grid.Nodes.Select(snapshot.FindMachine)) covered.Add(member);
+            var view = View(snapshot, grid, machine);
             if (view.IsOnline) result.Add(view);
         }
 

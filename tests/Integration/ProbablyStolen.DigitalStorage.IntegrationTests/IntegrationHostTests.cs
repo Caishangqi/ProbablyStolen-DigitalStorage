@@ -1172,7 +1172,7 @@ public sealed class IntegrationHostTests
 
     private sealed class FakeRuntime : IDigitalStorageRuntime
     {
-        public IGridHelper Grids => throw new NotSupportedException();
+        public IGridLookup Grids => throw new NotSupportedException();
 
         public IExternalAccess ExternalAccess => throw new NotSupportedException();
 

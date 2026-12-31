@@ -19,6 +19,9 @@ internal static class ItemPrices
     internal const long ImportBus = 600;
     internal const long ExportBus = 600;
 
+    /// <summary>The network bridge, above the buses because it saves a second controller.</summary>
+    internal const long NetworkBridge = 800;
+
     /// <summary>The slot expansion module, above the other modules because every bus can use it.</summary>
     internal const long SlotExpansionModule = 250;
 

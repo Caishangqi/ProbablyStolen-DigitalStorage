@@ -98,6 +98,14 @@ internal static class VisibleInventoryScanner
         return sole;
     }
 
+    /// <summary>Gets <paramref name="item"/> when it is on screen, otherwise the nearest visible item that contains it, or null.</summary>
+    internal static GameItemElement? NearestVisible(GameItem? item)
+    {
+        for (; item != null; item = item.parentInventory?.GetParentItem())
+            if (item is GameItemElement element && item.parentInventory != null && IsVisible(item.parentInventory)) return element;
+        return null;
+    }
+
     /// <summary>Gets whether <paramref name="grid"/> is alive and active in the Unity UI hierarchy.</summary>
     internal static bool IsVisible(GameInventory? grid) =>
         LiveInventoryRegistry.IsAlive(grid) && ((PixelElement)grid!).handler.gameObject.activeInHierarchy;

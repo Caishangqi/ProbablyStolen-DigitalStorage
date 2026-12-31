@@ -22,12 +22,19 @@ internal static class NetworkStoreAdmission
     internal static string? Refusal(GameItem item, NativeGridSnapshot snapshot, Grid grid)
     {
         if (SourceRefusal(item) is { } refusal) return refusal;
-        if (NativeNetworkScanner.IsNetworkMachine(item))
-            foreach (var node in grid.Nodes)
-                if (ReferenceEquals(snapshot.FindMachine(node), item)) return NetworkMemberKey;
+        // The machines of one network can be in several inventories. Storing any of them, or a container around any of
+        // them, would put the network inside its own cells.
+        GameInventory? checkedHome = null;
+        foreach (var node in grid.Nodes)
+        {
+            var machine = snapshot.FindMachine(node);
+            if (ReferenceEquals(machine, item)) return NetworkMemberKey;
+            if (machine.parentInventory is not { } home || ReferenceEquals(home, checkedHome)) continue;
+            if (GraphUtils.FindParentEquals(home, item)) return NetworkMemberKey;
+            checkedHome = home;
+        }
 
-        var focus = snapshot.FindMachine(grid.Nodes[0]);
-        return focus.parentInventory is { } home && GraphUtils.FindParentEquals(home, item) ? NetworkMemberKey : null;
+        return null;
     }
 
     internal static bool CanRemoveWhole(GameItem item) => item.parentInventory is not { } source ||

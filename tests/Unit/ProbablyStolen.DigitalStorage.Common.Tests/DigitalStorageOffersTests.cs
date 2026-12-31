@@ -80,6 +80,13 @@ public sealed class DigitalStorageOffersTests
         Assert.That(Names(DigitalStorageOffers.LogisticsStock()), Is.EqualTo(new[] { "Import Bus", "Export Bus", "Slot Expansion", "Advanced Logistics" }));
     }
 
+    [Test]
+    public void LogisticsAdvancedStock_OffersOneBridgeThatTheFirstUpgradeDoesNot()
+    {
+        Assert.That(Names(DigitalStorageOffers.LogisticsAdvancedStock()), Is.EqualTo(new[] { "Network Bridge" }));
+        Assert.That(Names(DigitalStorageOffers.LogisticsStock()), Does.Not.Contain("Network Bridge"));
+    }
+
     [TestCase(5, "EqualDistributionModule", "Component 16k")]
     [TestCase(12, "StackDisplayModule", "Component 64k")]
     [TestCase(19, "CategoryTerminalModule", "Component 16k")]

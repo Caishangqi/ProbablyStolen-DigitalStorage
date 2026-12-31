@@ -37,6 +37,7 @@ internal static class AccessTools
 
     internal static MethodInfo? DeclaredMethod(string name, Type[] arguments) => throw new NotSupportedException();
     internal static MethodInfo? DeclaredMethod(Type type, string name) => type.GetMethod(name, DeclaredMembers);
+    internal static MethodInfo? PropertyGetter(Type type, string name) => type.GetProperty(name, DeclaredMembers)?.GetMethod;
     internal static MethodInfo? PropertySetter(Type type, string name) => throw new NotSupportedException();
     internal static MethodInfo Method(Type type, string name) => type.GetMethod(name,
         BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static)

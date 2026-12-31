@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace ProbablyStolen.DigitalStorage.Api.Networking;
 
 /// <summary>Network lookups must run on the main thread.</summary>
-public interface IGridHelper
+public interface IGridLookup
 {
     /// <summary>Finds the grid that contains a network machine.</summary>
     /// <returns>False when the item is not a network machine.</returns>

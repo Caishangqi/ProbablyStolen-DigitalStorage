@@ -18,6 +18,7 @@ using ProbablyStolen.DigitalStorage.Platform.Api;
 using ProbablyStolen.DigitalStorage.Platform.Behaviors;
 using ProbablyStolen.DigitalStorage.Platform.Client;
 using ProbablyStolen.DigitalStorage.Platform.Client.Bus;
+using ProbablyStolen.DigitalStorage.Platform.Client.Highlight;
 using ProbablyStolen.DigitalStorage.Platform.Client.Rendering;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.AdvancedLogistics;
@@ -82,6 +83,7 @@ public sealed class PlatformComposition : IDisposable
     private IoPortFrameDriver? _ioPortFrames;
     private readonly BusTickManagerService _buses;
     private BusFrameDriver? _busFrames;
+    private readonly NetworkLinkHighlighter _linkHighlighter;
     private IDisposable? _busHooks;
     private IDisposable? _energyHooks;
     private IDisposable? _chargeHooks;
@@ -107,8 +109,10 @@ public sealed class PlatformComposition : IDisposable
         DigitalStorageContentService contentApi, TerminalRegistry terminalRegistry, DigitalStorageRuntime runtime,
         GridNetworkPowerCoordinator networkPower, IoPortCoordinator ioPortCoordinator,
         BusTickManagerService buses, ButtonIcons buttonIcons, UiMetricsService slotMetrics, CompatibilityDiagnostics compatibility,
-        IntegrationDecorationCatalog decorations, InventoryPolicies inventoryPolicies, StoredItemEvents storedItems)
+        IntegrationDecorationCatalog decorations, InventoryPolicies inventoryPolicies, StoredItemEvents storedItems,
+        NetworkLinkHighlighter linkHighlighter)
     {
+        _linkHighlighter = linkHighlighter ?? throw new ArgumentNullException(nameof(linkHighlighter));
         _slotMetrics = slotMetrics ?? throw new ArgumentNullException(nameof(slotMetrics));
         _compatibility = compatibility;
         _decorations = decorations ?? throw new ArgumentNullException(nameof(decorations));
@@ -280,7 +284,7 @@ public sealed class PlatformComposition : IDisposable
             networkPowerSettings.GetShowCellPages, itemContent.Changed);
         var drive = new DriveItem(appearance, windows, inventory, networkEvents, text,
             () => new DriveWindow(text, networkPowerSettings, buttonIcons, slotMetrics, logs.Ui));
-        var controller = new ControllerItem(appearance, windows,
+        var controller = new ControllerItem(appearance, windows, text,
             () => new ControllerWindow(text, networkPowerSettings, buttonIcons, slotMetrics, networkPower,
                 networkEvents, logs.Ui));
         var terminalRegistry = TerminalFeatures.Create(networkPowerSettings, logs.Ui.Sink(LogVerbosity.Verbose, "terminal_trace"),
@@ -310,14 +314,16 @@ public sealed class PlatformComposition : IDisposable
         var customers = new NativeCustomerCatalog(logs.Content);
         var coordinator = new IoPortCoordinator(networkScanner, networkPower.Storage, transferDiagnostics, networkEvents,
             networkPowerSettings, () => UnityEngine.Time.frameCount, networkPower.CreateTransferEnergyPort);
+        var busTargets = new BusTargetResolver(text, () => UnityEngine.Time.frameCount, inventoryPolicies,
+            FluidContainerItemStrategy.Instance);
+        var linkHighlighter = new NetworkLinkHighlighter(networkScanner, error => logs.Ui.Warning("network_link_highlight_failed",
+            $"The other end of a network link could not be highlighted ({error.GetType().Name})."));
         var tooltip = new TooltipComposition(networkScanner, networkPower, text, cellLore, workbench.FindUsage,
-            logs.Ui.Sink(LogVerbosity.Error, "tooltip_failed"),
-            () => new IoPortTooltipContributor(text, networkPowerSettings, coordinator.ReadDisplay));
+            logs.Ui.Sink(LogVerbosity.Error, "tooltip_failed"), busTargets.ContainerPath,
+            () => new IoPortTooltipContributor(text, networkPowerSettings, coordinator.ReadDisplay), () => linkHighlighter);
         var ioPort = new IoPortItem(appearance, windows,
             _ => new IoPortWindow(text, networkPowerSettings, buttonIcons, slotMetrics, coordinator, logs.Ui),
             coordinator, text);
-        var busTargets = new BusTargetResolver(text, () => UnityEngine.Time.frameCount, inventoryPolicies,
-            FluidContainerItemStrategy.Instance);
         networkPower.Storage.InventorySourceTransferred += () =>
         {
             networkEvents.PostTransferRetry();
@@ -339,7 +345,8 @@ public sealed class PlatformComposition : IDisposable
                 advancedLogistics, logs.Ui));
         var manual = new StorageManualItem(identity!.Id, appearance, text, logs.Ui, buttonIcons);
         var content = new StorageContentRegistration(terminal, drive, cell, controller, component, housing,
-            new FluidCellHousing(fluidCell), fluidCell, new FluidBucketItem(text), workbench, modules, new TerminalModuleFactory(appearance), ioPort, importBus, exportBus, new BusModuleFactory(appearance), manual,
+            new FluidCellHousing(fluidCell), fluidCell, new FluidBucketItem(text), workbench, modules, new TerminalModuleFactory(appearance), ioPort, importBus, exportBus, new BusModuleFactory(appearance),
+            new NetworkBridgeItem(appearance, networkPower, networkEvents), manual,
             itemContent, logs.Content);
         var manualDistribution = new ManualDistribution(content.OwnsManualFactory, manual.CanDistribute,
             () =>
@@ -358,7 +365,8 @@ public sealed class PlatformComposition : IDisposable
             contentApi, terminalRegistry,
             new DigitalStorageRuntime(networkPower, networkScanner, logs.Comp.Sink(LogVerbosity.Warning, "public_api")), networkPower, coordinator, buses,
             buttonIcons,
-            slotMetrics, compatibility, decorations, inventoryPolicies, storedItems);
+            slotMetrics, compatibility, decorations, inventoryPolicies, storedItems, linkHighlighter);
+        NetworkBridgeMenu.Text = text;
         composition._energyHooks = EnergyCycleHooks.Attach(networkPower.OnServicePricing, () =>
         {
             coordinator.SuspendForNight();
@@ -481,7 +489,7 @@ public sealed class PlatformComposition : IDisposable
             ModHook.OnNetworkUpgradeUnlocked += OnNetworkUpgradeUnlocked;
             _ioPortFrames = IoPortFrameDriver.Create(_ioPortCoordinator.OnFrame,
                 error => _logs.Transfer.Error("io_port_frame_failed", $"IO Port frame step failed ({error.GetType().Name})."));
-            _busFrames = BusFrameDriver.Create(_buses.OnFrame,
+            _busFrames = BusFrameDriver.Create(OnBusFrame,
                 error => _logs.Transfer.Error("import_bus_frame_failed", $"Import bus frame step failed ({error.GetType().Name})."));
             _busHooks = IOBusHooks.Attach(_buses);
             _storedChanges = new StoredItemChangePipeline(StoredItemLocator.Locate, () => SaveManager.IsDecoding,
@@ -544,6 +552,8 @@ public sealed class PlatformComposition : IDisposable
         _cellLoreLayoutChanges?.Dispose();
         _cellLoreLayoutChanges = null;
         _tooltip.Dispose();
+        _linkHighlighter.Dispose();
+        NetworkBridgeMenu.Text = null;
         _workbench.Detach();
         ModHook.OnModAssetsLoaded -= OnAssetsLoaded;
         _localeRegistration?.Dispose();
@@ -682,6 +692,14 @@ public sealed class PlatformComposition : IDisposable
 
     private void OnBusNewGameStarted(string scenarioId) => _buses.ResetSession();
 
+    private void OnBusFrame()
+    {
+        // Before the buses, so a bus does not run on a network that was just separated.
+        _networkPower.UpdateLinks();
+        _buses.OnFrame();
+        _linkHighlighter.OnFrame();
+    }
+
     private void OnNetworkUpgradeUnlocked(string upgradeId) => _buses.NotifyTargetsMayRecover();
 
     private void ApplyIdentitySettings() => StorageService.SetMergeUnreadable(_settings.GetMergeUnreadable());
@@ -737,6 +755,7 @@ public sealed class PlatformComposition : IDisposable
     private void OnSceneUnloaded(Scene scene)
     {
         if (scene.name != "InventoryScene") return;
+        _linkHighlighter.Hide();
         CloseSessionWindows();
         _storedItems.Reset();
         _runtime.OnGameLoading();
@@ -850,6 +869,7 @@ public sealed class PlatformComposition : IDisposable
             _appearance.EnsureReady(IoPortItem.SpriteKey);
             _appearance.EnsureReady(IOBusDefinition.Import.SpriteKey);
             _appearance.EnsureReady(IOBusDefinition.Export.SpriteKey);
+            _appearance.EnsureReady(NetworkBridgeItem.SpriteKey);
             _appearance.EnsureReady(BusModuleFactory.SlotExpansionSprite);
             _appearance.EnsureReady(BusModuleFactory.AdvancedLogisticsSprite);
             _appearance.EnsureReady(MaterialItem.SpriteKey);

@@ -1,5 +1,6 @@
 using System;
 using ProbablyStolen.DigitalStorage.Platform.Client;
+using ProbablyStolen.DigitalStorage.Platform.Localization;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Content;
 
@@ -14,9 +15,11 @@ internal sealed class ControllerItem
     private readonly ItemAppearance _appearance;
     private readonly MachineContentWindow _windows;
     private readonly Func<ControllerWindow> _createWindow;
+    private readonly ModText _text;
 
-    internal ControllerItem(ItemAppearance appearance, MachineContentWindow windows, Func<ControllerWindow> createWindow)
+    internal ControllerItem(ItemAppearance appearance, MachineContentWindow windows, ModText text, Func<ControllerWindow> createWindow)
     {
+        _text = text ?? throw new ArgumentNullException(nameof(text));
         _appearance = appearance;
         _windows = windows;
         _createWindow = createWindow ?? throw new ArgumentNullException(nameof(createWindow));
@@ -31,6 +34,7 @@ internal sealed class ControllerItem
             _appearance.Apply(item, SpriteKey, Width, Height);
             _windows.Attach(item, acceptsBattery: true, consumesNetworkPower: true);
             _createWindow().Attach(item);
+            NetworkBridgeItem.AcceptLinks(item, _text);
             return item;
         }
         catch

@@ -214,6 +214,7 @@ internal static class ItemContentDefinitions
             [IoPortItem.ItemId] = new(IoPortItem.ItemId, IoPortItem.NameKey, IoPortItem.DescriptionKey, ItemPrices.IoPort),
             [IOBusDefinition.ImportItemId] = new(IOBusDefinition.ImportItemId, IOBusDefinition.Import.NameKey, IOBusDefinition.Import.DescriptionKey, ItemPrices.ImportBus),
             [IOBusDefinition.ExportItemId] = new(IOBusDefinition.ExportItemId, IOBusDefinition.Export.NameKey, IOBusDefinition.Export.DescriptionKey, ItemPrices.ExportBus),
+            [NetworkBridgeItem.ItemId] = new(NetworkBridgeItem.ItemId, NetworkBridgeItem.NameKey, NetworkBridgeItem.DescriptionKey, ItemPrices.NetworkBridge),
             [BusModuleFactory.SlotExpansionId] = new(BusModuleFactory.SlotExpansionId, BusModuleFactory.SlotExpansionNameKey,
                 BusModuleFactory.SlotExpansionDescriptionKey, ItemPrices.SlotExpansionModule),
             [BusModuleFactory.AdvancedLogisticsId] = new(BusModuleFactory.AdvancedLogisticsId, BusModuleFactory.AdvancedLogisticsNameKey,

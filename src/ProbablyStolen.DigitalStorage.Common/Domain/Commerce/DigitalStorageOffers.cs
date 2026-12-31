@@ -45,7 +45,10 @@ public enum StorageGood
     Terminal,
 
     /// <summary>An empty fluid cell housing.</summary>
-    FluidHousing
+    FluidHousing,
+
+    /// <summary>A network bridge that joins machines in another inventory to a controller's network.</summary>
+    NetworkBridge
 }
 
 /// <summary>One good offered for sale.</summary>
@@ -100,6 +103,9 @@ public sealed class StorageOffer
     /// <summary>Gets an advanced logistics module offer.</summary>
     public static StorageOffer AdvancedLogistics { get; } = new(StorageGood.AdvancedLogisticsModule, null, ModuleQuality.Common);
 
+    /// <summary>Gets a network bridge offer.</summary>
+    public static StorageOffer NetworkBridge { get; } = new(StorageGood.NetworkBridge, null, ModuleQuality.Common);
+
     /// <summary>Creates a component offer.</summary>
     public static StorageOffer Component(StorageTier tier) =>
         new(StorageGood.Component, tier ?? throw new ArgumentNullException(nameof(tier)), ModuleQuality.Common);
@@ -117,6 +123,7 @@ public sealed class StorageOffer
         StorageGood.ExportBus => "Export Bus",
         StorageGood.SlotExpansionModule => "Slot Expansion",
         StorageGood.AdvancedLogisticsModule => "Advanced Logistics",
+        StorageGood.NetworkBridge => "Network Bridge",
         _ => Good.ToString()
     };
 }
@@ -175,9 +182,12 @@ public static class DigitalStorageOffers
     public static IReadOnlyList<StorageOffer> ExpertStock() =>
         new[] { StorageOffer.Component(Tier("256k")), StorageOffer.IoPort };
 
-    /// <summary>Gets the buses and bus modules granted by the logistics upgrade and offered after it.</summary>
+    /// <summary>Gets the buses and bus modules granted by the first logistics upgrade and offered after it.</summary>
     public static IReadOnlyList<StorageOffer> LogisticsStock() =>
         new[] { StorageOffer.ImportBus, StorageOffer.ExportBus, StorageOffer.SlotExpansion, StorageOffer.AdvancedLogistics };
+
+    /// <summary>Gets the network bridge granted by the second logistics upgrade and offered after it.</summary>
+    public static IReadOnlyList<StorageOffer> LogisticsAdvancedStock() => new[] { StorageOffer.NetworkBridge };
 
     /// <summary>
     /// Gets the module and the component Dr. Jackson tries to stock on every visit once the second digital storage

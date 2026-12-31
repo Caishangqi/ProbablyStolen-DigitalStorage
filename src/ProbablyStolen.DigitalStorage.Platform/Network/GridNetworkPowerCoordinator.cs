@@ -175,6 +175,15 @@ internal sealed class GridNetworkPowerCoordinator
 
     internal void TrackMachine(GameItem machine) => _scanner.TrackMachine(machine);
 
+    /// <summary>
+    /// Reports wireless connections that appeared or broke since the last call. A container can carry a bridge or
+    /// controller away without a signal from it, so this runs every frame.
+    /// </summary>
+    internal void UpdateLinks()
+    {
+        if (!SaveManager.IsDecoding && _scanner.TakeLinkChange()) _events.Post(NetworkChangeReason.LinkChanged);
+    }
+
     internal void RefreshPlacement(GameItem machine) => _scanner.RefreshPlacement(machine);
 
     internal void OnBatteryAttached(GameItem controller)

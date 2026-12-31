@@ -246,7 +246,7 @@ public sealed class IoPortTransferServiceTests
         var edges = new GridConnection[Math.Max(0, kinds.Length - 1)];
         for (var index = 0; index < kinds.Length; index++) nodes[index] = new GridNode(index, kinds[index], 0);
         for (var index = 1; index < kinds.Length; index++) edges[index - 1] = new GridConnection(index - 1, index);
-        return new GridPropagator().Propagate(nodes, edges)[0];
+        return new GridPartitioner().Partition(nodes, edges)[0];
     }
 
     private sealed class CountingStorage : IRootStorage

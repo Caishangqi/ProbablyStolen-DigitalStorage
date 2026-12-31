@@ -382,7 +382,7 @@ internal sealed class WorkbenchUsageTests
             _subscriptions.Add(_events.Subscribe<CellContentsChanged>(change => Usage.InvalidateContents(change.Cell)));
             _subscriptions.Add(_events.Subscribe<CellModulesChanged>(change => Usage.RefreshSummary(change.Cell)));
             _composition = new TooltipComposition(new NativeNetworkScanner(new Settings()), new GridNetworkPowerCoordinator(),
-                text, new CellLoreCache(_events, _ => false, () => 0, error => Errors.Add(error.Message)), Usage.Find, Errors.Add);
+                text, new CellLoreCache(_events, _ => false, () => 0, error => Errors.Add(error.Message)), Usage.Find, Errors.Add, _ => string.Empty);
             _composition.Enable();
         }
 

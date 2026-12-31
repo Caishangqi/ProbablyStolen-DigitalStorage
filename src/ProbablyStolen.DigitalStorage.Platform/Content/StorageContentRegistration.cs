@@ -28,7 +28,7 @@ internal sealed class StorageContentRegistration : IDisposable
     internal StorageContentRegistration(TerminalItem terminal, DriveItem drive, BasicStorageCell cell,
         ControllerItem controller, StorageComponentFactory component, MaterialItem housing,
         FluidCellHousing fluidHousing, BasicStorageCell fluidCell, FluidBucketItem bucket, CellWorkbenchItem workbench, CellModuleFactory modules, TerminalModuleFactory terminalModules, IoPortItem ioPort,
-        IOBusItem importBus, IOBusItem exportBus, BusModuleFactory busModules, StorageManualItem manual, ItemContentService service, CategoryLog log)
+        IOBusItem importBus, IOBusItem exportBus, BusModuleFactory busModules, NetworkBridgeItem networkBridge, StorageManualItem manual, ItemContentService service, CategoryLog log)
     {
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _service = service ?? throw new ArgumentNullException(nameof(service));
@@ -70,6 +70,7 @@ internal sealed class StorageContentRegistration : IDisposable
         Add(BusModuleFactory.SlotExpansionId, () => Create(busModules.CreateSlotExpansion));
         Add(IOBusDefinition.ExportItemId, () => Create(exportBus.Create));
         Add(BusModuleFactory.AdvancedLogisticsId, () => Create(busModules.CreateAdvancedLogistics));
+        Add(NetworkBridgeItem.ItemId, () => Create(networkBridge.Create));
         var manualHandle = deferred.Register<FactoryBinding>(StorageManualItem.ItemId,
             () => new FactoryBinding(StorageManualItem.ItemId, order, () => Create(manual.Create)));
         _manager.CreateRegistries();

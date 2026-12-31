@@ -23,6 +23,7 @@ internal sealed class ItemContentSynchronizationTests
             [IoPortItem.ItemId] = 1600,
             [IOBusDefinition.ImportItemId] = 600,
             [IOBusDefinition.ExportItemId] = 600,
+            [NetworkBridgeItem.ItemId] = 800,
             [BusModuleFactory.SlotExpansionId] = 250,
             [BusModuleFactory.AdvancedLogisticsId] = 400,
             [MaterialItem.ItemId] = 80,
@@ -52,6 +53,7 @@ internal sealed class ItemContentSynchronizationTests
     [TestCase(IoPortItem.ItemId, "io_port_name", "io_port_desc", 1600L)]
     [TestCase(IOBusDefinition.ImportItemId, "import_bus_name", "import_bus_desc", 600L)]
     [TestCase(IOBusDefinition.ExportItemId, "export_bus_name", "export_bus_desc", 600L)]
+    [TestCase(NetworkBridgeItem.ItemId, "network_bridge_name", "network_bridge_desc", 800L)]
     [TestCase(BusModuleFactory.SlotExpansionId, "module_slot_expansion_name", "module_slot_expansion_desc", 250L)]
     [TestCase(BusModuleFactory.AdvancedLogisticsId, "module_advanced_logistics_name", "module_advanced_logistics_desc", 400L)]
     [TestCase(MaterialItem.ItemId, MaterialItem.NameKey, MaterialItem.DescriptionKey, ItemPrices.CellHousing)]

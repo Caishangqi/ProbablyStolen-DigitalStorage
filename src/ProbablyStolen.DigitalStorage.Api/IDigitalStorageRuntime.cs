@@ -11,7 +11,7 @@ namespace ProbablyStolen.DigitalStorage.Api;
 public interface IDigitalStorageRuntime
 {
     /// <summary>Gets the network lookup.</summary>
-    IGridHelper Grids { get; }
+    IGridLookup Grids { get; }
 
     /// <summary>Gets the scoped access for other mods' item scans.</summary>
     IExternalAccess ExternalAccess { get; }
@@ -23,6 +23,6 @@ public static class DigitalStorageRuntimeKeys
     /// <summary>Gets the mod id that exposes the runtime.</summary>
     public const string ModId = "digital_storage";
 
-    /// <summary>Gets the <c>ModHelper.Expose</c> key of the runtime for API major version 5.</summary>
-    public const string RuntimeServiceKey = "api.v3";
+    /// <summary>Gets the <c>ModHelper.Expose</c> key of the runtime; it changes when a member of the runtime is removed or renamed.</summary>
+    public const string RuntimeServiceKey = "api.v4";
 }

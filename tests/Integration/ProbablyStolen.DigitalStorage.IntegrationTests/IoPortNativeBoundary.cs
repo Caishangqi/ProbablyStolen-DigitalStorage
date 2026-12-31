@@ -14,17 +14,20 @@ internal sealed class EmporiumEntry
     internal readonly GameSlotInventory afterhourPocketSlotInvBackpack = new();
     internal readonly GameSlotInventory afterhourPocketSlotInvLeft = new();
     internal readonly GameSlotInventory afterhourPocketSlotInvRight = new();
+    internal GameGridInventory? stashHolderElement { get; set; }
     internal GameInventory? hirelingInv => null;
     internal EmporiumEntry(GameGridInventory inventory, GameGridInventory? counter = null) =>
         (invElement, backInvinvElement) = (inventory, counter!);
-    internal IEnumerable<GameItem> GetAllItems() => throw new InvalidOperationException("unexpected load audit");
+    internal Func<List<GameItem>>? ScanItems { get; set; }
+    internal List<GameItem> GetAllItems() =>
+        (ScanItems ?? throw new InvalidOperationException("unexpected load audit"))();
 #nullable disable annotations
     internal readonly GameGridInventory backInvinvElement = null;
 #nullable restore annotations
     internal readonly GameGridInventory? frontInvinvElement = null;
     internal readonly GameSlotInventory? docInvElement = null;
     internal GameInventory? showcaseElement;
-    internal GameInventory? hiddenElement => null;
+    internal GameInventory? hiddenElement = null;
     internal GameItem? selectedBackpack = null;
     internal GameSlotInventory? trashInvElement { get; set; }
     internal readonly GameSlotInventory? cassettePlayerElement = null;
@@ -36,7 +39,7 @@ internal sealed class EmporiumEntry
     internal readonly GameInventory? responseInventoryClosable = null;
     internal readonly GameInventory? drainInvElement = null;
     internal readonly GameInventory? faucetElement = null;
-    internal readonly GraphNodeStorage? afterhourWindow = null;
+    internal GraphNodeStorage? afterhourWindow = null;
     internal readonly GraphNodeStorage? vendingFountainElement = null;
     internal readonly GraphNodeStorage? vendingMachineElement = null;
 }
@@ -121,6 +124,8 @@ internal sealed class EndOfDayUIManager
 internal sealed class StoreUIManager
 {
     internal static StoreUIManager? Instance { get; set; }
+    internal List<string> Notices { get; } = new();
+    internal void Notify(string message) => Notices.Add(message);
     internal SavingText savingTMP { get; } = new();
 
     internal sealed class SavingText

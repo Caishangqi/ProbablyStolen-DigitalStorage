@@ -9,6 +9,9 @@ public enum NetworkChangeReason
     /// <summary>A network machine is leaving an inventory.</summary>
     MachineRemoved,
 
+    /// <summary>A wireless connection appeared, broke or moved to another controller.</summary>
+    LinkChanged,
+
     /// <summary>A storage cell entered a drive bay.</summary>
     CellInserted,
 

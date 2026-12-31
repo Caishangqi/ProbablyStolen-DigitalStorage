@@ -13,7 +13,7 @@ namespace ProbablyStolen.DigitalStorage.Common.Tests;
 public sealed class EnergyServiceTests
 {
     private const long BufferCapacity = 100;
-    private readonly GridPropagator _propagator = new();
+    private readonly GridPartitioner _partitioner = new();
 
     // Controller (3) + drive (2) + terminal (1): standby draw 6.
     private Grid Network(params GridNodeKind[] extraControllers)
@@ -31,7 +31,7 @@ public sealed class EnergyServiceTests
             edges.Add(new GridConnection(nodes.Count - 2, nodes.Count - 1));
         }
 
-        return _propagator.Propagate(nodes, edges)[0];
+        return _partitioner.Partition(nodes, edges)[0];
     }
 
     private static EnergyService Create(Grid grid, FakeBalance buffer, FakeBalance? battery = null,
@@ -217,7 +217,7 @@ public sealed class EnergyServiceTests
     public void InfiniteSource_PowersAnyDrawWithoutTouchingBalances()
     {
         var buffer = new FakeBalance(0);
-        var grid = _propagator.Propagate(new[] { new GridNode(0, GridNodeKind.Controller, 5000) }, new GridConnection[0])[0];
+        var grid = _partitioner.Partition(new[] { new GridNode(0, GridNodeKind.Controller, 5000) }, new GridConnection[0])[0];
         var service = EnergyService.Create(grid, _ => buffer, BufferCapacity, infinite: new InfiniteEnergyStorage());
 
         Assert.That(service.IsNetworkPowered(), Is.True);
@@ -345,7 +345,7 @@ public sealed class EnergyServiceTests
     public void ZeroDraw_NeedsOneUnitToBePowered()
     {
         var nodes = new[] { new GridNode(0, GridNodeKind.Controller, 0) };
-        var grid = _propagator.Propagate(nodes, new GridConnection[0])[0];
+        var grid = _partitioner.Partition(nodes, new GridConnection[0])[0];
         Assert.That(Create(grid, new FakeBalance(0)).IsNetworkPowered(), Is.False);
         Assert.That(Create(grid, new FakeBalance(1)).IsNetworkPowered(), Is.True);
         Assert.That(Create(grid, new FakeBalance(0), new FakeBalance(1), 10).IsNetworkPowered(), Is.True);

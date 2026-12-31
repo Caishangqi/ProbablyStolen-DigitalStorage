@@ -112,5 +112,14 @@ public enum GameFeature
     NativeMarqueeStart,
 
     /// <summary>Queues bus slots after silent in-place unit count changes in linked inventories.</summary>
-    BusUnitCountChanges
+    BusUnitCountChanges,
+
+    /// <summary>
+    /// Leaves items in frozen cells out of the hidden stash items the night pass reads; without it a bridge in the
+    /// stash does not connect.
+    /// </summary>
+    HiddenStashScanFilter,
+
+    /// <summary>Names the native menu entry that unlinks a network bridge.</summary>
+    NetworkBridgeMenuLabel
 }

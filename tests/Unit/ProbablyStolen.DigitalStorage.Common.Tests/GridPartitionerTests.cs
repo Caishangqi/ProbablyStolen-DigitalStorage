@@ -8,9 +8,9 @@ using ProbablyStolen.DigitalStorage.Common.Domain.Network;
 namespace ProbablyStolen.DigitalStorage.Common.Tests;
 
 [TestFixture]
-public sealed class GridPropagatorTests
+public sealed class GridPartitionerTests
 {
-    private readonly GridPropagator _propagator = new();
+    private readonly GridPartitioner _partitioner = new();
 
     [Test]
     public void Propagate_AllThreeMachineOrders_FormsOneConnectedGrid()
@@ -25,7 +25,7 @@ public sealed class GridPropagatorTests
 
         foreach (var order in orders)
         {
-            var grids = _propagator.Propagate(nodes, new[]
+            var grids = _partitioner.Partition(nodes, new[]
             {
                 new GridConnection(order[0], order[1]),
                 new GridConnection(order[1], order[2])
@@ -58,7 +58,7 @@ public sealed class GridPropagatorTests
             new GridConnection(2, 4)
         };
 
-        var grid = _propagator.Propagate(nodes, edges).Single();
+        var grid = _partitioner.Partition(nodes, edges).Single();
 
         Assert.That(grid.GetPathingService().GetControllerState(), Is.EqualTo(ControllerState.Online));
         Assert.That(grid.Nodes.Sum(node => (long)node.PowerUsage), Is.EqualTo(9));
@@ -69,7 +69,7 @@ public sealed class GridPropagatorTests
     [Test]
     public void Propagate_GappedDrive_KeepsSeparateGridsWithoutInvalidatingController()
     {
-        var grids = _propagator.Propagate(StandardNodes(), new[] { new GridConnection(0, 1) });
+        var grids = _partitioner.Partition(StandardNodes(), new[] { new GridConnection(0, 1) });
 
         Assert.That(grids, Has.Count.EqualTo(2));
         Assert.That(grids.Single(grid => grid.Nodes.Any(node => node.Kind == GridNodeKind.Drive)).GetPathingService().GetControllerState(),
@@ -87,7 +87,7 @@ public sealed class GridPropagatorTests
             new GridNode(2, GridNodeKind.Terminal, 1)
         };
 
-        var grid = _propagator.Propagate(nodes, new[] { new GridConnection(1, 2) }).Single();
+        var grid = _partitioner.Partition(nodes, new[] { new GridConnection(1, 2) }).Single();
 
         Assert.That(grid.GetPathingService().GetControllerState(), Is.EqualTo(ControllerState.NoController));
     }
@@ -101,7 +101,7 @@ public sealed class GridPropagatorTests
             new GridNode(1, GridNodeKind.Drive, 2, 0, 14)
         };
 
-        var grid = _propagator.Propagate(nodes, new[] { new GridConnection(0, 1) }).Single();
+        var grid = _partitioner.Partition(nodes, new[] { new GridConnection(0, 1) }).Single();
 
         Assert.That(grid.GetPathingService().GetControllerState(), Is.EqualTo(ControllerState.Online));
     }
@@ -123,7 +123,7 @@ public sealed class GridPropagatorTests
             new GridConnection(2, 3)
         };
 
-        var grid = _propagator.Propagate(nodes, edges).Single();
+        var grid = _partitioner.Partition(nodes, edges).Single();
 
         Assert.That(grid.GetPathingService().GetControllerState(), Is.EqualTo(ControllerState.ControllerConflict));
     }
@@ -131,7 +131,7 @@ public sealed class GridPropagatorTests
     [Test]
     public void Propagate_IsolatedNodes_IncludesEachNodeAsItsOwnGrid()
     {
-        var grids = _propagator.Propagate(StandardNodes(), Array.Empty<GridConnection>());
+        var grids = _partitioner.Partition(StandardNodes(), Array.Empty<GridConnection>());
 
         Assert.That(grids, Has.Count.EqualTo(3));
         Assert.That(grids.All(grid => grid.Nodes.Count == 1), Is.True);
@@ -145,11 +145,11 @@ public sealed class GridPropagatorTests
     public void Propagate_RejectsDuplicateIdsUnknownEndpointsAndDuplicateEdges()
     {
         var nodes = StandardNodes();
-        Assert.Throws<ArgumentException>(new Action(() => _propagator.Propagate(
+        Assert.Throws<ArgumentException>(new Action(() => _partitioner.Partition(
             new[] { nodes[0], new GridNode(0, GridNodeKind.Terminal, 1) }, Array.Empty<GridConnection>())));
-        Assert.Throws<ArgumentException>(new Action(() => _propagator.Propagate(nodes,
+        Assert.Throws<ArgumentException>(new Action(() => _partitioner.Partition(nodes,
             new[] { new GridConnection(9, 10) })));
-        Assert.Throws<ArgumentException>(new Action(() => _propagator.Propagate(nodes,
+        Assert.Throws<ArgumentException>(new Action(() => _partitioner.Partition(nodes,
             new[] { new GridConnection(0, 1), new GridConnection(1, 0) })));
     }
 

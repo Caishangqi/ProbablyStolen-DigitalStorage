@@ -33,7 +33,7 @@ internal sealed class ControllerUpdates : IDisposable
 
     private void OnNetworkChanged(NetworkChanged change)
     {
-        if (_pending || change.Reason is not (NetworkChangeReason.MachineAdded or NetworkChangeReason.MachineRemoved
+        if (_pending || change.Reason is not (NetworkChangeReason.MachineAdded or NetworkChangeReason.MachineRemoved or NetworkChangeReason.LinkChanged
                 or NetworkChangeReason.BatteryChanged or NetworkChangeReason.ModulesChanged
                 or NetworkChangeReason.ConfigChanged)) return;
         _pending = true;

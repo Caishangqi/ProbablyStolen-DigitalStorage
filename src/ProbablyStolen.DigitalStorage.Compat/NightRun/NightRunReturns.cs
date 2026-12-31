@@ -15,7 +15,7 @@ internal sealed class NightRunReturns
     private static readonly IActionSource Source = ActionSource.OfMod(NightRunPlugin.ModId);
     private readonly Dictionary<GameItem, Origin> _origins = new(RootIdentity.Instance);
     private readonly HashSet<GameItem> _held = new(RootIdentity.Instance);
-    private readonly IGridHelper _grids;
+    private readonly IGridLookup _grids;
     private readonly IIntegrationLog _log;
 
     internal NightRunReturns(IDigitalStorageRuntime runtime, IIntegrationLog log)

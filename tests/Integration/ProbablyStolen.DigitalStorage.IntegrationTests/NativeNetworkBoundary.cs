@@ -153,6 +153,9 @@ public class GameItem : GraphNodeStorage
     internal Action<GameItem, GameInventory>? onOneSecondItemFunc = null;
     internal Action<GameItem, GameInventory, SlotMarker?>? onSlotAddItemFunc = (_, _, _) => { };
     internal Action<GameItem, GameInventory, object?>? onSlotRemoveItemFunc;
+    internal Func<GameItem, GameItem, bool>? mayItemTargetThisFunc;
+    internal Func<GameItem, GameItem, bool>? canItemTargetThisFunc;
+    internal Action<GameItem, GameItem>? onItemTargetThisFunc;
     internal string name = string.Empty;
     internal string identifierName = string.Empty;
     internal string spriteAtlasPath = string.Empty;
@@ -457,6 +460,7 @@ internal sealed class GameSlotInventory : GameInventory
 
 internal static class GeneralHelper
 {
+    internal const string CONFIGURE_TAG = "CONFIGURE_TAG";
     internal static bool IsItemOwned(GameItem item) => item.Owned;
     internal static bool IsItemEffectivelyOwned(GameItem item) => item.Owned;
     internal static bool IsDisplayOnly(GameItem item) => item.IsTag("DISPLAY_ONLY_TAG");
@@ -486,6 +490,24 @@ internal static class GraphUtils
 
     internal static List<T> FindAllChildrenType<T>(GameItem item) =>
         item.Slots.OfType<T>().Concat(item.Children.OfType<T>()).ToList();
+
+    /// <summary>Walks a grid the way the game does: through every item and, for storage cells, their pages.</summary>
+    internal static List<T> FindAllChildrenType<T>(GameGridInventory scope) where T : class
+    {
+        var found = new List<T>();
+        foreach (var item in scope.childItems)
+        {
+            if (item is T match) found.Add(match);
+            var tabs = ProbablyStolen.DigitalStorage.Platform.Storage.CellPages.Tabs(item);
+            for (var index = 0; index < (tabs?.count ?? 0); index++)
+                if (tabs!.GetTabInventory(index) is GameGridInventory page) found.AddRange(FindAllChildrenType<T>(page));
+        }
+
+        return found;
+    }
+
+    internal static List<T> FindAllChildrenType<T>(GraphNodeStorage scope, Func<T, bool> matches) where T : class =>
+        ((GameInventory)scope).childItems.OfType<T>().Where(matches).ToList();
 
     /// <summary>Records native transfer calls; returns the units that did not move, as the game does.</summary>
     internal static readonly List<(GraphNodeStorage? Node, GameItem? Item, int Amount)> NativeTransfers = new();

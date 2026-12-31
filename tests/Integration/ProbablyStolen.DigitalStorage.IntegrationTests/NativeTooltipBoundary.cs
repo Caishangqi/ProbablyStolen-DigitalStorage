@@ -68,6 +68,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Localization
         private static string Default(string key, object[] args) => key == "workbench_info_count"
             ? $"{args[0]}/{args[1]}" : key is "network_tooltip_device_power" or "controller_energy_stored" or
             "controller_energy_idle" or "module_refusal_typesexceedlimit" or "module_refusal_bytesexceedcapacity"
+            or "network_id" or "network_conflict_ids" or "network_bridge_controller_location"
             ? $"{key}:{string.Join(":", args)}" : key;
     }
 }

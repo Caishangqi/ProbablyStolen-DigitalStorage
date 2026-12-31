@@ -526,7 +526,7 @@ internal sealed class ControllerWindow
     {
         _networkSubscription ??= _events.Subscribe(change =>
         {
-            if (change.Reason is NetworkChangeReason.MachineAdded or NetworkChangeReason.MachineRemoved
+            if (change.Reason is NetworkChangeReason.MachineAdded or NetworkChangeReason.MachineRemoved or NetworkChangeReason.LinkChanged
                 or NetworkChangeReason.BatteryChanged or NetworkChangeReason.PowerCycle
                 or NetworkChangeReason.PowerRestored or NetworkChangeReason.PowerLost or NetworkChangeReason.ConfigChanged)
                 _rescan = true;

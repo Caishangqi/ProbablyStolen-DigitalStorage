@@ -34,7 +34,8 @@ internal sealed class TooltipComposition : IDisposable
 
     internal TooltipComposition(NativeNetworkScanner scanner, GridNetworkPowerCoordinator power,
         ModText text, CellLoreCache cellLore, Func<GameItem, CellStatusSnapshot?> findWorkbenchUsage, Action<string> reportError,
-        Func<INativeTooltipContributor>? createIoPortLines = null)
+        Func<GameItem, string> describeLocation, Func<INativeTooltipContributor>? createIoPortLines = null,
+        Func<INativeTooltipContributor>? createLinkHighlight = null)
     {
 #if !DIGITAL_STORAGE_INTEGRATION_TESTS
         _findWorkbenchUsage = findWorkbenchUsage;
@@ -52,6 +53,7 @@ internal sealed class TooltipComposition : IDisposable
         };
         var details = DeferredRegister<INetworkTooltipDetail>.Create(_registries, detailsId);
         details.Register("controller", () => new ControllerTooltipDetail(text, power.GetEnergyService));
+        details.Register("network_link", () => new NetworkLinkTooltipDetail(text, scanner.FindBridge, describeLocation));
         details.Register("drive", () => new DriveTooltipDetail(text));
         var contributors = DeferredRegister<INativeTooltipContributor>.Create(_registries, contributorsId);
         contributors.Register("cell", () => new CellTooltipContributor(CellLore, text));
@@ -59,6 +61,7 @@ internal sealed class TooltipComposition : IDisposable
         contributors.Register("network", () => _networkPresenter = new GridNetworkTooltipPresenter(
             power, text, Array.Empty<INetworkTooltipDetail>(), ReportFailure));
         if (createIoPortLines != null) contributors.Register("io_port", createIoPortLines);
+        if (createLinkHighlight != null) contributors.Register("network_link_highlight", createLinkHighlight);
     }
 
 #if !DIGITAL_STORAGE_INTEGRATION_TESTS

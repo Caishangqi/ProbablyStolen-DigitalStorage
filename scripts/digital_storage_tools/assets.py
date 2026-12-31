@@ -298,7 +298,7 @@ def check_manual(output: Path) -> set[str]:
     names = [page.get("name") for page in pages]
     if not names or names[0] != "toc" or any(not name for name in names) or len(names) != len(set(names)):
         raise ContentValidationError("The manual needs a first contents page and unique page names.")
-    chapters = {"getting_started", "network_power", "storage_cells", "terminal", "fluid_storage", "io_port",
+    chapters = {"getting_started", "network_power", "network_bridge", "storage_cells", "terminal", "fluid_storage", "io_port",
                 "import_bus", "export_bus"}
     if {element.get("action") for element in pages[0]["elements"] if element.get("type") == "button"} != {
             "goto:" + name for name in chapters}:
@@ -733,6 +733,18 @@ def check_content(project: Path, output: Path) -> None:
         "export_bus_desc",
         "network_power_export_bus_name",
         "network_power_export_bus_desc",
+        "network_power_bridge_name",
+        "network_power_bridge_desc",
+        "network_bridge_name",
+        "network_bridge_desc",
+        "network_bridge_link_hint",
+        "network_bridge_unreadable",
+        "network_bridge_unreachable",
+        "network_bridge_controller_location",
+        "network_bridge_linked_notice",
+        "network_bridge_unlink",
+        "network_id",
+        "network_conflict_ids",
         "config_section_bus",
         "export_bus_day_batch_size_name",
         "export_bus_day_batch_size_desc",
@@ -777,6 +789,8 @@ def check_content(project: Path, output: Path) -> None:
         "network_card_digital_logistics",
         "network_digital_logistics_starter_title",
         "network_digital_logistics_starter_desc",
+        "network_digital_logistics_advanced_title",
+        "network_digital_logistics_advanced_desc",
         "bus_add_global_tip",
         "bus_color_invalid",
         "bus_color_tip",

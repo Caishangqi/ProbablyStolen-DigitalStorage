@@ -1,3 +1,4 @@
+using System.Linq;
 using ProbablyStolen.DigitalStorage.Platform.Compatibility;
 
 namespace ProbablyStolen.DigitalStorage.Mod.Patches;
@@ -5,7 +6,13 @@ namespace ProbablyStolen.DigitalStorage.Mod.Patches;
 /// <summary>Every patch group of the mod, integrity groups first. Patches on the same method apply in this order.</summary>
 internal static class GamePatchGroups
 {
-    internal static GamePatchGroup[] Create() => new[]
+    internal static GamePatchGroup[] Create()
+    {
+        var groups = Common();
+        return HiddenStashScanFilterPatch.Group() is { } stash ? groups.Append(stash).ToArray() : groups;
+    }
+
+    private static GamePatchGroup[] Common() => new[]
     {
         CellPageRestorePatch.Group(),
         StoredScanFilterPatch.Group(),
@@ -43,6 +50,7 @@ internal static class GamePatchGroups
         LocaleSelectionPatch.Group(),
         ModConfigWindowPatch.Group(),
         ModMenuLocalizationPatch.Group(),
-        ModSourceTooltipLocalizationPatch.Group()
+        ModSourceTooltipLocalizationPatch.Group(),
+        NetworkBridgeMenuLabelPatch.Group()
     };
 }

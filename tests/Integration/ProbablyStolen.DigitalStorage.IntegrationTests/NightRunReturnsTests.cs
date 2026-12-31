@@ -556,7 +556,7 @@ internal sealed class NightRunReturnsTests
         public string GetDescription() => throw new NotSupportedException();
     }
 
-    private sealed class FakeGrids : IGridHelper
+    private sealed class FakeGrids : IGridLookup
     {
         private readonly FakeNetwork[] _networks;
         internal FakeGrids(params FakeNetwork[] networks) => _networks = networks;
@@ -580,7 +580,7 @@ internal sealed class NightRunReturnsTests
     {
         internal FakeRuntime(FakeGrids grids) => Lookup = grids;
         internal FakeGrids Lookup { get; }
-        public IGridHelper Grids => Lookup;
+        public IGridLookup Grids => Lookup;
         public IExternalAccess ExternalAccess => throw new NotSupportedException();
     }
 

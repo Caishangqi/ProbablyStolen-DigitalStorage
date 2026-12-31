@@ -330,7 +330,7 @@ public sealed class NativeTooltipDispatcherTests
 
     private static TooltipComposition Create(Settings settings, GridNetworkPowerCoordinator power, List<string> errors,
         CellLoreCache? lore = null) => new(new NativeNetworkScanner(settings), power, new ModText(),
-        lore ?? new CellLoreCache(new ProbablyStolen.DigitalStorage.Common.Application.Events.StorageEventBus(errors.Add), _ => false, () => 0, error => errors.Add(error.Message)), _ => null, errors.Add);
+        lore ?? new CellLoreCache(new ProbablyStolen.DigitalStorage.Common.Application.Events.StorageEventBus(errors.Add), _ => false, () => 0, error => errors.Add(error.Message)), _ => null, errors.Add, item => "at " + item.identifier);
 
     private sealed class TestContributor : INativeTooltipContributor
     {

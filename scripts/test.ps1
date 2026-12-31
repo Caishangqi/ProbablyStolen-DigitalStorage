@@ -123,7 +123,7 @@ try {
             'BusInventoryEligibilityTests.cs', 'CanonicalFilterKeyCodecTests.cs', 'CellDiagnosticsTests.cs', 'ContainerItemStrategiesTests.cs', 'FluidConditionTextTests.cs', 'FluidTerminalWiringTests.cs',
             'IoPortNativeStateTests.cs', 'ItemContentSynchronizationTests.cs',
             'LogSettingTests.cs', 'LogSettingsRowEditTests.cs', 'ModuleBayContentBootstrapTests.cs',
-            'NativeItemIdentityReaderTests.cs', 'NativeItemViewTests.cs',
+            'NativeItemIdentityReaderTests.cs', 'NativeItemViewTests.cs', 'PanelStorageTests.cs',
             'SampleDropTargetTests.cs', 'StoredScanScopeInstallerTests.cs', 'TerminalDragControllerTests.cs', 'TerminalDragTargetResolverTests.cs',
             'TerminalDropPreviewTests.cs', 'TerminalKeyHandlersTests.cs', 'TransferDiagnosticsTests.cs'
         )

@@ -987,7 +987,7 @@ public sealed class DsStockingBridgeTests
         public string GetDescription() => "fake network";
     }
 
-    private sealed class FakeGrids : IGridHelper
+    private sealed class FakeGrids : IGridLookup
     {
         private readonly FakeNetwork _network;
 
@@ -1063,7 +1063,7 @@ public sealed class DsStockingBridgeTests
 
         internal FakeAccess Access { get; } = new();
 
-        public IGridHelper Grids { get; }
+        public IGridLookup Grids { get; }
 
         public IExternalAccess ExternalAccess => Access;
 

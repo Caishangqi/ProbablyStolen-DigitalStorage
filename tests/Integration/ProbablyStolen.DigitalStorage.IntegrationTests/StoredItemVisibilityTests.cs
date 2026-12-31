@@ -14,7 +14,11 @@ namespace ProbablyStolen.DigitalStorage.IntegrationTests;
 internal sealed class StoredItemVisibilityTests
 {
     [TearDown]
-    public void TearDown() => StoredCellCycle.Reset();
+    public void TearDown()
+    {
+        StoredCellCycle.Reset();
+        EmporiumEntry.Instance = null;
+    }
 
     [Test]
     public void SimulationScan_LeavesOutItemsInFrozenCells()
@@ -142,6 +146,27 @@ internal sealed class StoredItemVisibilityTests
         Assert.That(StoredScans.Placed(store), Is.EqualTo(new[] { loose }));
         Assert.That(StoredScans.FrozenOwned(store), Is.EqualTo(new[] { stored }));
         Assert.That(store.FindAllItem(), Is.EqualTo(new[] { loose, stored }), "Ownership checks still see stored items.");
+    }
+
+    [Test]
+    public void StoredScans_ParkedStash_IsAuditedAndItsOwnedFrozenItemsJoinTheNightActions()
+    {
+        var (cell, frozen) = StoredItem("bread");
+        var foreign = new GameItem("stolen_watch") { Owned = false };
+        CellInventoryFixture.Tabs(cell).GetTabInventory(1)!.Place(foreign);
+        var inStore = LooseItem("in_store");
+        var holder = new GameGridInventory();
+        holder.Place(cell);
+        var player = new PlayerStore { ScanItems = _ => Scan(inStore) };
+        var entry = EmporiumEntry.Instance = new EmporiumEntry(new GameGridInventory())
+        {
+            ScanItems = () => Scan(inStore),
+            stashHolderElement = holder
+        };
+
+        Assert.That(StoredScans.Everything(entry), Is.EqualTo(new[] { inStore, cell, frozen, foreign }));
+        Assert.That(StoredScans.FrozenOwned(player), Is.EqualTo(new[] { frozen }));
+        Assert.That(StoredScans.Placed(player), Is.EqualTo(new[] { inStore }));
     }
 
     [TestCase(false)]
