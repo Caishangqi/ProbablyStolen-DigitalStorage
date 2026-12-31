@@ -313,7 +313,13 @@ internal abstract class IOBusPart
         if (watchTarget)
         {
             if (container == null)
-                Service.Subscriptions.Ensure(resolved, Bus, ordinal, found.Content == BusSlotContent.Fluids ? FluidWatchEvents : WatchEvents, Kind);
+            {
+                var fluids = found.Content == BusSlotContent.Fluids;
+                Service.Subscriptions.Ensure(resolved, Bus, ordinal, fluids ? FluidWatchEvents : WatchEvents, Kind);
+                if (Kind == IOBusKind.Import)
+                    Service.Subscriptions.EnsureContents(Bus, ordinal,
+                        fluids ? Array.Empty<GameInventory>() : Service.Resolver.ContainerGridsIn(resolved), WatchEvents, Kind);
+            }
         }
         else Service.Subscriptions.Release(Bus, ordinal);
         if (countSource != null && !ReferenceEquals(resolved, countSource)) return false;

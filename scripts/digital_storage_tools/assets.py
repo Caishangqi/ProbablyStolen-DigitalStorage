@@ -614,6 +614,7 @@ def check_content(project: Path, output: Path) -> None:
         "integration_brewing_expansion_section", "integration_brewing_expansion_label", "integration_brewing_expansion_tooltip",
         "integration_agri_expansion_section", "integration_agri_expansion_label", "integration_agri_expansion_tooltip",
         "integration_automation_core_section", "integration_automation_core_label", "integration_automation_core_tooltip",
+        "integration_item_drawer_section", "integration_item_drawer_label", "integration_item_drawer_tooltip",
         "integration_bigger_module_space_section", "integration_bigger_module_space_label", "integration_bigger_module_space_tooltip",
         "integration_client_demand_section", "integration_client_demand_label", "integration_client_demand_tooltip",
         "integration_client_demand_normal", "integration_client_demand_normal_desc",

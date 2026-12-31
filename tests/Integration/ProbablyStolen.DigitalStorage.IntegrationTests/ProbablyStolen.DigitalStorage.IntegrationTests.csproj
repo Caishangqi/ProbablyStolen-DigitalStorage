@@ -20,6 +20,7 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Content\VolatileItemFeature.cs" Link="Api\VolatileItemFeature.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Content\StoredItemCycle.cs" Link="Api\StoredItemCycle.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StorageService.InventoryPolicies.cs" Link="Storage\StorageService.InventoryPolicies.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\StorageService.Containers.cs" Link="Storage\StorageService.Containers.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Content\InventoryContentRegistries.cs" Link="Content\InventoryContentRegistries.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Integration\InventoryPolicies.cs" Link="Integration\InventoryPolicies.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Api\Integration\InventoryCapabilities.cs" Link="Api\InventoryCapabilities.cs" />
@@ -253,6 +254,7 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\ProbablyIndustrial\*.cs" Link="Compat\%(Filename)%(Extension)" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\*.cs" Link="Compat\%(Filename)%(Extension)" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\AutomationCore\*.cs" Link="Compat\AutomationCore\%(Filename)%(Extension)" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\ItemDrawer\*.cs" Link="Compat\ItemDrawer\%(Filename)%(Extension)" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\BrewingExpansion\BrewingExpansionPlugin.cs" Link="Compat\BrewingExpansion\BrewingExpansionPlugin.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\AgriExpansion\AgriExpansionPlugin.cs" Link="Compat\AgriExpansion\AgriExpansionPlugin.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Compat\BiggerModuleSpace\BiggerModuleSpacePlugin.cs" Link="Compat\BiggerModuleSpace\BiggerModuleSpacePlugin.cs" />

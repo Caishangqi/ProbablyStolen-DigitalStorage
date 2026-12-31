@@ -5,6 +5,8 @@ using System.Reflection;
 using HarmonyLib;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Api;
+using ProbablyStolen.DigitalStorage.Api.Content;
+using ProbablyStolen.DigitalStorage.Api.Registries;
 using ProbablyStolen.DigitalStorage.Api.Integration;
 using ProbablyStolen.DigitalStorage.Api.Networking;
 using ProbablyStolen.DigitalStorage.Api.Stacks;
@@ -116,8 +118,14 @@ public sealed class IntegrationHostTests
         var plugin = new FakePlugin
         {
             Patch = registration => registration.Patch(Target, Prefix),
-            InventoryContent = batch => InventoryPolicyFixture.Register(batch, "stock", new InventoryScope(Uid,
-                inventoryTypeNames: new[] { typeof(GameGridInventory).FullName! }), () => throw new InvalidOperationException())
+            InventoryContent = batch =>
+            {
+                InventoryPolicyFixture.Register(batch, "stock", new InventoryScope(Uid,
+                    inventoryTypeNames: new[] { typeof(GameGridInventory).FullName! }, owningItemIds: new[] { "box" }),
+                    () => throw new InvalidOperationException());
+                DeferredRegister<InventoryContainer>.Create(batch.Registries, DigitalStorageRegistries.InventoryContainer, "test")
+                    .Register("stock", () => new InventoryContainer(() => throw new InvalidOperationException()));
+            }
         };
         using var host = new IntegrationHost(new[] { plugin }, _environment, _patcher, _settings, new FakeRuntime(), _log.Add,
             registerContent: (_, _, register) => InventoryPolicyFixture.Freeze(policies, register), inventoryPolicies: policies);
@@ -129,6 +137,7 @@ public sealed class IntegrationHostTests
         Assert.That(host.StateOf(Uid), Is.EqualTo(IntegrationState.Faulted));
         Assert.That(_log.Last().Reason, Is.EqualTo("inventory_activation_failed"));
         Assert.That(_patcher.Applied, Is.Empty);
+        Assert.That(policies.IsFailedContainer(new GameItem("box")), Is.True);
         Assert.That(policies.Classify(new GameGridInventory(), InventoryUse.BusImport).Decision, Is.EqualTo(InventoryTargetDecision.Denied));
         Assert.That(policies.Classify(new GameInventory(), InventoryUse.BusImport).Decision, Is.EqualTo(InventoryTargetDecision.Native));
     }

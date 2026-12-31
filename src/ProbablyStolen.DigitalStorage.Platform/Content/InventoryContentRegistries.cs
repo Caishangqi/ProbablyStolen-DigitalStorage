@@ -16,6 +16,7 @@ internal static class InventoryContentRegistries
         Declare(DigitalStorageRegistries.InventoryTargetPolicy),
         Declare(DigitalStorageRegistries.InventoryTransferPolicy),
         Declare(DigitalStorageRegistries.InventoryLedger),
+        Declare(DigitalStorageRegistries.InventoryContainer),
     };
 
     private static RegistryManager.Declaration Declare<T>(ResourceKey<Registry<T>> key) =>
@@ -41,5 +42,6 @@ internal static class InventoryContentRegistries
     internal static void Freeze(RegistryManager manager, InventoryPolicies policies, IReadOnlyList<KeyValuePair<Identifier, InventoryScope>> protection) =>
         policies.Freeze(protection, manager.Get<InventoryTargetPolicy>(DigitalStorageRegistries.InventoryTargetPolicy.EntryId),
             manager.Get<InventoryTransferPolicy>(DigitalStorageRegistries.InventoryTransferPolicy.EntryId),
-            manager.Get<InventoryLedger>(DigitalStorageRegistries.InventoryLedger.EntryId));
+            manager.Get<InventoryLedger>(DigitalStorageRegistries.InventoryLedger.EntryId),
+            manager.Get<InventoryContainer>(DigitalStorageRegistries.InventoryContainer.EntryId));
 }

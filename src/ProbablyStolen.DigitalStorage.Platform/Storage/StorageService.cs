@@ -390,7 +390,7 @@ internal sealed partial class StorageService
 
     /// <summary>Stores each item independently in selection order; stored items are never rolled back.</summary>
     internal TerminalInsertionResult Store(GameItem terminal, IReadOnlyList<GameItem> items, TransferOperation? operation,
-        int? amount = null, IReadOnlyDictionary<GameItem, ImportRequest>? imports = null)
+        int? amount = null, IReadOnlyDictionary<GameItem, ImportRequest>? imports = null, bool keepContainers = false)
     {
         if (_sourceTransferActive) return TerminalInsertionResult.Create(TerminalInsertionStatus.Rejected, 0, SourceLockedKey);
         if (SaveManager.IsDecoding) return TerminalInsertionResult.Create(TerminalInsertionStatus.Offline, 0, RestoreUnavailableKey);
@@ -399,7 +399,7 @@ internal sealed partial class StorageService
         InventoryPolicies.Match? singleMatch = null;
         if (amount.HasValue && items.Count == 1 && items[0] is { } single)
         {
-            singleMatch = InventoryPolicies.Inspect(single, automated: false);
+            singleMatch = InventoryPolicies.Inspect(single, automated: false, keepContainers);
             if (!singleMatch.Value.Claimed && amount < single.unitCount)
             {
                 if (operation == null)
@@ -431,7 +431,8 @@ internal sealed partial class StorageService
                 if (!SameRun(run)) return TerminalInsertionResult.Create(TerminalInsertionStatus.Failed, stored, SourceFailedKey);
                 candidates++;
                 var request = imports == null
-                    ? new ImportRequest(amount, singleMatch ?? InventoryPolicies.Inspect(item, automated: false))
+                    ? new ImportRequest(amount, singleMatch ?? InventoryPolicies.Inspect(item, automated: false, keepContainers),
+                        keepContainer: keepContainers)
                     : imports[item];
                 if (_contentsUncertain || HasStaleView(mounted.Inventories) || mounted.Network.Revision != _scanner.TopologyRevision)
                 {
@@ -482,13 +483,14 @@ internal sealed partial class StorageService
 
         // Partly stored batches report the stored amount and the first reason the rest stayed behind.
         return TerminalInsertionResult.Create(TerminalInsertionStatus.Success, stored,
-            firstRejection == null ? "terminal_storage_inserted" : "terminal_storage_inserted_partial");
+            firstRejection == null ? "terminal_storage_inserted" : PartlyStoredKey);
     }
 
     /// <summary>Offers a native overflow remainder to the live network.</summary>
     internal OverflowOutcome StoreOverflow(GameItem bus, DetachedOverflowRoot root)
     {
         if (root.Observe() != OverflowOutcome.PendingFallback) return OverflowOutcome.StoppedUnsafe;
+        if (InventoryPolicies.IsContainer(root.Item) || InventoryPolicies.IsFailedContainer(root.Item)) return root.Observe();
         if (!IsRestoreApplied() || root.Key == null) return root.Observe();
         var mounted = Mount(bus);
         if (!mounted.Network.Online || AdmissionRefusal(mounted.Network, root.Item) != null) return root.Observe();
@@ -515,7 +517,7 @@ internal sealed partial class StorageService
     /// when every item is refused before storage is asked.
     /// </summary>
     internal string?[] StoreRefusals(GameItem terminal, IReadOnlyList<GameItem> items, int? amount = null,
-        bool checkCapacity = true)
+        bool checkCapacity = true, bool keepContainers = false)
     {
         var network = Connect(terminal);
         var refusals = new string?[items.Count];
@@ -526,7 +528,7 @@ internal sealed partial class StorageService
             var item = items[index];
             refusals[index] = AdmissionRefusal(network, item);
             if (refusals[index] != null) continue;
-            matches[index] = InventoryPolicies.Inspect(item, automated: false);
+            matches[index] = InventoryPolicies.Inspect(item, automated: false, keepContainers);
             refusals[index] = IsRestoreApplied() ? InputRefusal(item, matches[index], amount) : RestoreUnavailableKey;
             if (refusals[index] == null && checkCapacity && !matches[index].Claimed && !NetworkStoreAdmission.CanRemoveWhole(item))
                 refusals[index] = NetworkStoreAdmission.LockedSourceKey;

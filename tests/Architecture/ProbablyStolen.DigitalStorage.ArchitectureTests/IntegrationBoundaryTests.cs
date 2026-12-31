@@ -30,6 +30,7 @@ public sealed class IntegrationBoundaryTests
         ("brewing_expansion", "BrewingExpansion.", "BrewingExpansion"),
         ("agri_expansion", "AgriExpansion.", "AgriExpansion"),
         ("automation_core", "AutomationCore.", "AutomationCore"),
+        ("item_drawer", "ItemDrawer.", "ItemDrawer"),
         ("sdjybn.biggermodulespace", "BiggerModuleSpace.", "BiggerModuleSpace")
     };
 

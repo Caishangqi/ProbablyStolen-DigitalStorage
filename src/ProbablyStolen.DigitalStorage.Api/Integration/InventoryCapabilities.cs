@@ -137,3 +137,27 @@ public interface IInventoryOffer
     /// <summary>Checks native withdrawal of that exact pair.</summary>
     bool WasWithdrawn { get; }
 }
+
+/// <summary>
+/// Creates per-game access to items that hold a count of one kind of item. It shares its id with an
+/// <see cref="InventoryScope"/>, whose owning item ids name the containers. Terminals and Import Buses store the
+/// contents one by one and leave the container; <see cref="Storage.IStorage.Insert"/> stores the container whole.
+/// </summary>
+public sealed class InventoryContainer
+{
+    /// <summary>Creates a container definition.</summary>
+    public InventoryContainer(Func<IInventoryContainer> create) => Create = create ?? throw new ArgumentNullException(nameof(create));
+    /// <summary>Gets the factory called on each active game scope.</summary>
+    public Func<IInventoryContainer> Create { get; }
+}
+
+/// <summary>Moves single units between a container and storage.</summary>
+public interface IInventoryContainer
+{
+    /// <summary>Gets the live item whose unit count is the container's stock, or null when it is empty. Must not change it.</summary>
+    GameItem? GetStock(GameItem container);
+    /// <summary>Takes one unit out as an ordinary item without an inventory. Null means that nothing was taken.</summary>
+    GameItem? TakeOne(GameItem container);
+    /// <summary>Puts a unit from <see cref="TakeOne"/> back. False leaves the container and the unit unchanged.</summary>
+    bool PutBack(GameItem container, GameItem unit);
+}

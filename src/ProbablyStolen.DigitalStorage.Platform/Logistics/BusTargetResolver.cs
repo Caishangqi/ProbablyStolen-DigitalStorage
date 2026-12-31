@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
 using ProbablyStolen.DigitalStorage.Platform.Behaviors;
@@ -280,6 +281,10 @@ internal sealed class BusTargetResolver
         grids.AddRange(additional);
         return grids;
     }
+
+    internal IReadOnlyCollection<GameInventory> ContainerGridsIn(GameInventory grid) => _sources == null
+        ? Array.Empty<GameInventory>()
+        : grid.childItems.Where(item => item != null && _sources.IsContainer(item)).SelectMany(OwnGrids).ToArray();
 
     private void AddOwnerlessPathParts(GameInventory grid, List<string> reversedParts)
     {

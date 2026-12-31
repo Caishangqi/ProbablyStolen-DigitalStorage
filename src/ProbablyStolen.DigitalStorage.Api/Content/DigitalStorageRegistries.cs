@@ -68,4 +68,8 @@ public static class DigitalStorageRegistries
     /// <summary>Gets the inventory ledger registry.</summary>
     public static readonly ResourceKey<Registry<InventoryLedger>> InventoryLedger =
         ResourceKey.CreateRegistryKey<InventoryLedger>(Identifier.Parse("digital_storage:inventory_ledger"));
+
+    /// <summary>Gets the inventory container registry.</summary>
+    public static readonly ResourceKey<Registry<InventoryContainer>> InventoryContainer =
+        ResourceKey.CreateRegistryKey<InventoryContainer>(Identifier.Parse("digital_storage:inventory_container"));
 }

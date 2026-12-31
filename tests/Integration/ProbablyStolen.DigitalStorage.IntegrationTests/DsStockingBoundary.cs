@@ -168,6 +168,10 @@ internal static class LockHelper
 
 internal static class ModHelper
 {
+    internal static readonly Dictionary<string, object> Exposed = new();
+    internal static T? Lookup<T>(string modId, string key) where T : class =>
+        Exposed.TryGetValue(modId + ":" + key, out var service) ? service as T : null;
+
     internal static bool IsOutsideStore() => false;
 
     public static void MoveItemToAfterhours(GameItem item) => GraphUtils.TryAcceptAll(EmporiumEntry.Instance.afterhourInventory, item, -1);

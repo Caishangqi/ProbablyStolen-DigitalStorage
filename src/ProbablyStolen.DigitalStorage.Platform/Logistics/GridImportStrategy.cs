@@ -64,14 +64,16 @@ internal sealed class GridImportStrategy
                 var match = sources.Inspect(root, automated: true);
                 if (match.Claimed && !sources.IsCurrent(match))
                     return (new BusRunResult(0, root.unitCount, "terminal_storage_source_failed"), false);
-                var type = root.identifier ?? string.Empty;
+                if (match.Stock == null && sources.IsContainer(root)) continue;
+                var stock = match.Stock ?? root;
+                var type = stock.identifier ?? string.Empty;
                 var key = StorageService.ImportIdentity(root, match);
                 if (key == null || !filter.Admits(key)) continue;
 
                 var refusal = admission[index] ?? (match.Transfer switch
                 {
                     InventoryTransferMode.Refused => "bus_refuse_locked",
-                    InventoryTransferMode.Singles => BusItemExtractionGuard.SourceRefusal(root),
+                    InventoryTransferMode.Singles => BusItemExtractionGuard.SourceRefusal(match.Container ?? root),
                     _ => BusItemExtractionGuard.Refusal(root)
                 });
                 int? splitLimit = null;
@@ -82,18 +84,18 @@ internal sealed class GridImportStrategy
                     catch (Exception error)
                     {
                         sources.Fault(match, "inventory_source_stock_failed", error);
-                        return (new BusRunResult(0, root.unitCount, "terminal_storage_source_failed"), false);
+                        return (new BusRunResult(0, stock.unitCount, "terminal_storage_source_failed"), false);
                     }
                     if (refusal == null && match.Transfer == InventoryTransferMode.Singles)
                     {
-                        splitLimit = Math.Max(0, root.MaxNumRemove());
+                        splitLimit = Math.Max(0, stock.MaxNumRemove());
                         if (splitLimit == 0) refusal = "bus_refuse_locked";
                     }
                 }
 
                 matches.Add(root, (match, key));
                 refusals.Add(root, refusal);
-                candidates.Add(new BusCandidate<GameItem>(root, root.GetUniqueID(), type, key, root.unitCount, splitLimit, shared));
+                candidates.Add(new BusCandidate<GameItem>(root, root.GetUniqueID(), type, key, stock.unitCount, splitLimit, shared));
             }
 
             Dictionary<string, long>? unitsById = null;
@@ -140,7 +142,7 @@ internal sealed class GridImportStrategy
                 budget -= split ? amount : 1;
                 more |= amount < planned;
                 batch.Add(root);
-                requests.Add(root, new StorageService.ImportRequest(amount, match, grid, key, LinkInCurrentRun, candidate.SourceFloor));
+                requests.Add(root, new StorageService.ImportRequest(amount, match, grid, key, LinkInCurrentRun, candidate.SourceFloor, filter.Admits));
                 units += amount;
                 submitted[candidate.ItemId] = submitted.TryGetValue(candidate.ItemId, out var sum) ? sum + amount : amount;
             }

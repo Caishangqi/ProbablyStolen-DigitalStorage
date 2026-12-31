@@ -19,6 +19,7 @@ internal sealed class BusTargetSubscriptions
     private readonly int _mainThread = Environment.CurrentManagedThreadId;
     private readonly Dictionary<GameInventory, Watch> _grids = new(ReferenceEquality<GameInventory>.Instance);
     private readonly Dictionary<(GameItem Bus, int Slot), GameInventory> _slots = new();
+    private readonly Dictionary<(GameItem Bus, int Slot), GameInventory[]> _contents = new();
 
     internal BusTargetSubscriptions(Action<GameItem, int, GameInventory?> markDirty, BusTransferScope scope)
     {
@@ -45,6 +46,27 @@ internal sealed class BusTargetSubscriptions
             Release(bus, slot);
         }
 
+        AddOwner(grid, owner, events, kind);
+        _slots[owner] = grid;
+    }
+
+    /// <summary>A container that fills up in place raises no callback on the grid it lies in.</summary>
+    internal void EnsureContents(GameItem bus, int slot, IReadOnlyCollection<GameInventory> grids, BusWatchEvents events, IOBusKind kind)
+    {
+        var owner = (bus, slot);
+        if (!_slots.TryGetValue(owner, out var linked)) return;
+        _contents.TryGetValue(owner, out var previous);
+        if (previous == null && grids.Count == 0) return;
+        var wanted = grids.Where(grid => !ReferenceEquals(grid, linked)).ToArray();
+        if (previous != null)
+            foreach (var grid in previous.Where(grid => !wanted.Any(other => ReferenceEquals(other, grid)))) RemoveOwner(grid, owner);
+        foreach (var grid in wanted) AddOwner(grid, owner, events, kind);
+        if (wanted.Length == 0) _contents.Remove(owner);
+        else _contents[owner] = wanted;
+    }
+
+    private void AddOwner(GameInventory grid, (GameItem Bus, int Slot) owner, BusWatchEvents events, IOBusKind kind)
+    {
         if (!_grids.TryGetValue(grid, out var watch))
         {
             watch = new Watch(grid, this);
@@ -53,7 +75,14 @@ internal sealed class BusTargetSubscriptions
 
         watch.Owners[owner] = (events, kind);
         watch.Hook();
-        _slots[owner] = grid;
+    }
+
+    private void RemoveOwner(GameInventory grid, (GameItem Bus, int Slot) owner)
+    {
+        if (!_grids.TryGetValue(grid, out var watch)) return;
+        watch.Owners.Remove(owner);
+        watch.Hook();
+        if (watch.Owners.Count == 0) _grids.Remove(grid);
     }
 
     /// <summary>Watches a linked liquid container for one bus slot instead of a grid.</summary>
@@ -75,10 +104,10 @@ internal sealed class BusTargetSubscriptions
         var owner = (bus, slot);
         if (!_slots.TryGetValue(owner, out var grid)) return;
         _slots.Remove(owner);
-        if (!_grids.TryGetValue(grid, out var watch)) return;
-        watch.Owners.Remove(owner);
-        watch.Hook();
-        if (watch.Owners.Count == 0) _grids.Remove(grid);
+        RemoveOwner(grid, owner);
+        if (!_contents.TryGetValue(owner, out var contents)) return;
+        _contents.Remove(owner);
+        foreach (var inner in contents) RemoveOwner(inner, owner);
     }
 
     /// <summary>Stops watching for every slot of a bus.</summary>
@@ -98,6 +127,7 @@ internal sealed class BusTargetSubscriptions
         }
         _grids.Clear();
         _slots.Clear();
+        _contents.Clear();
         _containers.Clear();
     }
 
@@ -129,7 +159,8 @@ internal sealed class BusTargetSubscriptions
 
         var kind = item.unitCount > before.Units ? IOBusKind.Import : IOBusKind.Export;
         foreach (var (owner, subscription) in watch.Owners)
-            if (subscription.Kind == kind && (subscription.Events & BusWatchEvents.Fluids) == 0) _markDirty(owner.Bus, owner.Slot, watch.Grid);
+            if (subscription.Kind == kind && (subscription.Events & BusWatchEvents.Fluids) == 0)
+                _markDirty(owner.Bus, owner.Slot, _slots.TryGetValue(owner, out var linked) && ReferenceEquals(linked, watch.Grid) ? watch.Grid : null);
     }
 
     private Watch? LiveRootWatch(GameItem item) =>

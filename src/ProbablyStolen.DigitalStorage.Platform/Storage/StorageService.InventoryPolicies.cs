@@ -14,6 +14,7 @@ namespace ProbablyStolen.DigitalStorage.Platform.Storage;
 
 internal sealed partial class StorageService
 {
+    internal const string PartlyStoredKey = "terminal_storage_inserted_partial";
     private const string WholeStackOnlyKey = "terminal_storage_whole_stack_only";
     private const string SourceLockedKey = NetworkStoreAdmission.LockedSourceKey;
     private const string SourceIdentityKey = "terminal_storage_source_identity";
@@ -23,8 +24,9 @@ internal sealed partial class StorageService
     internal readonly struct ImportRequest
     {
         internal ImportRequest(int? amount, InventoryPolicies.Match match, GameInventory? grid = null,
-            ItemKey? key = null, Func<bool>? links = null, int sourceFloor = 0) =>
-            (Amount, Match, Grid, Key, Links, SourceFloor) = (amount, match, grid, key, links, Math.Max(0, sourceFloor));
+            ItemKey? key = null, Func<bool>? links = null, int sourceFloor = 0, Func<ItemKey, bool>? admits = null, bool keepContainer = false) =>
+            (Amount, Match, Grid, Key, Links, SourceFloor, Admits, KeepContainer) =
+            (amount, match, grid, key, links, Math.Max(0, sourceFloor), admits, keepContainer);
         internal int? Amount { get; }
         internal InventoryPolicies.Match Match { get; }
         internal GameInventory? Grid { get; }
@@ -33,6 +35,11 @@ internal sealed partial class StorageService
 
         /// <summary>Gets the units of the item id a bus leaves in its target grid; storing rechecks it live.</summary>
         internal int SourceFloor { get; }
+
+        /// <summary>Gets the bus filter. Units in one container can differ, so each is checked after it is taken out.</summary>
+        internal Func<ItemKey, bool>? Admits { get; }
+
+        internal bool KeepContainer { get; }
     }
 
     private string? InputRefusal(GameItem root, InventoryPolicies.Match match, int? amount)
@@ -42,6 +49,7 @@ internal sealed partial class StorageService
         if (!match.Claimed) return amount < root.unitCount ? WholeStackOnlyKey : null;
         if (match.Transfer == InventoryTransferMode.Refused)
             return SourceLockedKey;
+        if (match.Container != null) return amount <= 0 ? SourceLockedKey : ContentsRefusal(match);
         if (BusItemExtractionGuard.SourceRefusal(root) is { } refusal) return refusal;
         var available = Math.Min(root.unitCount, root.MaxNumRemove());
         if (amount <= 0 || available <= 0 || match.Transfer == InventoryTransferMode.Whole && available < root.unitCount)
@@ -54,6 +62,7 @@ internal sealed partial class StorageService
     {
         if (!match.Claimed) return TryStore(mounted, root, Actionable.Simulate);
         if (!InventoryPolicies.IsCurrent(match)) return SourceLockedKey;
+        if (match.Stock is { } stock) return PreviewContents(mounted, stock);
         if (match.Transfer == InventoryTransferMode.Whole)
         {
             var key = NativeItemIdentityReader.Read(root).Identity;
@@ -90,7 +99,7 @@ internal sealed partial class StorageService
         if (AdmissionRefusal(mounted.Network, root) is { } rejected) return (0, rejected, false);
         var expected = request.Match;
         if (!InventoryPolicies.IsCurrent(expected)) return (0, SourceLockedKey, expected.Claimed);
-        var match = InventoryPolicies.Inspect(root, automated);
+        var match = InventoryPolicies.Inspect(root, automated, request.KeepContainer);
         var inspectedRevision = match.Revision;
         if (!InventoryPolicies.IsCurrent(match) || match.Decision == InventoryTargetDecision.Denied ||
             match.Transfer == InventoryTransferMode.Refused || match.Decision != expected.Decision ||
@@ -136,6 +145,9 @@ internal sealed partial class StorageService
         if (!InventoryPolicies.IsCurrent(match)) return (0, SourceFailedKey, true);
         if (InputRefusal(root, match, request.Amount) is { } refusalKey) return (0, refusalKey, false);
         if (root.parentInventory is not { } source || !HasRoot(source, root)) return (0, SourceLockedKey, false);
+
+        if (match.Container != null)
+            return StoreContents(mounted, root, request, match, automated, floor, operation);
 
         var moved = 0;
         var run = InventoryPolicies.Run;
@@ -208,7 +220,9 @@ internal sealed partial class StorageService
     }
 
     internal static ItemKey? ImportIdentity(GameItem root, InventoryPolicies.Match match) =>
-        match.Claimed ? NativeItemIdentityReader.Read(root).Identity : Identify(root);
+        !match.Claimed ? Identify(root) :
+        match.Decision == InventoryTargetDecision.Managed && match.Transfer == InventoryTransferMode.Singles && match.Stock is { } stock
+            ? NativeItemIdentityReader.Read(stock).Identity : NativeItemIdentityReader.Read(root).Identity;
 
     private (int Units, string? Refusal, bool Stopped) StoreNativeWhole(MountedNetwork mounted, GameItem root,
         GameInventory source, InventoryPolicies.Match match, TransferOperation? operation, Func<bool>? approveImport,
@@ -445,11 +459,12 @@ internal sealed partial class StorageService
         HasRoot(source, root) && root.unitCount == units && root.uniqueId == uniqueId &&
         identity.Equals(NativeItemIdentityReader.ReadExact(root).Identity);
 
-    private static int StockAboveFloor(GameInventory source, string itemId, int? logical, int floor)
+    private int StockAboveFloor(GameInventory source, string itemId, int? logical, int floor)
     {
         if (floor == 0 && !logical.HasValue) return int.MaxValue;
-        var total = logical ?? source.childItems.Where(item => item != null && ReferenceEquals(item.parentInventory, source) &&
-            item.identifier == itemId && item.unitCount > 0).Sum(item => (long)item.unitCount);
+        var total = logical ?? source.childItems.Where(item => item != null && ReferenceEquals(item.parentInventory, source))
+            .Select(item => InventoryPolicies.StockOf(item) ?? item)
+            .Where(item => item.identifier == itemId && item.unitCount > 0).Sum(item => (long)item.unitCount);
         return (int)Math.Min(int.MaxValue, Math.Max(0, total - floor));
     }
 

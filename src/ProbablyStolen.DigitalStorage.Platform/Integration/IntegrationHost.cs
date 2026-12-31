@@ -404,7 +404,7 @@ internal sealed class IntegrationHost : IDisposable
 
     private void Fail(Entry entry, string reason, string? exceptionType, string? decorationId = null)
     {
-        _inventoryPolicies?.Withdraw(entry.Uid ?? string.Empty);
+        if (entry.State == IntegrationState.Active) _inventoryPolicies?.Fail(entry.Uid!);
         entry.Registration?.EndDecorationScope();
         entry.Registration = null;
         entry.Decorations = Array.Empty<IntegrationDecorationCatalog.Contribution>();

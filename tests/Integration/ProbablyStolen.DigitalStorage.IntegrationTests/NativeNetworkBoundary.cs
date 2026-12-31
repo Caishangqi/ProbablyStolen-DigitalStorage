@@ -471,6 +471,10 @@ internal static class GeneralHelper
 
 internal static class GraphUtils
 {
+    internal static Action<GameInventory?, GameItem>? EmporiumAdded;
+    internal static void EmporiumTryAdd(GameInventory? target, GameItem item) =>
+        (EmporiumAdded ?? throw new InvalidOperationException("unexpected store placement"))(target, item);
+
     internal static T? FindParentType<T>(GameInventory inventory) where T : class => inventory.GetParentItem() as T;
     internal static bool FindParentEquals(GameInventory inventory, GraphNodeStorage root)
     {

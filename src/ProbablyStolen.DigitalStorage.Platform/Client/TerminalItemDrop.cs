@@ -171,7 +171,8 @@ internal sealed class TerminalItemDrop
         {
             var result = _store(source, amount);
             _log($"Digital Storage: {label} status={result.Status} units={source.unitCount} dragged={amount} stored={result.StoredAmount}");
-            refusal = result.Status == TerminalInsertionStatus.Success && result.StoredAmount >= amount ? null : result.MessageKey;
+            refusal = result.Status == TerminalInsertionStatus.Success && result.StoredAmount >= amount &&
+                result.MessageKey != StorageService.PartlyStoredKey ? null : result.MessageKey;
         }
         catch (Exception error)
         {

@@ -479,6 +479,9 @@ integration_agri_expansion_tooltip,"While Agri Expansion is running, its machine
 integration_automation_core_section,Automation Core
 integration_automation_core_label,Split machine stacks into single items
 integration_automation_core_tooltip,"Stacks in the winery, chemistry machine and hydroponic machine are split into single items when a terminal or Import Bus stores them. Quality, price and other details are kept. While this option is off or fails to start, storage can't take items from these machines, because a whole stack could not be taken out again."
+integration_item_drawer_section,Item Stack Drawer
+integration_item_drawer_label,Unpack drawers into single items
+integration_item_drawer_tooltip,"When a terminal or Import Bus stores a drawer, the items inside are stored one by one. Items that don't fit stay in the drawer. An empty drawer disappears unless a hopper is linked to it. While this option is off or fails to start, a drawer is stored whole. You can't store items from its window, and buses linked to that window stop. If an error occurs during play, Import Buses skip drawers until you restart the game. You can still store them whole by hand."
 integration_bigger_module_space_section,BiggerModuleSpace
 integration_bigger_module_space_label,BiggerModuleSpace compatibility
 integration_bigger_module_space_tooltip,"When BiggerModuleSpace resizes module bays, it skips machines in frozen storage cells. Turning this option off doesn't change that."

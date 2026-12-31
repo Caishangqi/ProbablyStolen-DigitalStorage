@@ -53,7 +53,7 @@ internal sealed class NetworkStorageFacade : IStorage, IWholeRootExtraction, IDi
         if (mode == Actionable.Simulate)
         {
             if (!TryMount(out _, out refused)) return refused;
-            var refusal = _storage.StoreRefusals(_machine, new[] { root }, units)[0];
+            var refusal = _storage.StoreRefusals(_machine, new[] { root }, units, keepContainers: true)[0];
             return refusal == null ? new StorageResult(units, StorageStatus.Done)
                 : StorageResult.None(refusal is StorageService.UnavailableKey or StorageService.RestoreUnavailableKey
                     ? StorageStatus.Unavailable : StorageStatus.Rejected);
@@ -61,7 +61,7 @@ internal sealed class NetworkStorageFacade : IStorage, IWholeRootExtraction, IDi
 
         try
         {
-            var result = _storage.Store(_machine, new[] { root }, operation: null, units);
+            var result = _storage.Store(_machine, new[] { root }, operation: null, units, keepContainers: true);
             return StorageOutcomes.Inserted(result.StoredAmount, units,
                 result.Status is TerminalInsertionStatus.Offline or TerminalInsertionStatus.Failed);
         }
