@@ -1,16 +1,18 @@
-1.5.1
+1.5.2
 
-This is the full 1.5 release. Buses can move liquids, taking items out and running buses is smoother, and more mods are supported in their current versions.
+This update adds the Network Bridge, which connects machines across the shop or in the hidden stash to one storage network.
 
-Changes since 1.5.0-beta.6:
-- Added support for Automation Core. Stacks from its winery, chemistry machine and hydroponic machine are split into single items when stored, so they no longer get stuck in storage. Stacks stored before this update are not repaired.
-- Updated support for The Long Night (NightRun) 0.3.10.2 and Shop Assist 1.5.2. Older versions of these two mods no longer work with Digital Storage's integration, so please update them first.
-- When a supported mod updates, its integration now stays on by default and only warns that the version is untested. It turns off only if something it needs is missing. If you turned an integration off on an untested version before, please check it again in the settings.
+New:
+- Drop a Network Bridge on a controller to link it, then place it beside distant machines to connect them to that controller's network. Right-click the bridge to unlink it.
+- Controllers and bridges show their network ID. Hover over one end to highlight the other. If a network has more than one controller, the whole network stops and the tooltip lists the conflicting controllers.
+- Keep the controller in the shop. The bridge can go in the shop or the hidden stash. Move either one to the after-hours ground or a pocket and the link drops until you bring it back. IO Ports do not run in the hidden stash.
+- Wild's network has a second logistics upgrade, Cross-Area Networking. It costs 998 and requires Logistics Basics. You get one Network Bridge, and the Data Scientist then tries to stock one on every visit.
+- Each bridge uses 5 kJ a night by default. You can change this in the mod settings.
+- The in-game manual has a new Network Bridge page, linked from the contents.
 
-If you are updating from 1.4.7, you also get:
-- Buses can link to liquid containers and follow fluid rules and quantity limits. By default an Import Bus may mix different liquids, and mixed liquids can't be separated. Set fluid rules on your cells first if you want to keep them apart.
-- Each bus connection slot can be turned off on its own. It keeps its link and rules.
-- Cells no longer rebuild their pages each time you take an item out, and buses no longer search the whole store on every run, so there is much less stutter.
-- Weapons with mod slots are read correctly, and weapons with different parts are listed separately.
-- Lists stay where they were while you edit rules and categories.
-- Your old settings carry over. If you go back to 1.4.7, buses, quantity limits and fluid partitions return to how they were before the update, and later changes are not kept.
+Fixed:
+- Items in storage cells in the hidden stash no longer keep changing overnight. These cells are now also checked when you load a save.
+- The Logistics Basics description now lists the Advanced Logistics Module.
+
+For mod authors:
+- The public API is now 7.0. Its key is digital_storage:api.v4, and IGridHelper is now IGridLookup. Mods that use the old key need an update.
