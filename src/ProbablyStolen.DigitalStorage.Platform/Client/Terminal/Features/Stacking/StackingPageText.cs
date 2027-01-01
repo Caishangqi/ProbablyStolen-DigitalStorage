@@ -65,9 +65,6 @@ internal static class StackingPageText
     {
         if (label.Text != null) label.Text.color = MachineryStyle.BUTTON_TEXT_DISABLED;
     }
-
-    internal static Color Tint(StackingMarker marker) =>
-        RenderHandler.GetColorFromPalette((RenderHandler.ColorPalette)marker.Rgb);
 }
 
 /// <summary>

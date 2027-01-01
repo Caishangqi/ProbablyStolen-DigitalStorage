@@ -8,6 +8,7 @@ using UnityEngine.Localization.Settings;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using ClientLayout = ProbablyStolen.DigitalStorage.Client.Tooltips;
+using ProbablyStolen.DigitalStorage.Platform.Client.Rendering;
 using ProbablyStolen.DigitalStorage.Platform.Diagnostics;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client;
@@ -1077,16 +1078,14 @@ internal sealed class NativeTooltipService : IDisposable
                     image.Image.sprite = frame;
                     image.Image.type = Image.Type.Sliced;
                     image.Image.fillCenter = false;
-                    if (_style.BorderRgb.HasValue) image.Image.color = ToColor(_style.BorderRgb.Value);
+                    if (_style.BorderRgb.HasValue) image.Image.color = RgbTint.Of(_style.BorderRgb.Value);
                 }
                 else if (image.Sprite == nativeFill && _style.BackgroundRgb.HasValue)
-                    image.Image.color = ToColor(_style.BackgroundRgb.Value);
+                    image.Image.color = RgbTint.Of(_style.BackgroundRgb.Value);
             }
             if (_plain && _style.TextRgb.HasValue && Element != null)
-                Element.GetText().text.color = ToColor(_style.TextRgb.Value);
+                Element.GetText().text.color = RgbTint.Of(_style.TextRgb.Value);
         }
-
-        private static Color ToColor(int rgb) => new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
 
         private sealed class ImageState
         {

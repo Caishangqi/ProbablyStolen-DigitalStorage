@@ -1,13 +1,18 @@
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
+using ProbablyStolen.DigitalStorage.Client.Machines.Bus;
+using ProbablyStolen.DigitalStorage.Client.Network;
+using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Controller;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Common.Domain.Network;
 using ProbablyStolen.DigitalStorage.Common.Domain.Network.Pathing;
+using ProbablyStolen.DigitalStorage.Common.Domain.Terminal.Stacking;
 using ProbablyStolen.DigitalStorage.Common.Ports;
 using ProbablyStolen.DigitalStorage.Api.Networking;
 using ProbablyStolen.DigitalStorage.Platform.Api;
 using ProbablyStolen.DigitalStorage.Platform.Client;
+using ProbablyStolen.DigitalStorage.Platform.Client.Bridge;
 using ProbablyStolen.DigitalStorage.Platform.Compatibility;
 using ProbablyStolen.DigitalStorage.Platform.Content;
 using ProbablyStolen.DigitalStorage.Platform.Localization;
@@ -419,6 +424,106 @@ public sealed class NetworkBridgeTests
         Handler.Unlink(bridge);
         Assert.That(TooltipOf(bridge), Is.EqualTo(new[] { " network_bridge_link_hint" }));
     }
+
+    [Test]
+    public void Color_IsSavedAsATagOnlyWhenItDiffersFromTheDefault()
+    {
+        var bridge = Place(NetworkBridgeItem.ItemId, _back);
+        Assert.That(NetworkBridgeItem.GetColor(bridge), Is.EqualTo(NetworkBridgeItem.DefaultColor));
+
+        NetworkBridgeItem.SetColor(bridge, NetworkBridgeItem.DefaultColor);
+        Assert.That(bridge.TagWrites, Is.Zero);
+
+        NetworkBridgeItem.SetColor(bridge, new StackingMarker(0x4DA3FF));
+        Assert.That(bridge.GetTagReadonly(NetworkBridgeItem.ColorTag).GetString(), Is.EqualTo("#4DA3FF"));
+        Assert.That(NetworkBridgeItem.GetColor(bridge).Rgb, Is.EqualTo(0x4DA3FF));
+        NetworkBridgeItem.SetColor(bridge, new StackingMarker(0x4DA3FF));
+        Assert.That(bridge.TagWrites, Is.EqualTo(1));
+
+        NetworkBridgeItem.SetColor(bridge, NetworkBridgeItem.DefaultColor);
+        Assert.That(bridge.IsTag(NetworkBridgeItem.ColorTag), Is.False);
+        Assert.That(bridge.GetTagReadonly(NetworkBridgeItem.ColorTag).GetString(), Is.Empty);
+    }
+
+    [Test]
+    public void Color_UnreadableText_ShowsTheDefaultAndStaysUntilAColorIsChosen()
+    {
+        var bridge = Place(NetworkBridgeItem.ItemId, _back);
+        bridge.ModifyTag(NetworkBridgeItem.ColorTag, state => state.Enable().SetString("blue"));
+
+        Assert.That(NetworkBridgeItem.GetColor(bridge), Is.EqualTo(NetworkBridgeItem.DefaultColor));
+        Assert.That(bridge.GetTagReadonly(NetworkBridgeItem.ColorTag).GetString(), Is.EqualTo("blue"));
+
+        NetworkBridgeItem.SetColor(bridge, new StackingMarker(0xFF5C5C));
+        Assert.That(NetworkBridgeItem.GetColor(bridge).Rgb, Is.EqualTo(0xFF5C5C));
+    }
+
+    [Test]
+    public void Color_AndLink_DoNotAffectEachOther()
+    {
+        var (controller, bridge, _) = LinkedPair();
+        NetworkBridgeItem.SetColor(bridge, new StackingMarker(0xFF5C5C));
+        Assert.That(_scanner.FindBridge(bridge)!.LinkTarget, Is.EqualTo(controller.uniqueId));
+
+        Handler.Unlink(bridge);
+        Assert.That(NetworkBridgeItem.GetColor(bridge).Rgb, Is.EqualTo(0xFF5C5C));
+    }
+
+    [Test]
+    public void Panel_Linked_ShowsTheBridgeAndTheNetwork()
+    {
+        var network = new NetworkStatus(new[] { ("controller", "Controller", 3L), ("bridge", "Bridge", 5L) },
+            GridNetworkDisplayStatus.Online, 100, 500, 8);
+
+        Assert.That(Panel(NetworkBridgeStatus.Linked, 101, "shop", network, 101), Is.EqualTo(new[]
+        {
+            "bus_info_state:bus_state_connected", "network_bridge_location:back", "network_tooltip_state:network_status_online",
+            "network_bridge_machines:2,8"
+        }));
+    }
+
+    [Test]
+    public void Panel_ExplainsWhyThereIsNoConnection()
+    {
+        Assert.That(Panel(NetworkBridgeStatus.Unlinked, 0, null, null), Is.EqualTo(new[]
+        {
+            "bus_info_state:bus_state_unlinked", "network_bridge_location:back"
+        }));
+        Assert.That(Panel(NetworkBridgeStatus.Unreadable, 0, null, null), Is.EqualTo(new[]
+        {
+            "bus_info_state:network_bridge_state_unreadable", "network_bridge_location:back", "network_bridge_unreadable"
+        }));
+        Assert.That(Panel(NetworkBridgeStatus.Unreachable, 101, null, null), Is.EqualTo(new[]
+        {
+            "bus_info_state:network_bridge_state_interrupted", "network_bridge_location:back",
+            "network_bridge_unreachable"
+        }));
+    }
+
+    [TestCase(101, "shop", new[] { "network_id:101", "network_bridge_controller_location:shop" })]
+    [TestCase(101, null, new[] { "network_id:101" })]
+    [TestCase(0, null, new[] { "network_bridge_target_hint" })]
+    public void LinkLines_ShowTheLinkedControllerOrHowToLinkOne(int target, string? controller, string[] expected) =>
+        Assert.That(NetworkBridgePanel.LinkLines(new NetworkBridgeReading { LinkTarget = target, ControllerLocation = controller })
+            .Select(Describe), Is.EqualTo(expected));
+
+    [Test]
+    public void Panel_Conflict_ListsEveryController() =>
+        Assert.That(Panel(NetworkBridgeStatus.Linked, 101, "shop", null, 104, 101), Does.Contain("network_conflict_ids:#101, #104"));
+
+    private static string[] Panel(NetworkBridgeStatus status, int target, string? controller, NetworkStatus? network,
+        params int[] controllers) => NetworkBridgePanel.Lines(new NetworkBridgeReading
+        {
+            Status = status,
+            LinkTarget = target,
+            BridgeLocation = "back",
+            ControllerLocation = controller,
+            Network = network,
+            ControllerIds = controllers
+        }).Select(Describe).ToArray();
+
+    private static string Describe(PanelText line) => line.Args.Length == 0 ? line.Key
+        : line.Key + ":" + string.Join(",", line.Args.Select(arg => arg is PanelText nested ? Describe(nested) : arg));
 
     [Test]
     public void FindOnlineGrids_ScopeHoldingOnlyABridge_FindsTheNetworkOnce()

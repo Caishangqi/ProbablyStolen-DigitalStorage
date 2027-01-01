@@ -251,6 +251,7 @@ internal partial class TerminalWindowHost : ITerminalPagePresenter, ITerminalVie
         var native = terminal.contentWindow;
         void RedirectOpen()
         {
+            if (!TerminalOpenRouter.IsRegistered(terminal)) return;
             if (native is MachinePixelWindow machine && (NativeMachinePageHost.IsPage(machine) || !machine.CanUse(terminal))) return;
             // Reached when the native window was shown without the patched OpenContentAction, for example by a
             // direct Show call (OverlayHandler.ShowInventory) or when the patch is missing. Show has already

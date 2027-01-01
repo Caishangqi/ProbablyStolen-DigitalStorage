@@ -63,7 +63,7 @@ internal sealed class GridNetworkTooltipPresenter : INativeTooltipContributor
             }
         }
 
-        if (!context.IsActive || node.Kind == GridNodeKind.NetworkBridge) return;
+        if (!context.IsActive) return;
         AddOpenHint(context.Builder, item);
     }
 

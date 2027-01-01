@@ -11,6 +11,7 @@ using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 using ProbablyStolen.DigitalStorage.Common.Domain.Terminal.Categories;
 using ProbablyStolen.DigitalStorage.Common.Domain.Terminal.Stacking;
 using ProbablyStolen.DigitalStorage.Platform.Client.Drag;
+using ProbablyStolen.DigitalStorage.Platform.Client.Rendering;
 using ProbablyStolen.DigitalStorage.Platform.Client.Rules;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Widgets;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
@@ -263,11 +264,11 @@ internal sealed class CategoryEditScreen : SubScreen, IRuleDetailHost, ITerminal
         SearchInputs.AttachClear(colorInput, focus: true);
         TerminalTooltipPresenter.SetText(colorInput, text.Get("category_color_tip"));
         CategoryPageLayout.Enable(colorInput, editable);
-        ColorSwatches.AddPreview(builder, CategoryStripe.FromRgb(current.Rgb), RuleCardWidgets.ControlHeight);
+        ColorSwatches.AddPreview(builder, RgbTint.Of(current.Rgb), RuleCardWidgets.ControlHeight);
         if (editable)
         {
             ColorSwatches.AddPresets(builder, current.Rgb, RuleCardWidgets.ControlHeight,
-                preset => CategoryStripe.FromRgb(preset.Rgb), preset =>
+                preset => RgbTint.Of(preset.Rgb), preset =>
                 {
                     _noticeKey = null;
                     _editor.SetColor(_categoryId, preset.Format());

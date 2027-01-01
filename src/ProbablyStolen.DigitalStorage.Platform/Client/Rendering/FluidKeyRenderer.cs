@@ -33,7 +33,7 @@ internal sealed class FluidKeyRenderer : IKeyRenderer
         if (spriteKey == null || !spriteKey.StartsWith(SpritePrefix, StringComparison.Ordinal) ||
             !int.TryParse(spriteKey.Substring(SpritePrefix.Length), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var rgb))
             return false;
-        color = new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
+        color = RgbTint.Of(rgb);
         return true;
     }
 
@@ -49,7 +49,7 @@ internal sealed class FluidKeyRenderer : IKeyRenderer
     internal static ItemPicture Picture(Func<string, Sprite?> sprite, int rgb)
     {
         if (sprite == null) throw new ArgumentNullException(nameof(sprite));
-        return Picture(sprite, new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255));
+        return Picture(sprite, RgbTint.Of(rgb));
     }
 
     private static ItemPicture Picture(Func<string, Sprite?> sprite, Color color)

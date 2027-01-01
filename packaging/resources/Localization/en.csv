@@ -668,6 +668,19 @@ network_bridge_unreachable,"Not connected to the linked controller. Keep the con
 network_bridge_controller_location,Controller: {0}
 network_bridge_linked_notice,Linked to network #{0}
 network_bridge_unlink,Unlink
+network_bridge_link_title,Link
+network_bridge_color_title,Color
+network_bridge_info_title,Info
+network_bridge_state_unreadable,Saved link unreadable
+network_bridge_state_interrupted,Disconnected
+network_bridge_location,Bridge: {0}
+network_bridge_machines,"Network: {0} machines, standby draw {1} kW"
+network_bridge_target_tip,Hold and drag onto a controller to link. Right-click to unlink.
+network_bridge_target_hint,Hold the button on the left and drag it onto a controller to link.
+network_bridge_link_drop,Release to link this controller
+network_bridge_refuse_controller,This controller cannot be linked right now
+network_bridge_refuse_not_controller,Drop it on a controller
+network_bridge_color_tip,"Bridge color, used for its center and the controller highlight"
 network_id,Network ID: #{0}
 network_conflict_ids,Conflicting controllers: {0}
 network_energy_controller_capacity_name,Controller energy capacity
@@ -893,7 +906,7 @@ manual_network_bridge,Network Bridge
 manual_bridge_get_heading,Getting a bridge
 manual_bridge_get,"Buy <b>Cross-Area Networking</b> in Wild’s network to get a bridge. The Data Scientist then tries to stock one on every visit. A bridge uses 5 kJ a night unless you change it in the mod settings."
 manual_bridge_link_heading,Linking a controller
-manual_bridge_link,"Drop the bridge on a controller, then place it beside the distant machines so their tiles share an edge. Both ends show the same network ID. Hover over one end to highlight the other."
+manual_bridge_link,"Drop the bridge on a controller, or double-click it and drag the link button there. Then place it beside the distant machines so their tiles share an edge. You can pick its color in the window. Hover over one end to highlight the other."
 manual_bridge_places_heading,Where it works
 manual_bridge_places,"Keep the controller in the shop. The bridge can go in the shop or the hidden stash. Move either one to the after-hours ground or a pocket and the link drops until you bring it back. IO Ports do not run in the stash."
 manual_bridge_conflict_heading,Conflicts and unlinking

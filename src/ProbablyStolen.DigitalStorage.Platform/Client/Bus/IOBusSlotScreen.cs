@@ -15,6 +15,7 @@ using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Partition;
 using ProbablyStolen.DigitalStorage.Common.Domain.Terminal.Stacking;
 using ProbablyStolen.DigitalStorage.Platform.Client.Drag;
+using ProbablyStolen.DigitalStorage.Platform.Client.Rendering;
 using ProbablyStolen.DigitalStorage.Platform.Client.Rules;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Widgets;
@@ -41,7 +42,7 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
     private readonly SlotGestureArbiter _pointer = new();
     private readonly SlotSelection _selection = new();
     private readonly SlotPointerBackCoordinator _back;
-    private readonly BusTargetDragController _drag;
+    private readonly TargetDragController<GameInventory> _drag;
     private readonly BusTargetHighlighter _highlighter;
     private readonly SlotLoreTooltip _lore = new("import_bus_rule");
     private readonly SlotHoverHintCoordinator _hint;
@@ -68,7 +69,8 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
     {
         _owner = owner;
         _back = new SlotPointerBackCoordinator(_pointer, _selection);
-        _drag = new BusTargetDragController(owner, plan => Draft.SetTarget(plan.Key, plan.Path, plan.Content), ShowMessage);
+        _drag = new TargetDragController<GameInventory>(owner,
+            new BusTargetDragRules(owner, plan => Draft.SetTarget(plan.Key, plan.Path, plan.Content), ShowMessage));
         _highlighter = new BusTargetHighlighter(owner);
         _hint = new SlotHoverHintCoordinator(ShowLore, HideLore);
     }
@@ -173,13 +175,10 @@ internal sealed class IOBusSlotScreen : SubScreen, ITerminalBackHandler, ITermin
         });
         RuleCardWidgets.SetSize(colorInput, ColorInputWidth, Control);
         TerminalTooltipPresenter.SetText(colorInput, text.Get("bus_color_tip"));
-        ColorSwatches.AddPreview(builder, Swatch(current), Control);
-        ColorSwatches.AddPresets(builder, current.Rgb, Control, Swatch, SetColor);
+        ColorSwatches.AddPreview(builder, RgbTint.Of(current.Rgb), Control);
+        ColorSwatches.AddPresets(builder, current.Rgb, Control, marker => RgbTint.Of(marker.Rgb), SetColor);
         builder.End();
     }
-
-    private static Color Swatch(StackingMarker marker) =>
-        new Color32((byte)(marker.Rgb >> 16), (byte)(marker.Rgb >> 8), (byte)marker.Rgb, 255);
 
     private void SetColor(StackingMarker marker)
     {

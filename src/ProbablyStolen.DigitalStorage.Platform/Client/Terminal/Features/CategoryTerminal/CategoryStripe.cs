@@ -1,4 +1,5 @@
 using ProbablyStolen.DigitalStorage.Common.Domain.Terminal.Categories;
+using ProbablyStolen.DigitalStorage.Platform.Client.Rendering;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -11,9 +12,7 @@ internal static class CategoryStripe
 
     /// <summary>Gets the bar color of a category, or null when it has none.</summary>
     internal static Color? ColorOf(TerminalCategory category) =>
-        category.Type is { } type ? GameItemTypes.Color(type) : category.Color is { } rgb ? FromRgb(rgb) : null;
-
-    internal static Color FromRgb(int rgb) => new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
+        category.Type is { } type ? GameItemTypes.Color(type) : category.Color is { } rgb ? RgbTint.Of(rgb) : null;
 
     /// <summary>Adds the bar to <paramref name="row"/>, <paramref name="offset"/> from its left edge and inset vertically.</summary>
     internal static Image Add(GameObject row, Color color, float offset, float inset)

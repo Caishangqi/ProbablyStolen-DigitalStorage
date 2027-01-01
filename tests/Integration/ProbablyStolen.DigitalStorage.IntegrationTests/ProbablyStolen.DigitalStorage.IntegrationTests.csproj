@@ -83,6 +83,8 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\NetworkBridgeIndex.cs" Link="NativeNetwork\NetworkBridgeIndex.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Content\NetworkBridgeItem.Linking.cs" Link="NativeContent\NetworkBridgeItem.Linking.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Content\NetworkBridgeItem.Interaction.cs" Link="NativeContent\NetworkBridgeItem.Interaction.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Content\NetworkBridgeItem.Color.cs" Link="NativeContent\NetworkBridgeItem.Color.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\Bridge\NetworkBridgePanel.cs" Link="Client\NetworkBridgePanel.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Client\NetworkLinkTooltipDetail.cs" Link="Client\NetworkLinkTooltipDetail.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Api\GridLookup.cs" Link="PlatformApi\GridLookup.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Network\NativeMachineLayout.cs" Link="NativeNetwork\NativeMachineLayout.cs" />

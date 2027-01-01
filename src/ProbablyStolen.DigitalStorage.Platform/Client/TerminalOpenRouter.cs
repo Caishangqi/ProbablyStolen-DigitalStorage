@@ -23,9 +23,12 @@ public static class TerminalOpenRouter
 
     internal static void Unregister(GameItem terminal) => Windows.Remove(terminal);
 
-    internal static void CloseAll()
+    internal static bool IsRegistered(GameItem terminal) => Windows.TryGetValue(terminal, out _);
+
+    internal static void CloseAll(bool disabling)
     {
         foreach (var binding in Windows) binding.Value.CloseIfOpen();
+        if (disabling) Windows.Clear();
     }
 
     internal static void CloseForStored(ItemStored entry, Action<Action> tryClose)

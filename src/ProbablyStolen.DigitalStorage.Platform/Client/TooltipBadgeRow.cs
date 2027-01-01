@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using ProbablyStolen.DigitalStorage.Api.Client.Tooltips;
+using ProbablyStolen.DigitalStorage.Platform.Client.Rendering;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -105,8 +106,6 @@ internal sealed class TooltipBadgeRow : IDisposable
         _badges = Array.Empty<UiTooltipBadge>();
     }
 
-    private static Color ToColor(int rgb) => new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
-
     private sealed class Chip
     {
         private readonly RectTransform _rect;
@@ -141,13 +140,13 @@ internal sealed class TooltipBadgeRow : IDisposable
 
         internal void Apply(UiTooltipBadge badge, TMP_Text template, float size)
         {
-            _fill.color = ToColor(badge.BackgroundRgb);
-            _outline.effectColor = ToColor(badge.BorderRgb);
+            _fill.color = RgbTint.Of(badge.BackgroundRgb);
+            _outline.effectColor = RgbTint.Of(badge.BorderRgb);
             _outline.effectDistance = new Vector2(1f, 1f);
             Label.font = _font = template.font;
             Label.fontSharedMaterial = template.fontSharedMaterial;
             Label.fontSize = _size = size;
-            Label.color = ToColor(badge.TextRgb);
+            Label.color = RgbTint.Of(badge.TextRgb);
             Label.text = badge.Text;
         }
 

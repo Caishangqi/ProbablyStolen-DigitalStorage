@@ -25,7 +25,7 @@ internal sealed class NativeItemWindows
                 if (disabling) window.DisableModUi();
             }
             WorkbenchModuleBand.Clear();
-            TerminalOpenRouter.CloseAll();
+            TerminalOpenRouter.CloseAll(disabling);
         }
         finally { Closing = false; }
     }

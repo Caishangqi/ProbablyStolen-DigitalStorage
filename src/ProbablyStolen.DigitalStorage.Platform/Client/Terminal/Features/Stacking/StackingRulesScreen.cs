@@ -5,6 +5,7 @@ using ProbablyStolen.DigitalStorage.Client.Terminal.Features.Stacking;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Client.Tooltips;
 using ProbablyStolen.DigitalStorage.Common.Domain.Terminal.Stacking;
+using ProbablyStolen.DigitalStorage.Platform.Client.Rendering;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.StorageTerminal;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Widgets;
 using UnityEngine;
@@ -186,10 +187,10 @@ internal sealed class StackingRulesScreen : SubScreen
         if (overlay != null)
         {
             var artwork = builder.AddArtwork(overlay, RuleCardWidgets.ControlHeight, RuleCardWidgets.ControlHeight);
-            if (artwork.Image != null) artwork.Image.color = StackingPageText.Tint(config.Marker);
+            if (artwork.Image != null) artwork.Image.color = RgbTint.Of(config.Marker.Rgb);
         }
 
-        ColorSwatches.AddPresets(builder, config.Marker.Rgb, RuleCardWidgets.ControlHeight, StackingPageText.Tint,
+        ColorSwatches.AddPresets(builder, config.Marker.Rgb, RuleCardWidgets.ControlHeight, marker => RgbTint.Of(marker.Rgb),
             color => SetMarker(color.Format()));
         builder.End();
     }

@@ -668,6 +668,19 @@ network_bridge_unreachable,未连接到绑定的控制器。控制器要放在�
 network_bridge_controller_location,控制器位置：{0}
 network_bridge_linked_notice,已绑定到网络 #{0}
 network_bridge_unlink,取消绑定
+network_bridge_link_title,连接
+network_bridge_color_title,颜色
+network_bridge_info_title,信息
+network_bridge_state_unreadable,绑定记录无法读取
+network_bridge_state_interrupted,连接中断
+network_bridge_location,桥接器位置：{0}
+network_bridge_machines,网络机器：{0} 台，待机耗电 {1} kW
+network_bridge_target_tip,按住拖到控制器上绑定，右键取消绑定
+network_bridge_target_hint,按住左侧按钮，拖到控制器上即可绑定。
+network_bridge_link_drop,松开即可绑定这台控制器
+network_bridge_refuse_controller,这台控制器现在不能绑定
+network_bridge_refuse_not_controller,请拖到控制器上
+network_bridge_color_tip,桥接器的颜色，用于中间的图案和控制器高亮
 network_id,网络 ID：#{0}
 network_conflict_ids,冲突的控制器：{0}
 network_energy_controller_capacity_name,控制器储能容量
@@ -893,7 +906,7 @@ manual_network_bridge,网络桥接器
 manual_bridge_get_heading,获取与耗电
 manual_bridge_get,在 Wild 的人脉中购买<b>跨区组网</b>，会送一台桥接器。之后数据科学家每次来访都会尝试上架一台。每台每晚默认耗电 5 kJ，可以在模组设置里改。
 manual_bridge_link_heading,绑定控制器
-manual_bridge_link,把桥接器拖到控制器上绑定，再放到远处的机器旁边，让占格的边相接，这些机器就会接入网络。两端的提示显示同一个网络 ID。鼠标停在一端时，另一端会高亮。
+manual_bridge_link,把桥接器拖到控制器上绑定，再放到远处的机器旁边，让占格的边相接，这些机器就会接入网络。也可以双击桥接器，在窗口里绑定和换颜色。鼠标停在一端时，另一端会高亮。
 manual_bridge_places_heading,可用位置
 manual_bridge_places,控制器要放在店铺里，桥接器可以放在店铺或隐藏仓库里。把其中一台拿到下班后的地面或装进口袋，连接就会断开，放回后自动恢复。IO 端口在隐藏仓库里不工作。
 manual_bridge_conflict_heading,冲突与取消绑定

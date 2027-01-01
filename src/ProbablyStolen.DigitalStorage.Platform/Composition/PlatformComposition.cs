@@ -17,6 +17,7 @@ using ProbablyStolen.DigitalStorage.Common.Initialization;
 using ProbablyStolen.DigitalStorage.Platform.Api;
 using ProbablyStolen.DigitalStorage.Platform.Behaviors;
 using ProbablyStolen.DigitalStorage.Platform.Client;
+using ProbablyStolen.DigitalStorage.Platform.Client.Bridge;
 using ProbablyStolen.DigitalStorage.Platform.Client.Bus;
 using ProbablyStolen.DigitalStorage.Platform.Client.Highlight;
 using ProbablyStolen.DigitalStorage.Platform.Client.Rendering;
@@ -343,10 +344,12 @@ public sealed class PlatformComposition : IDisposable
         var exportBus = new IOBusItem(IOBusDefinition.Export, appearance, windows, text, buses,
             _ => IOBusWindow.Create(IOBusDefinition.Export, text, networkPowerSettings, buttonIcons, slotMetrics, buses, busDisplay, busTargets,
                 advancedLogistics, logs.Ui));
+        var bridgeServices = new NetworkBridgeServices(networkScanner, networkPower, networkEvents, busTargets.ContainerPath);
         var manual = new StorageManualItem(identity!.Id, appearance, text, logs.Ui, buttonIcons);
         var content = new StorageContentRegistration(terminal, drive, cell, controller, component, housing,
             new FluidCellHousing(fluidCell), fluidCell, new FluidBucketItem(text), workbench, modules, new TerminalModuleFactory(appearance), ioPort, importBus, exportBus, new BusModuleFactory(appearance),
-            new NetworkBridgeItem(appearance, networkPower, networkEvents), manual,
+            new NetworkBridgeItem(appearance, networkPower, networkEvents,
+                () => NetworkBridgeWindow.Create(text, networkPowerSettings, buttonIcons, slotMetrics, bridgeServices, logs.Ui)), manual,
             itemContent, logs.Content);
         var manualDistribution = new ManualDistribution(content.OwnsManualFactory, manual.CanDistribute,
             () =>
@@ -870,6 +873,7 @@ public sealed class PlatformComposition : IDisposable
             _appearance.EnsureReady(IOBusDefinition.Import.SpriteKey);
             _appearance.EnsureReady(IOBusDefinition.Export.SpriteKey);
             _appearance.EnsureReady(NetworkBridgeItem.SpriteKey);
+            _appearance.EnsureReady(NetworkBridgeItem.OverlaySpriteKey);
             _appearance.EnsureReady(BusModuleFactory.SlotExpansionSprite);
             _appearance.EnsureReady(BusModuleFactory.AdvancedLogisticsSprite);
             _appearance.EnsureReady(MaterialItem.SpriteKey);

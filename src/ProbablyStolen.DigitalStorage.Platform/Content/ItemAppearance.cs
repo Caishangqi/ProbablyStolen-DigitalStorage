@@ -1,5 +1,6 @@
 using System;
 using ProbablyStolen.DigitalStorage.Common.Initialization;
+using UnityEngine;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Content;
 
@@ -34,6 +35,9 @@ internal sealed class ItemAppearance
         }
     }
 
+    internal Sprite Sprite(string spriteKey) =>
+        ModLoader.Mods.Find(candidate => candidate.Manifest.ID == _modId).Sprites[spriteKey];
+
     internal void SetPreparedSprite(GameItem item, string spriteKey)
     {
         // SetSprite only marks a dirty flag that the live item view consumes on its next selection pass.
@@ -55,7 +59,7 @@ internal sealed class ItemAppearance
         }
 
         EnsureReady(spriteKey);
-        var sprite = ModLoader.Mods.Find(candidate => candidate.Manifest.ID == _modId).Sprites[spriteKey];
+        var sprite = Sprite(spriteKey);
         if (width <= 0 || height <= 0 || sprite.rect.width != width * 16 || sprite.rect.height != height * 16)
         {
             throw new InvalidOperationException($"Digital Storage sprite dimensions do not match its footprint: {spriteKey}.");

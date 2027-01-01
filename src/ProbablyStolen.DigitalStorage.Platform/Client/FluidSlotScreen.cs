@@ -6,6 +6,7 @@ using ProbablyStolen.DigitalStorage.Client.Terminal.Presentation;
 using ProbablyStolen.DigitalStorage.Client.Workbench;
 using ProbablyStolen.DigitalStorage.Common.Domain.Storage.Fluids;
 using ProbablyStolen.DigitalStorage.Common.Domain.Terminal.Stacking;
+using ProbablyStolen.DigitalStorage.Platform.Client.Rendering;
 using ProbablyStolen.DigitalStorage.Platform.Client.Rules;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
 using ProbablyStolen.DigitalStorage.Platform.Client.Terminal.Features.Fluids;
@@ -202,8 +203,8 @@ internal sealed class FluidSlotScreen : SubScreen, IFluidConditionHost
         if (slot.ColorMode == FluidColorMode.Custom && slot.CustomRgb is { } rgb)
         {
             builder.BeginRow(Gap, TextAnchor.MiddleLeft);
-            ColorSwatches.AddPreview(builder, ColorOf(rgb), SwatchSize);
-            ColorSwatches.AddPresets(builder, rgb, SwatchSize, marker => ColorOf(marker.Rgb),
+            ColorSwatches.AddPreview(builder, RgbTint.Of(rgb), SwatchSize);
+            ColorSwatches.AddPresets(builder, rgb, SwatchSize, marker => RgbTint.Of(marker.Rgb),
                 marker => Edit((current, _) => current.SetColor(FluidColorMode.Custom, marker.Rgb)));
             builder.End();
             var hex = builder.AddInput("#RRGGBB", "#" + rgb.ToString("X6", CultureInfo.InvariantCulture), onChanged: typed =>
@@ -239,6 +240,4 @@ internal sealed class FluidSlotScreen : SubScreen, IFluidConditionHost
 
     private bool CanApply() => Window.IsTopScreen(this) && _displayedConfig != null &&
         ReferenceEquals(_displayedConfig, _owner.Editor?.Config);
-
-    private static Color ColorOf(int rgb) => new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
 }

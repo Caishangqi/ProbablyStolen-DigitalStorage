@@ -1,30 +1,27 @@
 using System;
 using System.Collections.Generic;
 using ProbablyStolen.DigitalStorage.Client.Interaction.Drag;
-using ProbablyStolen.DigitalStorage.Common.Domain.Machines.Bus;
+using ProbablyStolen.DigitalStorage.Platform.Client.Bus;
 using ProbablyStolen.DigitalStorage.Platform.Client.Highlight;
-using ProbablyStolen.DigitalStorage.Platform.Logistics;
+using ProbablyStolen.DigitalStorage.Platform.Client.Terminal;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-namespace ProbablyStolen.DigitalStorage.Platform.Client.Bus;
+namespace ProbablyStolen.DigitalStorage.Platform.Client.Drag;
 
 /// <summary>
-/// Links a slot by dragging its target button onto a grid. While dragging, every visible grid that may be linked shows
-/// the native blue range. Under the pointer, green marks a place whose items would be linked, cyan a container or slot
-/// whose liquid would be, and red one that cannot be linked; a line beside the pointer says the same in words. Right
-/// click or Esc cancels; the old link changes only on a successful drop.
+/// Drags from a machine window's target button to what the machine should link to. The candidates on screen stay
+/// highlighted, the pointer highlights what a drop would do and a line beside it says the same in words. Right click or
+/// Esc cancels; the old link changes only on a successful drop.
 /// </summary>
-internal sealed class BusTargetDragController : IDisposable
+internal sealed class TargetDragController<TCandidate> : IDisposable where TCandidate : class
 {
     private const float GhostSize = 32f;
     private const float HintWidth = 260f;
-    private static readonly Color FluidTint = new(0.25f, 0.85f, 1f);
-    private readonly IOBusWindow _owner;
-    private readonly Action<BusLinkPlan> _link;
-    private readonly Action<string> _refuse;
-    private readonly Dictionary<GameInventory, NativeHighlightView> _candidates = new();
+    private readonly TerminalWindowHost _owner;
+    private readonly ITargetDragRules<TCandidate> _rules;
+    private readonly Dictionary<TCandidate, NativeHighlightView> _candidates = new();
     private readonly NativeHighlightView _hover = new();
     private Image? _ghost;
     private UiText? _hint;
@@ -32,22 +29,19 @@ internal sealed class BusTargetDragController : IDisposable
     private GameItem? _hoveredItem;
     private long _sourceRevision;
 
-    internal BusTargetDragController(IOBusWindow owner, Action<BusLinkPlan> link, Action<string> refuse)
+    internal TargetDragController(TerminalWindowHost owner, ITargetDragRules<TCandidate> rules)
     {
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
-        _link = link ?? throw new ArgumentNullException(nameof(link));
-        _refuse = refuse ?? throw new ArgumentNullException(nameof(refuse));
+        _rules = rules ?? throw new ArgumentNullException(nameof(rules));
     }
 
-    /// <summary>Gets whether a drag is in progress.</summary>
     internal bool IsDragging { get; private set; }
 
-    /// <summary>Starts a drag from the target button.</summary>
     internal void Begin()
     {
         if (IsDragging) return;
         IsDragging = true;
-        _sourceRevision = _owner.Resolver.InventoryPolicyRevision;
+        _sourceRevision = _rules.Revision;
         ShowCandidates();
     }
 
@@ -61,7 +55,7 @@ internal sealed class BusTargetDragController : IDisposable
             return;
         }
 
-        var revision = _owner.Resolver.InventoryPolicyRevision;
+        var revision = _rules.Revision;
         var sourcesChanged = revision != _sourceRevision;
 
         var mouse = (Vector2)Input.mousePosition;
@@ -70,7 +64,8 @@ internal sealed class BusTargetDragController : IDisposable
         var (grid, item) = BusDropClassifier.Classify(pointer, _owner.CustomWindow.root.transform, _ghost?.transform);
         if (sourcesChanged || !ReferenceEquals(grid, _hovered) || !ReferenceEquals(item, _hoveredItem))
         {
-            var previous = _hovered;
+            var previous = _rules.CandidateAt(_hovered, _hoveredItem);
+            var candidate = _rules.CandidateAt(grid, item);
             _hover.Hide();
             _hovered = grid;
             _hoveredItem = item;
@@ -80,50 +75,24 @@ internal sealed class BusTargetDragController : IDisposable
                 ClearCandidates();
                 ShowCandidates();
             }
-            else if (!ReferenceEquals(previous, grid))
+            else if (!ReferenceEquals(previous, candidate))
             {
-                if (previous != null && _candidates.TryGetValue(previous, out var blue))
-                    blue.ShowWhole(previous, RenderHandler.BackgroundColor.Blue);
-                if (grid != null && _candidates.TryGetValue(grid, out var candidate)) candidate.Hide();
+                if (previous != null && _candidates.TryGetValue(previous, out var left)) _rules.ShowCandidate(left, previous);
+                if (candidate != null && _candidates.TryGetValue(candidate, out var entered)) entered.Hide();
             }
 
-            ShowHovered(grid, item);
+            var hint = _rules.ShowHovered(_hover, grid, item);
+            if (hint != null) _hint?.SetText(hint);
+            _hint?.SetVisible(hint != null);
         }
         else _hover.RetryIncompleteHighlight();
 
         if (Input.GetMouseButton(0)) return;
         End();
-        if (grid == null)
-        {
-            _refuse("bus_refuse_no_grid");
-            return;
-        }
-
-        if (_owner.Resolver.TryPlanLink(grid, item, _owner.Kind, out var plan, out var refusal)) _link(plan);
-        else _refuse(refusal ?? "bus_refuse_not_grid");
+        _rules.Drop(grid, item);
     }
 
-    private void ShowHovered(GameInventory? grid, GameItem? item)
-    {
-        if (grid == null)
-        {
-            _hint?.SetVisible(false);
-            return;
-        }
-
-        var allowed = _owner.Resolver.TryPlanLink(grid, item, _owner.Kind, out var plan, out var refusal);
-        if (!allowed) _hover.ShowWhole(grid, RenderHandler.BackgroundColor.Red);
-        else if (plan.Content == BusSlotContent.Items) _hover.ShowWhole(grid, RenderHandler.BackgroundColor.Green);
-        else if (plan.Container is GameItemElement container) _hover.ShowTinted(container, FluidTint);
-        else _hover.ShowTinted(grid, FluidTint);
-        if (_hint == null) return;
-        _hint.SetText(!allowed ? _owner.Text.Get(refusal ?? "bus_refuse_not_grid")
-            : _owner.Text.Get(plan.Content == BusSlotContent.Items ? "bus_link_items"
-                : plan.Container != null ? "bus_link_container" : "bus_link_fluid_slot"));
-        _hint.SetVisible(true);
-    }
-
-    /// <summary>Cancels a drag; the slot keeps its link.</summary>
+    /// <summary>Cancels a drag; the old link stays.</summary>
     internal void Cancel()
     {
         if (!IsDragging) return;
@@ -152,12 +121,12 @@ internal sealed class BusTargetDragController : IDisposable
 
     private void ShowCandidates()
     {
-        foreach (var grid in VisibleInventoryScanner.EnumerateVisible(_owner.Resolver.Registry))
+        var hovered = _rules.CandidateAt(_hovered, _hoveredItem);
+        foreach (var candidate in _rules.FindCandidates())
         {
-            if (!_owner.Resolver.TryCreateKey(grid, _owner.Kind, out _, out _)) continue;
             var view = new NativeHighlightView();
-            if (!ReferenceEquals(grid, _hovered)) view.ShowWhole(grid, RenderHandler.BackgroundColor.Blue);
-            _candidates.Add(grid, view);
+            if (!ReferenceEquals(candidate, hovered)) _rules.ShowCandidate(view, candidate);
+            _candidates.Add(candidate, view);
         }
     }
 
@@ -166,7 +135,7 @@ internal sealed class BusTargetDragController : IDisposable
         var root = _owner.CustomWindow.Rect.root as RectTransform ?? _owner.CustomWindow.Rect;
         if (_ghost == null)
         {
-            _ghost = UiComponentFactory.CreateImage("bus_target_ghost").Image;
+            _ghost = UiComponentFactory.CreateImage("target_drag_ghost").Image;
             _ghost.transform.SetParent(root, false);
             _ghost.sprite = _owner.ButtonIcons.Get("button_bus_target");
             _ghost.raycastTarget = false;
@@ -184,7 +153,7 @@ internal sealed class BusTargetDragController : IDisposable
 
     private UiText CreateHint(RectTransform ghost)
     {
-        var holder = UiComponentFactory.CreateRect("bus_target_hint");
+        var holder = UiComponentFactory.CreateRect("target_drag_hint");
         holder.SetParent(ghost, false);
         holder.anchorMin = holder.anchorMax = new Vector2(1f, 0.5f);
         holder.pivot = new Vector2(0f, 0.5f);
