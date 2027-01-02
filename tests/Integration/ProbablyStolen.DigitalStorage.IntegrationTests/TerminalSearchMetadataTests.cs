@@ -1,7 +1,5 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using NUnit.Framework;
 using ProbablyStolen.DigitalStorage.Client.Terminal.Search;
 using ProbablyStolen.DigitalStorage.Platform.Storage;
@@ -17,12 +15,15 @@ public sealed class TerminalSearchMetadataTests
     {
         var registry = new SearchMatcherRegistry();
         registry.RegisterField(new SearchFieldProvider("tags", document => document.TagNames, config => config.Tags));
-        registry.RegisterField(new SearchFieldProvider("types", document => document.ItemTypes, config => config.ItemTypes));
+        registry.RegisterField(new SearchFieldProvider("mod_names", document => document.ModNames, config => config.ModNames));
         registry.RegisterPrefix('#', "tags");
-        registry.RegisterPrefix('@', "types");
+        registry.RegisterPrefix('@', "mod_names");
         registry.RegisterMatcher("pinyin", addon.Matches);
         return new TerminalSearchService(registry, configuration ?? new SearchConfiguration());
     }
+
+    private static SearchDocument ItemOf(string modId, params string?[] names) =>
+        new("Sample", modNames: TerminalSearchMetadata.ModNames(modId, names));
 
     [TestCase("#日用")]
     [TestCase("#riyong")]
@@ -30,90 +31,101 @@ public sealed class TerminalSearchMetadataTests
     [TestCase("#ryp")]
     [TestCase("#ri用")]
     [TestCase("#ri4yong4")]
-    [TestCase("@日用品")]
-    [TestCase("@riyong")]
     [TestCase("#household_good")]
-    [TestCase("@household_good")]
-    public void LocalizedTypeTag_MatchesChinesePinyinAndOriginalIdentifier(string query)
+    public void ItemType_IsFoundAsATagByChinesePinyinAndIdentifier(string query)
     {
         using var addon = Pinyin();
         var service = Service(addon);
-        var raw = new SearchDocument("Household sample", tagNames: new[] { "HOUSEHOLD_GOOD", "TYPE-STRING_HOUSEHOLD_GOOD" },
-            itemTypes: new[] { "HOUSEHOLD_GOOD" });
-        Assert.That(service.Matches(raw, "#riyong"), Is.False, "Raw English identifiers contain no Chinese pinyin.");
-        var document = TerminalSearchMetadata.WithTypeNames(raw, new[] { "HOUSEHOLD_GOOD" },
-            type => type == "HOUSEHOLD_GOOD" ? "日用品" : type);
+        var document = new SearchDocument("Household sample",
+            tagNames: TerminalSearchMetadata.TagNames(new[] { "OTHER_TAG" }, new[] { "HOUSEHOLD_GOOD" }, _ => "日用品"));
+
         Assert.That(service.Matches(document, query), Is.True);
-        Assert.That(service.Matches(document, "riyong"), Is.False, "The approved modes still require prefixes.");
-        Assert.That(raw.TagNames, Does.Not.Contain("日用品"));
-        Assert.That(raw.ItemTypes, Does.Not.Contain("日用品"));
+        Assert.That(service.Matches(document, query.Substring(1)), Is.False, "Tags require their prefix by default.");
+        Assert.That(service.Matches(document, "@" + query.Substring(1)), Is.False, "The mod prefix does not search types.");
     }
 
     [Test]
-    public void TypeWithoutEnabledSameIdTag_DoesNotBecomeATagSearchHit()
-    {
-        using var addon = Pinyin();
-        var service = Service(addon);
-        // An unrelated tag's readable name may coincide with a type ID; only its actual key counts.
-        var raw = new SearchDocument("Sample", tagNames: new[] { "OTHER_TAG", "HOUSEHOLD_GOOD" },
-            itemTypes: new[] { "HOUSEHOLD_GOOD" });
-        var document = TerminalSearchMetadata.WithTypeNames(raw, new[] { "OTHER_TAG" }, _ => "日用品");
-        Assert.That(service.Matches(document, "#riyong"), Is.False);
-        Assert.That(service.Matches(document, "@riyong"), Is.True);
-    }
-
-    [Test]
-    public void EnabledTagWithoutItemType_IsNotGivenATypeTranslation()
+    public void TagNames_KeepTagsFirstAndDropBlanksAndRepeats()
     {
         var calls = 0;
-        var raw = new SearchDocument("Sample", tagNames: new[] { "HOUSEHOLD_GOOD" });
-        var document = TerminalSearchMetadata.WithTypeNames(raw, new[] { "HOUSEHOLD_GOOD" }, _ =>
-        {
-            calls++;
-            return "日用品";
-        });
-        Assert.That(document.TagNames, Is.EqualTo(raw.TagNames));
-        Assert.That(document.ItemTypes, Is.Empty);
-        Assert.That(calls, Is.Zero);
+        var names = TerminalSearchMetadata.TagNames(new[] { "HOUSEHOLD_GOOD", null, " ", "OTHER" },
+            new[] { "HOUSEHOLD_GOOD", "HOUSEHOLD_GOOD" }, _ =>
+            {
+                calls++;
+                return "日用品";
+            });
+
+        Assert.That(names, Is.EqualTo(new[] { "HOUSEHOLD_GOOD", "OTHER", "日用品" }));
+        Assert.That(calls, Is.EqualTo(1));
     }
 
     [TestCase(null)]
     [TestCase("")]
     [TestCase("  ")]
     [TestCase("UNKNOWN_TYPE")]
-    public void MissingTranslation_PreservesRawTermsWithoutInventingChinese(string? translation)
-    {
-        var raw = new SearchDocument("Sample", tagNames: new[] { "UNKNOWN_TYPE" }, itemTypes: new[] { "UNKNOWN_TYPE" });
-        var document = TerminalSearchMetadata.WithTypeNames(raw, new[] { "UNKNOWN_TYPE" }, _ => translation);
-        Assert.That(document.HasSameContent(raw), Is.True);
-    }
+    public void TagNames_WithoutATypeTranslationKeepOnlyTheIdentifier(string? translation) =>
+        Assert.That(TerminalSearchMetadata.TagNames(Array.Empty<string>(), new[] { "UNKNOWN_TYPE" }, _ => translation),
+            Is.EqualTo(new[] { "UNKNOWN_TYPE" }));
 
-    [Test]
-    public void LocalizationIsCapturedOnceAndModesRemainIndependent()
+    [TestCase("@ital")]
+    [TestCase("@stora")]
+    [TestCase("@STORA")]
+    [TestCase("@tal_st")]
+    [TestCase("@digital_storage")]
+    [TestCase("@digitalstorage")]
+    [TestCase("@talsto")]
+    [TestCase("@\"digital storage\"")]
+    [TestCase("@数字存储")]
+    [TestCase("@存储")]
+    [TestCase("@shuzicunchu")]
+    [TestCase("@cunchu")]
+    [TestCase("@szcc")]
+    [TestCase("@cc")]
+    [TestCase("@数zi")]
+    public void ModNames_MatchAnyPartOfTheIdNameOrPinyin(string query)
     {
         using var addon = Pinyin();
         var service = Service(addon);
-        var calls = 0;
-        var raw = new SearchDocument("Sample", "sample.id", new[] { "HOUSEHOLD_GOOD" },
-            new[] { "HOUSEHOLD_GOOD", "HOUSEHOLD_GOOD" }, new[] { "description" },
-            new[] { new KeyValuePair<string, IEnumerable<string>>("addon", new[] { "detached" }) });
-        var document = TerminalSearchMetadata.WithTypeNames(raw, new[] { "HOUSEHOLD_GOOD" }, _ =>
-        {
-            calls++;
-            return "日用品";
-        });
-        Assert.That(document.ItemTypes.Count(term => term == "日用品"), Is.EqualTo(1));
-        Assert.That(document.AddonFields["addon"], Is.EqualTo(new[] { "detached" }));
-        Assert.That(document.Descriptions, Is.EqualTo(raw.Descriptions));
-        Assert.That(document.Identifier, Is.EqualTo(raw.Identifier));
-        service.UpdateConfiguration(new SearchConfiguration(tags: SearchMode.Disabled));
-        Assert.That(service.Matches(document, "#riyong"), Is.False);
-        Assert.That(service.Matches(document, "@riyong"), Is.True);
-        service.UpdateConfiguration(new SearchConfiguration(itemTypes: SearchMode.Disabled));
-        Assert.That(service.Matches(document, "#riyong"), Is.True);
-        Assert.That(service.Matches(document, "@riyong"), Is.False);
-        service.UpdateConfiguration(new SearchConfiguration(tags: SearchMode.Enabled));
-        Assert.That(service.Matches(document, "riyong"), Is.True);
-        Assert.That(calls, Is.EqualTo(1), "Typing and configuration changes must not resolve native labels.");
+        var document = ItemOf("digital_storage", "数字存储", "Digital Storage");
+
+        Assert.That(service.Matches(document, query), Is.True);
+        Assert.That(service.Matches(ItemOf("agri_expansion", "Agri Expansion"), query), Is.False);
+        Assert.That(service.Matches(new SearchDocument("Sample"), query), Is.False, "The game's own items have no mod.");
+    }
+
+    [TestCase("@shanghuo")]
+    [TestCase("@dsshang")]
+    [TestCase("@s上h")]
+    public void ModNames_MatchPinyinAcrossLatinAndChineseText(string query)
+    {
+        using var addon = Pinyin();
+        Assert.That(Service(addon).Matches(ItemOf("ds_stocking", "DS 上货助手"), query), Is.True);
+    }
+
+    [Test]
+    public void ModNames_CombineWithOperatorsAndFollowTheirMode()
+    {
+        using var addon = Pinyin();
+        var service = Service(addon);
+        var document = ItemOf("digital_storage", "Digital Storage");
+
+        Assert.That(service.Matches(document, "@agri|@stora"), Is.True);
+        Assert.That(service.Matches(document, "sample @ital"), Is.True);
+        Assert.That(service.Matches(document, "-@ital"), Is.False);
+        Assert.That(service.Matches(document, "@"), Is.False);
+        Assert.That(service.Matches(document, "ital"), Is.False, "Mod names require their prefix by default.");
+
+        service.UpdateConfiguration(new SearchConfiguration(modNames: SearchMode.Enabled));
+        Assert.That(service.Matches(document, "ital"), Is.True);
+        service.UpdateConfiguration(new SearchConfiguration(modNames: SearchMode.Disabled));
+        Assert.That(service.Matches(document, "@ital"), Is.False);
+    }
+
+    [Test]
+    public void ModNames_StripRichTextAndDropBlanksAndRepeats()
+    {
+        Assert.That(TerminalSearchMetadata.ModNames("my_mod",
+                new[] { "<color=#FF0000>My  Mod</color>", null, "", "<b></b>", "My  Mod" }),
+            Is.EqualTo(new[] { "My  Mod", "MyMod", "my_mod" }));
     }
 }

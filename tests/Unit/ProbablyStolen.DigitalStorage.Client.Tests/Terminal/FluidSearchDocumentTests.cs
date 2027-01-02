@@ -51,13 +51,13 @@ public sealed class FluidSearchDocumentTests
         Assert.That(service.Matches(card, "#sea"), Is.True);
         Assert.That(service.Matches(card, "#tank"), Is.True);
         Assert.That(service.Matches(card, "sea"), Is.False, "Rule names need their prefix.");
-        Assert.That(service.Matches(card, "@液体"), Is.True);
-        Assert.That(service.Matches(card, "@yeti"), Is.True);
-        Assert.That(service.Matches(card, "@fluid"), Is.True);
-        Assert.That(service.Matches(card, "@liquid"), Is.True);
-        Assert.That(service.Matches(card, "@流体"), Is.True);
-        Assert.That(service.Matches(card, "@lt"), Is.True);
-        Assert.That(service.Matches(card, "@liuti"), Is.True);
+        Assert.That(service.Matches(card, "#液体"), Is.True);
+        Assert.That(service.Matches(card, "#yeti"), Is.True);
+        Assert.That(service.Matches(card, "#fluid"), Is.True);
+        Assert.That(service.Matches(card, "#liquid"), Is.True);
+        Assert.That(service.Matches(card, "#流体"), Is.True);
+        Assert.That(service.Matches(card, "#lt"), Is.True);
+        Assert.That(service.Matches(card, "#liuti"), Is.True);
         Assert.That(service.Matches(card, "&salt"), Is.True);
         Assert.That(service.Matches(card, "$盐 10%"), Is.True);
     }
@@ -72,10 +72,10 @@ public sealed class FluidSearchDocumentTests
     public void TypePrefix_SeparatesFluidsFromItems()
     {
         var service = Service();
-        var item = new SearchDocument("Salt", "salt", itemTypes: new[] { "FOOD", "食物" });
+        var item = new SearchDocument("Salt", "salt", new[] { "FOOD", "食物" });
 
-        Assert.That(service.Matches(item, "@fluid"), Is.False);
-        Assert.That(service.Matches(Brine(), "@食物"), Is.False);
+        Assert.That(service.Matches(item, "#fluid"), Is.False);
+        Assert.That(service.Matches(Brine(), "#食物"), Is.False);
     }
 
     [Test]
@@ -99,10 +99,10 @@ public sealed class FluidSearchDocumentTests
     {
         var registry = new SearchMatcherRegistry();
         registry.RegisterField(new SearchFieldProvider("tags", document => document.TagNames, options => options.Tags));
-        registry.RegisterField(new SearchFieldProvider("types", document => document.ItemTypes, options => options.ItemTypes));
+        registry.RegisterField(new SearchFieldProvider("mod_names", document => document.ModNames, options => options.ModNames));
         registry.RegisterField(new SearchFieldProvider("descriptions", document => document.Descriptions, options => options.Descriptions));
         registry.RegisterField(new SearchFieldProvider("identifier", document => new[] { document.Identifier }, options => options.Identifiers));
-        foreach (var (id, prefix) in new[] { ("tags", '#'), ("types", '@'), ("descriptions", '$'), ("identifier", '&') })
+        foreach (var (id, prefix) in new[] { ("tags", '#'), ("mod_names", '@'), ("descriptions", '$'), ("identifier", '&') })
             registry.RegisterPrefix(prefix, id);
         registry.RegisterMatcher("pinyin", _pinyin.Matches);
         return new TerminalSearchService(registry, configuration ?? new SearchConfiguration());

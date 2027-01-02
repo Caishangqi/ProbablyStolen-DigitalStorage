@@ -11,11 +11,11 @@ public sealed class TerminalSearchServiceTests
     {
         var registry = new SearchMatcherRegistry();
         registry.RegisterField(new SearchFieldProvider("tags", document => document.TagNames, configuration => configuration.Tags));
-        registry.RegisterField(new SearchFieldProvider("types", document => document.ItemTypes, configuration => configuration.ItemTypes));
+        registry.RegisterField(new SearchFieldProvider("mod_names", document => document.ModNames, configuration => configuration.ModNames));
         registry.RegisterField(new SearchFieldProvider("descriptions", document => document.Descriptions, configuration => configuration.Descriptions));
         registry.RegisterField(new SearchFieldProvider("identifier", document => new[] { document.Identifier }, configuration => configuration.Identifiers));
         registry.RegisterPrefix('#', "tags");
-        registry.RegisterPrefix('@', "types");
+        registry.RegisterPrefix('@', "mod_names");
         registry.RegisterPrefix('$', "descriptions");
         registry.RegisterPrefix('&', "identifier");
         registry.RegisterMatcher("pinyin", (source, query) =>

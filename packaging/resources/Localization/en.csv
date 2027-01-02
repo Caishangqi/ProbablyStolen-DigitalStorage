@@ -49,9 +49,9 @@ terminal_search_eng2en_desc,Allow eng and en to match.
 terminal_search_u2v_name,u to v fuzzy matching
 terminal_search_u2v_desc,Allow u and v to match.
 terminal_search_tags_name,Tag search mode
-terminal_search_tags_desc,Search enabled tag names and keys.
-terminal_search_types_name,Item type search mode
-terminal_search_types_desc,Search item type names.
+terminal_search_tags_desc,Search item types and enabled tag names and keys.
+terminal_search_mod_names_name,Mod search mode
+terminal_search_mod_names_desc,Search by the name or ID of the mod that adds an item.
 terminal_search_descriptions_name,Description search mode
 terminal_search_descriptions_desc,"Search short descriptions, full descriptions and flavor text."
 terminal_search_identifiers_name,Identifier search mode
@@ -627,8 +627,8 @@ integration_nightrun_protect_stored_items,Protect stored items from ground loss
 integration_nightrun_protect_stored_items_desc,NightRun skips stored items when deciding what is lost on the ground or what spills from a lost container. A storage cell can still be lost with everything inside it.
 tooltip_scroll_hint,Hold Alt and use the mouse wheel to scroll
 terminal_search_tip_title,Search by item name
-terminal_search_tip_tags,Search tags with {0} ({0}material)
-terminal_search_tip_types,Search item types with {0} ({0}tool)
+terminal_search_tip_tags,Search tags and item types with {0} ({0}material)
+terminal_search_tip_mod_names,Search by mod name or ID with {0} ({0}digital)
 terminal_search_tip_descriptions,Search descriptions with {0} ({0}antique)
 terminal_search_tip_identifier,Search item IDs with {0} ({0}scrap_metal)
 terminal_search_tip_negate,Exclude a term with {0} ({0}material)
@@ -994,7 +994,7 @@ manual_fluid_example_range,"Add 'Alcohol: between 20% and 40%' and 'Heavy Metal:
 manual_fluid_example_order_heading,When several slots accept
 manual_fluid_example_order,"When several slots accept a pour, try them in this order: occupied slots whose conditions hold, empty slots whose conditions hold, occupied slots without conditions, then empty slots without conditions. Ties follow grid order. Across cells, higher-priority drives go first; within one priority, slots that avoid mixing are tried before slots that mix."
 manual_fluid_visibility_heading,Show fluids
-manual_fluid_visibility,"Open Shown types on the left toolbar and tick Fluids. Each rule slot with liquid gets a card. Search by card or liquid name; @fluid or @liquid shows only fluids. Hover a card for its conditions, warnings, location and capacity."
+manual_fluid_visibility,"Open Shown types on the left toolbar and tick Fluids. Each rule slot with liquid gets a card. Search by card or liquid name; #fluid or #liquid shows only fluids. Hover a card for its conditions, warnings, location and capacity."
 manual_fluid_pour_heading,Pour into storage
 manual_fluid_pour,"Drag a container of liquid over the grid. Scroll to choose how much to pour, then right-click. Hover over a bucket card to pour into that bucket only. Release the left mouse button elsewhere in the grid to store the container as an item."
 manual_fluid_fill_heading,Fill a container
@@ -1006,7 +1006,7 @@ manual_terminal_deposit,"Drop an item you own onto the terminal grid to store it
 manual_terminal_withdraw_heading,Withdraw items
 manual_terminal_withdraw,Left-click for one piece, right-click for half the pieces, or Shift + left-click for all. Drag out to choose a destination. The terminal keeps stacks whole. A piece that does not fit stays stored.
 manual_terminal_search_heading,Find an item
-manual_terminal_search,Search by name or description. Use # for a tag, @ for an item type and $ for description. A leading minus excludes a term, a vertical bar separates alternatives and quotes keep words together.
+manual_terminal_search,Search by name or description. Use # for a tag or item type, @ for a mod (@digital) and $ for description. A leading minus excludes a term, a vertical bar separates alternatives and quotes keep words together.
 manual_dock_sort_heading,Sort by
 manual_dock_sort,Switch between name and amount. Amount uses the terminal’s displayed piece count, including the pieces in a display group.
 manual_dock_order_heading,Sort direction

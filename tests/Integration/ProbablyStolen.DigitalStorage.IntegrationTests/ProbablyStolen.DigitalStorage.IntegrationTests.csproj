@@ -207,6 +207,7 @@
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Identity\VolatileFeatureRules.cs" Link="Identity\VolatileFeatureRules.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\NativeContent\ContentSnapshots.cs" Link="NativeNetwork\ContentSnapshots.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\PageSetSwap.cs" Link="Storage\PageSetSwap.cs" />
+    <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\NativeItemSource.cs" Link="Storage\NativeItemSource.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\TerminalSearchMetadata.cs" Link="Storage\TerminalSearchMetadata.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Storage\ExternalAccessScope.cs" Link="Storage\ExternalAccessScope.cs" />
     <Compile Include="..\..\..\src\ProbablyStolen.DigitalStorage.Platform\Api\StorageOutcomes.cs" Link="Api\StorageOutcomes.cs" />

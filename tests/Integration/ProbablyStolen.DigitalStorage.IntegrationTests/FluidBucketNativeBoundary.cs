@@ -31,7 +31,9 @@ namespace ProbablyStolen.DigitalStorage.Platform.Content
 
 internal static class DirectoryMaster
 {
-    internal static System.Func<T> GetFactory<T>(string id) => throw new System.InvalidOperationException("unexpected factory lookup");
+    internal static System.Collections.Generic.Dictionary<string, System.Func<GameItem>> ItemFactories { get; } = new();
+    internal static System.Func<T> GetFactory<T>(string id) where T : class =>
+        ItemFactories.TryGetValue(id, out var factory) ? (factory as System.Func<T>)! : null!;
     internal static System.Func<string, GameItem>? CreateItem { get; set; }
     internal static GameItem Item(string id) =>
         (CreateItem ?? throw new System.InvalidOperationException("unexpected item creation"))(id);

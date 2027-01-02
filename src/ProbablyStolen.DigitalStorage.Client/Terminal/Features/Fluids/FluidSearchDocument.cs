@@ -10,12 +10,12 @@ namespace ProbablyStolen.DigitalStorage.Client.Terminal.Features.Fluids;
 
 /// <summary>
 /// The searchable text of a bucket card, filed under the same prefixes as item cards: plain words and <c>$</c> match
-/// the card name and each liquid with its share, <c>#</c> the rule's names, <c>@</c> the fluid type and
+/// the card name and each liquid with its share, <c>#</c> the rule's names and the fluid type, and
 /// <c>&amp;</c> the liquid ids.
 /// </summary>
 public static class FluidSearchDocument
 {
-    /// <summary>The type keys every bucket card carries, so <c>@fluid</c> and <c>@liquid</c> list only liquids.</summary>
+    /// <summary>The type keys every bucket card carries, so <c>#fluid</c> and <c>#liquid</c> list only liquids.</summary>
     public static IReadOnlyList<string> TypeIds { get; } = new[] { "fluid", "liquid" };
 
     /// <summary>Builds the document of a bucket card.</summary>
@@ -37,8 +37,8 @@ public static class FluidSearchDocument
                 (FluidCondition.PartsPerMillionOf(contents.Get(key), contents.Total) / 10_000m)
                 .ToString("0.##", CultureInfo.InvariantCulture) + "%").ToArray();
         var names = new[] { rule.PartitionName, rule.TerminalName ?? string.Empty }
-            .Where(text => !string.IsNullOrWhiteSpace(text));
+            .Concat(TypeIds).Concat(typeLabels).Where(text => !string.IsNullOrWhiteSpace(text));
         return new SearchDocument(name, string.Join(" ", contents.Keys.Select(key => key.LiquidId)), names,
-            TypeIds.Concat(typeLabels.Where(label => !string.IsNullOrWhiteSpace(label))), parts);
+            descriptions: parts);
     }
 }

@@ -168,6 +168,7 @@ internal static class LockHelper
 
 internal static class ModHelper
 {
+    internal const string MOD_ID_TAG = "MOD_ID_TAG";
     internal static readonly Dictionary<string, object> Exposed = new();
     internal static T? Lookup<T>(string modId, string key) where T : class =>
         Exposed.TryGetValue(modId + ":" + key, out var service) ? service as T : null;

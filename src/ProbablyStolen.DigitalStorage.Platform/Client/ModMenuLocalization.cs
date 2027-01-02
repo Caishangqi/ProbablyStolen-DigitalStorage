@@ -1,4 +1,5 @@
 using System;
+using ProbablyStolen.DigitalStorage.Platform.Storage;
 
 namespace ProbablyStolen.DigitalStorage.Platform.Client;
 
@@ -32,22 +33,8 @@ public static class ModMenuLocalization
     /// <summary>Replaces this mod's native item source label with its translated name.</summary>
     public static string? LocalizeItemSource(GameItem item, string? fallbackName)
     {
-        if (item == null || !IsDigitalStorageItem(item)) return fallbackName;
+        if (item == null || !string.Equals(NativeItemSource.ModIdOf(item), ModId, StringComparison.Ordinal)) return fallbackName;
         return Resolve("mod_menu_name", fallbackName ?? ModId);
-    }
-
-    private static bool IsDigitalStorageItem(GameItem item)
-    {
-        if (item.IsTag(ModHelper.MOD_ID_TAG))
-        {
-            var sourceId = item.GetTagReadonly(ModHelper.MOD_ID_TAG).GetString();
-            if (!string.IsNullOrEmpty(sourceId))
-                return string.Equals(sourceId, ModId, StringComparison.Ordinal);
-        }
-
-        var factory = DirectoryMaster.GetFactory<GameItem>(item.identifier);
-        var owner = ModSourceHelper.FindModByDelegate(factory);
-        return string.Equals(owner?.Manifest?.ID, ModId, StringComparison.Ordinal);
     }
 
     private static string Resolve(string key, string? fallback)

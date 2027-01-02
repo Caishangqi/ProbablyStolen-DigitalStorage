@@ -46,13 +46,13 @@ public sealed class SearchConfiguration
     public SearchConfiguration(PinyinKeyboard keyboard = PinyinKeyboard.Quanpin,
         bool enabled = true, bool zh2z = false, bool sh2s = false, bool ch2c = false,
         bool ang2an = false, bool ing2in = false, bool eng2en = false, bool u2v = false,
-        SearchMode tags = SearchMode.RequirePrefix, SearchMode itemTypes = SearchMode.RequirePrefix,
+        SearchMode tags = SearchMode.RequirePrefix, SearchMode modNames = SearchMode.RequirePrefix,
         SearchMode descriptions = SearchMode.Enabled, SearchMode identifiers = SearchMode.Disabled,
         bool syntaxHighlighting = true)
     {
         Keyboard = keyboard; PinyinEnabled = enabled; Zh2Z = zh2z; Sh2S = sh2s; Ch2C = ch2c;
         Ang2An = ang2an; Ing2In = ing2in; Eng2En = eng2en; U2V = u2v;
-        Tags = tags; ItemTypes = itemTypes; Descriptions = descriptions; Identifiers = identifiers;
+        Tags = tags; ModNames = modNames; Descriptions = descriptions; Identifiers = identifiers;
         SyntaxHighlighting = syntaxHighlighting;
     }
 
@@ -76,8 +76,8 @@ public sealed class SearchConfiguration
     public bool U2V { get; }
     /// <summary>Gets the unprefixed-search mode for tag names.</summary>
     public SearchMode Tags { get; }
-    /// <summary>Gets the unprefixed-search mode for item types.</summary>
-    public SearchMode ItemTypes { get; }
+    /// <summary>Gets the unprefixed-search mode for mod names.</summary>
+    public SearchMode ModNames { get; }
     /// <summary>Gets the unprefixed-search mode for descriptions.</summary>
     public SearchMode Descriptions { get; }
     /// <summary>Gets the unprefixed-search mode for identifiers.</summary>
@@ -91,11 +91,11 @@ public sealed class SearchDocument
 {
     /// <summary>Creates a document without retaining native item or inventory objects.</summary>
     public SearchDocument(string name, string identifier = "", IEnumerable<string>? tagNames = null,
-        IEnumerable<string>? itemTypes = null, IEnumerable<string>? descriptions = null,
+        IEnumerable<string>? modNames = null, IEnumerable<string>? descriptions = null,
         IEnumerable<KeyValuePair<string, IEnumerable<string>>>? addonFields = null)
     {
         Name = name ?? string.Empty; Identifier = identifier ?? string.Empty;
-        TagNames = Copy(tagNames); ItemTypes = Copy(itemTypes); Descriptions = Copy(descriptions);
+        TagNames = Copy(tagNames); ModNames = Copy(modNames); Descriptions = Copy(descriptions);
         var fields = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
         foreach (var field in addonFields ?? Array.Empty<KeyValuePair<string, IEnumerable<string>>>())
         {
@@ -109,10 +109,10 @@ public sealed class SearchDocument
     public string Name { get; }
     /// <summary>Gets the item identifier.</summary>
     public string Identifier { get; }
-    /// <summary>Gets enabled tag keys and display names, never tag values.</summary>
+    /// <summary>Gets enabled tag and item type keys with their display names, never tag values.</summary>
     public IReadOnlyList<string> TagNames { get; }
-    /// <summary>Gets item type labels and keys.</summary>
-    public IReadOnlyList<string> ItemTypes { get; }
+    /// <summary>Gets the names and id of the mod that adds the item; empty for the game's own items.</summary>
+    public IReadOnlyList<string> ModNames { get; }
     /// <summary>Gets short, long and flavor descriptions.</summary>
     public IReadOnlyList<string> Descriptions { get; }
     /// <summary>Gets immutable, detached addon-provided string fields.</summary>
@@ -123,7 +123,7 @@ public sealed class SearchDocument
         string.Equals(Name, other.Name, StringComparison.Ordinal) &&
         string.Equals(Identifier, other.Identifier, StringComparison.Ordinal) &&
         TagNames.SequenceEqual(other.TagNames, StringComparer.Ordinal) &&
-        ItemTypes.SequenceEqual(other.ItemTypes, StringComparer.Ordinal) &&
+        ModNames.SequenceEqual(other.ModNames, StringComparer.Ordinal) &&
         Descriptions.SequenceEqual(other.Descriptions, StringComparer.Ordinal) &&
         AddonFields.Count == other.AddonFields.Count && AddonFields.All(pair =>
             other.AddonFields.TryGetValue(pair.Key, out var values) && pair.Value.SequenceEqual(values, StringComparer.Ordinal));
@@ -205,11 +205,11 @@ public sealed class SearchMatcherRegistry
     {
         var registry = new SearchMatcherRegistry();
         registry.RegisterField(new SearchFieldProvider("tags", document => document.TagNames, config => config.Tags));
-        registry.RegisterField(new SearchFieldProvider("types", document => document.ItemTypes, config => config.ItemTypes));
+        registry.RegisterField(new SearchFieldProvider("mod_names", document => document.ModNames, config => config.ModNames));
         registry.RegisterField(new SearchFieldProvider("descriptions", document => document.Descriptions, config => config.Descriptions));
         registry.RegisterField(new SearchFieldProvider("identifier", document => new[] { document.Identifier }, config => config.Identifiers));
         registry.RegisterPrefix('#', "tags");
-        registry.RegisterPrefix('@', "types");
+        registry.RegisterPrefix('@', "mod_names");
         registry.RegisterPrefix('$', "descriptions");
         registry.RegisterPrefix('&', "identifier");
         registry.HasDynamicFields = false;
@@ -247,7 +247,7 @@ public sealed class SearchMatcherRegistry
             .Select(pair => new KeyValuePair<string, IEnumerable<string>>(pair.Key, pair.Value)).ToList();
         foreach (var pair in _documentFields.Entries.OrderBy(entry => entry.Value.Order))
             fields.Add(new KeyValuePair<string, IEnumerable<string>>(pair.Value.Id, pair.Value.Capture(document)));
-        return new SearchDocument(document.Name, document.Identifier, document.TagNames, document.ItemTypes,
+        return new SearchDocument(document.Name, document.Identifier, document.TagNames, document.ModNames,
             document.Descriptions, fields);
     }
 

@@ -885,14 +885,13 @@ internal sealed partial class StorageService
         var enabledTags = sample.state?.dict == null
             ? Array.Empty<KeyValuePair<string, TagState>>()
             : sample.state.dict.Where(pair => pair.Value != null && pair.Value.valueEnabled).ToArray();
-        var tags = enabledTags
-            .SelectMany(pair => new[] { pair.Key, pair.Value.identifier, pair.Value.identifierName })
-            .Where(value => !string.IsNullOrWhiteSpace(value));
-        var document = TerminalSearchMetadata.WithTypeNames(new SearchDocument(name,
-            string.Join(" ", new[] { sample.identifier, sample.identifierName }), tags,
-            sample.itemTypes, new[] { sample.shortDescription, sample.longDescription, sample.flavorText }),
-            enabledTags.Select(pair => pair.Key),
+        var tags = TerminalSearchMetadata.TagNames(
+            enabledTags.SelectMany(pair => new[] { pair.Key, pair.Value.identifier, pair.Value.identifierName }),
+            sample.itemTypes,
             type => LocHelper.GetLocalizedMechanicOrDefault("type_" + type.ToLowerInvariant(), type));
+        var document = new SearchDocument(name, string.Join(" ", new[] { sample.identifier, sample.identifierName }), tags,
+            NativeItemSource.SearchNames(sample),
+            new[] { sample.shortDescription, sample.longDescription, sample.flavorText });
         return new TerminalEntry(key, pieces, string.IsNullOrWhiteSpace(name) ? "?" : name, sprite,
             Math.Max(1, sample.shape.globalWidth), Math.Max(1, sample.shape.globalHeight), document: document,
             totalUnits: units);

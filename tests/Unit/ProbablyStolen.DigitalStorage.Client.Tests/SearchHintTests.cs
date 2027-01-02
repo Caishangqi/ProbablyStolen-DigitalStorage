@@ -14,7 +14,7 @@ public sealed class SearchHintTests
 
         Assert.That(lines.Select(line => (line.Key, line.Prefix)), Is.EqualTo(new (string, char?)[]
         {
-            ("terminal_search_tip_tags", '#'), ("terminal_search_tip_types", '@'),
+            ("terminal_search_tip_tags", '#'), ("terminal_search_tip_mod_names", '@'),
             ("terminal_search_tip_descriptions", '$'),
             ("terminal_search_tip_negate", '-'), ("terminal_search_tip_or", '|'), ("terminal_search_tip_quote", '"'),
             (TerminalSearchHint.PinyinKey, null), (TerminalSearchHint.ClearKey, null)
@@ -55,11 +55,11 @@ public sealed class SearchHintTests
     {
         var registry = new SearchMatcherRegistry();
         registry.RegisterField(new SearchFieldProvider("tags", document => document.TagNames, config => config.Tags));
-        registry.RegisterField(new SearchFieldProvider("types", document => document.ItemTypes, config => config.ItemTypes));
+        registry.RegisterField(new SearchFieldProvider("mod_names", document => document.ModNames, config => config.ModNames));
         registry.RegisterField(new SearchFieldProvider("descriptions", document => document.Descriptions, config => config.Descriptions));
         registry.RegisterField(new SearchFieldProvider("identifier", document => new[] { document.Identifier }, config => config.Identifiers));
         registry.RegisterPrefix('#', "tags");
-        registry.RegisterPrefix('@', "types");
+        registry.RegisterPrefix('@', "mod_names");
         registry.RegisterPrefix('$', "descriptions");
         registry.RegisterPrefix('&', "identifier");
         return new TerminalSearchService(registry, configuration);

@@ -49,9 +49,9 @@ terminal_search_eng2en_desc,允许 eng 和 en 相互匹配.
 terminal_search_u2v_name,u 到 v 模糊匹配
 terminal_search_u2v_desc,允许 u 和 v 相互匹配.
 terminal_search_tags_name,标签搜索模式
-terminal_search_tags_desc,搜索已启用的标签名称和键.
-terminal_search_types_name,物品类型搜索模式
-terminal_search_types_desc,搜索物品类型名称.
+terminal_search_tags_desc,搜索物品类型以及已启用的标签名称和键.
+terminal_search_mod_names_name,模组搜索模式
+terminal_search_mod_names_desc,按物品所属模组的名称或 ID 搜索.
 terminal_search_descriptions_name,描述搜索模式
 terminal_search_descriptions_desc,搜索简短描述、完整描述和风味文本.
 terminal_search_identifiers_name,标识符搜索模式
@@ -627,8 +627,8 @@ integration_nightrun_protect_stored_items,防止元件内的物品单独丢失
 integration_nightrun_protect_stored_items_desc,NightRun 处理地面遗失时会跳过元件内的物品，遗失的容器散落物品时也一样。元件本身仍可能连同里面的物品一起丢失。
 tooltip_scroll_hint,按住 Alt 并滚动鼠标滚轮查看提示
 terminal_search_tip_title,按物品名称搜索
-terminal_search_tip_tags,用 {0} 搜索标签（{0}材料）
-terminal_search_tip_types,用 {0} 搜索物品类型（{0}工具）
+terminal_search_tip_tags,用 {0} 搜索标签和物品类型（{0}材料）
+terminal_search_tip_mod_names,用 {0} 搜索模组名称或 ID（{0}digital）
 terminal_search_tip_descriptions,用 {0} 搜索物品描述（{0}古董）
 terminal_search_tip_identifier,用 {0} 搜索物品 ID（{0}scrap_metal）
 terminal_search_tip_negate,用 {0} 排除条件（{0}材料）
@@ -994,7 +994,7 @@ manual_fluid_example_range,加「酒精 介于 20% 到 40%」和「重金属 不
 manual_fluid_example_order_heading,几个槽都能接收时
 manual_fluid_example_order,多个槽都能接收时，按以下顺序尝试：条件匹配且已有液体的槽、有条件的空槽、无条件且已有液体的槽，最后是无条件的空槽。同级按网格顺序。跨元件时先试高优先级驱动器；同一优先级内，先试不需要混合的槽，再试需要混合的槽。
 manual_fluid_visibility_heading,显示流体
-manual_fluid_visibility,点终端左侧的「可见类型」，勾选「流体」。每个装着液体的规则槽有一张卡片。搜索框可按卡片或液体名称查找，输入 @流体 或 @液体 只显示流体。悬停卡片可查看规则条件、警告、位置和容量。
+manual_fluid_visibility,点终端左侧的「可见类型」，勾选「流体」。每个装着液体的规则槽有一张卡片。搜索框可按卡片或液体名称查找，输入 #流体 或 #液体 只显示流体。悬停卡片可查看规则条件、警告、位置和容量。
 manual_fluid_pour_heading,倒入液体
 manual_fluid_pour,把装液容器拖到终端网格上，滚轮调量，再按右键倒入。指针对着哪张液桶卡片，就只尝试往那个桶倒。在网格的其他位置松开左键会把容器当物品存入。
 manual_fluid_fill_heading,装到容器里
@@ -1006,7 +1006,7 @@ manual_terminal_deposit,把自己的物品拖到终端网格，或把模块拖�
 manual_terminal_withdraw_heading,取出物品
 manual_terminal_withdraw,左键取一件，右键取件数的一半，Shift + 左键取全部。也可从格子拖出并选择位置。终端按整件取，放不下的整件留在元件里。
 manual_terminal_search_heading,搜索物品
-manual_terminal_search,输入名称或描述。使用 # 查标签、@ 查类型、$ 查描述。减号排除条件，竖线分隔备选条件，引号把带空格的词组当作一个条件。
+manual_terminal_search,输入名称或描述。使用 # 查标签和类型、@ 查模组（如 @digital）、$ 查描述。减号排除条件，竖线分隔备选条件，引号把带空格的词组当作一个条件。
 manual_dock_sort_heading,排序字段
 manual_dock_sort,在名称和数量之间切换。数量按列表显示的件数排序，合并格用其中全部物品的总件数。
 manual_dock_order_heading,排序方向

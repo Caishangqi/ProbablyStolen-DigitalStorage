@@ -82,7 +82,7 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
     private readonly ConfigEntry<bool> _eng2en;
     private readonly ConfigEntry<bool> _u2v;
     private readonly ConfigEntry<SearchMode> _tagSearchMode;
-    private readonly ConfigEntry<SearchMode> _typeSearchMode;
+    private readonly ConfigEntry<SearchMode> _modNameSearchMode;
     private readonly ConfigEntry<SearchMode> _descriptionSearchMode;
     private readonly ConfigEntry<SearchMode> _identifierSearchMode;
     private readonly ConfigEntry<bool> _searchHighlighting;
@@ -182,7 +182,7 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
         _eng2en = DefineSearchBool(config, "terminal_search_eng2en", false, search, text, "eng2en");
         _u2v = DefineSearchBool(config, "terminal_search_u2v", false, search, text, "u2v");
         _tagSearchMode = DefineSearchMode(config, "terminal_search_tags", SearchMode.RequirePrefix, search, text, "tags");
-        _typeSearchMode = DefineSearchMode(config, "terminal_search_types", SearchMode.RequirePrefix, search, text, "types");
+        _modNameSearchMode = DefineSearchMode(config, "terminal_search_mod_names", SearchMode.RequirePrefix, search, text, "mod_names");
         _descriptionSearchMode = DefineSearchMode(config, "terminal_search_descriptions", SearchMode.Enabled, search, text, "descriptions");
         _identifierSearchMode = DefineSearchMode(config, "terminal_search_identifiers", SearchMode.Disabled, search, text, "identifiers");
         _searchHighlighting = DefineSearchBool(config, "terminal_search_highlighting", true, search, text, "highlighting");
@@ -222,7 +222,7 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
             (_showCellPages, debug), (_itemIdentityLog, debug), (_terminalTestView, debug),
             (_pinyinKeyboard, search), (_pinyinMode, search), (_zh2z, search), (_sh2s, search), (_ch2c, search),
             (_ang2an, search), (_ing2in, search), (_eng2en, search), (_u2v, search),
-            (_tagSearchMode, search), (_typeSearchMode, search), (_descriptionSearchMode, search),
+            (_tagSearchMode, search), (_modNameSearchMode, search), (_descriptionSearchMode, search),
             (_identifierSearchMode, search), (_searchHighlighting, search),
             (_sortOrder, view), (_sortDirection, view), (_size, view), (_partitionSize, view), (_terminalKeepOpen, view),
             (_hideTerminalOperationHints, view), (_preparseOnLoad, view), (_mergeUnreadable, view),
@@ -288,7 +288,7 @@ internal sealed class DigitalStorageSettings : IGridPowerSettingsPort, ITerminal
             _pinyinKeyboard.Value, PinyinSearchModePolicy.IsEnabled(mode, confirmedLocale),
             _zh2z.Value, _sh2s.Value, _ch2c.Value,
             _ang2an.Value, _ing2in.Value, _eng2en.Value, _u2v.Value, _tagSearchMode.Value,
-            _typeSearchMode.Value, _descriptionSearchMode.Value, _identifierSearchMode.Value, _searchHighlighting.Value);
+            _modNameSearchMode.Value, _descriptionSearchMode.Value, _identifierSearchMode.Value, _searchHighlighting.Value);
     }
 
     /// <summary>

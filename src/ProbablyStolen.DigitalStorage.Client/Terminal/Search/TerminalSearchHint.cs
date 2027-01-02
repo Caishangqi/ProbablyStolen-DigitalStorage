@@ -34,7 +34,7 @@ public static class TerminalSearchHint
     private static readonly IReadOnlyDictionary<string, string> PrefixKeys = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["tags"] = "terminal_search_tip_tags",
-        ["types"] = "terminal_search_tip_types",
+        ["mod_names"] = "terminal_search_tip_mod_names",
         ["descriptions"] = "terminal_search_tip_descriptions",
         ["identifier"] = "terminal_search_tip_identifier"
     };
