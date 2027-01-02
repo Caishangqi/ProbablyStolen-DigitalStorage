@@ -1,12 +1,15 @@
-1.5.3
+1.5.4
 
-The Network Bridge now has its own window, and you can change its color.
+You can now search the terminal by mod. If you run a lot of mods, use @ to list the items from just one of them.
 
 New:
-- Double-click a Network Bridge to open its window. It shows the connection, the network ID, where both ends are, the number of machines and their standby draw. If the link is down, it tells you why.
-- Hold the link button in the window and drag it onto a controller to link. To unlink, right-click that button or use the Unlink button on the right. Dropping the bridge on a controller and the right-click menu still work.
-- Pick a color for each bridge to tell them apart. Hover over the link button to highlight the linked controller in that color. Bridges you already own start out white.
-- Item Stack Drawer mod support: when a terminal or an Import Bus stores a drawer, its items are stored one by one. Items that don't fit stay in the drawer. You can turn this off in the mod settings.
+- Type @ and a mod's name or ID in the search box to show only that mod's items. Any part of it works: @ital and @stora both find digital_storage.
+- Chinese mod names can be found by pinyin or initials.
+- It works with the other search operators. For example, -@digital hides that mod's items.
 
-For mod authors:
-- The public API is now 7.1. The new InventoryContainer registry lets containers from other mods be unpacked when stored.
+Changed:
+- @ used to search item types. Types are now searched with #, together with tags, for example #tool. For fluids, use #fluid or #liquid.
+- In the mod settings, "Mod search mode" replaces "Item type search mode". By default, mods are searched only when you type @.
+- The in-game manual and the search box tips are up to date.
+
+Items from the base game don't belong to a mod, so @ never finds them. A few mods' items carry no source. Their tooltips show no mod name, and @ can't find them either.
